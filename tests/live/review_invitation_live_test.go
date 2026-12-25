@@ -129,6 +129,13 @@ func checkReviewInvitationWorker(t *testing.T, ctx context.Context, db *sql.DB, 
 	if !strings.Contains(status, "1 sent") || !strings.Contains(status, "1 skipped") || strings.Contains(status, svc.first.Token) || strings.Contains(status, fmt.Sprintf("%x", svc.first.Key)) {
 		t.Fatal("generated receipt counts or privacy")
 	}
+	// Neither page says that nothing is sent, as some were.
+	settings := fmt.Sprint(person("deployableSection", map[string]any{"accountId": "self", "siteId": scope.Site, "section": "reviewSettings"})["facts"])
+	for _, stale := range []string{"Automatic invitations", "no production order reader", "sends no invitations"} {
+		if strings.Contains(strings.ToLower(status+settings), strings.ToLower(stale)) {
+			t.Fatalf("a review page still says %q", stale)
+		}
+	}
 	// Expiry cleanup is scoped, independent of enablement and inaccessible to browsers.
 	t.Setenv("MEMQL_REVIEW_INVITATIONS", "")
 	if _, err := db.ExecContext(ctx, `INSERT INTO deployables_review_invitations(account_id,site_id,store_id,line_digest,state,envelope,issued_at,retry_at)

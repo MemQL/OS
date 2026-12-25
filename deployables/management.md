@@ -152,7 +152,7 @@ Reviews default to off. Exercise the schema twice in a disposable database, then
 
 The sites node needs its own `MEMQL_PRODUCT_REVIEWS=on` for public reading. Receiving reviews also requires `MEMQL_REVIEW_LINKS=on`. Before enabling intake, set up the invitations (below) and an approved retention and erasure process. Do not log query strings. There is no image handling or import job here. No public or administrative endpoint issues links.
 
-**Review work** shows invitation totals for the selected account, website and bound store when the receipt table is installed. Only moderators can see this section. It exposes no buyer, order, link, receipt or delivery controls.
+**Review work** shows invitation totals for the selected account, website and bound store when the receipt table is installed. Whether invitations are on is in the review settings. Only moderators can see this section. It exposes no buyer, order, link, receipt or delivery controls.
 
 The internal `reviewdue` worker and preview share a three-day catch-up window after the configured delay (14 days by default). Each paid product of an order qualifies once, with its own link. A later subscription delivery can qualify only after a confirmed failed request expires. The worker requires internal origin, the review and link switches, `MEMQL_REVIEW_INVITATIONS=on`, current merchant authorization, a live binding, an approved sender and template, and a trusted paid-order and delivery adapter: `review_invitations.go`, on the workbench's schedule. No public issuing endpoint is registered. Keep invitations disabled until operational and privacy review.
 

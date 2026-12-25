@@ -73,7 +73,6 @@ func reviewWork(ctx context.Context, db *sql.DB, v *operationPage, f reviewFilte
 		return inventoryDenied
 	}
 	v.fact("Next steps", fmt.Sprintf("%d open · flags first, then corrections and waiting reviews. Oldest first within each priority.", total))
-	v.fact("Automatic invitations", "Off. No production order reader or delivery worker is connected.")
 	// A mixed-version installation can serve existing moderation while the
 	// optional receipt table has not been installed. Never broaden the scope.
 	var installed bool

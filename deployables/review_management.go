@@ -83,7 +83,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 		visibility = "No published reviews for this storefront."
 	}
 	v.fact("Public read readiness", visibility)
-	v.fact("Review requests", "This screen sends no invitations, reminders or correction emails.")
+	v.fact("Review requests", "A decision sends no email. Invitations go out on their schedule while they are on (review-settings).")
 	v.fact("Decision reasons", "Select a listed reason for a decline, correction or removal. A low rating alone is never a reason.")
 	var hiddenAt time.Time
 	err = db.QueryRowContext(ctx, "SELECT at FROM deployables_review_policy_changes WHERE "+reviewScope+" AND action='hideReviews' ORDER BY sequence_id DESC LIMIT 1", f.account, f.site, f.store).Scan(&hiddenAt)
