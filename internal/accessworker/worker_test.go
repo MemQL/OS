@@ -211,3 +211,18 @@ func TestAStoreThatDeniesTheAppFailsTheCheck(t *testing.T) {
 	b.waits(access.Check{Position: "app-4", Change: access.Remove, Email: "ada@example.test", Customer: c.ID})
 	b.passes("the removal", "", access.Result{Position: "app-4", Change: access.Remove, Fault: access.FaultDenied})
 }
+
+// A recorded customer that is gone may have been merged into another, which kept
+// its tag: the address is looked at before the removal is called done.
+func TestARemovalFollowsAMergedCustomer(t *testing.T) {
+	b := newBench(t)
+	old := b.shop.Add("ada@example.test", true, access.Tag)
+	kept := b.shop.Add("other@example.test", true, access.Tag)
+	delete(b.shop.Customers, old.ID)
+	kept.Email = "ada@example.test"
+	b.waits(access.Check{Position: "app-4", Change: access.Remove, Email: "ada@example.test", Customer: old.ID})
+	b.passes("the removal", "", access.Result{Position: "app-4", Change: access.Remove, Customer: kept.ID})
+	if got := b.shop.Tagged(access.Tag); len(got) != 0 {
+		t.Fatalf("tagged are %v", got)
+	}
+}

@@ -203,7 +203,9 @@ func (s *shop) do(ctx context.Context, check access.Check) (access.Result, error
 	var c *customer
 	var err error
 	if check.Customer != "" {
-		c, err = s.byID(ctx, check.Customer)
+		if c, err = s.byID(ctx, check.Customer); err == nil && c == nil && check.Change == access.Remove {
+			c, err = s.byEmail(ctx, check.Email) // it was merged into another, or deleted
+		}
 	} else {
 		c, err = s.byEmail(ctx, check.Email)
 	}
