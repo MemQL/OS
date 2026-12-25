@@ -858,3 +858,28 @@ func TestAnAddressRefusedForGoodIsNotTriedAgain(t *testing.T) {
 		t.Errorf("a refused key left the email %v", got)
 	}
 }
+
+// Addresses that are refused take no lasting place ahead of a good applicant.
+func TestRefusedAddressesDoNotCrowdOutAnApplicant(t *testing.T) {
+	d := newDesk(t)
+	for i := range 450 {
+		d.applies(theStore, fmt.Sprintf("bad-%03d", i))
+		d.apps[i]["applicantEmail"] = "x,y@example.test"
+	}
+	d.mail.answer = func(m email.Message) error {
+		if strings.HasPrefix(m.To, "x,y") {
+			return refusedMail
+		}
+		return nil
+	}
+	for range 40 {
+		d.run()
+	}
+	d.applies(theStore, "good")
+	for range 90 {
+		d.run()
+	}
+	if len(d.went("good")) == 0 {
+		t.Errorf("three hours on, the good applicant was not written to; %d posts", len(d.mail.posts))
+	}
+}
