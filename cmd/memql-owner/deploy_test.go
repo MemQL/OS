@@ -248,6 +248,37 @@ func TestDeploySignsInWithTheSavedPasskey(t *testing.T) {
 	}
 }
 
+// The instance decides what each person may do, so deploy lets anybody with a
+// sign-in try, and says as whom before the command runs. Somebody whose sign-in
+// is off gets no further, and neither does somebody the service cannot read.
+func TestDeployWorksForAnybodyWithASignIn(t *testing.T) {
+	for role, person := range map[string]string{"viewer": exampleName + " (" + exampleEmail + ")", "owner": exampleName + " (" + exampleEmail + ")", "": ""} {
+		f := newFakeIdentity(t, func(f *fakeIdentity) { f.role = role })
+		who := f.signer(t, savedPasskey(t, f))
+		var notes bytes.Buffer
+		who.notes = &notes
+		binary, record := fakeOSDeploy(t, `printf 'from the command\n' >&2`)
+		d := deployer{binary: binary, endpoint: testEndpoint, readSecret: noSecret(t), stdout: io.Discard, stderr: &notes}
+		err := ownerDeploy(t.Context(), who, d, []string{"my-access"})
+		_, ran := os.Stat(record + ".env")
+		if person == "" {
+			if err == nil || ran == nil {
+				t.Errorf("a sign-in with no role ran the command: %v", err)
+			}
+			continue
+		}
+		if err != nil || ran != nil {
+			t.Fatalf("%s: %v, %v", role, err, ran)
+		}
+		if want := "The command runs as " + person + ".\nfrom the command\n"; notes.String() != want {
+			t.Errorf("%s: said %q, want %q", role, notes.String(), want)
+		}
+		if opened, standing := f.standing(); opened != 1 || standing != 0 {
+			t.Errorf("%s: %d of %d sessions stand", role, standing, opened)
+		}
+	}
+}
+
 func TestDeployAsksForTheSecretBeforeSigningIn(t *testing.T) {
 	f := newFakeIdentity(t)
 	keyPath := savedPasskey(t, f)

@@ -76,7 +76,7 @@ func changedKey(key string) string {
 	return string(keyAlphabet[(i+1)%len(keyAlphabet)]) + key[1:]
 }
 
-// deployer runs os-deploy as the signed-in owner.
+// deployer runs os-deploy as the person signed in.
 type deployer struct {
 	binary     string
 	endpoint   string
@@ -86,7 +86,7 @@ type deployer struct {
 	now        func() time.Time // nil means time.Now
 }
 
-// run gives os-deploy only the API endpoint, the owner's token and, for the
+// run gives os-deploy only the API endpoint, the person's token and, for the
 // commands that take one, the secret typed at the prompt. It prints
 // os-deploy's output only when that output shows neither the token nor the
 // secret.
@@ -184,7 +184,8 @@ func (d deployer) refuseChangedKey(ctx context.Context, trial, secrets []string,
 
 // ownerDeploy asks for the command's secret, if it takes one, then signs in
 // and runs os-deploy. The secret comes first because the token is short-lived:
-// signed in first, a slow paste at the prompt can outlive it.
+// signed in first, a slow paste at the prompt can outlive it. Anybody with a
+// sign-in may try: the instance decides what each person may do.
 func ownerDeploy(ctx context.Context, who signer, d deployer, args []string) error {
 	if len(args) > 0 {
 		if _, prompt := secretFor(args[0]); prompt != "" {
@@ -195,7 +196,14 @@ func ownerDeploy(ctx context.Context, who signer, d deployer, args []string) err
 			d.readSecret = func(string) (string, error) { return typed, nil }
 		}
 	}
-	return who.signedIn(ctx, func(mine *session) error { return d.run(ctx, mine.access, args) })
+	return who.session(ctx, who.id.activeOnly, func(mine *session) error {
+		person := personIn(mine.access)
+		if person == "" {
+			person = "somebody the instance does not name"
+		}
+		fmt.Fprintf(who.notes, "The command runs as %s.\n", person)
+		return d.run(ctx, mine.access, args)
+	})
 }
 
 // terminalSecret reads a secret from the terminal without showing it.

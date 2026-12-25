@@ -226,6 +226,15 @@ func TestOwnerToolLive(t *testing.T) {
 	save(admin)
 	refuses("the account that signed in is not an owner of this instance, so nothing was done")
 	leavesNothing(admin)
+	// deploy is for anybody with a sign-in, and says whose this one is. os-deploy
+	// gets no way to this test's addresses, so its command goes no further.
+	if out, said := run("deploy", "my-access"); out != "" || !strings.HasPrefix(said, "The command runs as admin (admin@example.test).\nthe API cannot be reached: ") {
+		t.Errorf("deploy as an administrator: %q and %q", out, said)
+	}
+	leavesNothing(admin)
 	suspend(t, ctx, elsewhere, "admin-one", true)
 	refuses(identity.Refusal("account_not_active"))
+	if out, said := run("deploy", "my-access"); out != "" || said != "memql-owner: "+identity.Refusal("account_not_active")+"\n" {
+		t.Errorf("deploy as somebody whose sign-in is off: %q and %q", out, said)
+	}
 }
