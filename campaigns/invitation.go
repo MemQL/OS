@@ -27,6 +27,24 @@ import (
 // buyer cannot write a review without them.
 var invitationTags = []string{"{{fields.productHandle}}", "{{fields.reviewToken}}"}
 
+// invitationFields are the fields.* an invitation fills (the deployables app's
+// Dispatch). Another goes out as written, and the preferences, view and confirm
+// links come out empty, as a buyer is on no list: invitationLeaves finds the
+// first such tag.
+var invitationFields = map[string]bool{"productTitle": true, "productHandle": true, "reviewToken": true, "expiresOn": true}
+
+func invitationLeaves(t Template) string {
+	for _, part := range []string{t.Subject, t.Preheader, t.TextBody, t.HTMLBody} {
+		for _, m := range unresolvedTagPattern.FindAllStringSubmatch(part, -1) {
+			key, field := strings.CutPrefix(m[1], mergeFieldsPrefix)
+			if field && !invitationFields[key] || m[1] == tagPreferencesURL || m[1] == tagViewURL || m[1] == tagConfirmURL {
+				return m[0]
+			}
+		}
+	}
+	return ""
+}
+
 // invitationSend is the invitation as a send under its receipt. The recipient
 // exists for this send alone, under an id made from the request.
 func invitationSend(m reviewdue.Mail) (map[string]any, *singleSendReceipt, singleSend, error) {
@@ -71,6 +89,9 @@ func (w *Worker) InvitationReady(ctx context.Context, m reviewdue.Mail) (string,
 		if !strings.Contains(tmpl.TextBody, tag) || tmpl.HTMLBody != "" && !strings.Contains(tmpl.HTMLBody, tag) {
 			return "", refusal("the template needs " + tag + " in each of its parts, or a buyer cannot open the review form")
 		}
+	}
+	if tag := invitationLeaves(tmpl); tag != "" {
+		return "", refusal("the template has " + tag + ", which an invitation does not fill: take it out")
 	}
 	identity, refused := w.resolveSendIdentityFor(ctx, m.Account, bare(m.Sender))
 	if refused.refused() {

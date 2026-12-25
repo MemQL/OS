@@ -71,6 +71,26 @@ func TestSendInvitation(t *testing.T) {
 	}
 }
 
+// A tag the invitation does not fill would reach the buyer as written, or print
+// nothing where a link was meant: such a template is refused, naming the tag.
+func TestInvitationRefusesTagsItDoesNotFill(t *testing.T) {
+	const link = "https://shop.example.test/reviews/write?product={{fields.productHandle}}&t={{fields.reviewToken}}\r\n{{unsubscribeUrl}}"
+	for _, tc := range []struct{ part, tag string }{
+		{"subject", "{{fields.firstName}}"}, {"preheader", "{{fields.orderName}}"}, {"textBody", "{{fields.reviewLink}}"},
+		{"textBody", "{{preferencesUrl}}"}, {"htmlBody", "{{viewUrl}}"}, {"textBody", "{{confirmUrl}}"},
+	} {
+		sw, m := invitationWorld(t), testInvitation()
+		sw.e.change("template", "t1", func(row map[string]any) {
+			row["textBody"], row["htmlBody"] = link, `<p><a href="https://shop.example.test/reviews/write?product={{fields.productHandle}}&amp;t={{fields.reviewToken}}">Write</a></p>`
+			was, _ := row[tc.part].(string)
+			row[tc.part] = was + " " + tc.tag
+		})
+		if _, err := sw.w.InvitationReady(t.Context(), m); err == nil || !strings.Contains(err.Error(), tc.tag) {
+			t.Errorf("%s in %s: %v", tc.tag, tc.part, err)
+		}
+	}
+}
+
 // A buyer who opted out of the organization's email is not written to, asked
 // before a link is made and again as the message goes.
 func TestInvitationKeepsTheOptOut(t *testing.T) {
