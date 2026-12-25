@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"slices"
 	"time"
 
@@ -561,12 +562,25 @@ func (p *Provider) mailApplicant(ctx context.Context, conf storeEmails, was appl
 		return applicantMail{}, err
 	}
 	if now.notice == was.notice {
-		now.notice = p.deliver(ctx, was.notice, msg, as)
+		var said error
+		if now.notice, said = p.deliver(ctx, was.notice, msg, as); refusedAddress(said) {
+			// Trying again would be refused again: it ends, for a person to see.
+			now.notice = now.is(noticeUndelivered, heldRefused, p.clock())
+			now.next = time.Time{}
+		}
 	}
 	if err = p.recordMail(ctx, was, now); memql.IsRowVersionChanged(err) {
 		err = nil // another pass came to it too, and its row stands
 	}
 	return now, err
+}
+
+// refusedAddress reports whether a hand-over was refused for good for what this
+// one email is: its recipient, or a request Azure cannot take. A refusal of the
+// key or the sender (401, 403) or of the service's own set-up is not.
+func refusedAddress(err error) bool {
+	var se *email.SendError
+	return errors.As(err, &se) && se.Permanent && se.NotAccepted && (se.StatusCode == http.StatusBadRequest || errors.Is(err, email.ErrRecipient))
 }
 
 // composeMail makes one email as it goes now, with a private link of its own. One

@@ -83,7 +83,7 @@ func (s *ACSSender) Send(ctx context.Context, msg Message, as SendAs) error {
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return permanentSendRefusal("recipient address is invalid")
+		return &SendError{Permanent: true, NotAccepted: true, Detail: "recipient address is invalid", Cause: ErrRecipient}
 	}
 	headers := make(map[string]string, len(msg.Headers))
 	var replyTo []map[string]string

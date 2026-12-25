@@ -177,6 +177,10 @@ func parseRetryAfter(v string) time.Duration {
 // connects an instance.
 var ErrNotConfigured = errors.New("email: this instance has no email connection")
 
+// ErrRecipient is the cause of a refusal of the recipient's address before
+// anything is submitted: no later try of this message can go.
+var ErrRecipient = errors.New("email: the recipient address is invalid")
+
 // notConfigured builds that refusal. It is permanent, and nothing was handed to
 // a provider, so the message was not accepted either (NotAccepted). Cause
 // carries the sentinel through, so IsPermanent answers whether to retry and

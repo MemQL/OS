@@ -821,3 +821,40 @@ func TestAnEmailThatCannotBeComposedDoesNotEndTheStoresTurn(t *testing.T) {
 		t.Error("app-2 was not written to")
 	}
 }
+
+// An address Azure refuses for good is handed over once, and a person has it sent
+// again. A refusal of the store's own key or sender goes on waiting.
+func TestAnAddressRefusedForGoodIsNotTriedAgain(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"by Azure":           refusedMail,
+		"before it was sent": &email.SendError{Permanent: true, NotAccepted: true, Detail: "recipient address is invalid", Cause: email.ErrRecipient},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t)
+			d.applies(theStore, "app-1")
+			d.mail.answer = func(email.Message) error { return refusal }
+			for range 720 {
+				d.run()
+			}
+			row := d.mails["app-1-terms"]
+			if len(d.mail.posts) != 1 || len(d.links) != 1 || row["status"] != noticeUndelivered || row["reason"] != heldRefused {
+				t.Errorf("after a day: %d posts, %d links, row %v/%v", len(d.mail.posts), len(d.links), row["status"], row["reason"])
+			}
+			if !strings.Contains(d.log.String(), ApplicantNotToldLine) {
+				t.Error("no line says the email did not go")
+			}
+			d.mail.answer = nil
+			d.asked("app-1", mailTerms)
+			d.mailPass(1)
+		})
+	}
+	d := newDesk(t)
+	d.applies(theStore, "app-1")
+	d.mail.answer = func(email.Message) error {
+		return &email.SendError{StatusCode: 401, Permanent: true, NotAccepted: true, Detail: "the key is refused"}
+	}
+	d.run()
+	if got := d.mails["app-1-terms"]["status"]; got != noticeHeld {
+		t.Errorf("a refused key left the email %v", got)
+	}
+}

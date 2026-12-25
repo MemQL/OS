@@ -455,7 +455,7 @@ func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []not
 			return told, false, err
 		}
 		if active {
-			told = p.handOver(ctx, was, app, teamOf(team).address, as)
+			told, _ = p.handOver(ctx, was, app, teamOf(team).address, as)
 		} else {
 			told = p.heldBack(was, heldSender, 0)
 		}
@@ -465,16 +465,16 @@ func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []not
 }
 
 // handOver hands an application's notice to the email app and answers what it
-// is then. One that may have gone all the same is not handed over again while
+// is then, and what the email app said. One that may have gone all the same is not handed over again while
 // nobody knows (settled).
-func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, to string, as email.SendAs) notice {
+func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, to string, as email.SendAs) (notice, error) {
 	subject, text := receivedNotice(app)
 	return p.deliver(ctx, n, email.Message{To: to, Subject: subject, TextBody: text}, as)
 }
 
 // deliver hands a notice's email to the email app under the notice's own name and
-// answers what the notice is then.
-func (p *Provider) deliver(ctx context.Context, n notice, msg email.Message, as email.SendAs) notice {
+// answers what the notice is then, and what the email app said.
+func (p *Provider) deliver(ctx context.Context, n notice, msg email.Message, as email.SendAs) (notice, error) {
 	name, _ := n.message()
 	msg.IntentID = name.IntentID
 	// The team may have another address by now than when it was held. And however
@@ -482,23 +482,23 @@ func (p *Provider) deliver(ctx context.Context, n notice, msg email.Message, as 
 	msg.Revised, msg.RetriesUnreached = n.status == noticeHeld, true
 	err := p.mail.Send(ctx, msg, as)
 	if err == nil {
-		return p.taken(ctx, n)
+		return p.taken(ctx, n), nil
 	}
 	wait, busy := email.IsThrottled(err)
 	switch {
 	case errors.Is(err, email.ErrNotConfigured):
-		return p.heldBack(n, heldConnection, 0)
+		return p.heldBack(n, heldConnection, 0), err
 	case busy:
-		return p.heldBack(n, heldBusy, wait)
+		return p.heldBack(n, heldBusy, wait), err
 	case email.IsNotAccepted(err) && email.IsPermanent(err):
-		return p.heldBack(n, heldRefused, 0)
+		return p.heldBack(n, heldRefused, 0), err
 	case email.IsNotAccepted(err):
-		return p.heldBack(n, heldUnavailable, 0)
+		return p.heldBack(n, heldUnavailable, 0), err
 	}
 	now := p.clock()
 	n = n.is(noticeUnknown, "", now)
 	n.next = now.Add(lookAfter(n.since, now, noticeLongestLook))
-	return n
+	return n, err
 }
 
 // heldBack is a notice no email went for, tried again after the wait Azure
