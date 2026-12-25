@@ -18,6 +18,7 @@ var appHandlers = map[string]Endpoint{
 	"branding/brandKitSetPalette":               {"setPalette", "execute", "app:branding/manage"},
 	"branding/brandAssetUpload":                 {"uploadAsset", "execute", "app:branding/manage"},
 	"branding/brandAssetDelete":                 {"deleteAsset", "execute", "app:branding/manage"},
+	"cluster/masterKeyReplacement":              {"status", "read", "app:cluster/master-key"},
 	"email/emailSetConnection":                  {"setConnection", "execute", "app:email/connection"},
 	"email/emailSetFeedbackReceiver":            {"setFeedbackReceiver", "execute", "app:email/connection"},
 	"email/emailClearFeedbackReceiver":          {"clearFeedbackReceiver", "execute", "app:email/connection"},
@@ -43,7 +44,7 @@ var appHandlers = map[string]Endpoint{
 }
 
 // These reviewed builtins take no arguments at all.
-var withoutArguments = map[string]bool{"pipelines/listPlatformRepositories": true, "email/emailClearFeedbackReceiver": true}
+var withoutArguments = map[string]bool{"pipelines/listPlatformRepositories": true, "email/emailClearFeedbackReceiver": true, "cluster/masterKeyReplacement": true}
 
 func checkedHandler(a App, name string, f *memql.Function) bool {
 	ep, ok := appHandlers[a.Domain+"/"+name]
@@ -58,7 +59,7 @@ func checkedHandler(a App, name string, f *memql.Function) bool {
 		return f != nil && f.Name == name && ep.Matches(a.Provider, f)
 	}
 	switch a.Domain {
-	case "branding", "email", "interface", "pipelines", "wholesale":
+	case "branding", "cluster", "email", "interface", "pipelines", "wholesale":
 		return f != nil && !f.IsBuiltin()
 	}
 	return true

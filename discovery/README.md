@@ -37,11 +37,12 @@ outside the generic form path.
 
 A person can connect an assistant that works for them in one account. No task
 is open to it until its app says so with `Binding.Offered`. A read names the
-fields an assistant may see and says what each of them is, where its rows and
-their record IDs are, how the next page is asked for and how soon the answer is
-worth reading again. An action names the other intents its variants can take. A
-mark names no assistant and grants nothing. Adding one is a review of what is
-safe to show or to change in the person's name.
+fields an assistant may see, says what each of them is and which of them an
+answer can lack, where its rows and their record IDs are, how the next page is
+asked for and how soon the answer is worth reading again. An action names the
+other intents its variants can take. A mark names no assistant and grants
+nothing. Adding one is a review of what is safe to show or to change in the
+person's name.
 
 An assistant knows of a field only what its `Says` tells, and passes on to its
 person what it makes of that. So the sentence is for somebody who has never
@@ -59,8 +60,9 @@ the app, the task and the reason:
 * The task needs a confirmation, a reviewed form or a dedicated editor, holds
   private fields, or runs on a channel other than `builtin`.
 * The offer is neither a read nor an action, or it is both.
-* A read names no fields, has rows without a key, or has only one of the next
-  page's marker and the input that takes it.
+* A read names no fields, says that an answer can lack one it does not name,
+  has rows without a key, or has only one of the next page's marker and the
+  input that takes it.
 * A read names a field twice, or does not say what it is in one sentence of at
   most 160 characters.
 * The input that takes the next page's marker does not come from the cursor.
@@ -85,6 +87,8 @@ and each call that gives that input fails.
 
 Registration cannot see an answer. Test in the app that the rows, the key,
 the fields and the next page a mark names are in what the handler returns, and
+that `Optional` names each field the handler can leave out. An assistant is
+told `null` for one of those. Any other that is missing is a failure. Test also
 that a field is what its sentence says. `offeredtest.Says` holds the sentence
 to the words that tell what the test shows, and `offeredtest.Words` has every
 word that a field of the DSL can be.
@@ -175,6 +179,10 @@ without another, and an entry is shown to it only where both agree. What is a
 person's own is shown in every account they are in, and what is the instance's
 only in its own account.
 
+A step that no operation takes names the path of its page on the sign-in node
+instead. The Engine is asked nothing then, and `Check` alone says whom the step
+is for.
+
 An invitation, and the approval of an access request, bring somebody into an
 account. Whoever sends one has to be among the managers of that account. For an
 invitation into a client's account that is enough, whatever their role in the
@@ -191,6 +199,34 @@ catalogue shows something else than what runs. If one step is for fewer people
 than the rest, give it an entry of its own. A ceremony is shown to every
 signed-in person, because the server runs its operation for a message or a page
 of theirs.
+
+## Cluster
+
+Cluster is about the instance itself, and says one thing: where replacing its
+master key stands. The operation and the right to it are the Engine's, so the
+app is an entry here, as Identity is, and has no package of its own.
+
+It is for an owner, in the instance's own account. The Engine gives the right to
+the owner's role alone, and its handler asks for that role as well: a role that
+an instance made and gave the right is told nothing. The app's `Check` asks for
+the role too, so nobody is shown an app that refuses them.
+`discovery/cluster_test.go` compares the two for people of each role. An owner
+who has no place in that account any more is answered and still not shown the
+app. The page is there for them.
+
+An owner's assistant is told how things stand, what to do next and the address of
+the page. It is told by name what is in the way: tables, and nodes that do not
+hold both keys. It is never told the mark of a key, nor which credentials and
+records stood under the old one. The page tells the owner what they need of that.
+
+The Engine's handler does not call `Admit`. It does not have to: the door runs
+the offered read and no other operation of this app, and an assistant's token
+opens nothing but the door.
+
+Nothing here starts a replacement. An owner does, on the sign-in node's page
+`/master-key`, with their passkey. The entry `cluster.replaceMasterKey` has no
+operation. It is there so that a client, and an assistant by its title, can say
+that this is the owner's to do.
 
 ## Reviewing coverage
 
@@ -221,6 +257,13 @@ Commerce, Fleet, Campaigns and Wholesale intake cases use disposable databases
 and require the live test environment.
 They check registration coverage, membership, changes to ownership, enabled
 providers, selected records, store placement and revocation.
+
+`tests/live/master_key_live_test.go` compares what Cluster tells an owner's
+assistant with what the page says. It gives an instance of four nodes a new
+master key while its apps are used, and looks through everything that is stored
+for what the old key still opens. When an app begins to seal something, use it in
+`tests/live/sealing_apps_live_test.go` too. The test takes some minutes:
+`make test-live LIVE_RUN='^TestMasterKeyLive$'`.
 
 ## Shared navigation
 

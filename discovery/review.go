@@ -47,6 +47,9 @@ var routes = func() map[string]route {
 	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
 
+	add("cluster", "instance administrator", "the nodes and their starts, by a direct call", "for an administrator, not in an app", "clusterNodeTypes clusterNodes clusterSpawnEvents nodesForDeployment nodesNotInDeployment")
+	add("cluster", "node", "the instance's first start, and the registration and health of its nodes", backing, "createDatabase createIdentityProvider createNode existingCluster staleClusterNodes updateNodeHealth")
+
 	project("deployables", "site reader", "active account inventory", "deployableInventory", "sitesInAccount")
 	project("deployables", "site reader", "selected site and its package", "deployableDetails", "siteById packageById")
 	project("deployables", "site reader", "source and history in the selected package", "deployableSection", "packageDeploymentById packageDeployments")

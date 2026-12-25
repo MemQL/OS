@@ -156,11 +156,14 @@ A provider answers an assistant as it answers the person, so the door alone
 keeps the rest back: `fields` holds the values the task's mark names, and no
 other. One that is an object or a list is shown whole. A time that was never
 set, the first moment of the year one, is `null` wherever it stands; it is
-known by its text alone, so a name written like it is `null` too.
+known by its text alone, so a name written like it is `null` too. A field that
+the answer lacks is `null` where the mark says that it can lack it.
 
 For a list, each row's `id` is found where the mark says and read as the
 generated screens read it, without the name of its kind, so that it can be
-sent back as `record`. For one record, `id` is the record asked about.
+sent back as `record`. For one record, `id` is the record asked about. An
+answer about no record, such as how something of the instance stands, is one row
+without an `id`.
 
 `next` is there when another page is, and goes back as `after`. `readAt` is
 when the door had the answer, and `readAgainSeconds` how soon it is worth
@@ -171,7 +174,7 @@ row that does not fit, says `"cut": true` and has no `next`. A single record
 that is too large is no row at all.
 
 An answer that is not what the mark says, such as one without the list, a row's
-id or a marked field, is a failure, never a shorter list.
+id or a marked field it cannot lack, is a failure, never a shorter list.
 
 Each app with an offered read keeps what its provider answers in
 `testdata/assistant/<operation>.json`, which its own tests hold to the
@@ -314,10 +317,11 @@ holds Work to what was asked for and what became of it. Run them with
 `door_test.go` covers the protocol, `outgoing_test.go` what an error says,
 `tool_test.go` a tool's inputs, `answer_test.go` the three answers,
 `call_test.go` what can be called, `describe_test.go` the two tools that say
-what there is, `identity_test.go` what they say of Identity, `offer_test.go`
-the way from a task's name to its call, `read_test.go` reading, `act_test.go`
-changing something and the record of it, `note_test.go` the note,
-`brand_test.go` the brand and `limits_test.go` the limits and the deadline.
+what there is, `identity_test.go` what they say of Identity, `cluster_test.go`
+what an assistant is told of Cluster, `offer_test.go` the way from a task's name
+to its call, `read_test.go` reading, `act_test.go` changing something and the
+record of it, `note_test.go` the note, `brand_test.go` the brand and
+`limits_test.go` the limits and the deadline.
 `tests/repo/assistantdoor_boundary_test.go` holds that no app and nothing under
 `discovery/` is built from this package, and that it is built from no app but
 Work.

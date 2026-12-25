@@ -20,9 +20,10 @@ type Offered struct { // exactly one of the two
 // OfferedRead says what an assistant may see of a read's answer, how it asks
 // for the next page, and how soon the answer is worth asking for again.
 type OfferedRead struct {
-	Rows             string         // the output that holds the rows, such as "machines"; "" when the answer is one record
+	Rows             string         // the output that holds the rows, such as "machines"; "" when the answer is one thing
 	Key              string         // where a row's record id is, as a dot path, such as "agent.ID"; needed with Rows
-	Fields           []OfferedField // the top-level values of a row, or of the one record, that an assistant may see
+	Fields           []OfferedField // the top-level values of a row, or of the one thing, that an assistant may see
+	Optional         []string       // the names of those of Fields that an answer can lack; an assistant is told null then
 	Next             string         // the output that holds the marker of the next page; "" when there is one page
 	After            string         // the input that takes that marker, and comes from Cursor
 	ReadAgainSeconds int            // how soon a page reads again; 0 means 30
@@ -86,9 +87,14 @@ func unkept(a App, b Binding) string {
 		return "the offer has to be one of the two, a read or an action"
 	}
 	if read != nil {
+		lacking := slices.DeleteFunc(slices.Clone(read.Optional), func(name string) bool {
+			return slices.ContainsFunc(read.Fields, func(field OfferedField) bool { return field.Name == name })
+		})
 		switch {
 		case len(read.Fields) == 0:
 			return "the read names no fields"
+		case len(lacking) > 0:
+			return "an answer can lack " + strconv.Quote(lacking[0]) + ", which it does not offer"
 		case read.Rows != "" && read.Key == "":
 			return "its rows have no key"
 		case (read.Next == "") != (read.After == ""):
@@ -204,7 +210,7 @@ func Marks() []Mark {
 func (o Offered) clone() Offered {
 	if o.Read != nil {
 		read := *o.Read
-		read.Fields = slices.Clone(read.Fields)
+		read.Fields, read.Optional = slices.Clone(read.Fields), slices.Clone(read.Optional)
 		o.Read = &read
 	}
 	if o.Action != nil {

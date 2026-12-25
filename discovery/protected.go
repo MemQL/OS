@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -10,10 +11,18 @@ import (
 // are dependencies for eligibility and review, never generic form targets.
 // Check must only inspect current policy. Final admission, subject ownership,
 // validation, confirmation and any secret exchange belong to the handler.
+//
+// A step that no operation takes names the Page of the sign-in node instead,
+// where a person takes it. There is no operation to ask the Engine about then,
+// so Check alone says whom the step is for.
 type Protected struct {
 	ID, Title, Operations string
+	Page                  string // its path, such as "/master-key"
 	Check                 Check
 }
+
+// signInPage is a path of the sign-in node, and no address of another host.
+var signInPage = regexp.MustCompile(`^(/[a-z0-9-]+)+$`)
 
 // Workflow intentionally has no operation, fields, credential or payload.
 type Workflow struct {
@@ -58,7 +67,8 @@ func validateProtected(a App) {
 	ids := map[string]bool{}
 	seen := map[string]bool{}
 	for _, w := range a.Protected {
-		if !identifier.MatchString(w.ID) || ids[w.ID] || w.Check == nil || strings.TrimSpace(w.Title) == "" || len(strings.Fields(w.Operations)) == 0 {
+		if !identifier.MatchString(w.ID) || ids[w.ID] || w.Check == nil || strings.TrimSpace(w.Title) == "" ||
+			(len(strings.Fields(w.Operations)) == 0) == (w.Page == "") || w.Page != "" && !signInPage.MatchString(w.Page) {
 			panic("invalid protected workflow " + w.ID)
 		}
 		ids[w.ID] = true

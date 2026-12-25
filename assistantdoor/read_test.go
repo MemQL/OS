@@ -190,7 +190,8 @@ func TestTheMarksAreThoseOfEveryAppANodeHas(t *testing.T) {
 }
 
 // Every read any app marked, over what its provider really answers: a row holds
-// the mark's fields and nothing else.
+// the mark's fields and nothing else. A field that the mark says an answer can
+// lack is told as nothing then.
 func TestReadDataReturnsOnlyMarkedFields(t *testing.T) {
 	registerThings()
 	read := 0
@@ -215,12 +216,13 @@ func TestReadDataReturnsOnlyMarkedFields(t *testing.T) {
 				want := map[string]any{}
 				for _, field := range m.Offered.Read.Fields {
 					value, has := element.(map[string]any)[field.Name]
-					if !has {
+					if !has && !slices.Contains(m.Offered.Read.Optional, field.Name) {
 						t.Fatalf("the provider answers no %q", field.Name)
 					}
 					want[field.Name] = value
 				}
-				if shown[i].ID == "" || !reflect.DeepEqual(shown[i].Fields, want) {
+				ofARecord := m.Offered.Read.Rows != "" || m.RequiresRecord
+				if (shown[i].ID != "") != ofARecord || !reflect.DeepEqual(shown[i].Fields, want) {
 					t.Errorf("the row %q holds %v, want %v", shown[i].ID, shown[i].Fields, want)
 				}
 			}
@@ -250,6 +252,27 @@ func TestReadDataOfOneRecord(t *testing.T) {
 	wantSent(t, &run.recorded,
 		asked{"appForMe", "", map[string]any{"app": "deployables", "recordId": "s1", "recordType": "website"}},
 		asked{"deployableDetails", "", map[string]any{"accountId": "acme", "siteId": "s1"}})
+}
+
+// An answer about no record has no id, and one of its fields is missing here.
+func TestReadDataOfNoRecord(t *testing.T) {
+	got, run := readOne(t, readMark(t, "masterKeyReplacement"), providersAnswer(t, "masterKeyReplacement"), nil)
+	wantAnswer(t, got, `{"value":{"rows":[{"fields":{"state":"held","next":"Something still needs the old key.",
+		"page":"https://identity.example.test/master-key","startedAt":"2026-01-02T02:04:05Z","finishedAt":null,
+		"quietSince":"2026-01-02T02:44:05Z","sealedAgain":40,"heldBy":["notes","api-one","worker-one"],"gone":["worker-one"]}}],
+		"readAt":"2026-12-21T23:15:06Z","readAgainSeconds":30}}`)
+	wantSent(t, &run.recorded,
+		asked{"appForMe", "", map[string]any{"app": "cluster"}},
+		asked{operation: "masterKeyReplacement", args: map[string]any{}})
+}
+
+// A row of a list can lack a field as well, where the mark says so.
+func TestReadDataOfARowThatLacksAField(t *testing.T) {
+	list := readMark(t, "fleetMachines")
+	list.Offered.Read.Optional = []string{"paused"}
+	got, _ := readOne(t, list, row(t, `{"machines":[{"agent":{"ID":"m1"},"name":"studio","online":true,"available":false,"revoked":false,"seen":""}]}`), nil)
+	wantAnswer(t, got, `{"value":{"rows":[{"id":"m1","fields":{"name":"studio","online":true,"available":false,
+		"paused":null,"revoked":false,"seen":""}}],"readAt":"2026-12-21T23:15:06Z","readAgainSeconds":30}}`)
 }
 
 func TestReadDataPages(t *testing.T) {
@@ -529,6 +552,7 @@ func TestAFailingReadIsAPublicError(t *testing.T) {
 		"two rows of one id":          {list, machines(machine(""), machine("")), "agent.ID"},
 		"a marked field missing":      {list, machines(machine("a marked field missing")), `"paused"`},
 		"a record without a field":    {one, []string{`{"hostname":"` + secret + `","kind":"","status":""}`}, `"domains"`},
+		"an answer without its page":  {readMark(t, "masterKeyReplacement"), []string{`{"state":"` + secret + `","next":"","sealedAgain":0}`}, `"page"`},
 		"a next page that is no text": {paged, []string{`{"records":[],"next":["` + secret + `"]}`}, `"next"`},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -430,6 +430,53 @@ func TestAssistantDoorLive(t *testing.T) {
 		}
 	})
 
+	t.Run("the owner's says where replacing the master key stands", func(t *testing.T) {
+		var app toldApp
+		ownerDoor.tell(t, ctx, "describe_app", fm{"app": "cluster"}, &app)
+		if len(app.Reads) != 1 || app.Reads[0].Task != "masterKeyReplacement.read" || len(app.Actions) != 0 ||
+			!slices.Equal(app.NotOffered, []toldHeld{{"Replace the master key", "needs you, signed in"}}) {
+			t.Fatalf("Cluster is described as %+v", app)
+		}
+		var text json.RawMessage
+		ownerDoor.tell(t, ctx, "read_data", fm{"app": "cluster", "task": app.Reads[0].Task}, &text)
+		var told toldRows
+		if err := json.Unmarshal(text, &told); err != nil || len(told.Rows) != 1 || len(told.Rows[0]) != 1 {
+			t.Fatalf("the read answers %s (%v), want one row without an id", text, err)
+		}
+		is, _ := told.Rows[0]["fields"].(map[string]any)
+		if want := []string{"finishedAt", "gone", "heldBy", "next", "page", "quietSince", "sealedAgain", "startedAt", "state"}; !slices.Equal(slices.Sorted(maps.Keys(is)), want) {
+			t.Errorf("the read holds %v, want the fields %v", slices.Sorted(maps.Keys(is)), want)
+		}
+		if is["state"] != "one_key" || is["next"] == "" || is["page"] != liveOrigin+"/master-key" {
+			t.Fatalf("nobody has replaced a key here, and the read says %v", is)
+		}
+		page := fromSignIn(t, ctx, http.MethodGet, "/master-key", nil)
+		if page.status != http.StatusOK || !bytes.Contains(page.body, []byte(`id="master-key"`)) {
+			t.Fatalf("at the address it gives there is no page to replace the key on: %s", said(page))
+		}
+		filesOf(t, ctx, page.body)
+		// To the owner the Engine names every node in the same answer, and the mark of
+		// its key once the node has said it, which one that just started has not. The
+		// assistant is told the names of nodes that are in the way, and none is here.
+		// It is never told a mark.
+		nodes, _ := owner.mustRows(t, ctx, "masterKeyReplacement", call(t, "builtin masterKeyReplacement", nil))[0]["nodes"].([]any)
+		marks := 0
+		for _, one := range nodes {
+			node, _ := one.(map[string]any)
+			id, _ := node["id"].(string)
+			mark, _ := node["seals"].(string)
+			if mark != "" {
+				marks++
+			}
+			if id == "" || bytes.Contains(text, []byte(id)) || mark != "" && bytes.Contains(text, []byte(mark)) {
+				t.Errorf("the assistant is told of the node %q, which is not in the way, or of the mark %q of its key: %s", id, mark, text)
+			}
+		}
+		if marks == 0 {
+			t.Errorf("of %d nodes none has said the mark of its key, so there was nothing to look for", len(nodes))
+		}
+	})
+
 	t.Run("its token opens the door alone", func(t *testing.T) {
 		if a := query(t, owner.token); a.status != http.StatusOK {
 			t.Fatalf("the owner's own token at /memql/query: %s", said(a))
@@ -567,7 +614,7 @@ func TestAssistantDoorLive(t *testing.T) {
 		for _, now := range []struct {
 			role  string
 			fleet bool
-		}{{"user", true}, {"viewer", false}} {
+		}{{"user", true}, {"developer", true}, {"viewer", false}} {
 			reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
 				Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
 					RequestId: "role-" + now.role,
@@ -592,6 +639,15 @@ func TestAssistantDoorLive(t *testing.T) {
 			}
 			if len(rows.Rows) != 0 {
 				t.Errorf("with the role %s, the person is told of %d machines, and has none", now.role, len(rows.Rows))
+			}
+			// Cluster is for the owner alone.
+			if listed, _ := apps.has("cluster"); listed {
+				t.Errorf("with the role %s, Cluster is listed", now.role)
+			}
+			for tool, inputs := range map[string]fm{"describe_app": {"app": "cluster"}, "read_data": {"app": "cluster", "task": "masterKeyReplacement.read"}} {
+				if refused := door.ask(t, ctx, tool, inputs, nil); refused != "not_allowed" {
+					t.Errorf("with the role %s, %s of Cluster: %q, want not_allowed", now.role, tool, refused)
+				}
 			}
 		}
 	})

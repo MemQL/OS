@@ -10,10 +10,17 @@ import (
 	"testing"
 )
 
+// asNode is set by the live tests. It runs this program as a node when one of
+// them has started it as one, and answers whether it did.
+var asNode func() bool
+
 // TestMain runs the tests from the repository's root, the nearest folder up
 // that holds go.mod, since they name the repository's files by paths from
 // there.
 func TestMain(m *testing.M) {
+	if asNode != nil && asNode() {
+		return
+	}
 	for {
 		if _, err := os.Stat("go.mod"); err == nil {
 			os.Exit(m.Run())

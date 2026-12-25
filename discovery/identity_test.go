@@ -445,16 +445,17 @@ func (a asGroupsAsk) Execute(ctx context.Context, text string) (any, error) {
 	return a.e.Execute(ctx, text)
 }
 
-// Each line about Identity is for an operation that the Engine has.
-func TestTheReviewOfIdentityNamesOnlyWhatThereIs(t *testing.T) {
+// Each line about Identity and about Cluster is for an operation that the Engine
+// has.
+func TestTheReviewOfTheEnginesDomainsNamesOnlyWhatThereIs(t *testing.T) {
 	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
 	for key := range routes {
 		domain, operation, _ := strings.Cut(key, "/")
-		if domain != "identity" {
+		if domain != "identity" && domain != "cluster" {
 			continue
 		}
-		if f, ok := e.Functions().Lookup(operation); !ok || !strings.HasPrefix(f.Origin, "unified:identity/") {
-			t.Errorf("%s: Identity has no such operation", operation)
+		if f, ok := e.Functions().Lookup(operation); !ok || !strings.HasPrefix(f.Origin, "unified:"+domain+"/") {
+			t.Errorf("%s has no operation %s", domain, operation)
 		}
 	}
 }

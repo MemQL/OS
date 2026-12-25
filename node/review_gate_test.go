@@ -51,11 +51,11 @@ func withoutAPlace(report discovery.Answer, functions map[string]*memql.Function
 	}
 	// The report is silent about an app that is not in the catalogue. The
 	// interface is no app, discovery is the catalogue itself, and of the Engine's
-	// own domains only Identity is an app.
+	// own domains only Identity and Cluster are apps.
 	for _, name := range slices.Sorted(maps.Keys(functions)) {
 		f := functions[name]
 		domain, _, _ := strings.Cut(strings.TrimPrefix(f.Origin, "unified:"), "/")
-		engines := dsl.IsCoreDomain(domain) && domain != "identity"
+		engines := dsl.IsCoreDomain(domain) && domain != "identity" && domain != "cluster"
 		if !told[f.Name] && !engines && !elsewhere[domain] && domain != "interface" && domain != "discovery" {
 			problems = append(problems, fmt.Sprintf("%s of %s has no place in the catalogue: its app is not in it", f.Name, domain))
 		}

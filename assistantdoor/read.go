@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ type readDataInputs struct {
 
 // shownRow is one row of a read as an assistant is given it.
 type shownRow struct {
-	ID     string         `json:"id"`
+	ID     string         `json:"id,omitempty"` // left out where the answer is about no record
 	Fields map[string]any `json:"fields"`
 }
 
@@ -102,7 +103,7 @@ func shown(read discovery.OfferedRead, record string, answered []map[string]any)
 	answer := answered[0]
 	var rows []shownRow
 	if read.Rows == "" {
-		fields, err := marked(read.Fields, answer)
+		fields, err := marked(read, answer)
 		if err != nil {
 			return nil, "", err
 		}
@@ -123,7 +124,7 @@ func shown(read discovery.OfferedRead, record string, answered []map[string]any)
 				return nil, "", fmt.Errorf("a row without a record id of its own at %q", read.Key)
 			}
 			seen[id] = true
-			fields, err := marked(read.Fields, values)
+			fields, err := marked(read, values)
 			if err != nil {
 				return nil, "", err
 			}
@@ -167,12 +168,13 @@ func recordID(row map[string]any, path string) (string, bool) {
 	return id, idName.MatchString(id)
 }
 
-// marked is the fields a mark names, out of the values of a row or a record.
-func marked(named []discovery.OfferedField, values map[string]any) (map[string]any, error) {
+// marked is the fields a mark names, out of the values of a row or a record. One
+// that the answer lacks is nothing where the mark says that it can lack it.
+func marked(read discovery.OfferedRead, values map[string]any) (map[string]any, error) {
 	fields := map[string]any{}
-	for _, field := range named {
+	for _, field := range read.Fields {
 		value, has := values[field.Name]
-		if !has {
+		if !has && !slices.Contains(read.Optional, field.Name) {
 			return nil, fmt.Errorf("no value for the field %q", field.Name)
 		}
 		fields[field.Name] = unset(value)

@@ -70,7 +70,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
 	apps := discoveryRead(t, ctx, owner, "myApps", nil)
-	for _, id := range []string{"campaigns", "deployables", "fleet", "identity", "branding", "pipelines", "wholesale", "work", "email"} {
+	for _, id := range []string{"campaigns", "deployables", "fleet", "identity", "cluster", "branding", "pipelines", "wholesale", "work", "email"} {
 		if !strings.Contains(apps, `"id":"`+id+`"`) {
 			t.Errorf("missing %s in %s", id, apps)
 		}
@@ -213,7 +213,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	for _, fn := range node.Engine().Functions().Snapshot() {
 		domain, _, _ := strings.Cut(strings.TrimPrefix(fn.Origin, "unified:"), "/")
 		switch domain {
-		case "branding", "campaigns", "commerceapp", "deployables", "identity", "fleet", "pipelines", "wholesale", "work", "email":
+		case "branding", "campaigns", "cluster", "commerceapp", "deployables", "identity", "fleet", "pipelines", "wholesale", "work", "email":
 			if _, checked := directoryOps[domain]; checked && offered[fn.Name] {
 				if direct[fn.Name] != domain {
 					t.Errorf("unreviewed browser destination for %s", fn.Name)

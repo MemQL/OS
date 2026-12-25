@@ -10,11 +10,15 @@
 #
 # LIVE_KEEP_LOGS, when set, keeps the nodes' logs and names their folder.
 #
+# LIVE_PORT_BASE is the first of this run's local ports. Twelve are for the nodes
+# below, and the next ones for nodes that a test starts and starts again. Two
+# runs at the same time stay apart when their ports do.
+#
 # Usage: scripts/live.sh   (through `make test-live`)
 set -euo pipefail
 
 readonly IMAGE="${LIVE_DB_IMAGE:-memql-db:16-dev}"
-readonly BASE="${LIVE_PORT_BASE:-18460}"   # twelve local ports from here
+readonly BASE="${LIVE_PORT_BASE:-18460}"
 readonly ORIGIN="https://identity.test"
 readonly INIT='set -eu
 printf "%s\n" memql_dev > /tmp/pw
@@ -86,6 +90,7 @@ function main() {
     export MEMQL_FILE_STORAGE_DIR="$work/files"
     mkdir -p "$MEMQL_FILE_STORAGE_DIR"
     export MEMQL_MASTER_KEY="$(openssl rand -hex 32)"
+    unset MEMQL_MASTER_KEY_SECOND # the nodes hold that one key, whatever the caller's shell has
     configure_workbench_live
     export MEMQL_SERVICE_NAME=memql MEMQL_DEPLOY_PROVIDER=docker-local
     export MEMQL_IDENTITY_ENABLED=true MEMQL_IDENTITY_BASE_URL="$ORIGIN"
@@ -114,16 +119,19 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive)$}"
+    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive|TestMasterKeyLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))"
+    export LIVE_PORT_BASE="$BASE" # from which a test takes ports of its own
     export LIVE_SIGNIN_LOG="$work/identity.log" LIVE_API_LOG="$work/bff.log"
     export LIVE_WORKBENCH_LOG="$work/workbench.log" LIVE_SITES_LOG="$work/sites.log"
     # One package after the other: the stand-in's test asks the sign-in node
-    # the tests in tests/live claim. Those wait for the nodes' own schedules,
-    # and all of them together come close to the ten minutes Go gives a package.
+    # the tests in tests/live claim. Those wait for the nodes' own schedules, and
+    # one of them restarts all nodes of an instance three times: together they can
+    # take longer than the ten minutes Go gives a package, the more so on a busy
+    # machine.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 20m -v -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -run "$pattern" ./tests/live || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?

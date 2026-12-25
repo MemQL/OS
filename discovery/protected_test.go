@@ -72,6 +72,19 @@ func TestProtectedRegistrationRefusesInvalidDependencies(t *testing.T) {
 		b.Operations = op
 		invalid(App{Domain: "identity", Protected: []Protected{b}})
 	}
+	// A step that no operation takes says on which page a person takes it, and
+	// one that names both would say two things.
+	onAPage := valid
+	onAPage.Operations, onAPage.Page = "", "/badges"
+	validateProtected(App{Domain: "identity", Protected: []Protected{onAPage}})
+	onAPage.Operations = valid.Operations
+	invalid(App{Domain: "identity", Protected: []Protected{onAPage}})
+	// The page is one of the sign-in node, so an address of another host is none.
+	onAPage.Operations = ""
+	for _, elsewhere := range []string{"https://elsewhere.example/badges", "//elsewhere.example/badges"} {
+		onAPage.Page = elsewhere
+		invalid(App{Domain: "identity", Protected: []Protected{onAPage}})
+	}
 	invalid(App{Domain: "identity", Protected: []Protected{valid, valid}})
 	a.Tasks = []Binding{{Operation: "createBadgeIdentity"}}
 	invalid(a)

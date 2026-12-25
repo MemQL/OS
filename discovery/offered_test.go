@@ -70,6 +70,7 @@ func TestRegisterRefusesAnOfferItCannotKeep(t *testing.T) {
 		{"two values of one name", `its value "label" is named twice`, func(_ *App, b *Binding) {
 			b.Offered.Read.Fields = append(b.Offered.Read.Fields, OfferedField{"note", "Where it is."}, OfferedField{"label", "What it is for."})
 		}},
+		{"a field that a row can lack and nobody is shown", `can lack "note", which it does not offer`, func(_ *App, b *Binding) { b.Offered.Read.Optional = []string{"label", "note"} }},
 		{"rows without a key", "key", func(_ *App, b *Binding) { b.Offered.Read.Key = "" }},
 		{"a next page nobody can ask for", "next page", func(_ *App, b *Binding) { b.Offered.Read.After = "" }},
 		{"a page to ask for that is never named", "next page", func(_ *App, b *Binding) { b.Offered.Read.Next = "" }},
@@ -128,6 +129,7 @@ func TestRegisterRefusesAnOfferItCannotKeep(t *testing.T) {
 		"a sentence of 160 characters, in any letters": func(b *Binding) {
 			b.Offered.Read.Fields[0].Says = "At a.example, " + strings.Repeat("é", 145) + "."
 		},
+		"a list whose rows can lack a field": func(b *Binding) { b.Offered.Read.Optional = []string{"label"} },
 		"one record": func(b *Binding) {
 			b.RequiresRecord, b.Shape, b.Inputs = true, "one", map[string]string{"id": Record}
 			b.Offered = &Offered{Read: &OfferedRead{Fields: []OfferedField{{"label", "What it is called."}}, ReadAgainSeconds: 60}}
@@ -225,6 +227,7 @@ func TestMarksKeepTheirOrderAndNameTheirRecords(t *testing.T) {
 func TestAReaderCannotChangeAMark(t *testing.T) {
 	emptyRegistry(t)
 	a := offeringApp()
+	a.Tasks[0].Offered.Read.Optional = []string{"label"}
 	action := a.Tasks[0]
 	action.Operation, action.Affects = "demoPause", []string{"demoThings"}
 	action.Offered = &Offered{Action: &OfferedAction{Intents: []OfferedIntent{{Intent: "resume", Effect: "Start it again."}}}}
@@ -235,6 +238,7 @@ func TestAReaderCannotChangeAMark(t *testing.T) {
 	got := Marks()
 	got[0].Inputs["kind"] = "changed"
 	got[0].Offered.Read.Fields[0].Says = "changed"
+	got[0].Offered.Read.Optional[0] = "changed"
 	got[0].Offered.Read.Rows = "changed"
 	got[1].Affects[0] = "changed"
 	got[1].Offered.Action.Intents[0].Intent = "changed"

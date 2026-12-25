@@ -29,6 +29,13 @@ func TestTheEngineRunsWhatTheAppsOffer(t *testing.T) {
 	if err := app.CheckDoorOperations(engine, slices.Concat([]string{"myApps", "appForMe"}, offered)...); err != nil {
 		t.Errorf("no node with a door for assistants would start: %v", err)
 	}
+	// That check does not ask who answers. The catalogue leaves an app out, without
+	// a word, when its plug-in is not in the node.
+	for _, m := range discovery.Marks() {
+		if !slices.ContainsFunc(memql.RegisteredPlugins(), func(p memql.PluginRegistration) bool { return p.Name == m.Provider }) {
+			t.Errorf("%s of %s is answered by the plug-in %q, which no node has", m.Operation, m.AppName, m.Provider)
+		}
+	}
 
 	// Each of these would stop it.
 	fn, err := engine.Functions().Get(offered[0])
