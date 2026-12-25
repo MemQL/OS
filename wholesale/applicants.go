@@ -21,6 +21,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -253,6 +254,12 @@ func (p *Provider) applicantTemplate(ctx context.Context, account, kind, id stri
 	}
 	if _, err := template.RequestEmail(sample, linkField(kind)); err != nil {
 		return template, err.Error(), nil
+	}
+	// What the applicant typed may be left out (composeMail), and no email goes
+	// without a subject.
+	sample["companyName"], sample["applicantName"] = "", ""
+	if msg, err := template.RequestEmail(sample, linkField(kind)); err == nil && strings.TrimSpace(msg.Subject) == "" {
+		return template, "its subject is empty when an applicant's name and company are left out", nil
 	}
 	return template, "", nil
 }

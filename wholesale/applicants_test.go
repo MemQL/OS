@@ -1002,3 +1002,17 @@ func TestAChangeOfEmailsThatMovedOnIsRefused(t *testing.T) {
 		t.Errorf("a change of what stands answered %v", answer)
 	}
 }
+
+// A template that says nothing but what the applicant typed can come out with no
+// subject, which no email goes without.
+func TestATemplateWhoseSubjectCanComeOutEmptyIsNotChosen(t *testing.T) {
+	d := newDesk(t)
+	d.templates["t-terms"]["subject"] = "{{fields.applicantName}}"
+	nodes, err := d.p.setEmails(asAnOperator(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore, "senderId": theSender, "termsTemplateId": "t-terms"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, answer := receiptOf(t)(nodes, nil); answer["saved"] != false || !strings.Contains(fmt.Sprint(answer["issues"]), "subject") {
+		t.Errorf("it was answered %v", answer)
+	}
+}
