@@ -138,3 +138,39 @@ func TestPaidOrders(t *testing.T) {
 		t.Fatal("a live shop was read as a development one")
 	}
 }
+
+// Shopify says to slow down with an answer, not a failure of the shop: the same
+// page is asked for again, a few times, and then the reading fails.
+func TestPaidOrdersWaitsWhenThrottled(t *testing.T) {
+	was := throttlePause
+	throttlePause = time.Millisecond
+	t.Cleanup(func() { throttlePause = was })
+	const throttled = `{"errors":[{"message":"Throttled","extensions":{"code":"THROTTLED"}}]}`
+	for name, tc := range map[string]struct {
+		status, refusals, asked int
+		body                    string
+		ok                      bool
+	}{
+		"once":            {200, 1, 3, throttled, true},
+		"as a 429":        {429, 2, 4, "", true},
+		"over and over":   {200, 100, 5, throttled, false},
+		"another refusal": {200, 100, 2, `{"errors":[{"message":"no","extensions":{"code":"ACCESS_DENIED"}}]}`, false},
+	} {
+		asked, left := 0, tc.refusals
+		s := source{client: &http.Client{Transport: paidShop(func(r *http.Request) (*http.Response, error) {
+			asked++
+			status, body := 200, `{"data":{"orders":{"nodes":[`+paidOrder+`],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}}}`
+			if asked > 1 { // the second page
+				body = strings.Replace(body, `"hasNextPage":true`, `"hasNextPage":false`, 1)
+				if left > 0 {
+					left, status, body = left-1, tc.status, tc.body
+				}
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}, domain: "sample.myshopify.com", token: "fixture-token"}
+		got, err := (&PaidReader{}).window(t.Context(), s, time.Now().Add(-time.Hour), time.Now())
+		if (err == nil) != tc.ok || tc.ok && len(got.Orders) != 2 || asked != tc.asked {
+			t.Errorf("%s: %d orders after %d requests, %v", name, len(got.Orders), asked, err)
+		}
+	}
+}

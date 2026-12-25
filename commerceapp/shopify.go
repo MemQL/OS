@@ -135,37 +135,64 @@ type source struct {
 
 var unavailable = errors.New("sales source unavailable")
 
+// throttlePause is the first wait when Shopify says to slow down. Each of the
+// few further tries waits that much longer.
+var throttlePause = time.Second
+
+// query asks Shopify, and asks again when it says to slow down (a 429, or the
+// error code THROTTLED), a few times and within ctx.
 func (s source) query(ctx context.Context, query string, vars map[string]any, dest any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
 		return unavailable
 	}
+	for try := 1; ; try++ {
+		throttled, err := s.post(ctx, body, dest)
+		if !throttled || try > 3 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return unavailable
+		case <-time.After(time.Duration(try) * throttlePause):
+		}
+	}
+}
+
+// post is one request of query. throttled says that only its pace was refused.
+func (s source) post(ctx context.Context, body []byte, dest any) (throttled bool, _ error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+s.domain+"/admin/api/2026-07/graphql.json", bytes.NewReader(body))
 	if err != nil {
-		return unavailable
+		return false, unavailable
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Shopify-Access-Token", s.token)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return unavailable
+		return false, unavailable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return unavailable
+		return resp.StatusCode == http.StatusTooManyRequests, unavailable
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
 	if err != nil || len(raw) > 4<<20 {
-		return unavailable
+		return false, unavailable
 	}
 	var reply struct {
 		Data   json.RawMessage
-		Errors []json.RawMessage
+		Errors []struct{ Extensions struct{ Code string } }
 	}
-	if json.Unmarshal(raw, &reply) != nil || len(reply.Errors) != 0 || len(reply.Data) == 0 || json.Unmarshal(reply.Data, dest) != nil {
-		return unavailable
+	if json.Unmarshal(raw, &reply) != nil {
+		return false, unavailable
 	}
-	return nil
+	if len(reply.Errors) != 0 {
+		return reply.Errors[0].Extensions.Code == "THROTTLED", unavailable
+	}
+	if len(reply.Data) == 0 || json.Unmarshal(reply.Data, dest) != nil {
+		return false, unavailable
+	}
+	return false, nil
 }
 
 // Fetch runs the complete bounded read before publishing any data. It requests
