@@ -438,7 +438,7 @@ func (p *Provider) mailOne(ctx context.Context) (sent, failed int, err error) {
 }
 
 // mailStore comes to a store's emails, those that wait before those that are new,
-// until one is out or something holds back every store. It looks at a page of them
+// until one is out, Azure refuses the store's, or something holds back every store. It looks at a page of them
 // at most.
 func (p *Provider) mailStore(ctx context.Context, conf storeEmails, held []applicantMail) (told notice, failed int, err error) {
 	looked := 0
@@ -452,7 +452,10 @@ func (p *Provider) mailStore(ctx context.Context, conf storeEmails, held []appli
 			failed++
 			p.log().Warn(ApplicantsWaitLine, "component", "wholesale", "storeId", conf.store, "applicationId", was.application, "error", err)
 		}
-		return !told.endsThePass(), ctx.Err()
+		// A refusal that was not this address's is the store's: the next one
+		// would be refused alike, and repeating it risks a lockout.
+		refused := told.status == noticeHeld && told.reason == heldRefused
+		return !told.endsThePass() && !refused, ctx.Err()
 	}
 	for _, was := range held {
 		if more, err := each(was); err != nil || !more {

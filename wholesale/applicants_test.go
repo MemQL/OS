@@ -883,3 +883,22 @@ func TestRefusedAddressesDoNotCrowdOutAnApplicant(t *testing.T) {
 		t.Errorf("three hours on, the good applicant was not written to; %d posts", len(d.mail.posts))
 	}
 }
+
+// A store whose email Azure refuses knocks once in a pass, not once for each of
+// its applicants.
+func TestARefusedStoreIsTriedOnceInAPass(t *testing.T) {
+	d := newDesk(t)
+	for i := range 60 {
+		d.applies(theStore, fmt.Sprintf("app-%02d", i))
+	}
+	d.mail.answer = func(email.Message) error {
+		return &email.SendError{StatusCode: 401, Permanent: true, NotAccepted: true, Detail: "the key is refused"}
+	}
+	for pass := 1; pass <= 10; pass++ {
+		before := len(d.mail.posts)
+		d.run()
+		if n := len(d.mail.posts) - before; n > 1 {
+			t.Fatalf("pass %d made %d posts", pass, n)
+		}
+	}
+}
