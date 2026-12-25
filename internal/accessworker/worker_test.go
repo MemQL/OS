@@ -266,3 +266,22 @@ func TestAStoreThatSaysToWaitEndsThePass(t *testing.T) {
 		}
 	}
 }
+
+// A worker that can never work says so at its start, not at the first approval.
+func TestAWrongSetUpIsSaidAtTheStart(t *testing.T) {
+	for name, change := range map[string]func(*bench){
+		"no credential":     func(b *bench) { b.Credentials += "-none" },
+		"no right to write": func(b *bench) { b.shop.Scope = "read_customers" },
+		"a live shop":       func(b *bench) { b.shop.Live = true },
+	} {
+		b := newBench(t)
+		change(b)
+		if err := b.Check(context.Background(), b.shop); err == nil {
+			t.Errorf("%s: nothing is said", name)
+		}
+	}
+	b := newBench(t)
+	if err := b.Check(context.Background(), b.shop); err != nil {
+		t.Errorf("a good set-up answered %v", err)
+	}
+}

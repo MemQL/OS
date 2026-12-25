@@ -191,7 +191,7 @@ With a worker, an approval sets the tag `memql-wholesale` on the buyer's custome
 3. Give both containers one shared memory volume, the same non-root user id, `MEMQL_WHOLESALE_ACCESS_DIR` (a directory in the volume, which either makes) and `MEMQL_WHOLESALE_STORE` as `account/store/shop.myshopify.com`. Run one workbench: a second one's worker could act on a list up to five minutes old. One worker serves one store.
 4. A live shop is refused until the worker's own container has `MEMQL_WHOLESALE_LIVE_SHOP=on`, which then refuses a development shop. Try it on a development store first.
 
-Every two minutes the workbench writes down the checks that wait, and records what the worker verified. The worker looks every half a minute. An outage or a lost answer leaves the check waiting, and it is done again: a tag that is there is not added twice. When the store refuses, the check fails with a reason. A check that the worker has not finished within an hour leaves one line in the workbench's log at every pass: look at the worker. Put it right and run `wholesale-record --what access-retry`.
+Every two minutes the workbench writes down the checks that wait, and records what the worker verified. The worker looks every half a minute. An outage or a lost answer leaves the check waiting, and it is done again: a tag that is there is not added twice. When the store refuses, the check fails with a reason. Put it right and run `wholesale-record --what access-retry`. A check that the worker has not finished within an hour leaves one line in the workbench's log at every pass: look at the worker. At its start the worker also says in its own log when it cannot reach the store or may not write customers.
 
 | Reason | What to do |
 | --- | --- |

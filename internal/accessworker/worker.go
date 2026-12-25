@@ -42,6 +42,11 @@ func Main() {
 	}
 	s := Settings{Credentials: Credentials, Dir: os.Getenv("MEMQL_WHOLESALE_ACCESS_DIR"), Pin: pin,
 		Live: os.Getenv("MEMQL_WHOLESALE_LIVE_SHOP") == "on", Now: time.Now}
+	// No token is asked for while nothing waits, so a wrong set-up is looked for
+	// once here: it would otherwise show at the first approval.
+	if err := s.Check(context.Background(), nil); err != nil {
+		fmt.Fprintln(os.Stderr, "Checks of buyers' access cannot be done:", err)
+	}
 	for {
 		done, err := s.Pass(context.Background(), nil)
 		if done > 0 {
@@ -65,6 +70,15 @@ func rest(err error) time.Duration {
 		return min(max(slow.Wait, half), time.Hour)
 	}
 	return half
+}
+
+// Check reaches the store as a pass would and changes nothing.
+func (s Settings) Check(ctx context.Context, rt http.RoundTripper) error {
+	if err := access.Open(s.Dir); err != nil {
+		return err
+	}
+	_, err := s.open(ctx, rt)
+	return err
 }
 
 // Pass does the checks that wait and have no result yet, in their order. One that
