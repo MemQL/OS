@@ -105,7 +105,7 @@ builtin wholesaleSetEmails {
 
 @executor("integration.wholesale.sendApplicantEmail")
 @args(profile="object")
-@description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening. Refused while the last one is still on its way or in doubt. Returns {saved, applicationId, email, attempt, issues}: with saved false, issues says why nothing is sent.")
+@description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening once it has gone. Refused while the last one is still on its way or in doubt. Returns {saved, applicationId, email, attempt, issues}: with saved false, issues says why nothing is sent.")
 builtin wholesaleSendEmail {
   applicationId  string!  @description("The application, bare.")
 }

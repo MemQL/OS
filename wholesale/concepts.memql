@@ -138,7 +138,8 @@ concept applicantEmail {
   storeId        string!    @description("The store applied to; bare.")
   applicationId  string!    @description("The application; bare. The email's own id is this one followed by - and its kind.")
   kind           enum("terms", "approved", "rejected", "revoked")!  @description("terms: the link to the terms and the MAP policy. approved: the link to the price sheet, once access was verified in the store. rejected: the application was rejected. revoked: the buyer was removed, once that was verified in the store.")
-  attempt        int!       @description("How many times it was asked for: 1, and one more each time a person has it sent again, which ends the links of the ones before.")
+  attempt        int!       @description("How many times it was asked for: 1, and one more each time a person has it sent again.")
+  linkAttempt    int        @description("The last attempt Azure took: the links of the attempts before it no longer open. 0: none was taken.")
   requestedBy    string     @description("The person who had it sent; canonical. Empty: it went by itself.")
   dueAt          datetime!  @description("When it was first due, or asked for.")
   status         enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded", "suppressed")!  @description("As a notice's (applicationNotice). notNeeded: it was no longer due when its turn came, or a person of the store had written already. suppressed: the address bounced, complained or was blocked, and nothing goes to it.")
@@ -148,7 +149,7 @@ concept applicantEmail {
   nextLookAt     datetime   @description("When it is looked at again, while it is held, unknown or sent.")
 }
 
-@description("A private link that was put in an email to an applicant or a buyer, at the SHA-256 of its token, in hex. The token itself is in the email alone. It opens while its attempt is the email's latest.")
+@description("A private link that was put in an email to an applicant or a buyer, at the SHA-256 of its token, in hex. The token itself is in the email alone. It opens until the email of a later attempt has gone.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)

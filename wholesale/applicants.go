@@ -257,6 +257,9 @@ type applicantMail struct {
 	notice
 	kind, by string
 	attempt  int
+	// opens is the last attempt Azure took: the links of the ones before it no
+	// longer open. 0 while none was taken.
+	opens int
 }
 
 func mailID(application, kind string) string { return application + "-" + kind }
@@ -268,7 +271,7 @@ func newMail(v program.Scope, application, kind string, due time.Time) applicant
 }
 
 func mailOf(row map[string]any) applicantMail {
-	m := applicantMail{notice: noticeOf(row), kind: trimmed(row["kind"]), by: trimmed(row["requestedBy"]), attempt: whole(row["attempt"])}
+	m := applicantMail{notice: noticeOf(row), kind: trimmed(row["kind"]), by: trimmed(row["requestedBy"]), attempt: whole(row["attempt"]), opens: whole(row["linkAttempt"])}
 	m.applied = rowTime(row["dueAt"])
 	return m.named()
 }
@@ -686,6 +689,11 @@ func (p *Provider) recordMail(ctx context.Context, was, now applicantMail) error
 		"emailId": id, "ownerUserId": now.owner, "accountId": now.account, "siteId": now.site, "storeId": now.store, "applicationId": now.application,
 		"kind": now.kind, "attempt": now.attempt, "requestedBy": now.by, "dueAt": stamp(now.applied), "status": now.status, "reason": now.reason, "statusAt": stamp(now.since),
 	}
+	switch now.status {
+	case noticeSent, noticeDelivered, noticeUnreported:
+		now.opens = now.attempt
+	}
+	row["linkAttempt"] = now.opens
 	if !now.sent.IsZero() {
 		row["sentAt"] = stamp(now.sent)
 	}

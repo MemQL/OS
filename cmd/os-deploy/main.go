@@ -166,7 +166,7 @@ read and accept them. The approved email brings the link to the price sheet once
 access was verified, the revoked one follows a verified removal, and the rejected
 one a rejection. An email goes by itself for what happens after it was chosen.
 Wholesale-send sends one applicant the email the application stands for now, or
-sends it again: the links in the ones before it stop working.
+sends it again: the links in the ones before it stop working once it has gone.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.

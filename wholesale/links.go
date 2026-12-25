@@ -8,6 +8,8 @@ package wholesale
 //
 // Every link of an email's latest attempt opens: Azure may have taken a message
 // whose answer was lost, and the one that arrives is then an earlier hand-over's.
+// So do the links of an attempt before it until a newer email has gone: one that
+// was asked for and cannot go leaves the applicant the link they hold.
 
 import (
 	"context"
@@ -122,11 +124,11 @@ func (p *Provider) open(ctx context.Context, construct, kind string, args map[st
 	if err != nil {
 		return nil, err
 	}
-	latest := 1
+	latest, oldest := 1, 0
 	if len(mails) > 0 {
-		latest = whole(mails[0]["attempt"])
+		latest, oldest = whole(mails[0]["attempt"]), whole(mails[0]["linkAttempt"])
 	}
-	if whole(link["attempt"]) != latest {
+	if at := whole(link["attempt"]); at < oldest || at > latest {
 		return nil, invalid
 	}
 	app, err := p.one(ctx, "applicationById", map[string]any{"applicationId": id})

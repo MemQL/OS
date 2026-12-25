@@ -188,6 +188,7 @@ mutation applicantEmail recordApplicantEmail {
     applicationId  string!
     kind           string!  @enum("terms", "approved", "rejected", "revoked")
     attempt        int!
+    linkAttempt    int
     requestedBy    string
     dueAt          datetime!
     status         string!  @enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded", "suppressed")
@@ -197,7 +198,7 @@ mutation applicantEmail recordApplicantEmail {
     nextLookAt     datetime
   }
   insert {
-    accept { ownerUserId, accountId, siteId, storeId, applicationId, kind, attempt, requestedBy, dueAt, status, reason, statusAt, sentAt, nextLookAt }
+    accept { ownerUserId, accountId, siteId, storeId, applicationId, kind, attempt, linkAttempt, requestedBy, dueAt, status, reason, statusAt, sentAt, nextLookAt }
     stamp {
       id: args.emailId
     }

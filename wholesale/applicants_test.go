@@ -902,3 +902,39 @@ func TestARefusedStoreIsTriedOnceInAPass(t *testing.T) {
 		}
 	}
 }
+
+// Having an email sent again ends the links before it when the new one goes, not
+// when it is asked for: one that cannot go leaves the applicant the link they hold.
+func TestALinkOpensUntilANewerEmailGoes(t *testing.T) {
+	for name, stop := range map[string]func(*desk){
+		"its template is unpublished": func(d *desk) { d.templates["t-terms"]["status"] = "draft" },
+		"its address is refused":      func(d *desk) { d.mail.answer = func(email.Message) error { return refusedMail } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t)
+			d.applies(theStore, "app-1")
+			d.mailPass(1)
+			token := d.tokenOf("app-1", mailTerms)
+			stop(d)
+			d.asked("app-1", mailTerms)
+			if _, code := d.asks("terms", token, nil); code != "" {
+				t.Fatalf("at once the link answers %q", code)
+			}
+			for range 30 {
+				d.run()
+			}
+			if _, code := d.asks("terms", token, nil); code != "" {
+				t.Fatalf("an hour on the link answers %q, row %v", code, d.mails["app-1-terms"])
+			}
+			// Once one does go, the ones before it are done, however many were tried.
+			d.templates["t-terms"]["status"], d.mail.answer = "ready", nil
+			if d.mails["app-1-terms"]["status"] != noticeHeld {
+				d.asked("app-1", mailTerms)
+			}
+			for range 30 {
+				d.run()
+			}
+			d.refuses("after a newer email went", "terms", token, RefusalLinkInvalid, nil)
+		})
+	}
+}
