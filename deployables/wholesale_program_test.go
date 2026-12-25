@@ -86,3 +86,34 @@ func TestWholesaleProgramReview(t *testing.T) {
 		t.Fatal("owner mismatch")
 	}
 }
+
+// Whoever is not shown a store's merchant records is told that they are left
+// out, so a copy of what they read is not taken for the whole.
+func TestAnOperatorIsToldWhatTheyAreNotShown(t *testing.T) {
+	const account, stamp, owner = "v1:accounts:account:self", "2026-12-01T00:00:00Z", "v1:identity:user:owner"
+	type row = map[string]any
+	site := row{"id": "v1:deployables:site:web", "ownerUserId": owner, "accountId": account, "binding": row{"storeId": "shop"}, "createdAt": stamp, "status": "live"}
+	settings := row{"id": "v1:wholesale:wholesaleSettings:shop", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
+	app := row{"id": "v1:wholesale:application:app-1", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
+	r := inventoryReader{wholesale: true, canCreate: true, can: func(string) bool { return true }, read: func(_ context.Context, name string, _ row) ([]row, error) {
+		switch name {
+		case "siteById":
+			return []row{site}, nil
+		case "wholesaleSettingsById":
+			return []row{settings}, nil
+		case "applicationById":
+			return []row{app}, nil
+		}
+		return nil, nil
+	}}
+	operator := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "someone", Role: auth.RoleOwner})
+	for _, args := range []row{{"siteId": "web", "section": "wholesale"}, {"siteId": "web", "section": "applications", "selection": "app-1"}} {
+		v, err := r.section(operator, account, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shown := fmt.Sprint(v.Facts); !strings.Contains(shown, NotShownLabel) {
+			t.Errorf("%v shows only %s", args["section"], shown)
+		}
+	}
+}

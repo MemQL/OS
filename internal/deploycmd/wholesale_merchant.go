@@ -323,13 +323,20 @@ func WholesaleWork(ctx context.Context, c Call, siteID string) (map[string]any, 
 // program with its current documents, and every application of the site with its
 // decision, its record, its notice and its emails. A sealed value is never in it.
 // An application that cannot be read ends it: a record that leaves one out unsaid
-// is worse than none.
+// is worse than none. notShown says what the caller is not shown at all.
 func WholesaleExport(ctx context.Context, c Call, siteID string) (map[string]any, error) {
 	out, err := WholesaleProgram(ctx, c, siteID, "", "")
 	if err != nil {
 		return nil, err
 	}
 	delete(out, "steps")
+	// The instance shows a store's documents, acceptances and checks to its
+	// merchant alone, and says so to anybody else: the file and the answer do too.
+	for _, fact := range out["program"].([]map[string]any) {
+		if fact["what"] == "Not shown" {
+			out["notShown"] = fact["note"]
+		}
+	}
 	at, err := programPage(ctx, c, siteID)
 	if err != nil {
 		return nil, err

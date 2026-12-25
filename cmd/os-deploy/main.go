@@ -523,7 +523,11 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, err
 		}
 		applications, _ := record["applications"].([]map[string]any)
-		return map[string]any{"siteId": record["siteId"], "file": v["file"], "applications": len(applications)}, nil
+		answer := map[string]any{"siteId": record["siteId"], "file": v["file"], "applications": len(applications)}
+		if left, ok := record["notShown"]; ok {
+			answer["notShown"] = left
+		}
+		return answer, nil
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.

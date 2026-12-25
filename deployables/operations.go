@@ -388,6 +388,8 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				return nil, err
 			}
 			revision = append(revision, rev)
+		} else {
+			v.fact(NotShownLabel, notShown)
 		}
 		caller, ok := auth.AccessFromContext(ctx)
 		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {

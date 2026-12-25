@@ -253,7 +253,7 @@ func TestTheWorkListAndTheExportReadEveryPage(t *testing.T) {
 				return []row{approvedPage()}, nil
 			}
 			if args["section"] == "wholesale" {
-				return []row{{"facts": facts("Terms", "2026-12")}}, nil
+				return []row{{"facts": facts("Terms", "2026-12", "Not shown", "The terms are left out")}}, nil
 			}
 			return []row{list(args)}, nil
 		}
@@ -267,6 +267,9 @@ func TestTheWorkListAndTheExportReadEveryPage(t *testing.T) {
 	out, err := WholesaleExport(context.Background(), call, "s1")
 	if err != nil || len(out["applications"].([]row)) != 3 || out["applications"].([]row)[2]["decision"] != "Approved" || out["program"] == nil {
 		t.Fatalf("the export answered %v, %v", out, err)
+	}
+	if out["notShown"] != "The terms are left out" {
+		t.Errorf("the export does not say what it leaves out: %v", out["notShown"])
 	}
 	if printed, _ := json.Marshal(out); strings.Contains(string(printed), "private-value") {
 		t.Fatalf("the export holds a sealed value: %s", printed)

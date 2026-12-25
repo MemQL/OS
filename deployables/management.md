@@ -86,7 +86,7 @@ The application queue requires both app reads in the same account. Only the stor
 
 ### Work without the screens
 
-Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. An operator of the instance can read but is offered no step. Each command reads the current page first and takes a step only when that page offers it.
+Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. An operator of the instance is offered no step, and is not shown the terms, the MAP policy, the price sheet, the rules, the acceptances or the terms checks: the page says so, and so do the export's file and answer (`notShown`). Each command reads the current page first and takes a step only when that page offers it.
 
 - `os-deploy wholesale-application --id ID` shows one application: the `decision`, the buyer's `access`, the `emails` to the applicant, the `steps` open to you now and the `record` of what was decided, checked and accepted.
 - `os-deploy wholesale-decide --id ID --decision approve|reject|revoke` records a decision and shows the application as it stands then.
@@ -96,7 +96,7 @@ Everything below can be done with `os-deploy`, signed in as the person who does 
 - `os-deploy wholesale-work --site ID` lists what waits for you, one next step for each application.
 - `os-deploy wholesale-emails --site ID` shows what applicants and buyers are written with, and changes it.
 - `os-deploy wholesale-send --id ID` sends one applicant the email their application stands for now, or sends it again.
-- `os-deploy wholesale-export --site ID --file FILE` writes every application with its decision, record, notice and emails, and the current documents, to a new file. Keep the file safe: it names people.
+- `os-deploy wholesale-export --site ID --file FILE` writes every application with its decision, record, notice and emails, and the current documents, to a new file. Run it as a person of the store's organization to have the documents, acceptances and checks in it. Keep the file safe: it names people.
 
 ### Tell the team of a new application
 

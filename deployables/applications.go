@@ -28,6 +28,12 @@ var merchantEvents = map[string]struct{ label, recorded, note string }{
 	"removalRetry":    {"Reopen removal check", "Removal check reopened", "Return this application to pending checks. Retry removal separately in the store."},
 }
 
+// NotShownLabel is the fact that says what a page leaves out for someone who is
+// not the store's merchant. The export of a store's record says it on.
+const NotShownLabel = "Not shown"
+
+const notShown = "The terms, the MAP policy, the price sheet, the rules, the acceptances and the terms checks are shown to a person of the store's organization alone"
+
 // Contact information is confined to one authorized detail read. Sealed
 // fields and their fingerprints are excluded even from that projection.
 func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage, account string, s map[string]any, selection, after string) ([]string, error) {
@@ -201,6 +207,8 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 			note := siteText(app, "companyName") + " · " + event.note + " No store access or email changes."
 			v.change(app, action, event.label, note, "builtin wholesaleRecordDecision", map[string]any{"applicationId": selection, "transition": action, "expectedPosition": position, "programRevision": programRevision})
 		}
+	} else {
+		v.fact(NotShownLabel, notShown)
 	}
 	return rev, nil
 }
