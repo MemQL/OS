@@ -557,7 +557,8 @@ func (p *Provider) mailApplicant(ctx context.Context, conf storeEmails, was appl
 	now := was
 	msg, as, err := p.composeMail(ctx, conf, &now)
 	if err != nil {
-		return was, err
+		// Nothing was handed over, so what the row held says nothing of Azure.
+		return applicantMail{}, err
 	}
 	if now.notice == was.notice {
 		now.notice = p.deliver(ctx, was.notice, msg, as)
@@ -578,6 +579,11 @@ func (p *Provider) composeMail(ctx context.Context, conf storeEmails, m *applica
 	app, err := p.one(ctx, "applicationById", map[string]any{"applicationId": m.application})
 	if err != nil {
 		return msg, as, err
+	}
+	// One of a site the store's program was tied to before is not this program's
+	// to write about, as newlyOwed has it.
+	if app != nil && bareID(trimmed(app["siteId"])) != conf.site {
+		app = nil
 	}
 	if app != nil {
 		v, err := p.reviewOf(ctx, conf.account, conf.site, conf.store, app)

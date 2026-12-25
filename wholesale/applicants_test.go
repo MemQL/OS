@@ -295,6 +295,14 @@ func (d *desk) mailPass(sent float64) {
 	}
 }
 
+// run runs one pass, two minutes after the last, and answers what it counted.
+func (d *desk) run() map[string]any {
+	d.t.Helper()
+	d.now = d.now.Add(noticePace)
+	_, counted := receiptOf(d.t)(d.p.mailApplicants(asTheSchedule(), nil, 0))
+	return counted
+}
+
 // went are the emails that were posted for an application, by kind and attempt.
 func (d *desk) went(app string) []string {
 	out := []string{}
@@ -768,5 +776,48 @@ func TestChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
 	// Neither a signed-in person nor the shopper surface's borrowed owner chooses.
 	if _, err := d.p.setEmails(asTheOwner(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore}, 0); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Fatalf("the site's owner chose: %v", err)
+	}
+}
+
+// An email that waits for an application of the site the program was tied to
+// before cannot be composed there. It ends, and holds back nobody.
+func TestAHeldEmailOfTheFormerSiteHoldsBackNobody(t *testing.T) {
+	d := newDesk(t)
+	d.applies(theStore, "app-1")
+	d.mail.answer = func(email.Message) error { return brokenAzure }
+	d.run()
+	d.mail.answer = nil
+	d.apps[0]["siteId"] = "site-before" // the program has moved since, and its emails were chosen again
+	d.applies(theStore, "app-2")
+	for range 720 {
+		d.run()
+	}
+	if len(d.went("app-2")) == 0 {
+		t.Error("a day on, app-2 was not written to")
+	}
+	if got := d.mails["app-1-terms"]["status"]; got != noticeNotNeeded {
+		t.Errorf("the email of the former site is %v", got)
+	}
+}
+
+// An email that cannot be read into being says nothing of Azure: the next one
+// still has its turn.
+func TestAnEmailThatCannotBeComposedDoesNotEndTheStoresTurn(t *testing.T) {
+	d := newDesk(t)
+	d.applies(theStore, "app-1")
+	d.mail.answer = func(email.Message) error { return brokenAzure }
+	d.run()
+	d.mail.answer = nil
+	d.now = d.now.Add(time.Hour)
+	d.applies(theStore, "app-2")
+	d.fail = func(stmt string) error {
+		if strings.HasPrefix(stmt, "query applicationById") && strings.Contains(stmt, "app-1") {
+			return errors.New("the read failed")
+		}
+		return nil
+	}
+	d.run()
+	if len(d.went("app-2")) == 0 {
+		t.Error("app-2 was not written to")
 	}
 }
