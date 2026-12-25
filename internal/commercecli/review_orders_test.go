@@ -62,9 +62,9 @@ func TestReviewOrders(t *testing.T) {
 			t.Errorf("the socket's directory is %v, %v", fi, err)
 		}
 		source := commerce.PaidSource(socket)
-		_, err := source.Window(ctx, to.Add(-72*time.Hour), to)
+		_, _, err := source.Window(ctx, to.Add(-72*time.Hour), to)
 		if err == nil {
-			_, err = source.Window(ctx, to.Add(-72*time.Hour), to)
+			_, _, err = source.Window(ctx, to.Add(-72*time.Hour), to)
 		}
 		return err
 	}

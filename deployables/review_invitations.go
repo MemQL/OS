@@ -134,7 +134,7 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 
 // paidOrders is what an invitation needs of commerce.PaidOrders.
 type paidOrders interface {
-	Window(ctx context.Context, from, to time.Time) ([]commerce.PaidOrder, error)
+	Window(ctx context.Context, from, to time.Time) ([]commerce.PaidOrder, int, error)
 	One(ctx context.Context, id string) (commerce.PaidOrder, error)
 }
 
@@ -150,6 +150,7 @@ type reviewInvitations struct {
 	read   map[reviewdue.Digest]commerce.PaidOrder // by order, as the pass began
 	buyers map[reviewdue.Digest]commerce.PaidOrder // by line, as last resolved
 	why    error                                   // what stopped the pass, for the node's log
+	left   int                                     // orders the reader could not use, for the same
 }
 
 func (s *reviewInvitations) Binding(ctx context.Context, scope reviewdue.Scope) (reviewdue.Binding, error) {
@@ -206,7 +207,8 @@ func (s *reviewInvitations) binding(ctx context.Context, scope reviewdue.Scope) 
 }
 
 func (s *reviewInvitations) Orders(ctx context.Context, scope reviewdue.Scope, from, to time.Time) ([]reviewdue.Order, error) {
-	paid, err := s.orders.Window(ctx, from, to)
+	paid, left, err := s.orders.Window(ctx, from, to)
+	s.left = left
 	if err != nil {
 		s.why = err
 		return nil, err
@@ -339,6 +341,9 @@ func (p *publisher) sendInvitations(ctx context.Context, _ map[string]any, _ int
 		orders: commerce.PaidSource(filepath.Join(os.Getenv("MEMQL_REVIEW_ORDERS_DIR"), commerce.PaidOrdersSocket)),
 		read:   map[reviewdue.Digest]commerce.PaidOrder{}, buyers: map[reviewdue.Digest]commerce.PaidOrder{}}
 	out, err := reviewdue.Run(auth.ContextWithInternalOrigin(instance), db, scope, svc)
+	if svc.left > 0 {
+		p.logger.Warn("review invitations: orders left out, as they could not be read", "site", scope.Site, "orders", svc.left)
+	}
 	if err != nil {
 		p.logger.Warn("review invitations stopped", "site", scope.Site, "error", cmp.Or(svc.why, err), "sent", out.Sent)
 		return nil, err

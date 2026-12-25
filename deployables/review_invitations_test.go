@@ -20,12 +20,12 @@ type paidFixture struct {
 	asked  []string
 }
 
-func (f *paidFixture) Window(context.Context, time.Time, time.Time) ([]commerce.PaidOrder, error) {
+func (f *paidFixture) Window(context.Context, time.Time, time.Time) ([]commerce.PaidOrder, int, error) {
 	var out []commerce.PaidOrder
 	for _, o := range f.orders {
 		out = append(out, o)
 	}
-	return out, nil
+	return out, 0, nil
 }
 func (f *paidFixture) One(_ context.Context, id string) (commerce.PaidOrder, error) {
 	f.asked = append(f.asked, id)

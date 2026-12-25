@@ -100,7 +100,7 @@ func (r paidRow) order(development bool) (PaidOrder, error) {
 	if !orderID.MatchString(r.ID) || r.Test == nil || r.ProcessedAt.IsZero() || r.DisplayFinancialStatus == "" || r.LineItems.Nodes == nil {
 		return PaidOrder{}, incomplete
 	}
-	total, err := r.TotalPriceSet.value(r.TotalPriceSet.ShopMoney.CurrencyCode)
+	total, err := paidAmount(r.TotalPriceSet, r.TotalPriceSet.ShopMoney.CurrencyCode)
 	if err != nil {
 		return PaidOrder{}, err
 	}
@@ -109,7 +109,7 @@ func (r paidRow) order(development bool) (PaidOrder, error) {
 		o.Email = *r.Email
 	}
 	for _, l := range r.LineItems.Nodes {
-		amount, err := l.DiscountedUnitPriceAfterAllDiscountsSet.value(l.DiscountedUnitPriceAfterAllDiscountsSet.ShopMoney.CurrencyCode)
+		amount, err := paidAmount(l.DiscountedUnitPriceAfterAllDiscountsSet, l.DiscountedUnitPriceAfterAllDiscountsSet.ShopMoney.CurrencyCode)
 		if err != nil || l.IsGiftCard == nil {
 			return PaidOrder{}, incomplete
 		}
@@ -120,6 +120,34 @@ func (r paidRow) order(development bool) (PaidOrder, error) {
 		o.Lines = append(o.Lines, line)
 	}
 	return o, nil
+}
+
+// paidAmount reads a total or a unit price. Only "more than zero" decides
+// anything, so decimals beyond the currency's (3 for 10.00 is 3.3333 each) are
+// cut off, and what is left of a price below a minor unit still counts as one.
+func paidAmount(b bag, currency string) (int64, error) {
+	scale, err := decimals(currency)
+	whole, frac, _ := strings.Cut(b.ShopMoney.Amount, ".")
+	if err != nil || len(frac) <= scale || !amountPattern.MatchString(b.ShopMoney.Amount) {
+		return b.value(currency)
+	}
+	cut := b
+	cut.ShopMoney.Amount = whole
+	if scale > 0 {
+		cut.ShopMoney.Amount += "." + frac[:scale]
+	}
+	v, err := cut.value(currency)
+	if err == nil && v == 0 && whole[0] != '-' && strings.Trim(frac, "0") != "" {
+		v = 1
+	}
+	return v, err
+}
+
+// paidAnswer is a window as the reader answers it: the orders, and how many of
+// its rows were left out because they could not be used.
+type paidAnswer struct {
+	Orders  []PaidOrder
+	LeftOut int
 }
 
 // PaidReader is the reader's side: one shop's paid orders over HTTP, for the
@@ -192,34 +220,37 @@ func (p *PaidReader) source(ctx context.Context) (source, error) {
 	return s, err
 }
 
-func (p *PaidReader) window(ctx context.Context, s source, from, to time.Time) ([]PaidOrder, error) {
+// A row that cannot be used is left out and counted, so that one odd order does
+// not hold back the others. A page that is not whole answers nothing.
+func (p *PaidReader) window(ctx context.Context, s source, from, to time.Time) (paidAnswer, error) {
 	vars := map[string]any{"search": fmt.Sprintf("processed_at:>='%s' processed_at:<='%s'", stamp(from), stamp(to)), "after": nil}
-	out := []PaidOrder{}
+	out := paidAnswer{Orders: []PaidOrder{}}
 	for page := 0; page < paidPages; page++ {
 		var result struct{ Orders connection[paidRow] }
 		if err := s.query(ctx, paidWindow, vars, &result); err != nil {
-			return nil, err
+			return paidAnswer{}, err
 		}
 		if !result.Orders.valid() {
-			return nil, incomplete
+			return paidAnswer{}, incomplete
 		}
 		for _, row := range result.Orders.Nodes {
 			o, err := row.order(p.Development)
 			if err != nil {
-				return nil, err
+				out.LeftOut++
+				continue
 			}
-			out = append(out, o)
+			out.Orders = append(out.Orders, o)
 		}
 		if !*result.Orders.PageInfo.HasNextPage {
 			return out, nil
 		}
 		cursor := result.Orders.PageInfo.EndCursor
 		if cursor == "" || vars["after"] == cursor {
-			return nil, incomplete
+			return paidAnswer{}, incomplete
 		}
 		vars["after"] = cursor
 	}
-	return nil, incomplete
+	return paidAnswer{}, incomplete
 }
 
 // PaidOrders is the asking side of the socket.
@@ -234,11 +265,12 @@ func PaidSource(socket string) *PaidOrders {
 		}}}}
 }
 
-// Window is every order processed from from to to, whatever it was paid.
-func (p *PaidOrders) Window(ctx context.Context, from, to time.Time) ([]PaidOrder, error) {
-	var out []PaidOrder
+// Window is every order processed from from to to, whatever it was paid, and
+// how many more the reader left out because it could not use them.
+func (p *PaidOrders) Window(ctx context.Context, from, to time.Time) ([]PaidOrder, int, error) {
+	var out paidAnswer
 	err := p.ask(ctx, "/orders", url.Values{"from": {stamp(from)}, "to": {stamp(to)}}, &out)
-	return out, err
+	return out.Orders, out.LeftOut, err
 }
 
 // One is one order as Shopify holds it now.

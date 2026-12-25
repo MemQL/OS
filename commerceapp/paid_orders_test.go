@@ -68,7 +68,7 @@ func TestPaidOrders(t *testing.T) {
 	to := time.Now().UTC().Truncate(time.Second).Add(-21 * 24 * time.Hour)
 	want := PaidOrder{ID: "gid://shopify/Order/7", Email: "buyer@example.test", Financial: "REFUNDED", Processed: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Total: 1250,
 		Lines: []PaidLine{{Handle: "first", Title: "First", Amount: 1250}, {Title: "Gone", GiftCard: true, Subscription: true}}}
-	got, err := source.Window(ctx, to.Add(-72*time.Hour), to)
+	got, _, err := source.Window(ctx, to.Add(-72*time.Hour), to)
 	if err != nil || !reflect.DeepEqual(got, []PaidOrder{want}) {
 		t.Fatalf("window %+v, %v", got, err)
 	}
@@ -86,7 +86,7 @@ func TestPaidOrders(t *testing.T) {
 	// No more than one catch-up window, never a recent order, and no other id.
 	asked = nil
 	for _, span := range [][2]time.Time{{to.Add(-80 * time.Hour), to}, {to, to.Add(-time.Hour)}, {time.Now().Add(-time.Hour), time.Now()}} {
-		if _, err := source.Window(ctx, span[0], span[1]); err == nil {
+		if _, _, err := source.Window(ctx, span[0], span[1]); err == nil {
 			t.Errorf("read %v", span)
 		}
 	}
@@ -98,17 +98,43 @@ func TestPaidOrders(t *testing.T) {
 	if len(asked) != 0 {
 		t.Fatalf("asked the shop %v", asked)
 	}
+	whole0 := reply
+	// One order that cannot be used is left out and counted, and the others
+	// are answered. Extra decimals on a unit price (3 for 10.00) are no fault,
+	// and a price below a minor unit is still not free.
+	odd := strings.Replace(paidOrder, "Order/7", "Order/9", 1)
+	page := func(row string) string {
+		return `{"data":{"orders":{"nodes":[` + paidOrder + `,` + row + `],"pageInfo":{"hasNextPage":false}}}}`
+	}
+	for name, bad := range map[string]string{
+		"no payment status": strings.Replace(odd, `"REFUNDED"`, "null", 1),
+		"no products":       strings.Replace(odd, `"lineItems":{`, `"other":{`, 1),
+		"not an amount":     strings.Replace(odd, `"amount":"12.5"`, `"amount":"twelve"`, 1),
+	} {
+		reply = page(bad)
+		if got, left, err := source.Window(ctx, to.Add(-72*time.Hour), to); err != nil || len(got) != 1 || left != 1 {
+			t.Errorf("%s: %d orders, %d left out, %v", name, len(got), left, err)
+		}
+	}
+	for amount, want := range map[string]int64{"3.3333": 333, "0.001": 1, "0.0000": 0} {
+		reply = page(strings.Replace(odd, `"amount":"12.5"`, `"amount":"`+amount+`"`, 1))
+		if got, left, err := source.Window(ctx, to.Add(-72*time.Hour), to); err != nil || left != 0 || len(got) != 2 || got[1].Lines[0].Amount != want {
+			t.Errorf("a unit price of %s: %+v, %v", amount, got, err)
+		}
+	}
+	reply = whole0
+
 	// A page that is not whole, a refused field and a shop that turns live
 	// answer nothing.
 	whole := reply
 	for _, bad := range []string{strings.Replace(whole, "false}}}", "true}}}", 1), strings.Replace(whole, "buyer@example.test\"", "buyer@example.test\"", 1)[:len(whole)-1] + `,"errors":[{"message":"not approved"}]}`} {
 		reply = bad
-		if _, err := source.Window(ctx, to.Add(-72*time.Hour), to); err == nil {
+		if _, _, err := source.Window(ctx, to.Add(-72*time.Hour), to); err == nil {
 			t.Errorf("answered %s", bad[len(bad)-60:])
 		}
 	}
 	reply, development = whole, false
-	if _, err := source.Window(ctx, to.Add(-72*time.Hour), to); err == nil {
+	if _, _, err := source.Window(ctx, to.Add(-72*time.Hour), to); err == nil {
 		t.Fatal("a live shop was read as a development one")
 	}
 }
