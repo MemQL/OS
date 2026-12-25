@@ -197,3 +197,17 @@ func TestThePinIsWhole(t *testing.T) {
 		}
 	}
 }
+
+// "Access denied" is the same answer tomorrow: it is the check's result, so that
+// a person sees it failed, and not a check that is asked about for ever.
+func TestAStoreThatDeniesTheAppFailsTheCheck(t *testing.T) {
+	b := newBench(t)
+	c := b.shop.Add("ada@example.test", true)
+	b.shop.Deny = "WholesaleBuyerAt"
+	b.waits(grant("app-2", "ada@example.test"))
+	b.passes("the question", "", access.Result{Position: "app-2", Change: access.Grant, Fault: access.FaultDenied})
+	b.shop.Deny = "WholesaleEnd"
+	c.Tags = []string{access.Tag}
+	b.waits(access.Check{Position: "app-4", Change: access.Remove, Email: "ada@example.test", Customer: c.ID})
+	b.passes("the removal", "", access.Result{Position: "app-4", Change: access.Remove, Fault: access.FaultDenied})
+}

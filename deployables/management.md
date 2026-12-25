@@ -191,13 +191,14 @@ With a worker, an approval sets the tag `memql-wholesale` on the buyer's custome
 3. Give both containers one shared memory volume, the same non-root user id, `MEMQL_WHOLESALE_ACCESS_DIR` (a directory in the volume, which either makes) and `MEMQL_WHOLESALE_STORE` as `account/store/shop.myshopify.com`. Run one workbench: a second one's worker could act on a list up to five minutes old. One worker serves one store.
 4. A live shop is refused until the worker's own container has `MEMQL_WHOLESALE_LIVE_SHOP=on`, which then refuses a development shop. Try it on a development store first.
 
-Every two minutes the workbench writes down the checks that wait, and records what the worker verified. The worker looks every half a minute. An outage or a lost answer leaves the check waiting, and it is done again: a tag that is there is not added twice. When the store refuses, the check fails with a reason. Put it right and run `wholesale-record --what access-retry`.
+Every two minutes the workbench writes down the checks that wait, and records what the worker verified. The worker looks every half a minute. An outage or a lost answer leaves the check waiting, and it is done again: a tag that is there is not added twice. When the store refuses, the check fails with a reason. A check that the worker has not finished within an hour leaves one line in the workbench's log at every pass: look at the worker. Put it right and run `wholesale-record --what access-retry`.
 
 | Reason | What to do |
 | --- | --- |
 | `email_unverified` | The customer at that address never proved it is theirs. Ask the buyer to sign in once with a code from their email, or verify the customer in the store. |
 | `customer_refused` | The store made no customer for the address. Make one in the store. |
 | `tag_refused` | The store did not take the tag, or did not let it go. Look at the customer there. |
+| `access_denied` | The store denies the app. Check that the app is approved for customers' data and still has `write_customers`. |
 
 Anybody can type somebody else's address into the form. So the worker takes an approval only when the terms were accepted through the link in the email to that address, and tags a customer only when the store holds the address as verified. An application whose terms a person checked, or that needed no terms, stays a check for a person, as does the removal of access a person gave by hand. A buyer with no customer yet gets one, which belongs to whoever then signs in with the address. This proves the mailbox and not the business: before approving, check that the address is one the business really uses.
 

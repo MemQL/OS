@@ -31,6 +31,7 @@ const (
 	FaultUnverified = "email_unverified" // the customer never proved the address
 	FaultCustomer   = "customer_refused" // the store made no customer for it
 	FaultTag        = "tag_refused"      // the store did not take the change
+	FaultDenied     = "access_denied"    // the store denies the app: approval or a permission
 
 	// Fresh is how long a list of checks is acted on: past it a decision may have
 	// been made that the worker was not told of.
@@ -96,7 +97,7 @@ func (r Result) Valid() bool {
 	switch r.Fault {
 	case "":
 		return Customer(r.Customer) || r.Change == Remove && r.Customer == ""
-	case FaultUnverified, FaultCustomer, FaultTag:
+	case FaultUnverified, FaultCustomer, FaultTag, FaultDenied:
 		return r.Customer == "" || Customer(r.Customer)
 	}
 	return false

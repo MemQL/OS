@@ -30,6 +30,7 @@ type Shop struct {
 	Requests      []string             // the operations it was asked for, in order
 	Fail          string               // the operation whose answer is lost after it was done
 	Refuse        string               // the operation it answers with a user error
+	Deny          string               // the operation it says the app has no access to
 	Other         []string             // requests to any other host
 }
 
@@ -111,6 +112,9 @@ func (s *Shop) RoundTrip(r *http.Request) (*http.Response, error) {
 	no := []any{}
 	if s.Refuse == operation {
 		no = append(no, map[string]any{"message": "The store said no."})
+	}
+	if s.Deny == operation {
+		return answer(http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": "This app is not approved.", "extensions": map[string]any{"code": "ACCESS_DENIED"}}}})
 	}
 	v := ask.Variables
 	var data map[string]any

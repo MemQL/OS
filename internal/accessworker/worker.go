@@ -95,6 +95,10 @@ func (s Settings) Pass(ctx context.Context, rt http.RoundTripper) (done int, err
 			continue
 		}
 		result, missed := at.do(ctx, check)
+		if errors.Is(missed, commerce.ErrDenied) {
+			// A final answer: recorded, so that a person sees the check failed.
+			result, missed = access.Result{Position: check.Position, Change: check.Change, Fault: access.FaultDenied}, nil
+		}
 		if missed != nil {
 			err = missed
 			continue

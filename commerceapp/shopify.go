@@ -135,6 +135,11 @@ type source struct {
 
 var unavailable = errors.New("sales source unavailable")
 
+// ErrDenied is the shop's answer that this app may not do what was asked: it was
+// never approved for the data, or a permission was taken away. It will be the
+// same answer tomorrow.
+var ErrDenied = fmt.Errorf("%w: the shop denies the app access", unavailable)
+
 func (s source) query(ctx context.Context, query string, vars map[string]any, dest any) error {
 	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
@@ -151,6 +156,9 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 		return unavailable
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return ErrDenied
+	}
 	if resp.StatusCode != http.StatusOK {
 		return unavailable
 	}
@@ -160,9 +168,17 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 	}
 	var reply struct {
 		Data   json.RawMessage
-		Errors []json.RawMessage
+		Errors []struct{ Extensions struct{ Code string } }
 	}
-	if json.Unmarshal(raw, &reply) != nil || len(reply.Errors) != 0 || len(reply.Data) == 0 || json.Unmarshal(reply.Data, dest) != nil {
+	if json.Unmarshal(raw, &reply) != nil {
+		return unavailable
+	}
+	for _, e := range reply.Errors {
+		if e.Extensions.Code == "ACCESS_DENIED" {
+			return ErrDenied
+		}
+	}
+	if len(reply.Errors) != 0 || len(reply.Data) == 0 || json.Unmarshal(reply.Data, dest) != nil {
 		return unavailable
 	}
 	return nil

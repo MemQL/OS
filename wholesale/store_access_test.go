@@ -226,3 +226,20 @@ func TestTheAccessPassIsTheSchedulesForOneStore(t *testing.T) {
 		t.Fatalf("it answered %v", got)
 	}
 }
+
+// A check the worker has not finished in an hour says so in the instance's log,
+// which also tells of a worker that is stopped or set up wrong.
+func TestACheckTheWorkerNeverFinishesLeavesALine(t *testing.T) {
+	s := newStorefront(t)
+	s.applicant("app-1", "ada@example.test", true)
+	s.decides("app-1", "approve")
+	s.synced("at once")
+	if strings.Contains(s.log.String(), AccessStuckLine) {
+		t.Fatal("a check a minute old is called stuck")
+	}
+	s.now = s.now.Add(time.Hour)
+	s.synced("an hour on")
+	if !strings.Contains(s.log.String(), AccessStuckLine) {
+		t.Errorf("nobody is told: %s", s.log)
+	}
+}

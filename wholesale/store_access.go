@@ -34,12 +34,17 @@ const (
 	// AccessFailedLine the one for a person: the store did not take a change.
 	AccessWaitsLine  = "wholesale: checks of buyers' access wait for the next pass"
 	AccessFailedLine = "wholesale: a buyer's access was not changed in the store"
+	// AccessStuckLine is the line of checks the worker has had for longer than
+	// accessStuck: it is stopped, set up wrong or refused by the store.
+	AccessStuckLine = "wholesale: checks of buyers' access are not being done by the worker"
+	accessStuck     = time.Hour
 )
 
 // storeCheck is one check for the worker, with the review it is recorded under.
 type storeCheck struct {
 	access.Check
 	*programReview
+	since time.Time // since when it waits
 }
 
 // syncAccess runs one pass, for the schedule alone.
@@ -76,9 +81,13 @@ func (p *Provider) syncStore(ctx context.Context, dir string) (recorded, waiting
 		return 0, 0, err
 	}
 	work := access.Work{Pin: pin.String(), At: at.UTC(), Checks: []access.Check{}}
+	stuck := 0
 	for _, c := range checks {
 		i := slices.IndexFunc(done.Results, func(r access.Result) bool { return r.Position == c.Check.Position && r.Change == c.Change })
 		if i < 0 {
+			if at.Sub(c.since) >= accessStuck {
+				stuck++
+			}
 			if len(work.Checks) < access.Most {
 				work.Checks = append(work.Checks, c.Check)
 			}
@@ -91,6 +100,9 @@ func (p *Provider) syncStore(ctx context.Context, dir string) (recorded, waiting
 			continue
 		}
 		recorded++
+	}
+	if stuck > 0 {
+		p.log().Warn(AccessStuckLine, "component", "wholesale", "storeId", pin.Store, "checks", stuck)
 	}
 	return recorded, len(work.Checks), access.SaveWork(dir, work)
 }
@@ -139,7 +151,7 @@ func (p *Provider) storeChecks(ctx context.Context, pin access.Pin) ([]storeChec
 		if err != nil {
 			return nil, err
 		}
-		c := storeCheck{access.Check{Position: v.Review.Position, Change: access.Grant, Email: trimmed(app["applicantEmail"]), Customer: h.customer}, v}
+		c := storeCheck{access.Check{Position: v.Review.Position, Change: access.Grant, Email: trimmed(app["applicantEmail"]), Customer: h.customer}, v, h.since}
 		proven := v.Check.By == program.Applicant
 		switch v.Decision {
 		case "Approved":
