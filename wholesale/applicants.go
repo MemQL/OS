@@ -349,14 +349,21 @@ func (p *Provider) askForEmail(ctx context.Context, args map[string]any) (map[st
 		}
 		next.attempt = was.attempt + 1
 	}
-	next.by, next.next = v.actor, now
-	next.notice = next.is(noticeHeld, heldAsked, now)
+	next = next.again(v.actor, now)
 	if err := p.recordMail(v.ctx, was, next.named()); memql.IsRowVersionChanged(err) {
 		return nil, refused("the %s email changed meanwhile; look at the application again", kind)
 	} else if err != nil {
 		return nil, err
 	}
 	return map[string]any{"applicationId": v.Application, "email": kind, "attempt": next.attempt}, nil
+}
+
+// again is an email a person has asked for, waiting for its turn. It is a new
+// hand-over: what Azure did with the one before says nothing of it (taken).
+func (m applicantMail) again(by string, now time.Time) applicantMail {
+	m.by, m.next, m.sent = by, now, time.Time{}
+	m.notice = m.is(noticeHeld, heldAsked, now)
+	return m
 }
 
 // mailApplicants runs one pass, for the schedule alone: it settles what became of

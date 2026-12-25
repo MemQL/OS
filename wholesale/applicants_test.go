@@ -724,9 +724,8 @@ func TestAPassSendsOneEmail(t *testing.T) {
 func (d *desk) asked(app, kind string) {
 	d.t.Helper()
 	was := mailOf(d.mails[mailID(app, kind)])
-	next := was
-	next.attempt, next.by, next.next = was.attempt+1, theMerchant, d.now
-	next.notice = next.is(noticeHeld, heldAsked, d.now)
+	next := was.again(theMerchant, d.now)
+	next.attempt = was.attempt + 1
 	if err := d.p.recordMail(checks(context.Background()), was, next.named()); err != nil {
 		d.t.Fatal(err)
 	}
@@ -1014,5 +1013,18 @@ func TestATemplateWhoseSubjectCanComeOutEmptyIsNotChosen(t *testing.T) {
 	}
 	if _, answer := receiptOf(t)(nodes, nil); answer["saved"] != false || !strings.Contains(fmt.Sprint(answer["issues"]), "subject") {
 		t.Errorf("it was answered %v", answer)
+	}
+}
+
+// An email sent again by a person is a new one: it does not stand as the second
+// try of one Azure could not process, which gets no third.
+func TestAnEmailSentAgainStartsClean(t *testing.T) {
+	d := newDesk(t)
+	d.applies(theStore, "app-1")
+	d.mailPass(1)
+	d.asked("app-1", mailTerms)
+	d.mailPass(1)
+	if row := d.mails["app-1-terms"]; row["status"] != noticeSent || row["reason"] != "" {
+		t.Errorf("the row is %v/%v", row["status"], row["reason"])
 	}
 }
