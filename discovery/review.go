@@ -77,6 +77,7 @@ var routes = func() map[string]route {
 	add("deployables", "buyer with a private link", "storefront draft and reviewed submission", "storefront only", "reviewsDraftFromLink reviewsSubmitFromLink")
 	add("deployables", "public visitor", "published reviews for a bound product", "storefront only", "publishedProductReviews")
 	add("deployables", "reconciler", "domain or build reconciliation", "automation only", "customDomainReconcile packageReconcileDeployedVersion")
+	add("deployables", "scheduler", "emails inviting buyers to review", "automation only", "reviewsSendInvitations")
 
 	add("fleet", "application", "SDK ticket lifecycle with private request and result", backing, "fleetAsk fleetAnswer fleetCancel")
 	add("fleet", "machine owner", "one-use device pairing", protected, "fleetPairCode")

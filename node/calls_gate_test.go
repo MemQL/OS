@@ -77,6 +77,7 @@ var clientCalls = map[string]string{
 	"deployables packageSetAutoDeploy":            `@requiresCapability("execute", "app:pipelines/repositories")`,
 	"deployables publishedProductReviews":         `@requiresCapability("read", "app:deployables")`,
 	"deployables reviewsDraftFromLink":            `@requiresCapability("read", "app:deployables")`,
+	"deployables reviewsSendInvitations":          `its handler: only the schedule`,
 	"deployables reviewsSubmitFromLink":           `@requiresCapability("read", "app:deployables")`,
 	"deployables shopifySandboxStoreEnsure":       `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables shopifySandboxTokenSet":          `@requiresCapability("execute", "app:deployables/store")`,
