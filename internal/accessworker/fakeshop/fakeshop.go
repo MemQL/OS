@@ -31,6 +31,7 @@ type Shop struct {
 	Fail          string               // the operation whose answer is lost after it was done
 	Refuse        string               // the operation it answers with a user error
 	Deny          string               // the operation it says the app has no access to
+	Lags          bool                 // its look-up by address does not show its customers yet
 	Other         []string             // requests to any other host
 }
 
@@ -124,7 +125,11 @@ func (s *Shop) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "WholesaleBuyer":
 		data = map[string]any{"customer": shown(s.Customers[v.ID])}
 	case "WholesaleBuyerAt":
-		data = map[string]any{"customerByIdentifier": shown(at(v.At.EmailAddress))}
+		var seen *Customer
+		if !s.Lags {
+			seen = at(v.At.EmailAddress)
+		}
+		data = map[string]any{"customerByIdentifier": shown(seen)}
 	case "WholesaleNewBuyer":
 		var made any
 		if len(no) == 0 {

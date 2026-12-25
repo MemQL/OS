@@ -188,7 +188,10 @@ func (s *shop) byEmail(ctx context.Context, email string) (*customer, error) {
 	return c, nil
 }
 
-type refusals []struct{ Message string }
+type (
+	refusal  struct{ Message string }
+	refusals []refusal
+)
 
 // do brings the store to what a check asks for and reads it back. An error is an
 // answer that settles nothing.
@@ -255,7 +258,10 @@ func (s *shop) do(ctx context.Context, check access.Check) (access.Result, error
 		if c, err = s.byEmail(ctx, check.Email); err != nil { // one that signed up at the same moment is as good
 			return result, err
 		}
-		if c == nil && len(got.CustomerCreate.UserErrors) > 0 {
+		// "Taken" says the customer is there and not shown yet: the next pass finds
+		// it, so it is no refusal.
+		taken := slices.ContainsFunc(got.CustomerCreate.UserErrors, func(e refusal) bool { return strings.Contains(strings.ToLower(e.Message), "taken") })
+		if c == nil && len(got.CustomerCreate.UserErrors) > 0 && !taken {
 			return fails(nil, access.FaultCustomer)
 		}
 		if c == nil {

@@ -226,3 +226,15 @@ func TestARemovalFollowsAMergedCustomer(t *testing.T) {
 		t.Fatalf("tagged are %v", got)
 	}
 }
+
+// "The address is taken" says the customer is there and the look-up does not show
+// it yet: the check stays and is tried again.
+func TestATakenAddressIsNoRefusal(t *testing.T) {
+	b := newBench(t)
+	c := b.shop.Add("ada@example.test", true)
+	b.shop.Lags = true
+	b.waits(grant("app-2", "ada@example.test"))
+	b.passes("not seen yet", "not clear")
+	b.shop.Lags = false
+	b.passes("seen", "", access.Result{Position: "app-2", Change: access.Grant, Customer: c.ID})
+}
