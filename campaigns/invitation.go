@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/reviewdue"
+	"github.com/MemQL/OS/email"
 )
 
 // invitation.go -- the email that invites a buyer to review what they bought
@@ -144,8 +145,10 @@ func (w *Worker) invitation(ctx context.Context, m reviewdue.Mail, send bool) (s
 	defer hold.Release()
 	receipt.hold = hold
 	ctx = ownerActorContext(memql.ContextWithFreshRead(ctx), m.Owner, m.Account)
+	var refused error // what stopped this hand-over
 	if send {
 		nodes, err := w.sendToRecipientHeld(ctx, args, receipt, opts)
+		refused = err
 		if err == nil {
 			return sendState(nodes), nil
 		}
@@ -156,17 +159,26 @@ func (w *Worker) invitation(ctx context.Context, m reviewdue.Mail, send bool) (s
 		return "", err
 	}
 	if len(rows) == 0 {
-		return "failed", nil
+		return notTaken(refused), nil
 	}
 	switch str(rows[0], "status") {
 	case receiptComplete:
 		return "sent", nil
 	case receiptFailed:
-		return "failed", nil
+		return notTaken(refused), nil
 	}
 	nodes, err := w.reconcileAttempt(ctx, rows[0], receipt, args)
 	if errors.Is(err, errPriorSendNotAccepted) {
 		return "failed", nil
 	}
 	return sendState(nodes), err
+}
+
+// notTaken is the state of an invitation the provider did not take: "throttled"
+// when it said to wait, or "failed".
+func notTaken(err error) string {
+	if _, throttled := email.IsThrottled(err); throttled {
+		return "throttled"
+	}
+	return "failed"
 }

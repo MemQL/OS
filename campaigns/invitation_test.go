@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/OS/deployables/reviewdue"
 	"github.com/MemQL/OS/email"
@@ -152,6 +153,22 @@ func TestInvitationOutcomes(t *testing.T) {
 	sw.m.holdIntent(singleSendIntent(receipt.id), "self", email.OutcomeAccepted, signupNow)
 	if state, err := sw.w.InvitationOutcome(t.Context(), m); err != nil || state != "sent" || len(sw.m.callsTo("Send")) != 1 {
 		t.Fatalf("settled as %q, %v", state, err)
+	}
+}
+
+// "Wait" is its own answer, so that the pass stops asking; with or without how
+// long, from the hand-over or before it.
+func TestInvitationSaysWhenToRest(t *testing.T) {
+	for name, before := range map[string]func(*sendWorld){
+		"429":                  func(sw *sendWorld) { sw.m.posts = []mailAnswer{postThrottled(0)} },
+		"429 with a wait":      func(sw *sendWorld) { sw.m.posts = []mailAnswer{postThrottled(time.Hour)} },
+		"before the hand-over": func(sw *sendWorld) { sw.m.reserves = []error{&email.SendError{Throttled: true, NotAccepted: true}} },
+	} {
+		sw, m := invitationWorld(t), testInvitation()
+		before(sw)
+		if state, err := sw.w.SendInvitation(t.Context(), m); err != nil || state != "throttled" {
+			t.Errorf("%s: %q, %v", name, state, err)
+		}
 	}
 }
 

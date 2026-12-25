@@ -79,7 +79,8 @@ type Result struct{ Sent, Suppressed, Held, Settled, Failed, Pending int }
 // supplies (review_invitations.go there). Orders supplies scoped, opaque buyer digests. Dispatch
 // must resolve the same recipient, recheck suppression, include opt-out and
 // commit a receipt under Key exactly once. Reconcile can only read receipts.
-// "failed" must mean definitely not accepted. Any uncertainty stays pending.
+// "failed" must mean definitely not accepted, and so does "throttled", which
+// also ends the pass. Any uncertainty stays pending.
 type Service interface {
 	Binding(context.Context, Scope) (Binding, error)
 	Orders(context.Context, Scope, time.Time, time.Time) ([]Order, error)
@@ -231,6 +232,11 @@ func Run(ctx context.Context, db *sql.DB, scope Scope, svc Service) (Result, err
 			out.Failed++
 		case "pending":
 			out.Pending++
+		case "throttled":
+			// Asking on for the next buyer can lengthen the block. The next pass
+			// is rest enough.
+			out.Failed++
+			return out, nil
 		default:
 			out.Held++
 		}

@@ -77,6 +77,11 @@ func deliver(ctx context.Context, db *sql.DB, svc Service, b Binding, target tar
 	switch reply.State {
 	case "sent", "skipped", "failed":
 		return work.finish(ctx, db, reply.State)
+	case "throttled": // not taken, so it goes again as a failed one does
+		if _, err := work.finish(ctx, db, "failed"); err != nil {
+			return "", err
+		}
+		return "throttled", nil
 	}
 	return "pending", nil
 }

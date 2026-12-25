@@ -144,5 +144,58 @@ func checkReviewInvitationWorker(t *testing.T, ctx context.Context, db *sql.DB, 
  FROM deployables_review_invitations WHERE account_id=$1 AND site_id=$2 AND line_digest=repeat('e',64)`, scope.Account, scope.Site, scope.Store, other.Store).Scan(&cleared, &retained); err != nil || !cleared || !retained {
 		t.Fatal("expiry crossed scope")
 	}
+	t.Setenv("MEMQL_REVIEW_INVITATIONS", "on")
+	checkRefusedInvitations(t, internal, db, product, svc.binding, svc.buyer)
 	return svc.first.Token
+}
+
+// answeringInvitations has two orders, and answers every hand-over alike.
+type answeringInvitations struct {
+	testInvitations
+	answer string
+}
+
+func (s *answeringInvitations) Orders(context.Context, reviewdue.Scope, time.Time, time.Time) ([]reviewdue.Order, error) {
+	other := s.buyer.Order
+	other.Key = reviewdue.Digest{9}
+	return []reviewdue.Order{s.buyer.Order, other}, nil
+}
+func (s *answeringInvitations) Resolve(_ context.Context, c reviewdue.Candidate) (reviewdue.Buyer, error) {
+	a := s.buyer
+	a.Order.Key = c.Order
+	return a, nil
+}
+func (s *answeringInvitations) Dispatch(_ context.Context, m reviewdue.Message) (reviewdue.Receipt, error) {
+	s.sends++
+	return reviewdue.Receipt{Key: m.Key, State: s.answer}, nil
+}
+
+// A provider that says to wait ends the pass.
+func checkRefusedInvitations(t *testing.T, ctx context.Context, db *sql.DB, product string, binding reviewdue.Binding, buyer reviewdue.Buyer) {
+	t.Helper()
+	for _, tc := range []struct {
+		answer        string
+		first, second reviewdue.Result
+		sends         int
+	}{
+		{"throttled", reviewdue.Result{Failed: 1}, reviewdue.Result{Held: 1, Failed: 1}, 2},
+	} {
+		scope := reviewdue.Scope{Account: "v1:accounts:account:self", Site: "wholesale-shop", Store: "answers-" + tc.answer}
+		binding.Scope, buyer.Order.Scope = scope, scope
+		buyer.Order.Subscriber, buyer.Permission = reviewdue.Digest{}, "allowed"
+		buyer.Order.Lines = []reviewdue.Line{{Product: sha256.Sum256([]byte(product)), Amount: 25}}
+		svc := &answeringInvitations{testInvitations{binding: binding, buyer: buyer}, tc.answer}
+		for i, want := range []reviewdue.Result{tc.first, tc.second} {
+			if got, err := reviewdue.Run(ctx, db, scope, svc); err != nil || got != want {
+				t.Fatalf("%s, pass %d: %+v, %v", tc.answer, i+1, got, err)
+			}
+			// Past the wait between two tries.
+			if _, err := db.ExecContext(ctx, "UPDATE deployables_review_invitations SET retry_at=clock_timestamp()-interval '1 minute' WHERE store_id=$1 AND envelope<>'' AND $2", scope.Store, tc.answer == "refused"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if svc.sends != tc.sends {
+			t.Fatalf("%s: %d hand-overs, want %d", tc.answer, svc.sends, tc.sends)
+		}
+	}
 }
