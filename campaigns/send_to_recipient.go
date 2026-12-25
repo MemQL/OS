@@ -295,7 +295,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, fmt.Errorf("campaigns.sendToRecipient: cannot mint the links for the message: %w", err)
 	}
 	if opts.buyer != nil {
-		links = MessageLinks{Unsubscribe: links.Unsubscribe}
+		links, renderOpts.Buyer = MessageLinks{Unsubscribe: links.Unsubscribe}, true
 	}
 	renderOpts.Links = links
 	msg, err := renderMessage(tmpl, recipient, renderOpts)

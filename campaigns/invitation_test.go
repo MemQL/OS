@@ -92,6 +92,25 @@ func TestInvitationRefusesTagsItDoesNotFill(t *testing.T) {
 	}
 }
 
+// A buyer subscribed to nothing: the added footer says that they bought, and
+// keeps the unsubscribe link.
+func TestInvitationFooterSaysBoughtNotSubscribed(t *testing.T) {
+	sw, m := invitationWorld(t), testInvitation()
+	sw.e.change("template", "t1", func(row map[string]any) {
+		const link = "https://shop.example.test/reviews/write?product={{fields.productHandle}}&t={{fields.reviewToken}}"
+		row["textBody"], row["htmlBody"] = link, `<p><a href="`+link+`">Write</a></p>`
+	})
+	if state, err := sw.w.SendInvitation(t.Context(), m); err != nil || state != "sent" {
+		t.Fatalf("%q, %v", state, err)
+	}
+	msg := sw.m.callsTo("Send")[0].message
+	for part, body := range map[string]string{"text": msg.TextBody, "HTML": msg.HTMLBody} {
+		if strings.Contains(body, "subscribed") || !strings.Contains(body, "because you bought from ") || !strings.Contains(body, UnsubscribePath) {
+			t.Errorf("%s footer: %s", part, body)
+		}
+	}
+}
+
 // A buyer who opted out of the organization's email is not written to, asked
 // before a link is made and again as the message goes.
 func TestInvitationKeepsTheOptOut(t *testing.T) {

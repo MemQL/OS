@@ -80,7 +80,8 @@ import (
 //
 // The footer names who the person subscribed to: the sending identity's display
 // name, else the organization, else "this mailing list" (footerSender). It never
-// names the template's subject.
+// names the template's subject. A buyer of an order (RenderOptions.Buyer) is told
+// that they bought from that name.
 //
 // # Where the footer sits
 //
@@ -129,6 +130,10 @@ type RenderOptions struct {
 	// CampaignName backs {{campaignName}}: the template's subject, which the
 	// message shows cut to maxCampaignNameRunes, as its view link carries it.
 	CampaignName string
+
+	// Buyer says the message goes to the buyer of an order, who subscribed to
+	// nothing: the footer says that they bought.
+	Buyer bool
 
 	// Links is every address the message can point at. Links.Unsubscribe is
 	// required: it is the footer's link and the List-Unsubscribe header, and
@@ -304,8 +309,8 @@ func renderMessage(t Template, r Recipient, opts RenderOptions) (email.Message, 
 	// part, so nothing in the footer (a sender's name, say) is read as a tag.
 	text := subst.Replace(t.TextBody)
 	if !textCarriesTag(t.TextBody, mergeTagPrefix+tagUnsubscribeURL+mergeTagSuffix) {
-		text += fmt.Sprintf("\r\n\r\n--\r\nYou are receiving this because you subscribed to %s.\r\nUnsubscribe: %s\r\n",
-			footerSender(opts), opts.Links.Unsubscribe)
+		text += fmt.Sprintf("\r\n\r\n--\r\nYou are receiving this because you %s %s.\r\nUnsubscribe: %s\r\n",
+			footerReason(opts), footerSender(opts), opts.Links.Unsubscribe)
 	}
 
 	msg := email.Message{
@@ -344,6 +349,14 @@ func footerSender(opts RenderOptions) string {
 		}
 	}
 	return "this mailing list"
+}
+
+// footerReason is what the footer says the person did, before footerSender.
+func footerReason(opts RenderOptions) string {
+	if opts.Buyer {
+		return "bought from"
+	}
+	return "subscribed to"
 }
 
 // templateFault is a refusal whose text is for the person who wrote the
@@ -426,7 +439,7 @@ func completeHTML(body string, opts RenderOptions) (string, error) {
 	// none of which html.EscapeString knows to do. Hand-escaping into an
 	// attribute means re-deriving per call site which of those applies; this
 	// asks the standard library instead.
-	footer, err := footerTemplate(footerSender(opts), opts.Links.Unsubscribe)
+	footer, err := footerTemplate(footerReason(opts), footerSender(opts), opts.Links.Unsubscribe)
 	if err != nil {
 		// Unreachable with a fixed template and string inputs; refusing to
 		// send beats mailing a body with no unsubscribe footer, which is the
@@ -460,7 +473,7 @@ const probeUnsubscribeURL = "https://probe.invalid/unsubscribe"
 // (BenchmarkCheckShown), against the round trip to the provider, so there is
 // nothing worth caching per revision.
 func checkShown(body string, plan htmlPlan, opts RenderOptions) error {
-	footer, err := footerTemplate(footerSender(opts), probeUnsubscribeURL)
+	footer, err := footerTemplate(footerReason(opts), footerSender(opts), probeUnsubscribeURL)
 	if err != nil {
 		return err
 	}
@@ -897,15 +910,16 @@ func htmlEscape(s string) string {
 // which context it landed in.
 var unsubscribeFooter = texttemplate.Must(texttemplate.New("unsubscribeFooter").Parse(
 	`<hr><p style="font-size:12px;color:#666">You are receiving this because ` +
-		`you subscribed to {{.Sender}}. <a href="{{.URL}}">Unsubscribe</a>.</p>`))
+		`you {{.Reason}} {{.Sender}}. <a href="{{.URL}}">Unsubscribe</a>.</p>`))
 
 // footerTemplate renders the RFC 8058 footer appended to every HTML body.
-func footerTemplate(sender, url string) (string, error) {
+func footerTemplate(reason, sender, url string) (string, error) {
 	var b strings.Builder
 	if err := unsubscribeFooter.Execute(&b, struct {
+		Reason string
 		Sender string
 		URL    string
-	}{Sender: sender, URL: url}); err != nil {
+	}{Reason: reason, Sender: sender, URL: url}); err != nil {
 		return "", fmt.Errorf("campaigns: rendering unsubscribe footer: %w", err)
 	}
 	return b.String(), nil
