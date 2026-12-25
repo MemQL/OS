@@ -286,6 +286,11 @@ func newMail(v program.Scope, application, kind string, due time.Time) applicant
 func mailOf(row map[string]any) applicantMail {
 	m := applicantMail{notice: noticeOf(row), kind: trimmed(row["kind"]), by: trimmed(row["requestedBy"]), attempt: whole(row["attempt"]), opens: whole(row["linkAttempt"])}
 	m.applied = rowTime(row["dueAt"])
+	// A write keeps what it leaves out, so the row of an email sent again still
+	// holds when the one before went.
+	if m.opens < m.attempt {
+		m.sent = time.Time{}
+	}
 	return m.named()
 }
 
