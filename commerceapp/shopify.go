@@ -135,6 +135,12 @@ type source struct {
 
 var unavailable = errors.New("sales source unavailable")
 
+// Throttled is the shop's answer to slow down, with how long it asked for, or 0.
+type Throttled struct{ Wait time.Duration }
+
+func (Throttled) Error() string { return "the shop says to slow down" }
+func (Throttled) Unwrap() error { return unavailable }
+
 // ErrDenied is the shop's answer that this app may not do what was asked: it was
 // never approved for the data, or a permission was taken away. It will be the
 // same answer tomorrow.
@@ -156,6 +162,10 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 		return unavailable
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return Throttled{time.Duration(max(seconds, 0)) * time.Second}
+	}
 	if resp.StatusCode == http.StatusForbidden {
 		return ErrDenied
 	}
@@ -176,6 +186,9 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 	for _, e := range reply.Errors {
 		if e.Extensions.Code == "ACCESS_DENIED" {
 			return ErrDenied
+		}
+		if e.Extensions.Code == "THROTTLED" {
+			return Throttled{}
 		}
 	}
 	if len(reply.Errors) != 0 || len(reply.Data) == 0 || json.Unmarshal(reply.Data, dest) != nil {

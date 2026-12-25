@@ -31,6 +31,8 @@ type Shop struct {
 	Fail          string               // the operation whose answer is lost after it was done
 	Refuse        string               // the operation it answers with a user error
 	Deny          string               // the operation it says the app has no access to
+	Slow          string               // the operation it says to slow down at
+	SlowStatus    int                  // 429 with Retry-After: 120, or 200 and THROTTLED
 	Lags          bool                 // its look-up by address does not show its customers yet
 	Other         []string             // requests to any other host
 }
@@ -113,6 +115,14 @@ func (s *Shop) RoundTrip(r *http.Request) (*http.Response, error) {
 	no := []any{}
 	if s.Refuse == operation {
 		no = append(no, map[string]any{"message": "The store said no."})
+	}
+	if s.Slow == operation && s.SlowStatus == http.StatusTooManyRequests {
+		slow, err := answer(s.SlowStatus, nil)
+		slow.Header.Set("Retry-After", "120")
+		return slow, err
+	}
+	if s.Slow == operation {
+		return answer(http.StatusOK, map[string]any{"errors": []any{map[string]any{"message": "Throttled", "extensions": map[string]any{"code": "THROTTLED"}}}})
 	}
 	if s.Deny == operation {
 		return answer(http.StatusOK, map[string]any{"data": nil, "errors": []any{map[string]any{"message": "This app is not approved.", "extensions": map[string]any{"code": "ACCESS_DENIED"}}}})

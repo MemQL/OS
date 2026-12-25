@@ -2,6 +2,8 @@ package accessworker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	commerce "github.com/MemQL/OS/commerceapp"
 	"github.com/MemQL/OS/internal/accessworker/fakeshop"
 	"github.com/MemQL/OS/wholesale/access"
 )
@@ -237,4 +240,29 @@ func TestATakenAddressIsNoRefusal(t *testing.T) {
 	b.passes("not seen yet", "not clear")
 	b.shop.Lags = false
 	b.passes("seen", "", access.Result{Position: "app-2", Change: access.Grant, Customer: c.ID})
+}
+
+// A store that says to slow down is asked nothing more in that pass, and the
+// worker waits as long as it was told.
+func TestAStoreThatSaysToWaitEndsThePass(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		wait   time.Duration
+	}{"429": {429, 2 * time.Minute}, "THROTTLED": {200, 0}} {
+		b := newBench(t)
+		b.shop.Slow, b.shop.SlowStatus = "WholesaleBuyerAt", tc.status
+		var checks []access.Check
+		for i := range 50 {
+			checks = append(checks, grant(fmt.Sprintf("app%d-2", i), fmt.Sprintf("a%d@example.test", i)))
+		}
+		b.waits(checks...)
+		_, err := b.Pass(context.Background(), b.shop)
+		var slow commerce.Throttled
+		if !errors.As(err, &slow) || slow.Wait != tc.wait || rest(err) != max(half, tc.wait) {
+			t.Errorf("%s: the pass answered %v", name, err)
+		}
+		if asked := len(slices.DeleteFunc(slices.Clone(b.shop.Requests), func(op string) bool { return op != "WholesaleBuyerAt" })); asked != 1 {
+			t.Errorf("%s: it asked %d times", name, asked)
+		}
+	}
 }

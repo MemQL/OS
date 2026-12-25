@@ -50,8 +50,21 @@ func Main() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Checks of buyers' access wait:", err)
 		}
-		time.Sleep(30 * time.Second)
+		time.Sleep(rest(err))
 	}
+}
+
+// half is how long the worker rests between passes.
+const half = 30 * time.Second
+
+// rest is how long to wait after a pass: longer when the store asked for it, up
+// to an hour.
+func rest(err error) time.Duration {
+	var slow commerce.Throttled
+	if errors.As(err, &slow) {
+		return min(max(slow.Wait, half), time.Hour)
+	}
+	return half
 }
 
 // Pass does the checks that wait and have no result yet, in their order. One that
@@ -99,6 +112,9 @@ func (s Settings) Pass(ctx context.Context, rt http.RoundTripper) (done int, err
 			// A final answer: recorded, so that a person sees the check failed.
 			result, missed = access.Result{Position: check.Position, Change: check.Change, Fault: access.FaultDenied}, nil
 		}
+		if errors.As(missed, new(commerce.Throttled)) {
+			return done, missed // every other check would be told the same
+		}
 		if missed != nil {
 			err = missed
 			continue
@@ -141,6 +157,9 @@ func (s Settings) open(ctx context.Context, rt http.RoundTripper) (*shop, error)
 	binding := s.Pin.Binding
 	binding.Development = !s.Live
 	ask, err := commerce.Connect(ctx, rt, binding, token)
+	if errors.As(err, new(commerce.Throttled)) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, errors.New("the store did not answer as the one that is configured. A live shop needs MEMQL_WHOLESALE_LIVE_SHOP=on, and a development shop needs it off")
 	}
