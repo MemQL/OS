@@ -12,7 +12,7 @@ import type { Drawing, Mode, WayToDraw } from "./draw/way";
 import type { ViewPort, Wear } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
 import { EMAIL_STEPS, SIGN_IN_STEPS, signInFlow } from "./flow/signin";
-import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
+import { LINK_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
 import { resume } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
@@ -143,6 +143,12 @@ const NO_OWNER: readonly string[] = ["locked", "details", "sent", "verified", "f
 export function firstShown(o: { first: boolean; session: boolean; entry: Kept["state"]; welcome: boolean }): "signedIn" | "signIn" | "welcome" {
   if (o.session) return "signedIn";
   return o.first && o.entry === "none" && o.welcome ? "welcome" : "signIn";
+}
+
+/** The view with only the actions that keep keeps. */
+function offering(view: View, keep: (does: string) => boolean): View {
+  const steps = view.contents.steps.map((step) => ({ ...step, actions: step.actions?.filter((a) => keep(a.does)) }));
+  return { ...view, contents: { ...view.contents, steps } };
 }
 
 /** A flow that stays at the state: a screen with nothing to do. */
@@ -293,7 +299,8 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       // The code leaves the address before anything else is done.
       const code = new URLSearchParams(place.hash.slice(1)).get("code") ?? "";
       place.replace("/identity/enroll");
-      const view = await viewOf("identity/add-passkey", ADD_PASSKEY_STEPS);
+      // Going on is for a signed-in person: whoever has only a link has no page to go on to.
+      const view = offering(await viewOf("identity/add-passkey", LINK_PASSKEY_STEPS), (does) => does !== "goOn");
       if (!live(mine)) return;
       if (!code) {
         mount(view, still({ step: "refused", busy: false, held: false, values: {}, notice: { id: "link-invalid" } }));
@@ -346,11 +353,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       },
     }, {enabled: emailEnabled, token: link, path: appPath, transfer, pending});
     link = undefined;
-    const available = port && transfer ? view : { ...view, contents: { ...view.contents,
-      steps: view.contents.steps.map(step => ({...step, actions:step.actions?.filter(a =>
-        (port || a.does !== "changeLook") && (transfer || a.does !== "useAnotherBrowser"))})),
-    }};
-    mount(available, flow);
+    mount(offering(view, (does) => (!!port || does !== "changeLook") && (transfer || does !== "useAnotherBrowser")), flow);
   };
 
   /**

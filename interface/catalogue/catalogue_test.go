@@ -1,6 +1,7 @@
 package catalogue
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -267,6 +268,31 @@ func TestHomeOffersItsCards(t *testing.T) {
 	}
 }
 
+// TestHomeSaysThatEarlierAccessEnded holds what a person is told once, after
+// the sign-in that first showed that their email address is theirs: a step of
+// home with its sentences, no notice of a problem, and two ways on: a new
+// passkey, which they need for approving and for connecting an assistant, first.
+func TestHomeSaysThatEarlierAccessEnded(t *testing.T) {
+	home, _ := Screen("os/home")
+	for _, s := range home.Contents.Steps {
+		if s.ID != "access-ended" {
+			continue
+		}
+		if s.Title != "Your email address is confirmed" || s.Lead != "Every passkey, sign-in and connection from before has ended. Until you have a new passkey, sign in the way you just did." {
+			t.Errorf("the step says %q %q", s.Title, s.Lead)
+		}
+		if len(s.Actions) != 2 || s.Actions[0] != (screen.Action{ID: "passkey", Label: "Add a passkey", Weight: "primary", Does: "addPasskey"}) ||
+			s.Actions[1] != (screen.Action{ID: "continue", Label: "Continue", Weight: "secondary", Does: "goOn"}) {
+			t.Errorf("the step's actions are %+v", s.Actions)
+		}
+		if len(s.Notices)+len(s.Facts)+len(s.Fields) != 0 || s.Busy {
+			t.Errorf("the step holds more than its sentences: %+v", s)
+		}
+		return
+	}
+	t.Fatal("home has no step access-ended")
+}
+
 // unsaved are the notices of a save of picks that did not go through, as
 // home's cards and Your look give them to the welcome: the same on both.
 const unsaved = "unsaved/problem/Your picks weren't saved. Try again. " +
@@ -315,6 +341,17 @@ func TestGeneratedAudience(t *testing.T) {
 		}
 	}
 	t.Fatal("no generated audience")
+}
+
+// Whoever came in by a link and whose address nobody has shown yet reads what to do, in the
+// words that every app has for it.
+func TestAWebsiteIsChangedOnceTheAddressIsShown(t *testing.T) {
+	c, _ := Screen("deployables/sites")
+	i := slices.IndexFunc(c.Contents.Steps, func(s screen.Step) bool { return s.ID == "problem" })
+	want := screen.Notice{ID: "address-not-shown", Tone: "problem", Text: "Sign in once by email or with your work account first: until then you can't change a website."}
+	if i < 0 || !slices.Contains(c.Contents.Steps[i].Notices, want) {
+		t.Errorf("no step of the page says %q", want.Text)
+	}
 }
 
 func TestSectionNavigation(t *testing.T) {

@@ -4,7 +4,7 @@ import { test, ok, same } from "./harness";
 import { DEFAULT_TIMEOUT_MS, httpIdentity, type RefreshLocks } from "../src/http/identity";
 import { systemClock } from "../src/http/clock";
 import { addPasskeyFlow } from "../src/flow/addpasskey";
-import type { Result } from "../src/ports";
+import type { Result, Session } from "../src/ports";
 import { fakePorts } from "./fakes";
 import { contentsOf } from "./fixtures";
 
@@ -95,6 +95,51 @@ test("a refusal for too many tries carries no wait the page can read", async () 
   });
   same(plain.status, 429, "status");
   same(plain.headers.get("Retry-After"), null, "Retry-After");
+});
+
+/** What refresh gives for the answer of a sign-in node, with the fields laid over an ordinary one. */
+async function refreshedWith(fields: Record<string, unknown>): Promise<Result<Session>> {
+  const real = window.fetch;
+  window.fetch = async () => new Response(JSON.stringify({ access_token: "access-1", expires_in: 900, ...fields }), { status: 200 });
+  try {
+    return await httpIdentity("https://identity.example.test").refresh();
+  } finally {
+    window.fetch = real;
+  }
+}
+
+test("refresh hands on when earlier access ended", async () => {
+  for (const at of ["2026-12-24T05:30:00Z", "2026-12-24T05:30:00.25Z", "2026-12-24T07:30:00+02:00"]) {
+    same(await refreshedWith({ earlier_access_ended_at: at }), { ok: true, value: { accessToken: "access-1", expiresIn: 900, earlierAccessEndedAt: at } }, at);
+  }
+});
+
+test("refresh answers as before when earlier access ended is missing or no time", async () => {
+  const plain = { ok: true, value: { accessToken: "access-1", expiresIn: 900 } };
+  same(await refreshedWith({}), plain, "no field");
+  for (const at of [null, "", true, 1, 1798090200, "1", "soon", "2026-12-24", "2026-13-45T99:99:99Z", "0001-01-01T00:00:00Z", "1970-01-01T00:00:00Z", "2026-12-24T05:30:00Z and more", ["2026-12-24T05:30:00Z"], { at: "2026-12-24T05:30:00Z" }]) {
+    same(await refreshedWith({ earlier_access_ended_at: at }), plain, JSON.stringify(at));
+  }
+});
+
+/** An access token as the sign-in node writes one: its claims in the middle, in base64url without padding. */
+function tokenOf(claims: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(claims));
+  return ["e30", btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "signature"].join(".");
+}
+
+test("refresh hands on whose session it is, as the token names them", async () => {
+  // Names of every length, and with signs whose base64 has - and _ in it.
+  for (const claims of [{ sub: "person-a" }, { sub: "person-a", name: "Zoë" }, { name: "Ünsal ÿÿÿ???>>>", sub: "person-a" }, { sub: "person-a", sid: "session-12" }]) {
+    const access_token = tokenOf(claims);
+    same(await refreshedWith({ access_token }), { ok: true, value: { accessToken: access_token, expiresIn: 900, person: "person-a" } }, JSON.stringify(claims));
+  }
+});
+
+test("refresh answers as before when the token names nobody", async () => {
+  for (const access_token of ["access-1", "a.b.c", "e30.!!!.x", "..", tokenOf({}), tokenOf({ sub: "" }), tokenOf({ sub: 7 }), tokenOf({ sub: ["person-a"] }), tokenOf(null), tokenOf("person-a")]) {
+    same(await refreshedWith({ access_token }), { ok: true, value: { accessToken: access_token, expiresIn: 900 } }, access_token);
+  }
 });
 
 test("refresh with no session is a refusal, not an outage", async () => {

@@ -1,0 +1,320 @@
+package people
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/discovery/offeredtest"
+)
+
+// Everything an assistant can do here, and whether its person approves each time.
+// None of it is about ownership, a sign-in, a token or a passkey. What gives
+// somebody access or cannot be taken back is approved.
+func TestWhatIsOfferedToAnAssistant(t *testing.T) {
+	want := map[string]string{
+		"peopleList.list": "read", "peopleGroups.list": "read", "peopleInvitations.list": "read", "peopleRoles.list": "read",
+		"peopleInvite.invite": ", touch peopleInviteSays", "peopleCallOff.callOff": "invitation", "peopleSetRole.setRole": "person, touch peopleSetRoleSays", "peopleGroupAdd.add": "group, touch peopleGroupAddSays",
+		"peopleGroupRemove.takeOut": "group", "peopleGroupCreate.create": "", "peopleGroupRename.rename": "group, touch peopleGroupRenameSays", "peopleGroupArchive.archive": "group, touch peopleGroupArchiveSays",
+	}
+	got := map[string]string{}
+	for _, m := range discovery.Marks() {
+		if m.App != "people" {
+			continue
+		}
+		how := "read"
+		if a := m.Offered.Action; a != nil {
+			if how = ""; m.RequiresRecord {
+				how = m.RecordType
+			}
+			if a.Touch != "" {
+				how += ", touch " + a.Touch
+			}
+		}
+		got[m.Operation+"."+m.Intent] = how
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("offered is\n%v, want\n%v", got, want)
+	}
+	// Of the Engine's changes to an account, these are the ones asked for.
+	asked := map[string]bool{}
+	d := &directory{me: "a", account: "c", role: auth.AccountOwner, manages: true, invites: []auth.AccountRole{auth.AccountViewer},
+		people:      []member{{ID: "b", Role: auth.AccountMember}, {ID: "c", Role: auth.AccountMember}},
+		groups:      []team{{ID: "g", Name: "G", Kind: "custom", UserIDs: []string{"b"}, Gives: []string{}, GivesMore: new(int), Denies: []string{}, DeniesMore: new(int), ListsApps: new(bool)}},
+		invitations: []invitation{{ID: "i"}}}
+	for method, args := range map[string]map[string]any{"callOff": {"id": "i"}, "setRole": {"id": "b", "role": "viewer"}, "add": {"id": "g", "person": "c"},
+		"takeOut": {"id": "g", "person": "b"}, "create": {"name": "H"}, "rename": {"id": "g", "name": "H"}, "archive": {"id": "g"}, "invite": anas("viewer")} {
+		c, err := changes[method](d, args)
+		if err != nil {
+			t.Fatal(method, err)
+		}
+		operation, _ := c.ask["operation"].(string)
+		asked[cmp.Or(c.run, operation)] = true
+	}
+	for operation := range asked {
+		if !slices.Contains([]string{"members", "groupMembers", "createGroup", "updateGroup", "archiveGroup", "personInvite", "personInvitationCallOff"}, operation) {
+			t.Errorf("the Engine is asked for %q", operation)
+		}
+	}
+	if len(changes) != 8 || len(asked) != 7 {
+		t.Errorf("there are %d changes, of %d kinds", len(changes), len(asked))
+	}
+}
+
+// Whatever this app refuses for a reason of its own is told in its own sentence. No
+// screen of Interface and no page of the sign-in manages people or groups. So nothing
+// here says that the person can do it somewhere else, in a refusal or in a mark. A page
+// that shows these sentences has the company's own name on it, and so none has the
+// product's.
+func TestWhatIsRefusedHereSaysWhy(t *testing.T) {
+	for _, m := range discovery.Marks() {
+		if m.App != "people" || m.Offered.Action == nil {
+			continue
+		}
+		want := map[string]string{"people_changed_meanwhile": discovery.TryAgain, "people_own_address_not_shown": discovery.NotPossible}
+		if m.Intent == "takeOut" {
+			want["people_group_holds_back"] = discovery.NotPossible
+		}
+		if m.Intent == "callOff" {
+			want["people_not_called_off"] = discovery.TryAgain
+		}
+		if m.Intent == "invite" {
+			maps.Copy(want, map[string]string{"people_address_malformed": discovery.WrongInput, "people_address_in_company": discovery.WrongInput, "people_address_invited": discovery.WrongInput,
+				"people_role_not_by_link": discovery.WrongInput, "people_address_in_use": discovery.WrongInput, "people_address_suspended": discovery.WrongInput, "people_address_not_possible": discovery.WrongInput, "people_address_not_admitted": discovery.WrongInput, "people_address_too_long": discovery.WrongInput,
+				"people_inviting_no_page": discovery.NotPossible, "people_inviting_no_way": discovery.NotPossible, "people_not_invited": discovery.TryAgain})
+		}
+		got := map[string]string{}
+		for _, own := range m.Offered.Action.Refusals {
+			got[own.Code] = own.As
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s has the refusals %v, want %v", m.Operation, got, want)
+		}
+	}
+	for _, m := range discovery.Marks() {
+		if said := fmt.Sprintf("%+v", m); m.App == "people" {
+			if m.Offered.Read != nil {
+				said += fmt.Sprintf(" %+v", *m.Offered.Read)
+			}
+			if m.Offered.Action != nil {
+				said += fmt.Sprintf(" %+v", *m.Offered.Action)
+			}
+			for _, elsewhere := range []string{"signed in", "yourself", "themselves", "settings", "MemQL", discovery.NeedsPerson} {
+				if strings.Contains(said, elsewhere) {
+					t.Errorf("%s sends somebody elsewhere or names the product, with %q: %s", m.Operation, elsewhere, said)
+				}
+			}
+		}
+	}
+	if !strings.Contains(addressTooLong.Says, strconv.Itoa(longestInvited)+" characters") {
+		t.Errorf("an address of more than %d characters is refused with %q", longestInvited, addressTooLong.Says)
+	}
+}
+
+// The catalogue offers a task about a record exactly when its row says so, with the
+// roles that can be given. Somebody who manages nobody has the lists alone.
+func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
+	tasks := func(p *provider, s setting, kind, id string) map[string][]any {
+		t.Helper()
+		args := map[string]any{"app": "people"}
+		if id != "" {
+			args["recordId"], args["recordType"] = id, kind
+		}
+		found, err := discovery.Read(s.assistant(), p.engine, "appForMe", args)
+		if err != nil {
+			t.Fatal(s.name, kind, id, err)
+		}
+		out := map[string][]any{}
+		for _, task := range found.App.Tasks {
+			out[task.Intent] = nil
+			for _, in := range task.Inputs {
+				if in.Name == "role" {
+					out[task.Intent] = in.Choices
+				}
+			}
+		}
+		delete(out, "list")
+		return out
+	}
+	for _, s := range append(slices.Clone(managers), inCompany(auth.RoleWriter), inClient("member")) {
+		p, _ := company(t, s, invited(client, "ike", "member", "viewer", "acct-"+client), invited("self", "vic", "viewer", "viewer", "design"), invited("self", "ann", "member", "user"))
+		manages := slices.ContainsFunc(managers, func(m setting) bool { return m.name == s.name })
+		if _, creates := tasks(p, s, "", "")["create"]; creates != manages {
+			t.Errorf("%s can create a group: %t", s.name, creates)
+		}
+		// An invitation to the instance's own company lets somebody into the instance. Who
+		// manages the company alone, while it has an owner of its own, cannot do that.
+		if _, invites := tasks(p, s, "", "")["invite"]; invites != (manages && s.role != auth.RoleWriter) {
+			t.Errorf("%s can invite somebody: %t", s.name, invites)
+		}
+		check := func(kind, id string, may []string) {
+			t.Helper()
+			got := tasks(p, s, kind, id)
+			delete(got, "create")
+			delete(got, "invite")
+			// Being put into a group and taken out are tasks of the group.
+			want := slices.DeleteFunc(slices.Clone(may), func(intent string) bool { return kind == "person" && intent != "setRole" })
+			for _, intent := range want {
+				if _, ok := got[intent]; !ok || len(got) != len(want) {
+					t.Errorf("%s: with the %s %s: %v, and its row says %q", s.name, kind, id, got, may)
+				}
+			}
+			if len(want) == 0 && len(got) != 0 {
+				t.Errorf("%s: with the %s %s: %v, and its row says %q", s.name, kind, id, got, may)
+			}
+		}
+		for _, row := range read(t, s, p, "list").People {
+			check("person", row.ID, row.May)
+		}
+		for _, row := range read(t, s, p, "groups").Groups {
+			check("group", row.ID, row.May)
+		}
+		for _, row := range read(t, s, p, "invitations").Invitations {
+			check("invitation", row.ID, row.May)
+		}
+		for _, kind := range []string{"person", "group", "invitation"} {
+			check(kind, "missing", nil)
+		}
+	}
+	s := inCompany(auth.RoleAdmin)
+	p, _ := company(t, s)
+	if got := tasks(p, s, "person", "vi")["setRole"]; !reflect.DeepEqual(got, []any{"member"}) {
+		t.Errorf("an administrator can make a viewer %v", got)
+	}
+	// The app is there for everybody who has a grant to read it, as others are.
+	for _, s := range []setting{inCompany(auth.RoleWriter), inCompany(discoverytest.Viewer)} {
+		p, _ := company(t, s)
+		found, err := discovery.Read(s.assistant(), p.engine, "myApps", nil)
+		if err != nil || !slices.ContainsFunc(found.Apps, func(a discovery.Summary) bool { return a.ID == "people" }) {
+			t.Errorf("%s has the apps %v, %v", s.name, found.Apps, err)
+		}
+	}
+}
+
+// A company whose people could not be read has no tasks that are missing for it:
+// the question fails.
+func TestTheCatalogueSaysWhenTheCompanyCouldNotBeRead(t *testing.T) {
+	s := inCompany(auth.RoleAdmin)
+	e := discoverytest.Instance(t, s.role, false, "", everybody(s)...)
+	if err := e.RegisterIntegration(newProvider(e)); err != nil {
+		t.Fatal(err)
+	}
+	// The four lists and a new group, and then somebody's role as well.
+	for _, c := range []struct {
+		record map[string]any
+		tasks  int
+	}{{map[string]any{"app": "people"}, 5}, {map[string]any{"app": "people", "recordId": "mo", "recordType": "person"}, 6}} {
+		discoverytest.NeverRefused(t, "the tasks", s.assistant(), func(ctx context.Context) error {
+			found, err := discovery.Read(ctx, e, "appForMe", c.record)
+			if err == nil && len(found.App.Tasks) != c.tasks {
+				t.Errorf("%v has %d tasks", c.record, len(found.App.Tasks))
+			}
+			return err
+		})
+	}
+}
+
+// What somebody may do is read before each list and each change, and before the words
+// of one. When a read fails there, nothing was changed: they are told to try again, and
+// not that they may not, or that it failed perhaps halfway.
+func TestWhoeverCouldNotBeReadIsToldToTryAgain(t *testing.T) {
+	s := inCompany(auth.RoleAdmin)
+	p, _ := company(t, s)
+	for method, args := range map[string]map[string]any{"list": nil, "groups": nil, "invitations": nil, "roles": nil,
+		"addSays": {"id": "design", "person": "vi"}, "setRoleSays": {"id": "mo", "role": "viewer"}} {
+		discoverytest.NeverRefused(t, method, s.assistant(), func(ctx context.Context) error {
+			err := answer(t, ctx, p, method, args, new(any))
+			if err != nil && ctx.Err() == nil && !discoverytest.TriesAgain(err) {
+				t.Errorf("%s: whoever asked is not told to try again: %v", method, err)
+			}
+			return err
+		})
+	}
+}
+
+// The words of the marks that this app's tests show to be so.
+func TestWhatTheFieldsAreSaidToBe(t *testing.T) {
+	offeredtest.Says(t, "peopleList.list", "name", "their address", "an empty list")
+	offeredtest.Says(t, "peopleList.list", "may", all...)
+	offeredtest.Says(t, "peopleList.list", "role", "owner", "developer", "admin", "member", "viewer")
+	offeredtest.Says(t, "peopleGroups.list", "kind", "company", "custom")
+	offeredtest.Says(t, "peopleGroups.list", "may", "add", "takeOut", "rename", "archive")
+	offeredtest.Says(t, "peopleGroups.list", "holdsBack", "takes away", "null", "nobody can be taken out")
+	offeredtest.Says(t, "peopleInvitations.list", "may", "callOff")
+	offeredtest.Says(t, "peopleInvitations.list", "delivery", "email", "page", "failed", "null")
+}
+
+// The door for assistants cuts these answers down to the fields of each mark. Its
+// tests read them from files, so each file has to hold what this app answers.
+func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
+	s := inCompany(auth.RoleAdmin)
+	p, _ := company(t, s, given("page", invited("self", "vic", "viewer", "viewer", "design")))
+	for operation, method := range map[string]string{"peopleList": "list", "peopleGroups": "groups", "peopleInvitations": "invitations", "peopleRoles": "roles"} {
+		nodes, err := p.run(s.assistant(), method, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.ReadFile("testdata/assistant/" + operation + ".json")
+		var kept, answered any
+		if err == nil {
+			err = json.Unmarshal(file, &kept)
+		}
+		if err != nil || json.Unmarshal(nodes[0].Payload, &answered) != nil || !reflect.DeepEqual(kept, answered) {
+			t.Errorf("the file of %s does not hold what is answered (%v):\n%s", operation, err, nodes[0].Payload)
+		}
+	}
+}
+
+// Each change with a touch has a builtin for its words, with the very inputs of the
+// change.
+func TestTheWordsTakeTheInputsOfTheChange(t *testing.T) {
+	s := inCompany(auth.RoleOwner)
+	p, _ := company(t, s)
+	inputs := func(name string) (fields []string) {
+		f, ok := p.engine.Functions().Lookup(name)
+		if !ok || !strings.HasPrefix(f.Executor, "integration.people.") {
+			t.Fatalf("there is no %s", name)
+		}
+		for _, field := range f.BuiltinArgs.Fields {
+			said := *field
+			said.Description = ""
+			text, _ := json.Marshal(said)
+			fields = append(fields, string(text))
+		}
+		return fields
+	}
+	for _, m := range discovery.Marks() {
+		if m.App != "people" || m.Offered.Action == nil || m.Offered.Action.Touch == "" {
+			continue
+		}
+		if m.Offered.Action.Touch != m.Operation+"Says" || !slices.Equal(inputs(m.Operation), inputs(m.Offered.Action.Touch)) {
+			t.Errorf("%s has its words from %s", m.Operation, m.Offered.Action.Touch)
+		}
+	}
+	// Every method that is declared is one that the app has, and the other way round.
+	var declared, has []string
+	for _, f := range p.engine.Functions().Snapshot() {
+		if method, ours := strings.CutPrefix(f.Executor, "integration.people."); ours {
+			declared = append(declared, method)
+		}
+	}
+	for _, c := range p.Capabilities() {
+		has = append(has, c.Name)
+	}
+	slices.Sort(declared)
+	if slices.Sort(has); !slices.Equal(declared, has) {
+		t.Errorf("declared are %q, and there are %q", declared, has)
+	}
+}

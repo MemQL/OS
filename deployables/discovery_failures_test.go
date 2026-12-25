@@ -4,15 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -156,6 +159,9 @@ func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
 				args["accountId"] = account
 				discoverytest.NeverRefused(t, fmt.Sprintf("%s of %s in %s", op, role, account), assistant, func(ctx context.Context) error {
 					_, err := p.inventoryCall(op)(ctx, args, 0)
+					if err != nil && !discoverytest.TriesAgain(err) {
+						t.Errorf("%s of %s in %s is not to be asked for again: %v", op, role, account, err)
+					}
 					return err
 				})
 			}
@@ -169,6 +175,8 @@ func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
 func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
+	t.Setenv("MEMQL_REVIEW_ERASE", "on")
 	const account = "v1:accounts:account:" + discoverytest.Client
 	e := discoverytest.Instance(t, auth.RoleWriter, false, "",
 		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.Client, Fields: map[string]any{
@@ -187,6 +195,169 @@ func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 	if err := check(call, map[string]any{"id": "v1:deployables:site:gone"}, "store", true); !errors.Is(err, inventoryDenied) {
 		t.Errorf("a change to the reviews of a website that is gone: %v", err)
 	}
+	// Nor are they refused a page of reviews, whichever read of the database it is.
+	kept := &changingDB{}
+	db := sql.OpenDB(kept)
+	defer db.Close()
+	p.reviewDB = func() *sql.DB { return db }
+	args := func(section, selection string) map[string]any {
+		return map[string]any{"accountId": discoverytest.Client, "siteId": "shop", "section": section, "selection": selection}
+	}
+	for _, shown := range [][2]string{{"reviews", "r1"}, {"reviews", "decision.1"}, {"reviewSettings", ""}} {
+		*kept = changingDB{}
+		page, err := answer(call, p, "section", args(shown[0], shown[1]))
+		if err != nil || kept.steps == 0 {
+			t.Fatalf("%v: %v after %d reads", shown, err, kept.steps)
+		}
+		read := kept.steps
+		for lose := 1; lose <= read; lose++ {
+			*kept = changingDB{lose: lose}
+			if _, err := answer(call, p, "section", args(shown[0], shown[1])); !errors.Is(err, errStep) || !discoverytest.TriesAgain(err) {
+				t.Errorf("%v with read %d lost: %v", shown, lose, err)
+			}
+		}
+		// A change reads the page first. After that, they hear what the change ended with.
+		for _, operation := range map[string][]string{"reviews": {"removeReview.unrelated", "eraseReviewer"}, "reviewSettings": {"hideReviews", "exportReviews"}}[shown[0]] {
+			change := args(shown[0], shown[1])
+			change["operation"], change["revision"] = operation, page["revision"]
+			*kept = changingDB{}
+			if _, err := answer(call, p, "change", change); err != nil || kept.steps <= read {
+				t.Fatalf("%s: %v after %d steps", operation, err, kept.steps)
+			}
+			for lose := kept.steps; lose > 0; lose-- {
+				*kept = changingDB{lose: lose}
+				if _, err := answer(call, p, "change", change); !errors.Is(err, errStep) || errors.Is(err, inventoryDenied) || discoverytest.TriesAgain(err) != (lose <= read) {
+					t.Errorf("%s with step %d lost, after %d of the page: %v", operation, lose, read, err)
+				}
+			}
+		}
+	}
+}
+
+// A person lets anybody into a closed part of their website for ten minutes, through the
+// operation that their page calls. When something could not be read before anything was
+// written, they are told to try again. From the first step of the change on they hear what
+// it ended with, whether or not something was kept. They never hear that the website is not
+// theirs.
+func TestNoAccessIsRefusedForWhatWasNotRead(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	const account = "v1:accounts:account:" + discoverytest.Client
+	bound, err := json.Marshal([]siteaccess.Binding{{Account: account, Site: "v1:deployables:site:web", Package: "v1:deployables:package:desk", Deployable: "desk", Domain: "gatefixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEMQL_SITE_ACCESS", string(bound))
+	// What a package brings with a website that has a closed part.
+	dsl.RegisterTree("gatefixture", fstest.MapFS{
+		"memql.toml":     {Data: []byte("memql = \"1.0\"\nedition = \"2026\"\n")},
+		"concepts.memql": {Data: []byte("@rowAuthz(gatedQueries)\n@serverWritten\nconcept brief {\n siteId string!\n accessCodeId string!\n topic string!\n}")},
+		"shapes.memql":   {Data: []byte("@row\nshape brief briefFull {\n row.id\n topic\n}")},
+		"queries.memql": {Data: []byte(`@accessGate(deployable="desk", gate="reports")
+@cache(0)
+@serverOnly
+query brief reports {
+ args {
+  siteId string!
+  accessCodeId string!
+ }
+ filter row => row.siteId == args.siteId && row.accessCodeId == args.accessCodeId
+ shape briefFull
+}`)},
+	})
+	t.Cleanup(func() { dsl.UnregisterTree("gatefixture") })
+	e := discoverytest.Instance(t, auth.RoleWriter, false, "",
+		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.Client, Fields: map[string]any{
+			"name": "client", "status": "active", "ownerUserId": "v1:identity:user:" + discoverytest.Person, "allowedApps": []string{"app:interface", "app:deployables"}}},
+		discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
+			"accountId": account, "hostname": "www.example.test", "kind": "static", "status": "live",
+			"packageId": "v1:deployables:package:desk", "packageDeployableName": "desk"}})
+	kept := &changingDB{}
+	db := sql.OpenDB(kept)
+	defer db.Close()
+	p := &publisher{engine: e, capable: e.OrganizationCapable, reviewDB: func() *sql.DB { return db }}
+	call := discoverytest.CallIn(auth.RoleWriter, discoverytest.Client, nil)
+	args := map[string]any{"accountId": discoverytest.Client, "siteId": "web", "section": "siteAccess", "selection": "gate-reports"}
+	page, err := answer(call, p, "section", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args["operation"], args["revision"], args["lifetimeKey"] = "issueGuest", page["revision"], "10"
+	// let has the database's step that lose names fail, and none when it is 0.
+	let := func(ctx context.Context, lose int) error {
+		*kept = changingDB{lose: lose}
+		_, err := answer(ctx, p, "change", args)
+		if err != nil && !errors.Is(err, inventoryDenied) && discoverytest.TriesAgain(err) == kept.begun {
+			t.Errorf("the change had begun: %v, and it ended with %v", kept.begun, err)
+		}
+		if kept.done != (err == nil) {
+			t.Errorf("the pass was kept: %v, and it ended with %v", kept.done, err)
+		}
+		return err
+	}
+	discoverytest.NeverRefused(t, "a guest pass", call, func(ctx context.Context) error {
+		return discoverytest.Told(ctx, func(ctx context.Context) error { return let(ctx, 0) })
+	})
+	if err := let(call, 0); err != nil || kept.steps != 8 {
+		t.Fatalf("a guest pass took %d steps in the database: %v", kept.steps, err)
+	}
+	for lose := kept.steps; lose > 0; lose-- {
+		if err := let(call, lose); !errors.Is(err, errStep) || errors.Is(err, inventoryDenied) {
+			t.Errorf("with step %d lost: %v", lose, err)
+		}
+	}
+	// What is not theirs to change still is not: the page that they read is an older one.
+	args["revision"] = strings.Repeat("0", 64)
+	if err := let(call, 0); !errors.Is(err, inventoryDenied) {
+		t.Errorf("a change of an older page: %v", err)
+	}
+}
+
+var errStep = errors.New("this step failed")
+
+// changingDB is a reviewDB that keeps a change, and counts what it is asked for: its
+// steps. The one that lose numbers fails, and none when lose is 0.
+type changingDB struct {
+	reviewDB
+	steps, lose int
+	begun, done bool
+}
+
+func (d *changingDB) step() error {
+	if d.steps++; d.steps == d.lose {
+		return errStep
+	}
+	return nil
+}
+
+func (d *changingDB) Connect(context.Context) (driver.Conn, error) { return d, nil }
+func (d *changingDB) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
+	d.begun = true
+	return d, d.step()
+}
+func (d *changingDB) Commit() error {
+	err := d.step()
+	d.done = err == nil
+	return err
+}
+func (*changingDB) Rollback() error { return nil }
+func (d *changingDB) Prepare(query string) (driver.Stmt, error) {
+	asked, err := d.reviewDB.Prepare(query)
+	return changingStmt{asked, d}, err
+}
+
+type changingStmt struct {
+	driver.Stmt
+	db *changingDB
+}
+
+func (s changingStmt) Exec([]driver.Value) (driver.Result, error) {
+	return driver.RowsAffected(1), s.db.step()
+}
+func (s changingStmt) Query(args []driver.Value) (driver.Rows, error) {
+	if err := s.db.step(); err != nil {
+		return nil, err
+	}
+	return s.Stmt.Query(args)
 }
 
 // reviewDB has one published review, and a policy that names the person as its
@@ -196,6 +367,11 @@ type reviewDB struct{ left [][]driver.Value }
 var reviewRows = map[string][]driver.Value{
 	"SELECT display,approver": {true, discoverytest.Person, "1"},
 	"SELECT count(*)":         {int64(1), int64(0), int64(0)},
+	"SELECT review_id FROM":   {"r1"},
+	"SELECT 1 FROM":           {int64(1)},
+	"SELECT line_digest FROM": {"line"},
+	// Nobody may open a closed part of a website yet.
+	"SELECT revision,codes": {int64(0), []byte("[]"), []byte("{}")},
 	"SELECT r.product": {"hat", "Title", "Text", "Writer", "published", int64(5), int64(1), int64(1),
 		time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "", false, true},
 }

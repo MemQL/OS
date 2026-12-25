@@ -37,6 +37,11 @@
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "ownership", "label": "Settings · Ownership", "weight": "secondary", "does": "openOwnership" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
+    { "id": "access-ended", "title": "Your email address is confirmed",
+      "lead": "Every passkey, sign-in and connection from before has ended. Until you have a new passkey, sign in the way you just did.",
+      "actions": [
+        { "id": "passkey", "label": "Add a passkey", "weight": "primary", "does": "addPasskey" },
+        { "id": "continue", "label": "Continue", "weight": "secondary", "does": "goOn" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },

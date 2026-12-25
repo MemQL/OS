@@ -67,6 +67,7 @@ type actionInputs struct {
 	Goal       string         `json:"goal,omitempty"`
 	Run        string         `json:"run,omitempty"`
 	Revision   string         `json:"revision,omitempty"`
+	Approval   string         `json:"approval,omitempty"`
 }
 
 // wrong names the inputs that cannot be right, whoever sends them. Whatever Work
@@ -81,9 +82,13 @@ func (in actionInputs) wrong() []string {
 	}
 	must("app", callableName.MatchString(in.App))
 	must("task", callableName.MatchString(in.Task))
-	must("record", len(in.Record) <= maxRecordBytes && !strings.ContainsFunc(in.Record, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}))
+	id := func(text string) bool {
+		return len(text) <= maxRecordBytes && !strings.ContainsFunc(text, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsControl(r)
+		})
+	}
+	must("record", id(in.Record))
+	must("approval", id(in.Approval))
 	// No row can hold a NUL.
 	must("request", strings.TrimSpace(in.Request) != "" && utf8.RuneCountInString(in.Request) <= maxStatementRunes &&
 		!strings.ContainsRune(in.Request, 0))
@@ -113,7 +118,11 @@ func (d *door) actionTools() []tool {
 	return []tool{
 		newTool(mcp.Tool{
 			Name: "run_action", Title: "Run an action", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
-			Description: "Carries out one action task from describe_app as the person, and records it as their work. Use it only when the person asked for the change. Pass their words in request.",
+			Description: "Carries out one action task from describe_app as the person, and records it as their work. Use it only when the person asked for the change. Pass their words in request. " +
+				"An action with \"touch\" is not carried out by the first call. That one answers with an \"approval\": show the person what it \"says\" and its whole \"url\", where they approve with their passkey. " +
+				"Once they say they are done, call again with the same inputs and its \"id\" as \"approval\". While that is refused as waiting, call again. After declined or approval_ended, ask for a new approval only if the person wants it. " +
+				"An approval that ended may have been used already: read again before you ask for the change again. " +
+				"In a page, show a change as made only on \"done\": true, and waiting as waiting.",
 		}, d.runAction),
 	}
 }
@@ -123,10 +132,22 @@ func (d *door) runAction(ctx context.Context, r *http.Request, who app.Assistant
 		return nil, wrongInputs(wrong)
 	}
 	o, args, err := d.action(ctx, r, who, in)
+	if err == nil && touchOf(o.Mark) != "" {
+		if in.Approval == "" {
+			asked, unasked := d.askThePerson(ctx, r, who, o, args)
+			if unasked == nil {
+				return asked, nil
+			}
+			err = unasked
+		} else {
+			o, args, err = d.onceApproved(ctx, r, who, in, o, args)
+		}
+	}
 	var no *refusal
-	if err != nil && !errors.As(err, &no) {
-		// The door could not tell whether the action is the person's. It
-		// refused nothing and ran nothing, so there is nothing to record.
+	if err != nil && (!errors.As(err, &no) || no.undecided) {
+		// The door could not tell whether the action is the person's, or whether
+		// they approve it, because they have not said so yet or it cannot be read.
+		// It refused nothing and ran nothing, so there is nothing to record.
 		return nil, err
 	}
 	// From here on nothing depends on the caller being there.
@@ -141,19 +162,37 @@ func (d *door) runAction(ctx context.Context, r *http.Request, who app.Assistant
 		work.Step{App: in.App, Task: in.Task, Record: in.Record})
 	if err != nil {
 		response.Logger(ctx).ErrorContext(ctx, "nothing was done for an assistant, because its step of work could not be written", "cause", err)
-		return nil, err
+		if no != nil {
+			// It is refused whether or not it could be kept that they asked.
+			return nil, no
+		}
+		if touchOf(o.Mark) != "" {
+			return nil, usedUp(tryAgain(unavailableSeconds))
+		}
+		no = tryAgain(unavailableSeconds)
+		no.Message = "This could not be done just now, and nothing was changed. Try again shortly."
+		return nil, no
 	}
 	err = d.onRecord(ctx, ticket, func() error {
 		if no != nil {
 			return no
 		}
-		_, err := d.run.Run(r.WithContext(calls), o.Mark.Operation, args, "")
+		change, touch := r.WithContext(calls), touchOf(o.Mark) != ""
+		if touch {
+			// The change alone runs with it: discovery.Admit asks for it.
+			change = d.approvals.With(change, in.Approval)
+		}
+		_, err := d.run.Run(change, o.Mark.Operation, args, "")
 		// Such a change is made. Nothing of an action's answer is told anyway.
 		var engine *app.QueryRefusal
 		if errors.As(err, &engine) && engine.Code == answerTooLarge {
 			return nil
 		}
-		return refusalOf(ctx, err)
+		err = refusalOfAction(ctx, o.Mark, err)
+		if touch {
+			err = usedUp(err)
+		}
+		return err
 	})
 	ids := workIDs{Goal: ticket.Goal, Run: ticket.Run, Step: ticket.Step}
 	if errors.As(err, &no) {
@@ -174,6 +213,9 @@ func (d *door) action(ctx context.Context, r *http.Request, who app.Assistant, i
 	}
 	if o.Mark.Offered.Action == nil {
 		return o, nil, refuse("invalid_input", "task")
+	}
+	if in.Approval != "" && touchOf(o.Mark) == "" {
+		return o, nil, refuse("invalid_input", "approval")
 	}
 	args, err := compose(o, who.Account, "", in.Inputs)
 	return o, args, refusalOf(ctx, err)

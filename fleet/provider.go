@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/fleet/cockpit"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -36,12 +37,47 @@ type provider struct {
 	db      *sql.DB
 	now     func() time.Time
 	resolve func(context.Context, queue.Actor) (queue.Access, error)
+	people  directory
 	events  *events
+	lists   *turns
+	waiting waits
+	adding
 }
 
 var operations = map[string]queue.Area{
 	"machines": queue.Read, "pair": queue.Machines, "rename": queue.Machines, "pause": queue.Machines, "revoke": queue.Machines, "private": queue.Machines,
 	"share": queue.Lend, "settings": queue.Manage, "manageRevoke": queue.Manage, "ask": queue.Inference, "collect": queue.Inference, "cancel": queue.Inference,
+	"lend": queue.Lend, "lendSays": queue.Lend, "recipients": queue.Lend, "unlend": queue.Machines, "remove": queue.Machines, "removeSays": queue.Machines,
+	"models": queue.Manage, "modelUse": queue.Manage, "changes": queue.Read, "expect": queue.Machines, "expected": queue.Machines,
+}
+
+// lasting are the methods that give something which goes on after the session of whoever
+// asked for it. A code gives a machine a key that has no end. "Add machine" stays pressed for
+// half an hour, and a loan until it is taken back. The Engine asks about the caller of these
+// before Fleet does anything (memql.IntegrationCapability.Outlasts). So whoever came in by the
+// link of an invitation, and may be another than the one it was for, leaves nothing behind when
+// the person has shown that the address is theirs. lendSays refuses what lend would refuse.
+var lasting = map[string]bool{"pair": true, "expect": true, "lend": true, "lendSays": true, "share": true}
+
+// ownAddress is the Engine's refusal of these to somebody who has to show their address first,
+// in the words of who adds a machine or lends one.
+var ownAddress = discovery.OfferedRefusal{Code: memql.ErrOwnAddressNotShown.Code, As: discovery.NotPossible,
+	Says: "Sign in once by email or with your work account first: until then you can't add a machine or share one."}
+
+// takes are the arguments of each method. Any other is refused.
+var takes = map[string][]string{
+	"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"},
+	"ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"},
+	"lend": {"id", "capability", "kind", "who"}, "lendSays": {"id", "capability", "kind", "who"}, "unlend": {"id", "capability", "kind", "who"},
+	"remove": {"id"}, "removeSays": {"id"}, "modelUse": {"size", "model", "chosen"}, "changes": {"after"}, "expect": {"name"},
+}
+
+// apart are the methods that do more than one transaction of the account can:
+// they ask the Engine for names or the sign-in node for its page, or wait. Each
+// opens what it needs, and asks for the right to its area there.
+var apart = map[string]func(*provider, context.Context, queue.Actor, map[string]any) (any, error){
+	"machines": (*provider).machines, "recipients": (*provider).recipients, "changes": (*provider).changes,
+	"lend": (*provider).lend, "lendSays": (*provider).lendSays, "removeSays": (*provider).removeSays, "expected": (*provider).expected,
 }
 
 func areaVerb(area queue.Area) (string, bool) {
@@ -60,7 +96,7 @@ func init() {
 		if !ok {
 			return nil, unavailable
 		}
-		p := &provider{engine: e, now: time.Now}
+		p := &provider{engine: e, now: time.Now, people: engineDirectory{e}, lists: newTurns()}
 		p.resolve = p.authority
 		return p, nil
 	})
@@ -95,10 +131,21 @@ func wire(w *app.Wiring) error {
 	if err := p.install(ctx); err != nil {
 		return fmt.Errorf("fleet storage: %w", err)
 	}
+	home, err := url.Parse(identity.ShellHomeURL("", os.Getenv("MEMQL_IDENTITY_BASE_URL")))
+	p.names, p.log = p.namesOf, w.Logger()
+	// Where nobody can be asked there is no command to type, and a sentence says
+	// why. A machine can still be paired with a code.
+	p.command, p.lacks = cockpitCommand(home, cockpit.Included())
+	page := &approvalPage{signIn: os.Getenv("MEMQL_IDENTITY_VERIFIER_BASE_URL"), now: time.Now}
+	p.noPage = page.missing
+	if asks, none := w.Approvals(); none == nil {
+		p.approvals = asks
+	} else {
+		w.Logger().Warn("no machine can be added with a passkey here", "reason", none)
+	}
 	if w.NodeType() != "sites" {
 		return nil
 	}
-	home, err := url.Parse(identity.ShellHomeURL("", os.Getenv("MEMQL_IDENTITY_BASE_URL")))
 	if err != nil || home.Hostname() == "" {
 		return errors.New("fleet needs the interface host")
 	}
@@ -109,13 +156,16 @@ func wire(w *app.Wiring) error {
 	if err = w.AddComponent(p.events); err != nil {
 		return err
 	}
+	if err = p.serveCockpit(w, home); err != nil {
+		return err
+	}
 	return w.Handle(app.Route{Pattern: "POST " + home.Hostname() + "/fleet/v1/", Surface: app.Public, Handler: p})
 }
 func (p *provider) IntegrationName() string { return "fleet" }
 func (p *provider) Capabilities() []memql.IntegrationCapability {
 	caps := []memql.IntegrationCapability{}
 	for name := range operations {
-		caps = append(caps, memql.IntegrationCapability{Name: name, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+		caps = append(caps, memql.IntegrationCapability{Name: name, Outlasts: lasting[name], Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 			return p.run(ctx, name, args)
 		}})
 	}
@@ -134,7 +184,7 @@ func (p *provider) actor(ctx context.Context) (queue.Actor, error) {
 	if err := failures.Err(); err != nil {
 		// A catalogue question asking who calls hears this failure too.
 		discovery.NoteReadFailure(ctx, err)
-		return queue.Actor{}, unavailable
+		return queue.Actor{}, unread
 	}
 	if account == "" {
 		return queue.Actor{}, denied
@@ -205,42 +255,96 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 	if _, err := discovery.Admit(ctx, p.engine, "fleet", name); err != nil {
 		return nil, err
 	}
-	allowed := map[string][]string{"rename": {"id", "name", "expectedVersion"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"}, "ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"}}
 	for k := range args {
-		if !slices.Contains(allowed[name], k) {
+		if !slices.Contains(takes[name], k) {
 			return nil, memql.ErrInvalidArgument
 		}
 	}
 	a, err := p.actor(ctx)
-	if errors.Is(err, unavailable) {
-		return nil, err
+	if errors.Is(err, unread) {
+		return nil, discovery.NotRead(err)
 	}
 	area, known := operations[name]
 	if p.db == nil || err != nil || !known || a.System {
 		return nil, memql.ErrCapabilityNotHeld
 	}
 	var result any
-	err = p.with(ctx, a.Account, func(s *session) error {
+	if method := apart[name]; method != nil {
+		result, err = method(p, ctx, a, args)
+	} else {
+		result, err = p.transact(ctx, a, area, name, args)
+	}
+	var refusal *memql.BuiltinRefusal
+	switch {
+	case errors.Is(err, unread):
+		return nil, discovery.NotRead(err)
+	case errors.Is(err, unavailable):
+		// The cause is for the log. A refusal in it is of something Fleet asked
+		// for, and not of this call.
+		return nil, fmt.Errorf("%w (%v)", unavailable, err)
+	case errors.Is(err, denied):
+		return nil, memql.ErrCapabilityNotHeld
+	case errors.Is(err, memql.ErrInvalidArgument), errors.As(err, &refusal):
+		return nil, err
+	case err != nil:
+		return nil, unavailable
+	}
+	b, err := json.Marshal(result)
+	if err != nil {
+		return nil, unavailable
+	}
+	now := p.now()
+	return []memorynodes.MemoryNode{{ID: "fleet@" + strconv.FormatInt(now.UnixNano(), 36), Concept: "fleet", Type: memorynodes.NodeTypeObject, Payload: b, CreatedAt: now}}, nil
+}
+
+// text is an argument that is a text, or "".
+func text(args map[string]any, name string) string { v, _ := args[name].(string); return v }
+
+// open is with, for somebody who needs the right to an area.
+func (p *provider) open(ctx context.Context, a queue.Actor, area queue.Area, fn func(*session) error) error {
+	return p.with(ctx, a.Account, func(s *session) error {
 		if !s.access(a).Allows(area) {
 			return denied
 		}
+		return fn(s)
+	})
+}
+
+// transact is every method that is one transaction of the account.
+func (p *provider) transact(ctx context.Context, a queue.Actor, area queue.Area, name string, args map[string]any) (result any, err error) {
+	err = p.open(ctx, a, area, func(s *session) error {
 		q := s.q
-		value := func(k string) string { v, _ := args[k].(string); return v }
-		id := queue.Agent{Account: a.Account, ID: value("id")}
+		id := queue.Agent{Account: a.Account, ID: text(args, "id")}
 		ok := false
 		switch name {
-		case "machines":
-			result = map[string]any{"machines": q.Machines(a)}
+		case "models":
+			result = s.models(a.Account)
 			return nil
+		case "modelUse":
+			if e := s.useModel(a, args); e != nil {
+				return e
+			}
+			ok = true
+		case "unlend":
+			if e := s.unlend(a, id, args); e != nil {
+				return e
+			}
+			ok = true
 		case "pair":
 			code, e := s.invite(ctx, a)
 			result = map[string]any{"code": code}
 			return e
-		case "rename":
-			if _, provided := args["expectedVersion"]; provided && value("expectedVersion") == "" {
+		case "expect":
+			if v := args["name"]; v != nil && v != text(args, "name") {
 				return memql.ErrInvalidArgument
 			}
-			ok = q.RenameReviewed(a, id, value("name"), value("expectedVersion"))
+			result = done
+			return s.expect(ctx, a, text(args, "name"))
+		case "rename":
+			if !queue.ValidName(text(args, "name")) {
+				return memql.ErrInvalidArgument
+			}
+			ok = q.Rename(a, id, text(args, "name"))
 		case "pause":
 			paused, valid := args["paused"].(bool)
 			changes := q.Enabled(id) == paused
@@ -253,7 +357,7 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 					return unavailable
 				}
 			}
-		case "revoke", "manageRevoke":
+		case "revoke", "manageRevoke", "remove":
 			ok = q.Revoke(a, id)
 			if ok {
 				_, e := s.tx.ExecContext(ctx, "UPDATE fleet_device SET digest=NULL,revoked_by=$3,revoked_at=$4 WHERE account=$1 AND id=$2", a.Account, id.ID, a.Person, s.now)
@@ -312,34 +416,23 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 			s.notify = r.Waiting
 			return nil
 		case "collect":
-			body, e := encode(q.Collect(a, value("ticket")))
+			body, e := encode(q.Collect(a, text(args, "ticket")))
 			if e != nil {
 				return e
 			}
 			result = json.RawMessage(body)
 			return nil
 		case "cancel":
-			ok = q.Cancel(a, value("ticket"))
+			ok = q.Cancel(a, text(args, "ticket"))
 		}
 		if !ok {
 			return denied
 		}
-		result = map[string]bool{"ok": true}
+		result = done
 		s.notify = true
 		return nil
 	})
-	if err != nil {
-		if errors.Is(err, denied) {
-			return nil, memql.ErrCapabilityNotHeld
-		}
-		return nil, unavailable
-	}
-	b, err := json.Marshal(result)
-	if err != nil {
-		return nil, unavailable
-	}
-	now := p.now()
-	return []memorynodes.MemoryNode{{ID: "fleet@" + strconv.FormatInt(now.UnixNano(), 36), Concept: "fleet", Type: memorynodes.NodeTypeObject, Payload: b, CreatedAt: now}}, nil
+	return result, err
 }
 
 var sizes = map[string]queue.Size{"small": queue.Small, "medium": queue.Medium, "large": queue.Large}

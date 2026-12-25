@@ -8,9 +8,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/OS/discovery/offeredtest"
 	"github.com/MemQL/OS/fleet/queue"
@@ -230,4 +233,68 @@ func TestFleetDatabaseLive(t *testing.T) {
 			t.Fatal("cleanup reset durable high water mark")
 		}
 	})
+
+	// Two machines of one person are approved and ask for their key at the same
+	// moment, at two nodes. The press adds one of them.
+	for _, node := range []*provider{p, replica} {
+		node.adding = adding{approvals: &touches{asked: map[string]app.ApprovalAsk{}, state: map[string]app.ApprovalState{}, by: map[string]string{}},
+			noPage: func(context.Context) bool { return false }, log: slog.New(slog.DiscardHandler), names: func(context.Context, string, string) (string, string) { return "", "" }}
+	}
+	press := func(account string) {
+		t.Helper()
+		if err := p.with(ctx, account, func(s *session) error { return s.expect(ctx, owner(account), "") }); err != nil {
+			t.Fatal("press", err)
+		}
+	}
+	count := func() (n int) {
+		t.Helper()
+		if err := p.db.QueryRowContext(ctx, "SELECT count(*) FROM fleet_device WHERE account='self'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	for round := range 20 {
+		press("self")
+		begin := make(chan struct{})
+		states := make(chan any, 2)
+		for _, node := range []*provider{p, replica} {
+			mac := studio()
+			mac.address = fmt.Sprintf("192.0.2.%d:5000", round)
+			mac.begin(t, node)
+			node.approvals.(*touches).touch(mac.request, "member")
+			go func() {
+				<-begin
+				_, got := mac.claim(node)
+				states <- got["state"]
+			}()
+		}
+		close(begin)
+		if one, two := <-states, <-states; one == two || one != "added" && two != "added" || one != "not_expected" && two != "not_expected" {
+			t.Fatal("one press was answered with", one, two)
+		}
+		if n := count(); n != before+round+1 {
+			t.Fatal("one press added", n-before-round)
+		}
+	}
+	// Pressing again keeps when the first press was, as long as that one is open
+	// and in the same account.
+	for _, c := range []struct {
+		what    string
+		after   time.Duration
+		account string
+		kept    bool
+	}{{"the first", 0, "self", false}, {"beside it", 29 * time.Minute, "self", true}, {"beside that", 29 * time.Minute, "self", true},
+		{"elsewhere", time.Minute, "other", false}, {"when it was over", 30 * time.Minute, "other", false}} {
+		last, err := pressed(ctx, p.db, "member", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(c.after)
+		press(c.account)
+		is, err := pressed(ctx, p.db, "member", "")
+		if err != nil || is.account != c.account || !is.until.Equal(now.Add(expectedFor)) || c.kept && !is.began.Equal(last.began) || !c.kept && !is.began.Equal(now) {
+			t.Errorf("a press %s: %+v after %+v, %v", c.what, is, last, err)
+		}
+	}
 }

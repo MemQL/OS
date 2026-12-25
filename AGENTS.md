@@ -12,16 +12,24 @@ and capability identifiers. The apps build on the engine,
 `github.com/MemQL/Engine`, taken as a Go module at a pinned version, never as a
 copy.
 
+Pages that people open inside their AI assistant are in
+[`artifacts/`](artifacts/README.md). What is published is made from these files,
+never edited beside them. A page made for one company alone belongs in that
+company's own repository.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
 | `make fleet-client` | Builds the standalone Mac inference client at `bin/memql-fleet`. See the Fleet operating guide for setup and controls. |
+| `make cockpit` | Builds MemQL Cockpit, the program people add their Macs with, into `fleet/cockpit/program`. Every node program built after it has it inside and hands it out, so build it again after a change to it. `make images` does this by itself. Needs a Mac. |
 | `make fleet-measure` | Measure an installed local model. Set `MEASURE_FLAGS="-model name:4b"` for a run. Add `-wizard` or `-suggestion` to compare full settings with a single edit. Set `MEASURE_FLAGS="-write-cases"` to refresh the stand-in fixtures. |
-| `make test-fleet` | Runs the tests of the Fleet machine program in `fleet/machine` against stand-in runtimes, and the checks of this repository's own rules. Calls no model. |
+| `make test-fleet` | Runs the tests of Fleet, of `memql-fleet` and of MemQL Cockpit against stand-in runtimes, and the checks of this repository's own rules. Calls no model. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
-| `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. Needs Node for the type check. |
+| `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium, and `make test-artifacts`. Needs Node. |
+| `make test-artifacts` | Puts every page of `artifacts/` together and runs its tests in headless Chromium and in WebKit. Needs Node, and brings WebKit where it is missing. |
+| `make artifact` | Puts a page of `artifacts/` together for an instance, in `bin/artifacts/`. `APP` and `NAME` say which page, `CONNECTOR` and `ASSISTANT` what the instance's connector and the assistant are called. `make artifact-preview` opens it on this machine with a stand-in for the instance. |
 | `make test-looks` | Draws every screen in every look, brand kit, room, mode and width in headless Chromium and measures text contrast, fit, control shapes, glare, the brand's mark and the focus ring. `LOOKS` and `KITS` name the looks and kits to measure, comma-separated; all by default. |
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make interface-preview` | Opens the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |

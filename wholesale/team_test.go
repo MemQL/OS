@@ -8,13 +8,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 const (
@@ -136,6 +142,51 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 	}
 	if _, err := providerOn(storeTelling(t, nil)).setTeam(asAnOperator(), map[string]any{"email": theTeam, "senderId": theSender}, 0); err == nil || !strings.Contains(err.Error(), "storeId is required") {
 		t.Errorf("a team of no store: %v", err)
+	}
+}
+
+// The team is told of every application from then on, whoever named it. Somebody who came in by
+// the link of an invitation may be another than the one it was for. So the engine refuses them,
+// also when they were made a developer meanwhile, until the person has shown that the address is
+// theirs, and over a stream from before that. Nobody else is asked anything new.
+func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
+	// Two builtins of the app ask for a part of Deployables, which is not in this test. The
+	// engine does not start when no role has what a builtin asks for.
+	dsl.RegisterTree("parts", fstest.MapFS{"memql.toml": {Data: []byte("memql = \"1.0\"\nedition = \"2026\"\n")}, "seeds.memql": {Data: []byte(
+		`seed capability part-of-deployables { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/wholesale" }`)}})
+	t.Cleanup(func() { dsl.UnregisterTree("parts") })
+	ended := errors.New("the credential has ended")
+	byALink := map[string]any{"letInBy": "an-invitation"}
+	shown := map[string]any{"letInBy": "an-invitation", "addressShownAt": "2026-12-24T10:00:00Z"}
+	reached := func(err error) bool { return err != nil && strings.Contains(err.Error(), "set the store up first") }
+	for who, c := range map[string]struct {
+		person map[string]any
+		stands error
+		want   func(error) bool
+	}{
+		"somebody without a mark":      {nil, nil, reached},
+		"their sign-in that showed it": {shown, nil, reached},
+		"whoever came in by a link": {byALink, nil, func(err error) bool {
+			refusal := (*memql.BuiltinRefusal)(nil)
+			return errors.As(err, &refusal) && refusal.Code == memql.ErrOwnAddressNotShown.Code
+		}},
+		"their stream from before the address was shown": {shown, ended, func(err error) bool { return errors.Is(err, ended) }},
+	} {
+		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": auth.RoleDeveloper, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
+		maps.Copy(row.Fields, c.person)
+		e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", row,
+			discoverytest.Row{Kind: "v1:rbac:capability", ID: "manages", Fields: map[string]any{"roleSlug": "developer", "verb": "execute", "resourceType": "app:wholesale/manage"}})
+		if err := e.RegisterIntegration(&Provider{engine: e, hold: (&gates{}).hold, now: func() time.Time { return testNow }}); err != nil {
+			t.Fatal(err)
+		}
+		text, err := parser.RenderCall("builtin wholesaleSetTeam", named(theTeam, theSender))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := auth.ContextWithCredentialStanding(discoverytest.CallIn(auth.RoleDeveloper, "self", nil), discoverytest.Person, func() error { return c.stands })
+		if _, err := e.Execute(ctx, text); !c.want(err) {
+			t.Errorf("%s names a team: %v", who, err)
+		}
 	}
 }
 

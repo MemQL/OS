@@ -48,7 +48,7 @@ func (c *Client) selfTest(ctx context.Context, name string) (float64, error) {
 	j.Messages = []message{{Role: "user", Text: `Reply with the JSON object {"ready":"yes"}.`}}
 	a := c.infer(ctx, j, &atomic.Int64{})
 	if a.Failure != "" || a.Seconds <= 0 {
-		return 0, errTest
+		return 0, ErrTest
 	}
 	return float64(a.Out) / a.Seconds, nil
 }
@@ -145,7 +145,12 @@ func (c *Client) execute(ctx context.Context, key string, j job) error {
 	}
 }
 
-func (c *Client) once(ctx context.Context, s Settings, key string, state func(string)) error {
+func (c *Client) once(ctx context.Context, s *Settings, key string, state func(string)) error {
+	if s.AnyModel {
+		if err := c.refresh(ctx, s); err != nil {
+			return err
+		}
+	}
 	offers := []map[string]any{}
 	allowed := map[string]Model{}
 	var gate error = errModels
@@ -157,11 +162,20 @@ func (c *Client) once(ctx context.Context, s Settings, key string, state func(st
 		allowed[m.Name] = m
 		offers = append(offers, map[string]any{"name": m.Name, "tested": true, "context": 8192, "speed": m.Speed})
 	}
-	if len(offers) == 0 {
+	// A machine that offers any model stays in touch without one, so that its
+	// person sees that this is what is missing.
+	if len(offers) == 0 && !s.AnyModel {
 		return gate
 	}
 	if state != nil {
-		state("waiting for work")
+		switch {
+		case len(offers) > 0:
+			state("waiting for work")
+		case gate != errModels:
+			state(gate.Error())
+		default:
+			state(NoModel)
+		}
 	}
 	var j job
 	if err := c.post(ctx, "work", key, map[string]any{"version": Version, "state": "ready", "models": offers}, &j); err != nil {
@@ -195,7 +209,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // Run holds at most one lease at a time. Cancellation stops the local
 // runtime request and invalidates any poll still held by the instance.
 func (c *Client) Run(ctx context.Context, s Settings, key string, state func(string)) error {
-	if s.Instance != c.origin || !validID.MatchString(s.ID) || !validKey.MatchString(key) || len(s.Models) == 0 || len(s.Models) > 100 {
+	if s.Instance != c.origin || !validID.MatchString(s.ID) || !validKey.MatchString(key) || len(s.Models) == 0 && !s.AnyModel || len(s.Models) > 100 {
 		return errors.New("invalid pairing settings")
 	}
 	if state == nil {
@@ -214,7 +228,7 @@ func (c *Client) Run(ctx context.Context, s Settings, key string, state func(str
 	defer leave()
 	delay := time.Second
 	for ctx.Err() == nil {
-		err := c.once(ctx, s, key, func(v string) { online = true; state(v) })
+		err := c.once(ctx, &s, key, func(v string) { online = true; state(v) })
 		if ctx.Err() != nil {
 			break
 		}

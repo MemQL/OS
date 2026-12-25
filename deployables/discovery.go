@@ -56,7 +56,7 @@ func init() {
 				Effect: "Read one site's address, kind, status and domains.",
 				Shape:  "one", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record},
-				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "latest", "source"},
+				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "reportUnread", "latest", "source"},
 				Check:   siteAvailable,
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{
 					{Name: "hostname", Says: "Its main address, a host name without https://; status says whether visitors can open it."},

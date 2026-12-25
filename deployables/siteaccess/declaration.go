@@ -37,7 +37,10 @@ type call struct {
 }
 
 var (
-	denied     = errors.New("site access unavailable")
+	// Denied is what is not theirs to do, or is so no longer. Whatever else a Store ends
+	// with, the database could not do.
+	Denied     = errors.New("site access unavailable")
+	denied     = Denied
 	word       = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 	gateName   = regexp.MustCompile("^[a-z][a-z0-9-]{0,39}$")
 	targetName = regexp.MustCompile("^[a-z][a-z0-9-]{0,62}$")

@@ -41,7 +41,7 @@ func readHere(t *testing.T, names ...string) map[string]string {
 }
 
 // madeOf are the files the Makefile takes a hash of whenever it is read.
-var madeOf = []string{"scripts/moved.txt", "interface/web/app/package-lock.json"}
+var madeOf = []string{"scripts/moved.txt", "interface/web/app/package-lock.json", "artifacts/testdata/browser/package-lock.json"}
 
 // sampleRepository is a small repository with this one's Makefile and rule
 // checks, a program where the nodes' stands, and files. The folder it is in is

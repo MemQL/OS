@@ -10,8 +10,9 @@ import (
 )
 
 func TestTheListIsTheDoorsReadsAndWhatIsMarked(t *testing.T) {
-	got := operations([]discovery.Mark{{Operation: "demoThings"}, {Operation: "demoRename"}, {Operation: "demoThings"}})
-	if want := []string{"appForMe", "demoRename", "demoThings", "myApps"}; !slices.Equal(got, want) {
+	touched := discovery.Offered{Action: &discovery.OfferedAction{Touch: "demoShareSays"}}
+	got := operations([]discovery.Mark{{Operation: "demoThings"}, {Operation: "demoRename"}, {Operation: "demoThings"}, {Operation: "demoShare", Offered: touched}})
+	if want := []string{"appForMe", "demoRename", "demoShare", "demoShareSays", "demoThings", "myApps"}; !slices.Equal(got, want) {
 		t.Errorf("the list is %q, want %q", got, want)
 	}
 }

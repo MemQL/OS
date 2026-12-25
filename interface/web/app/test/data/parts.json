@@ -112,6 +112,13 @@
           "id": "start",
           "title": "Add a passkey",
           "lead": "A passkey lets you sign in with this device instead of a password.",
+          "notices": [
+            {
+              "id": "fresh-sign-in",
+              "tone": "problem",
+              "text": "Your account already has a passkey, so you can go on without another one."
+            }
+          ],
           "fields": [
             {
               "id": "label",
@@ -128,6 +135,12 @@
               "label": "Create passkey",
               "weight": "primary",
               "does": "passkeyCreate"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "goOn"
             }
           ]
         },
@@ -155,6 +168,19 @@
               "label": "Sign in",
               "weight": "primary",
               "does": "goSignIn"
+            }
+          ]
+        },
+        {
+          "id": "added",
+          "title": "Passkey added",
+          "lead": "You can sign in with it from now on.",
+          "actions": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "weight": "primary",
+              "does": "goOn"
             }
           ]
         },
@@ -209,6 +235,12 @@
               "label": "Try again",
               "weight": "primary",
               "does": "passkeyCreate"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "goOn"
             }
           ]
         },
@@ -236,7 +268,15 @@
         {
           "id": "unsupported",
           "title": "This browser can't use a passkey here",
-          "lead": "Open this page in a current version of Safari or Chrome."
+          "lead": "Open this page in a current version of Safari or Chrome.",
+          "actions": [
+            {
+              "id": "continue",
+              "label": "Continue",
+              "weight": "primary",
+              "does": "goOn"
+            }
+          ]
         }
       ]
     },
@@ -770,6 +810,25 @@
               "label": "Sign out",
               "weight": "quiet",
               "does": "signOut"
+            }
+          ]
+        },
+        {
+          "id": "access-ended",
+          "title": "Your email address is confirmed",
+          "lead": "Every passkey, sign-in and connection from before has ended. Until you have a new passkey, sign in the way you just did.",
+          "actions": [
+            {
+              "id": "passkey",
+              "label": "Add a passkey",
+              "weight": "primary",
+              "does": "addPasskey"
+            },
+            {
+              "id": "continue",
+              "label": "Continue",
+              "weight": "secondary",
+              "does": "goOn"
             }
           ]
         },
@@ -2810,6 +2869,11 @@
               "id": "refused",
               "tone": "problem",
               "text": "Access is unavailable in this account."
+            },
+            {
+              "id": "address-not-shown",
+              "tone": "problem",
+              "text": "Sign in once by email or with your work account first: until then you can't change a website."
             }
           ],
           "actions": [

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -208,5 +209,90 @@ func TestAdmitNeedsTheWholeWayToTheOffer(t *testing.T) {
 				t.Errorf("the person: %q %v", person, err)
 			}
 		})
+	}
+}
+
+// The words of a touch come from a builtin that is no task. An assistant gets in
+// for it because the action it words is offered, and for as long as that is so.
+func TestAdmitLetsAnAssistantAskForTheWordsOfATouch(t *testing.T) {
+	share, says := runs("fleet", "fleetShare", "integration.fleet.share"), runs("fleet", "fleetShareSays", "integration.fleet.shareSays")
+	action := func(touch string) *Offered { return &Offered{Action: &OfferedAction{Touch: touch}} }
+	for _, c := range []struct {
+		what     string
+		offered  *Offered
+		says     *memql.Function
+		admitted bool
+	}{
+		{"the words of an action that is offered", action("fleetShareSays"), says, true},
+		{"an action that is made at once", action(""), says, false},
+		{"an action that is not offered", nil, says, false},
+		{"another builtin's words", action("fleetPauseSays"), says, false},
+		{"words of that name from elsewhere", action("fleetShareSays"), runs("other", "fleetShareSays", "integration.fleet.shareSays"), false},
+		{"words that are what a task runs that is not offered", action("fleetShareSays"), runs("fleet", "fleetShareSays", "integration.fleet.pause"), false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			emptyRegistry(t)
+			a := machinesApp()
+			a.Tasks = append(a.Tasks, Binding{Channel: "builtin", Operation: "fleetShare", Subject: "machine", Intent: "share", Outputs: []string{"ok"}, Offered: c.offered})
+			Register(a)
+			e := knowing(t, runs("fleet", "fleetPause", "integration.fleet.pause"), share, c.says)
+			_, method, _ := strings.Cut(strings.TrimPrefix(c.says.Executor, "integration."), ".")
+			person, err := Admit(through(session(thePerson, "assistant"), thePerson), e, "fleet", method)
+			if c.admitted != (err == nil && person == thePerson) || !c.admitted && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("the assistant: %q %v", person, err)
+			}
+			if person, err := Admit(session(thePerson, ""), e, "fleet", method); person != thePerson || err != nil {
+				t.Errorf("the person: %q %v", person, err)
+			}
+		})
+	}
+}
+
+// A change that the person approves with a touch is closed to an assistant whose call
+// runs with no approval, whoever sent it. A program that forgets to ask the person
+// opens nothing then.
+func TestAdmitWantsAnApprovalForAChangeWithATouch(t *testing.T) {
+	emptyRegistry(t)
+	a := machinesApp()
+	action := func(operation, intent, touch string) Binding {
+		return Binding{Channel: "builtin", Operation: operation, Subject: "machine", Intent: intent, Outputs: []string{"ok"}, Offered: &Offered{Action: &OfferedAction{Touch: touch}}}
+	}
+	a.Tasks = append(a.Tasks[:1], action("fleetPause", "pause", ""), action("fleetShare", "share", "fleetShareSays"), action("fleetRemove", "remove", "fleetRemoveSays"),
+		action("fleetGive", "give", ""), action("fleetGiveAway", "giveAway", "fleetShareSays"),
+		action("fleetHand", "hand", "fleetShareSays"), action("fleetHandOver", "handOver", ""))
+	Register(a)
+	e := knowing(t, runs("fleet", "fleetMachines", "integration.fleet.machines"), runs("fleet", "fleetPause", "integration.fleet.pause"),
+		runs("fleet", "fleetShare", "integration.fleet.share"), runs("fleet", "fleetShareSays", "integration.fleet.shareSays"),
+		runs("fleet", "fleetRemove", "integration.fleet.remove"), runs("fleet", "fleetRemoveSays", "integration.fleet.remove"),
+		runs("fleet", "fleetGive", "integration.fleet.give"), runs("fleet", "fleetGiveAway", "integration.fleet.give"),
+		runs("fleet", "fleetHand", "integration.fleet.hand"), runs("fleet", "fleetHandOver", "integration.fleet.hand"))
+	helper := through(session(thePerson, "assistant"), thePerson)
+	approved := auth.ContextWithAssistantSession(session(thePerson, "assistant"),
+		auth.AssistantCaller{UserID: thePerson, SessionID: "s1", Label: "helper", Account: "a1", Approval: "q1"})
+	for _, c := range []struct {
+		what, method string
+		without      bool // whether an assistant gets in for it without an approval
+	}{
+		{"a read", "machines", true},
+		{"a change that is made at once", "pause", true},
+		{"the words of a change with a touch", "shareSays", true},
+		{"a change with a touch", "share", false},
+		{"a change that its own words run as well", "remove", false},
+		{"what a task without a touch runs and one with it", "give", false},
+		{"what a task with a touch runs and one without", "hand", false},
+	} {
+		for who, in := range map[string]struct {
+			ctx  context.Context
+			gets bool
+		}{"an assistant": {helper, c.without}, "an assistant with an approval": {approved, true}, "the person": {session(thePerson, ""), true}} {
+			person, err := Admit(in.ctx, e, "fleet", c.method)
+			if in.gets != (err == nil && person == thePerson) || !in.gets && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("%s, for %s: %q %v", who, c.what, person, err)
+			}
+		}
+	}
+	// It opens nothing that is not offered.
+	if person, err := Admit(approved, e, "fleet", "settings"); person != "" || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("with an approval, for what no task runs: %q %v", person, err)
 	}
 }

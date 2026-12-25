@@ -2,9 +2,11 @@ package campaigns
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // organization.go -- the organization a change or a send is for: whether two
@@ -55,11 +57,20 @@ var errOrganizationClosed = refusal("organization is not active or accessible")
 // organization before anything is sent or saved in it. A send is an action
 // even when it writes no row, so an organization's reader cannot mail simply
 // because the inputs were readable.
+//
+// While what somebody may do cannot be read, they hold no permission, and a call of their
+// own is told so by the engine. A step that sends in their name decides nothing then: it
+// spends no attempt, and is made again (Store.query).
 func (w *Worker) requireSendAuthority(ctx context.Context, account string) error {
-	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbUpdate, auth.ResourceData) {
-		return errNoSendAuthority
+	asked, unread := discovery.Borrowed(ctx)
+	held := w.capable != nil && w.capable(asked, bare(account), auth.VerbUpdate, auth.ResourceData)
+	switch missing := unread(); {
+	case held:
+		return nil
+	case missing != nil:
+		return undecided(fmt.Errorf("campaigns: the right to send could not be read: %w", missing))
 	}
-	return nil
+	return errNoSendAuthority
 }
 
 // requireManagePart asks the caller's manage part in the organization. Every

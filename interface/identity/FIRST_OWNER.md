@@ -90,8 +90,18 @@ The invitation itself stays open for 24 hours. If its email cannot be sent,
 the form says so and nothing has changed. The Identity node logs
 `a letter with a private link was not sent` with the cause.
 
+When the page of an invitation says that nothing was changed, the handover could
+not be stored, or Identity gave no answer before the passkey was used. The
+invitation is still good, so they try again. The Identity node logs
+`ownership_not_changed` with the cause, if the question reached it.
+
+When the page says that it is not certain, the handover may have been stored:
+Identity could not find out, or its answer did not arrive. They sign in and look
+who holds the role before anybody tries again. The Identity node logs
+`ownership_uncertain` with the cause when it could not find out itself.
+
 An address can belong to an account that an invitation does not reach. The form
-says which of two cases it is, and so does the page that a letter from before
+says which of three cases it is, and so does the page that a letter from before
 opens:
 
 - The account is suspended. An administrator lifts that with `SetUserSuspended`.
@@ -99,6 +109,10 @@ opens:
 - The account has the address in other letters, such as capitals. Invite the
   person at another address. For the account they have, `IssueEnrolmentLink`
   gives a link that adds a passkey.
+- The person came in by the link of an invitation, and nobody has shown yet
+  that the address is theirs. They sign in once by email and add a passkey.
+  Then the invitation can be sent, or its letter opened again. A link that adds
+  a passkey does not help here.
 
 ## When a new owner cannot sign in
 

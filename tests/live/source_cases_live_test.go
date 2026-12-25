@@ -40,6 +40,14 @@ type sourceUpstream struct {
 	head           string
 	commits        map[string][]byte
 	original       http.RoundTripper
+	// watching, when set, is told of every request before it is answered.
+	watching func(*http.Request)
+}
+
+func (u *sourceUpstream) watch(told func(*http.Request)) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.watching = told
 }
 
 func sourceFixture(t *testing.T) *sourceUpstream {
@@ -74,6 +82,12 @@ func (u *sourceUpstream) advance(t *testing.T, commit string, files map[string]s
 	u.commits[commit] = buf.Bytes()
 }
 func (u *sourceUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	u.mu.Lock()
+	told := u.watching
+	u.mu.Unlock()
+	if told != nil {
+		told(r)
+	}
 	if r.URL.Host != "api.github.com" {
 		return u.original.RoundTrip(r)
 	}

@@ -411,16 +411,18 @@ func TestTheFiveToolsAreListed(t *testing.T) {
 	}
 	want := []string{
 		"describe_app | Describe an app | Describes one app: what you can read, what you can change, and what the person must do themselves. " +
+			`An action with "touch" is one the person approves with their passkey. ` +
 			"Pass a record to learn what can be done with that record. Use only the task names it returns. | " +
 			`{"additionalProperties":false,"properties":{"app":{"type":"string"},"record":{"type":"string"},"recordType":{"type":"string"}},"required":["app"],"type":"object"}`,
 		"get_brand | Get the company's brand | Returns the name, colours and mark of the person's company, for pages you build. " +
-			"A mark is {mediaType, data}: data is the file in standard base64, and mediaType is image/svg+xml, image/png or image/webp. | " +
+			"A mark is {mediaType, data}: data is the file in standard base64, and mediaType is image/svg+xml, image/png or image/webp. " +
+			"It is an uploaded file: put it into an <img> as a data: address, never into the page as markup. | " +
 			`{"additionalProperties":false,"type":"object"}`,
 		"list_apps | List apps | Lists the apps you can work in for the person who connected you, " +
 			"and whether anything in each is open to assistants. Call this first. | " +
 			`{"additionalProperties":false,"type":"object"}`,
 		"read_data | Read data | Runs one read task from describe_app as the person. Returns rows of safe fields, " +
-			"a marker for the next page when there is one, and how soon to read again. " +
+			`"next" when there is another page, which you pass as "after" to get it, and how soon to read again. ` +
 			`When "cut" is true, not everything fitted. | ` +
 			`{"additionalProperties":false,"properties":{"after":{"type":"string"},"app":{"type":"string"},` +
 			`"inputs":{"additionalProperties":true,"type":"object"},"record":{"type":"string"},"recordType":{"type":"string"},` +
@@ -486,11 +488,14 @@ func TestAMarkOpensItsOwnAppsTaskOnly(t *testing.T) {
 }
 
 // registerThings registers, once for the whole run, an app that takes records
-// and offers a read.
+// and offers a read, and an action that a person approves.
 var registerThings = sync.OnceFunc(func() {
 	discovery.Register(discovery.App{ID: "things", Domain: "things", Name: "Things", Purpose: "Keep things.", Resource: "app:things",
 		RecordType: "thing", Tasks: []discovery.Binding{{Channel: "builtin", Operation: "thingList", Subject: "thing", Intent: "list",
-			Effect: "List things.", Shape: "many", Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{{Name: "label", Says: "What it is called."}}}}}}})
+			Effect: "List things.", Shape: "many", Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{{Name: "label", Says: "What it is called."}}}}},
+			{Channel: "builtin", Operation: "thingShare", Subject: "thing", Intent: "share", Effect: "Share a thing.", Shape: "one", RequiresRecord: true, Confirm: true,
+				Inputs:  map[string]string{"id": discovery.Record, "who": discovery.Person, "note": discovery.Person},
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "thingShareSays"}}}}})
 })
 
 func TestTheDoorKnowsWhatKindOfRecordAnAppTakes(t *testing.T) {
@@ -514,6 +519,9 @@ func TestTheDoorIsMadeWithWhatTheAppsMarked(t *testing.T) {
 	want := []string{"appForMe", "myApps"}
 	for _, m := range discovery.Marks() {
 		want = append(want, m.Operation)
+		if m.Offered.Action != nil && m.Offered.Action.Touch != "" {
+			want = append(want, m.Offered.Action.Touch)
+		}
 	}
 	slices.Sort(want)
 	if want = slices.Compact(want); !slices.Equal(w.named, want) {
@@ -565,6 +573,7 @@ func TestEveryValueOfEveryAppIsExplained(t *testing.T) {
 			t.Run(strings.TrimSpace(id+" "+record), func(t *testing.T) {
 				d := catalogueDoor(&recorded{answer: theirs}, marks...)
 				d.registered = registeredApp
+				d.approvals = &requests{} // without them no task with a touch is offered
 				got := ask(t, d, "describe_app", map[string]any{"app": id, "record": record})
 				var told struct {
 					Value struct {

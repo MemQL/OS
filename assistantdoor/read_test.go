@@ -31,6 +31,7 @@ import (
 	_ "github.com/MemQL/OS/email"
 	_ "github.com/MemQL/OS/fleet"
 	_ "github.com/MemQL/OS/interface/store"
+	_ "github.com/MemQL/OS/people"
 	_ "github.com/MemQL/OS/pipelines"
 	_ "github.com/MemQL/OS/wholesale"
 	_ "github.com/MemQL/OS/work"
@@ -143,6 +144,19 @@ func providersAnswer(t *testing.T, operation string) map[string]any {
 	return row(t, string(data))
 }
 
+// aMachine is the machine of Fleet's answer, with these values in place of its
+// own.
+func aMachine(t *testing.T, values map[string]any) map[string]any {
+	t.Helper()
+	list, _ := providersAnswer(t, "fleetMachines")["machines"].([]any)
+	if len(list) == 0 {
+		t.Fatal("Fleet's answer has no machine")
+	}
+	machine := list[0].(map[string]any)
+	maps.Copy(machine, values)
+	return machine
+}
+
 type shownRows struct {
 	Value struct {
 		Rows []struct {
@@ -220,7 +234,9 @@ func TestReadDataReturnsOnlyMarkedFields(t *testing.T) {
 					}
 					want[field.Name] = value
 				}
-				if shown[i].ID == "" || !reflect.DeepEqual(shown[i].Fields, want) {
+				// Only an answer about the account as a whole is about no record.
+				ofAccount := m.Offered.Read.Rows == "" && !m.RequiresRecord
+				if (shown[i].ID == "") != ofAccount || !reflect.DeepEqual(shown[i].Fields, want) {
 					t.Errorf("the row %q holds %v, want %v", shown[i].ID, shown[i].Fields, want)
 				}
 			}
@@ -231,9 +247,15 @@ func TestReadDataReturnsOnlyMarkedFields(t *testing.T) {
 	}
 
 	got, run := readOne(t, readMark(t, "fleetMachines"), providersAnswer(t, "fleetMachines"), nil)
-	wantAnswer(t, got, `{"value":{"rows":[{"id":"m1","fields":{"name":"studio","online":true,"available":false,
-		"paused":false,"revoked":false,"seen":"2026-01-02T03:04:04Z"}}],"readAt":"2026-12-21T23:15:06Z","readAgainSeconds":30}}`)
-	for _, hidden := range []string{"owner", "share", "models", "u1", "u2", "small-model"} {
+	wantAnswer(t, got, `{"value":{"rows":[{"id":"m1","fields":{"name":"studio","state":"needs_model","online":true,"available":false,
+		"paused":false,"seen":"2026-01-02T03:04:04Z","mine":true,"owner":"Ana Diaz","chip":"Example M1","memory":64,"system":"macOS 26.1",
+		"version":"1.2.0","models":[{"name":"small-model","sizes":[]}],"capabilities":[
+			{"id":"inference","name":"Inference","exists":true,"shareable":true,"shares":[{"kind":"person","id":"u2","name":"Cleo Park"}],"note":"No app uses shared machines yet."},
+			{"id":"workbench","name":"Workbench","exists":false,"shareable":true,"shares":[],"note":null},
+			{"id":"commands","name":"Commands","exists":false,"shareable":false,"shares":[],"note":null},
+			{"id":"computer_use","name":"Computer use","exists":false,"shareable":false,"shares":[],"note":null},
+			{"id":"apps","name":"Apps","exists":false,"shareable":false,"shares":[],"note":null}]}}],"readAt":"2026-12-21T23:15:06Z","readAgainSeconds":30}}`)
+	for _, hidden := range []string{"agent", "Account", "a1"} {
 		if strings.Contains(got, hidden) {
 			t.Errorf("the answer holds %q: %s", hidden, got)
 		}
@@ -321,8 +343,7 @@ func TestReadDataCutsAtARowBoundary(t *testing.T) {
 	machines := func(pad int) (string, int) {
 		var all []any
 		for i, name := range []string{strings.Repeat("s", pad), "b", strings.Repeat("l", maxResultBytes)} {
-			all = append(all, map[string]any{"agent": map[string]any{"ID": "m" + strconv.Itoa(i)}, "name": name,
-				"online": true, "available": true, "paused": false, "revoked": false, "seen": ""})
+			all = append(all, aMachine(t, map[string]any{"agent": map[string]any{"ID": "m" + strconv.Itoa(i)}, "name": name}))
 		}
 		got, _ := readOne(t, readMark(t, "fleetMachines"), map[string]any{"machines": all}, nil)
 		return got, len(shownBy(t, got).Value.Rows)
@@ -351,8 +372,7 @@ func TestReadDataReturnsHostileTextAsData(t *testing.T) {
 	}
 	var machines []any
 	for i, name := range names {
-		machines = append(machines, map[string]any{"agent": map[string]any{"ID": "m" + strconv.Itoa(i)}, "name": name,
-			"online": true, "available": true, "paused": false, "revoked": false, "seen": "2026-01-02T03:04:04Z"})
+		machines = append(machines, aMachine(t, map[string]any{"agent": map[string]any{"ID": "m" + strconv.Itoa(i)}, "name": name}))
 	}
 	m := readMark(t, "fleetMachines")
 	run := &readRunner{recorded: recorded{answer: theirTasks(m)}, rows: []map[string]any{{"machines": machines}}}
@@ -378,8 +398,8 @@ func TestReadDataReturnsHostileTextAsData(t *testing.T) {
 // An id is read as the generated screens read it: without the name of its
 // kind.
 func TestReadDataReadsAnIDAsTheScreensDo(t *testing.T) {
-	got, _ := readOne(t, readMark(t, "fleetMachines"), row(t, `{"machines":[
-		{"agent":{"ID":"v1:fleet:machine:m.1-a_b"},"name":"n","online":true,"available":true,"paused":false,"revoked":false,"seen":""}]}`), nil)
+	machine := aMachine(t, map[string]any{"agent": map[string]any{"ID": "v1:fleet:machine:m.1-a_b"}})
+	got, _ := readOne(t, readMark(t, "fleetMachines"), map[string]any{"machines": []any{machine}}, nil)
 	if shown := shownBy(t, got).Value.Rows; len(shown) != 1 || shown[0].ID != "m.1-a_b" {
 		t.Errorf("answered %s", got)
 	}
@@ -389,8 +409,8 @@ func TestReadDataReadsAnIDAsTheScreensDo(t *testing.T) {
 // Every app's answer is read alike, as deep as a field goes.
 func TestReadDataTellsATimeThatWasNeverSetAsNothing(t *testing.T) {
 	const never = "0001-01-01T00:00:00Z"
-	got, _ := readOne(t, readMark(t, "fleetMachines"), row(t, `{"machines":[{"agent":{"ID":"m1"},"name":"since `+never+`",
-		"online":false,"available":false,"paused":true,"revoked":false,"seen":"`+never+`"}]}`), nil)
+	machine := aMachine(t, map[string]any{"name": "since " + never, "seen": never})
+	got, _ := readOne(t, readMark(t, "fleetMachines"), map[string]any{"machines": []any{machine}}, nil)
 	fields := shownBy(t, got).Value.Rows[0].Fields
 	if seen, has := fields["seen"]; !has || seen != nil || fields["name"] != "since "+never {
 		t.Errorf("answered %s", got)
@@ -493,8 +513,7 @@ func TestReadDataSaysWhenItRead(t *testing.T) {
 func TestAFailingReadIsAPublicError(t *testing.T) {
 	list, one := readMark(t, "fleetMachines"), readMark(t, "deployableDetails")
 	machine := func(change string) string {
-		m := map[string]any{"agent": map[string]any{"ID": "m1"}, "name": secret, "online": true, "available": true,
-			"paused": false, "revoked": false, "seen": ""}
+		m := aMachine(t, map[string]any{"name": secret})
 		switch change {
 		case "no id":
 			delete(m, "agent")

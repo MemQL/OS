@@ -31,7 +31,7 @@ func NewStore(e Engine) *Store { return &Store{engine: e} }
 
 // rows runs one query on a fresh read, as the caller.
 func (s *Store) rows(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-	res, err := s.execute(memql.ContextWithFreshRead(ctx), "query "+op, args)
+	res, err := s.query(memql.ContextWithFreshRead(ctx), op, args)
 	if err != nil {
 		// The catalogue asks through here, and must not take this for "no".
 		discovery.NoteReadFailure(ctx, err)
@@ -43,7 +43,7 @@ func (s *Store) rows(ctx context.Context, op string, args map[string]any) ([]map
 // serverRows runs one of the app's server-only queries on a fresh read, with
 // internal origin on the context of its one Execute and on nothing else.
 func (s *Store) serverRows(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-	res, err := s.execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ctx)), "query "+op, args)
+	res, err := s.query(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ctx)), op, args)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (s *Store) serverRows(ctx context.Context, op string, args map[string]any) 
 // row, such as the newest by a field of the row, goes through serverRows.
 func (s *Store) serverPage(ctx context.Context, op string, args map[string]any, cursor string) ([]map[string]any, string, error) {
 	ctx = memql.ContextWithCursor(memql.ContextWithFreshRead(ctx), cursor)
-	res, err := s.execute(auth.ContextWithInternalOrigin(ctx), "query "+op, args)
+	res, err := s.query(auth.ContextWithInternalOrigin(ctx), op, args)
 	if err != nil {
 		return nil, "", err
 	}
@@ -74,6 +74,19 @@ func (s *Store) serverPage(ctx context.Context, op string, args map[string]any, 
 		next = meta.Cursor
 	}
 	return memql.MaterializeRows(res), next, nil
+}
+
+// query runs one query. One that a step or a page asks in an owner's name fails when
+// something that decides what the owner may see could not be read (discovery.Borrowed). A
+// recipient who was not shown would pass for one who left, and their run would end for
+// good. So the step is made again.
+func (s *Store) query(ctx context.Context, op string, args map[string]any) (*memql.ExecuteResult, error) {
+	asked, unread := discovery.Borrowed(ctx)
+	res, err := s.execute(asked, "query "+op, args)
+	if missing := unread(); err == nil && missing != nil {
+		return nil, fmt.Errorf("campaigns: query %s: %w", op, missing)
+	}
+	return res, err
 }
 
 // write runs one of the app's mutations with a permit for that mutation, row
@@ -704,7 +717,7 @@ func objectField(m map[string]any, key string) map[string]any {
 // only a floor: the engine says atLeast when the rows it counted reached its
 // read window. The read is fresh.
 func (s *Store) count(ctx context.Context, op string, args map[string]any) (n int, atLeast bool, err error) {
-	res, err := s.execute(memql.ContextWithFreshRead(ctx), "query "+op, args)
+	res, err := s.query(memql.ContextWithFreshRead(ctx), op, args)
 	if err != nil {
 		return 0, false, err
 	}

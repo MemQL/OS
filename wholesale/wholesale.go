@@ -123,7 +123,9 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "updateProgram", Handler: p.updateProgram},
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
-		{Name: "setWholesaleTeam", Handler: p.setTeam},
+		// The team is told of every application from then on, so the engine first asks whether
+		// its caller may leave something that lasts.
+		{Name: "setWholesaleTeam", Outlasts: true, Handler: p.setTeam},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 		{Name: "notifyTeam", Handler: p.notifyTeam},
 	}

@@ -6,12 +6,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/MemQL/OS/fleet/queue"
 )
 
 var unavailable = errors.New("fleet unavailable")
+
+// unread is unavailable where somebody's rights, account or name could not be read. A
+// method that ends with it has changed nothing. With any other nobody knows: the storage
+// may have kept a change and not have said so.
+var unread = fmt.Errorf("%w: somebody's rights, account or name could not be read", unavailable)
 var denied = errors.New("fleet request refused")
 
 type session struct {
@@ -110,13 +116,16 @@ func (p *provider) with(ctx context.Context, account string, fn func(*session) e
 	// A right that could not be read is not one that is missing, and fn may have
 	// refused for it.
 	if failed {
-		return unavailable
+		return unread
 	}
 	if err != nil {
 		return err
 	}
 	data, err = s.q.Snapshot()
-	if err != nil || failed {
+	if failed {
+		return unread
+	}
+	if err != nil {
 		return unavailable
 	}
 	var current image

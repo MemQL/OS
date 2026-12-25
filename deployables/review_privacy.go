@@ -1,6 +1,7 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -28,15 +29,20 @@ type reviewPrivacy struct {
 	actor, policy string
 }
 
+// Only what the rows refuse is not theirs to do. Whatever the database ends with goes to
+// them as it is: after a commit that failed nobody knows whether it was kept.
 func (p reviewPrivacy) tx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		return nil, inventoryDenied
+		return nil, err
 	}
 	var found int
 	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM deployables_review_policy WHERE "+reviewScope+" AND approver=$4 AND xmin::text=$5 FOR SHARE", p.account, p.site, p.store, p.actor, p.policy).Scan(&found); err != nil {
 		tx.Rollback()
-		return nil, inventoryDenied
+		if errors.Is(err, sql.ErrNoRows) {
+			err = inventoryDenied
+		}
+		return nil, err
 	}
 	return tx, nil
 }
@@ -60,28 +66,31 @@ func (p reviewPrivacy) export(ctx context.Context, db *sql.DB) (string, error) {
 	} {
 		rows, e := tx.QueryContext(ctx, "SELECT row_to_json(projected) FROM ("+group.query+") AS projected", p.account, p.site, p.store)
 		if e != nil {
-			return "", inventoryDenied
+			return "", e
 		}
 		part := []json.RawMessage{}
 		for rows.Next() {
 			var record []byte
-			if rows.Scan(&record) != nil || len(record)+1 > limit {
+			if e = rows.Scan(&record); e == nil && len(record)+1 > limit {
+				e = inventoryDenied
+			}
+			if e != nil {
 				rows.Close()
-				return "", inventoryDenied
+				return "", e
 			}
 			limit -= len(record) + 1
 			part = append(part, json.RawMessage(record))
 		}
-		if rows.Err() != nil || rows.Close() != nil {
-			return "", inventoryDenied
+		if e = cmp.Or(rows.Err(), rows.Close()); e != nil {
+			return "", e
 		}
 		doc[group.key] = part
 	}
 	b, err := json.Marshal(doc)
-	if err != nil || len(b) > 4<<20 || tx.Commit() != nil {
+	if err != nil || len(b) > 4<<20 {
 		return "", inventoryDenied
 	}
-	return string(b), nil
+	return string(b), tx.Commit()
 }
 
 // Lock the same purchase request as the shopper editor. A concurrent change
@@ -98,19 +107,19 @@ func (p reviewPrivacy) erase(ctx context.Context, db *sql.DB, id string, version
 	err = tx.QueryRowContext(ctx, "SELECT line_digest FROM deployables_review_requests WHERE "+reviewScope+" AND review_id=$4 FOR UPDATE", args...).Scan(&line)
 	if err == nil {
 		if _, err = tx.ExecContext(ctx, "UPDATE deployables_review_requests SET verified=false WHERE "+reviewScope+" AND review_id=$4", args...); err != nil {
-			return inventoryDenied
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, "UPDATE deployables_review_invitations SET state='erased',envelope='',subscription_digest='',version=version+1 WHERE "+reviewScope+" AND line_digest=$4", p.account, p.site, p.store, line); err != nil {
-			return inventoryDenied
+			return err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return inventoryDenied
+		return err
 	}
 	// The edit trigger first returns changed content to moderation. Withdraw
 	// within this transaction so even an empty review never becomes actionable.
 	res, err := tx.ExecContext(ctx, `UPDATE deployables_reviews SET author='',title='',body='',rating=NULL WHERE `+reviewScope+` AND review_id=$4 AND version=$5 AND revision=$6 AND NOT EXISTS (SELECT 1 FROM deployables_review_decisions WHERE `+reviewScope+` AND review_id=$4 AND action='eraseReviewer')`, append(args, version, revision)...)
 	if err != nil {
-		return inventoryDenied
+		return err
 	}
 	if n, e := res.RowsAffected(); e != nil || n != 1 {
 		return inventoryDenied
@@ -119,10 +128,10 @@ func (p reviewPrivacy) erase(ctx context.Context, db *sql.DB, id string, version
  INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,revision,version,actor,action,reason)
  SELECT account_id,site_id,store_id,review_id,revision,version,$5,'eraseReviewer','reviewer_request' FROM redacted`, append(args, p.actor)...)
 	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e != nil || n != 1 {
 		return inventoryDenied
 	}
-	if n, e := res.RowsAffected(); e != nil || n != 1 || tx.Commit() != nil {
-		return inventoryDenied
-	}
-	return nil
+	return tx.Commit()
 }

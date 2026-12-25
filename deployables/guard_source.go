@@ -14,6 +14,7 @@ import (
 
 func init() {
 	memql.RegisterOrganizationOwned("v1:deployables:package", "app:deployables")
+	memql.RegisterOrganizationOwned("v1:deployables:packageDeployment", "app:deployables")
 	memql.RegisterWriteGuard("v1:deployables:package", guardPackage)
 	memql.RegisterWriteGuard("v1:deployables:packageDeployment", guardDeployment)
 }

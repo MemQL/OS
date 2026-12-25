@@ -44,23 +44,33 @@ func Caller(ctx context.Context) (person string, viaAssistant bool, err error) {
 //
 // A signed-in person passes. A person acting through an assistant passes only
 // when a registered app of that provider offers a binding whose function runs
-// integration.<provider>.<method>. This is the check that counts, whatever the
-// program that sent the call had checked. The handler's own checks follow for
-// both.
+// integration.<provider>.<method>, or whose touch has its words from there. For
+// the change of a binding with a touch the call also has to run with an approval
+// (app.Approvals.With). This is the check that counts, whatever the program that
+// sent the call had checked. That the approval was for this very change is that
+// program's to hold: the call says that there is one, and not what for.
+// The handler's own checks follow for both.
 func Admit(ctx context.Context, e *memql.MemQLEngine, provider, method string) (person string, err error) {
 	person, viaAssistant, err := Caller(ctx)
-	if err != nil || viaAssistant && !offers(e, provider, method) {
+	if err != nil {
 		return "", memql.ErrCapabilityNotHeld
+	}
+	if viaAssistant {
+		assistant, _ := auth.AssistantSession(ctx)
+		if offered, touch := offers(e, provider, method); !offered || touch && assistant.Approval == "" {
+			return "", memql.ErrCapabilityNotHeld
+		}
 	}
 	return person, nil
 }
 
 // offers answers whether the one app of that provider offers what runs this
-// method. A handler knows its method and not the task that was called, so one
-// task that runs it and is not offered keeps the method closed.
-func offers(e *memql.MemQLEngine, provider, method string) bool {
+// method, and whether a change that needs a touch is among that. A handler knows
+// its method and not the task that was called, so one task that runs it and is not
+// offered keeps the method closed, and one with a touch asks for it always.
+func offers(e *memql.MemQLEngine, provider, method string) (offered, touch bool) {
 	if e == nil || e.Functions() == nil {
-		return false
+		return false, false
 	}
 	var app *App
 	for _, a := range apps {
@@ -68,23 +78,37 @@ func offers(e *memql.MemQLEngine, provider, method string) bool {
 			continue
 		}
 		if app != nil {
-			return false
+			return false, false
 		}
 		app = &a
 	}
 	if app == nil {
-		return false
+		return false, false
 	}
-	offered := false
-	for _, b := range app.Tasks {
-		f, ok := e.Functions().Lookup(b.Operation)
+	runs := func(operation string) (theirs, ok bool) {
+		f, ok := e.Functions().Lookup(operation)
 		if !ok || f.Executor != "integration."+provider+"."+method {
-			continue
+			return false, false
 		}
-		if b.Offered == nil || !strings.HasPrefix(f.Origin, "unified:"+app.Domain+"/") {
-			return false
-		}
-		offered = true
+		return strings.HasPrefix(f.Origin, "unified:"+app.Domain+"/"), true
 	}
-	return offered
+	for _, b := range app.Tasks {
+		if theirs, ok := runs(b.Operation); ok {
+			if b.Offered == nil || !theirs {
+				return false, false
+			}
+			offered, touch = true, touch || b.Offered.touch() != ""
+		}
+		// The words of a touch are no task. They are open with the action whose
+		// words they are.
+		if b.Offered != nil && b.Offered.touch() != "" {
+			if theirs, ok := runs(b.Offered.touch()); ok {
+				if !theirs {
+					return false, false
+				}
+				offered = true
+			}
+		}
+	}
+	return offered, touch
 }

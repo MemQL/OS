@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -47,10 +48,31 @@ type hardware struct {
 	System  string `json:"system"`
 	Version string `json:"version"`
 }
+
+// device is what is kept of a machine from when it was added. The day is
+// Fleet's own, and missing for a machine from before it was kept.
+type device struct {
+	hardware
+	Added time.Time `json:"added,omitzero"`
+}
 type pairing struct {
 	hardware
 	Name string `json:"name"`
 	Code string `json:"code"`
+}
+
+// attempt counts one more request of a source that has not signed in, and says
+// whether it is within what a source may send in a minute. An address is the
+// transport peer, never a caller-controlled forwarding header.
+func (p *provider) attempt(ctx context.Context, source string, limit int) (within bool, err error) {
+	var n int
+	now := p.now().UTC()
+	if err := p.db.QueryRowContext(ctx, `INSERT INTO fleet_throttle(source_hash,expires,strikes) VALUES($1,$2,1)
+ ON CONFLICT(source_hash) DO UPDATE SET strikes=CASE WHEN fleet_throttle.expires<=$3 THEN 1 ELSE fleet_throttle.strikes+1 END,
+ expires=CASE WHEN fleet_throttle.expires<=$3 THEN $2 ELSE fleet_throttle.expires END RETURNING strikes`, digest(source), now.Add(time.Minute), now).Scan(&n); err != nil {
+		return false, unavailable
+	}
+	return n <= limit, nil
 }
 
 func (p *provider) pair(ctx context.Context, ip string, r pairing) (any, error) {
@@ -60,17 +82,9 @@ func (p *provider) pair(ctx context.Context, ip string, r pairing) (any, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	// Count attempts even when no invitation exists. The address is the
-	// transport peer, never a caller-controlled forwarding header.
-	var n int
-	now := p.now().UTC()
-	if err := p.db.QueryRowContext(ctx, `INSERT INTO fleet_throttle(source_hash,expires,strikes) VALUES($1,$2,1)
- ON CONFLICT(source_hash) DO UPDATE SET strikes=CASE WHEN fleet_throttle.expires<=$3 THEN 1 ELSE fleet_throttle.strikes+1 END,
- expires=CASE WHEN fleet_throttle.expires<=$3 THEN $2 ELSE fleet_throttle.expires END RETURNING strikes`, digest(ip), now.Add(time.Minute), now).Scan(&n); err != nil {
-		return nil, unavailable
-	}
-	if n > 10 {
-		return nil, denied
+	// Count attempts even when no invitation exists.
+	if within, err := p.attempt(ctx, ip, 10); err != nil || !within {
+		return nil, cmp.Or(err, denied)
 	}
 	lookup := digest(code[:3])
 	var account string
@@ -89,19 +103,14 @@ func (p *provider) pair(ctx context.Context, ip string, r pairing) (any, error) 
 			_, err = s.tx.ExecContext(ctx, "UPDATE fleet_invite SET failures=failures+1 WHERE lookup=$1", lookup)
 			return err
 		}
-		agent := queue.Agent{Account: account, ID: token(18)}
-		if !s.q.PairNamed(queue.Actor{Account: account, Person: person}, agent, r.Name) {
-			return denied
-		}
-		key := "flm_" + token(32)
-		info, _ := json.Marshal(r.hardware)
-		if _, err = s.tx.ExecContext(ctx, "INSERT INTO fleet_device(account,id,digest,hardware) VALUES($1,$2,$3,$4)", account, agent.ID, digest(key), string(info)); err != nil {
-			return unavailable
+		id, key, err := s.add(ctx, person, r.Name, r.hardware)
+		if err != nil {
+			return err
 		}
 		if _, err = s.tx.ExecContext(ctx, "DELETE FROM fleet_invite WHERE lookup=$1", lookup); err != nil {
 			return unavailable
 		}
-		result = map[string]any{"id": agent.ID, "key": key}
+		result = map[string]any{"id": id, "key": key}
 		return nil
 	})
 	if err != nil {
@@ -111,4 +120,19 @@ func (p *provider) pair(ctx context.Context, ip string, r pairing) (any, error) 
 		return nil, denied
 	}
 	return result, nil
+}
+
+// add puts a machine into the person's fleet in this account, if their role may
+// have one now, and returns its id and the key of its own.
+func (s *session) add(ctx context.Context, person, name string, h hardware) (id, key string, err error) {
+	agent := queue.Agent{Account: s.account, ID: token(18)}
+	if !s.q.PairNamed(queue.Actor{Account: s.account, Person: person}, agent, name) {
+		return "", "", denied
+	}
+	key = "flm_" + token(32)
+	info, _ := json.Marshal(device{h, s.now})
+	if _, err := s.tx.ExecContext(ctx, "INSERT INTO fleet_device(account,id,digest,hardware) VALUES($1,$2,$3,$4)", s.account, agent.ID, digest(key), string(info)); err != nil {
+		return "", "", unavailable
+	}
+	return agent.ID, key, nil
 }

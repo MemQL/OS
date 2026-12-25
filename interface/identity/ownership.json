@@ -312,6 +312,11 @@
           "id": "address-in-use",
           "tone": "problem",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
     },
@@ -368,6 +373,11 @@
           "id": "address-in-use",
           "tone": "problem",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Ask an administrator for help."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
     },
@@ -429,6 +439,11 @@
           "id": "address-in-use",
           "tone": "problem",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
     },
@@ -490,6 +505,11 @@
           "id": "address-in-use",
           "tone": "problem",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
     },

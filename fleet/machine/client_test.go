@@ -205,7 +205,7 @@ func TestPairPollAnswer(t *testing.T) {
 	if strings.Contains(string(b), testKey) || strings.Contains(string(b), "ABCDEFG2") {
 		t.Fatal("secret in settings")
 	}
-	if err := f.c.once(t.Context(), s, testKey, nil); err != nil {
+	if err := f.c.once(t.Context(), &s, testKey, nil); err != nil {
 		t.Fatal(err)
 	}
 	a := <-f.last
@@ -249,28 +249,28 @@ func TestGateAndRecover(t *testing.T) {
 	s := f.setup(t)
 	for _, gate := range []*atomic.Bool{&f.low, &f.battery, &f.drift, &f.cloud} {
 		gate.Store(true)
-		if f.c.once(t.Context(), s, testKey, nil) == nil || f.work.Load() != 0 {
+		if f.c.once(t.Context(), &s, testKey, nil) == nil || f.work.Load() != 0 {
 			t.Fatal("polled despite gate")
 		}
 		gate.Store(false)
 	}
 	f.refuse.Store(true)
-	if !errors.Is(f.c.once(t.Context(), s, testKey, nil), ErrRefused) {
+	if !errors.Is(f.c.once(t.Context(), &s, testKey, nil), ErrRefused) {
 		t.Fatal("refused")
 	}
 	f.refuse.Store(false)
 	f.fault.Store(true)
-	if !errors.Is(f.c.once(t.Context(), s, testKey, nil), ErrOffline) {
+	if !errors.Is(f.c.once(t.Context(), &s, testKey, nil), ErrOffline) {
 		t.Fatal("offline")
 	}
 	f.fault.Store(false)
 	f.stale.Store(true)
-	if f.c.once(t.Context(), s, testKey, nil) == nil || f.chat.Load() != 1 {
+	if f.c.once(t.Context(), &s, testKey, nil) == nil || f.chat.Load() != 1 {
 		t.Fatal("bad ticket")
 	}
 	f.stale.Store(false)
 	f.wrong.Store(true)
-	if err := f.c.once(t.Context(), s, testKey, nil); err != nil {
+	if err := f.c.once(t.Context(), &s, testKey, nil); err != nil {
 		t.Fatal(err)
 	}
 	if a := <-f.last; !strings.Contains(a, "model_failed") || strings.Contains(a, "ready") {
@@ -283,7 +283,7 @@ func TestLostLeaseCancelsRuntime(t *testing.T) {
 	f.hold.Store(true)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
-	if !errors.Is(f.c.once(ctx, s, testKey, nil), errStale) || f.beat.Load() != 1 || f.answer.Load() != 0 || ctx.Err() != nil {
+	if !errors.Is(f.c.once(ctx, &s, testKey, nil), errStale) || f.beat.Load() != 1 || f.answer.Load() != 0 || ctx.Err() != nil {
 		t.Fatal("missed cancellation")
 	}
 }
@@ -391,7 +391,7 @@ func TestGateAfterHeldPoll(t *testing.T) {
 	s := f.setup(t)
 	for _, v := range []*atomic.Bool{&f.unexpected, &f.expired, &f.unplug} {
 		v.Store(true)
-		if f.c.once(t.Context(), s, testKey, nil) == nil || f.chat.Load() != 1 || f.answer.Load() != 0 {
+		if f.c.once(t.Context(), &s, testKey, nil) == nil || f.chat.Load() != 1 || f.answer.Load() != 0 {
 			t.Fatal("accepted unsafe assignment")
 		}
 		v.Store(false)
@@ -406,7 +406,7 @@ func TestHeartbeatKeepsLease(t *testing.T) {
 	f.continueWork.Store(true)
 	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()
-	if err := f.c.once(ctx, s, testKey, nil); err != nil || f.beat.Load() < 1 || f.answer.Load() != 1 || f.work.Load() != 1 {
+	if err := f.c.once(ctx, &s, testKey, nil); err != nil || f.beat.Load() < 1 || f.answer.Load() != 1 || f.work.Load() != 1 {
 		t.Fatal("heartbeat did not preserve lease", err)
 	}
 }

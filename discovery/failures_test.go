@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -51,6 +52,19 @@ func TestAFailureReachesTheQuestionAndNothingElse(t *testing.T) {
 	}
 }
 
+// What a check with a holder of its own did not read is passed on to the call, and to the
+// question that the call answers. When it read everything there is nothing to hear.
+func TestWhatACheckDidNotReadIsPassedOn(t *testing.T) {
+	for _, unread := range []error{errors.New("the database is unreachable"), context.DeadlineExceeded, nil} {
+		ctx, question := auth.ContextWithReadFailures(context.Background())
+		ctx, call := auth.ContextWithReadFailures(Asking(ctx))
+		PassOn(ctx, unread)
+		if question.Err() != unread || call.Err() != unread {
+			t.Errorf("of %v the question holds %v and the call %v", unread, question.Err(), call.Err())
+		}
+	}
+}
+
 // Whatever an answer came to, a refusal included, a read that failed while it
 // was made is the answer.
 func TestAFailedReadIsAnsweredInPlaceOfARefusal(t *testing.T) {
@@ -65,8 +79,29 @@ func TestAFailedReadIsAnsweredInPlaceOfARefusal(t *testing.T) {
 	}
 	auth.NoteReadFailure(ctx, broken)
 	for _, refused := range []error{nil, memql.ErrCapabilityNotHeld, memql.ErrInvalidArgument} {
-		if a, err := answered(ctx, failures, listed, refused); err != broken || a.Apps != nil {
+		if a, err := answered(ctx, failures, listed, refused); !errors.Is(err, broken) || !discoverytest.TriesAgain(err) || a.Apps != nil {
 			t.Errorf("an answer of %v under a failed read gave %v and %v", refused, a, err)
+		}
+	}
+}
+
+// Whoever is answered with a read that failed is told to try again, whatever that
+// read itself was answered with. A refusal in it is not one of this call.
+func TestAFailedReadIsNoRefusalOfTheCall(t *testing.T) {
+	if NotRead(nil) != nil {
+		t.Error("nothing failed, and there is an error")
+	}
+	for _, c := range []error{errors.New("the database is unreachable"), context.DeadlineExceeded} {
+		if err := fmt.Errorf("reading the names: %w", NotRead(c)); !discoverytest.TriesAgain(err) || !errors.Is(err, c) {
+			t.Errorf("%v is told as %v", c, err)
+		}
+	}
+	_, signedOut := auth.RequirePersonSession(context.Background())
+	for _, c := range []error{&memql.BuiltinRefusal{Status: 7, Code: "not_yours", Sentence: "it is not yours"}, memql.ErrCapabilityNotHeld, memql.ErrInvalidArgument, signedOut} {
+		err := NotRead(fmt.Errorf("reading the names: %w", c))
+		if !discoverytest.TriesAgain(err) || !strings.Contains(err.Error(), c.Error()) || errors.As(err, new(*memql.BuiltinRefusal)) ||
+			errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || auth.IsPersonSessionRequired(err) {
+			t.Errorf("%v is told as %v", c, err)
 		}
 	}
 }
@@ -79,8 +114,13 @@ func TestNobodyIsRefusedForWhatWasNotRead(t *testing.T) {
 		e := discoverytest.Instance(t, role, false, `{"Revision":"r1"}`)
 		for _, account := range []string{"self", discoverytest.Client} {
 			for op, args := range map[string]map[string]any{"myApps": nil, "appForMe": {"app": "identity"}} {
-				discoverytest.NeverRefused(t, fmt.Sprintf("%s of %s in %s", op, role, account), discoverytest.AssistantIn(role, account), func(ctx context.Context) error {
+				what := fmt.Sprintf("%s of %s in %s", op, role, account)
+				discoverytest.NeverRefused(t, what, discoverytest.AssistantIn(role, account), func(ctx context.Context) error {
 					_, err := Read(ctx, e, op, args)
+					// Nothing was changed, so they can ask again.
+					if err != nil && !discoverytest.TriesAgain(err) {
+						t.Errorf("%s: whoever asked is not told to try again: %v", what, err)
+					}
 					return err
 				})
 			}

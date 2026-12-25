@@ -48,7 +48,35 @@ type OfferedField struct{ Name, Says string }
 //     An assistant may try again after a failure that changed something.
 type OfferedAction struct {
 	Intents []OfferedIntent // the other intents this binding's variants can take
+	// Touch is "" for a change that is made at once. Otherwise the person has to
+	// approve each one with their passkey, on a page of the instance's own, and
+	// Touch names the builtin that says what they approve. It takes the inputs of
+	// the task's operation, refuses what that would refuse, changes nothing, and
+	// answers one record: says, one or two sentences of at most 300 characters, and
+	// details, at most four lines of at most 120 each. They name each value that the
+	// person or their assistant sent, and what one that was left out comes to: nothing
+	// here can see that one is missing. Nothing in them changes by itself, because they
+	// are asked for again as the change is made and have to be the same.
+	Touch string
+	// Refusals are those of the handler that the person is told in the app's words. The
+	// handler refuses with a memql.BuiltinRefusal, which has the code. Any other refusal
+	// is told in the door's.
+	Refusals []OfferedRefusal
 }
+
+// OfferedRefusal is one of those: the code, what it comes to, which is one of those
+// below, and why, in one sentence to the person of at most 160 characters. It is the
+// same for every record, so it names none. The builtin with the words of a touch
+// refuses by the same codes.
+type OfferedRefusal struct{ Code, As, Says string }
+
+// What a refusal of an app's own can come to.
+const (
+	NeedsPerson = "needs_confirmation" // the person can do it themselves, signed in
+	TryAgain    = "try_again"          // it can be asked for again shortly, as it is
+	WrongInput  = "invalid_input"      // it can be asked for with something else
+	NotPossible = "not_allowed"        // it cannot be done here, whoever asks and however
+)
 
 // OfferedIntent is one of those forms, in the words a person reads.
 type OfferedIntent struct{ Intent, Effect string }
@@ -72,7 +100,7 @@ func unkept(a App, b Binding) string {
 	switch {
 	case a.Domain == "identity":
 		return "the identity domain offers nothing"
-	case b.Confirm:
+	case b.Confirm && (action == nil || action.Touch == ""):
 		return "the person has to confirm it"
 	case b.Form != nil:
 		return "it has a reviewed form"
@@ -119,6 +147,22 @@ func unkept(a App, b Binding) string {
 				return "its intent " + strconv.Quote(other.Intent) + " has no effect to describe it with"
 			}
 		}
+		told := map[string]bool{}
+		for _, own := range action.Refusals {
+			switch {
+			case own.Code == "" || told[own.Code]:
+				return "a refusal of its own has no code, or that of another: " + strconv.Quote(own.Code)
+			case !slices.Contains([]string{NeedsPerson, TryAgain, WrongInput, NotPossible}, own.As):
+				return "its refusal " + strconv.Quote(own.Code) + " comes to " + strconv.Quote(own.As)
+			case !oneSentence(own.Says):
+				return "its refusal " + strconv.Quote(own.Code) + " does not say why in one sentence of at most 160 characters"
+			}
+			told[own.Code] = true
+		}
+		// It runs before the person has approved anything.
+		if action.Touch != "" && slices.ContainsFunc(a.Tasks, func(task Binding) bool { return task.Operation == action.Touch }) {
+			return "its touch is worded by " + strconv.Quote(action.Touch) + ", which is a task itself"
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(b.Inputs)) {
 		switch source := b.Inputs[name]; source {
@@ -138,6 +182,10 @@ func unkept(a App, b Binding) string {
 		if other.Offered == nil {
 			return "another task of that operation is not offered, and a provider cannot tell them apart"
 		}
+		// It takes the same inputs, and would be the way round the touch.
+		if other.Offered.touch() != b.Offered.touch() {
+			return "another task of that operation has another touch, or none"
+		}
 		// An assistant names a task by its operation and its intent.
 		intents := []OfferedIntent{{Intent: other.Intent}}
 		if other.Offered.Action != nil {
@@ -151,6 +199,14 @@ func unkept(a App, b Binding) string {
 		}
 	}
 	return ""
+}
+
+// touch is the builtin that words the offer's touch, or "" for one without.
+func (o Offered) touch() string {
+	if o.Action == nil {
+		return ""
+	}
+	return o.Action.Touch
 }
 
 // oneSentence is whether a text is a single sentence of at most 160 characters.
@@ -208,9 +264,24 @@ func (o Offered) clone() Offered {
 		o.Read = &read
 	}
 	if o.Action != nil {
-		o.Action = &OfferedAction{Intents: slices.Clone(o.Action.Intents)}
+		o.Action = &OfferedAction{Intents: slices.Clone(o.Action.Intents), Touch: o.Action.Touch, Refusals: slices.Clone(o.Action.Refusals)}
 	}
 	return o
+}
+
+// Operations are those of every task of every registered app, offered or not, and
+// those of the protected workflows.
+func Operations() []string {
+	var operations []string
+	for _, id := range order {
+		for _, b := range apps[id].Tasks {
+			operations = append(operations, b.Operation)
+		}
+		for _, w := range apps[id].Protected {
+			operations = append(operations, strings.Fields(w.Operations)...)
+		}
+	}
+	return operations
 }
 
 // Registered answers whether any app registered under that id, with the name

@@ -51,7 +51,7 @@ func (d *door) readTools() []tool {
 	return []tool{
 		newTool(mcp.Tool{
 			Name: "read_data", Title: "Read data", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			Description: "Runs one read task from describe_app as the person. Returns rows of safe fields, a marker for the next page when there is one, and how soon to read again. When \"cut\" is true, not everything fitted.",
+			Description: "Runs one read task from describe_app as the person. Returns rows of safe fields, \"next\" when there is another page, which you pass as \"after\" to get it, and how soon to read again. When \"cut\" is true, not everything fitted.",
 		}, d.readData),
 	}
 }

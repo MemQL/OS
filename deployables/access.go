@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -39,12 +40,17 @@ func (r inventoryReader) accessControls(ctx context.Context, p *publisher, e *me
 	a.actor = memql.BareShortId(user)
 	a.edit = func(ctx context.Context, site map[string]any, policy *siteaccess.Policy, revision int64, in siteaccess.Change) error {
 		return (siteaccess.Store{DB: db, Policy: policy}).Edit(ctx, a.actor, revision, in, func(ctx context.Context) error {
+			called := ctx
 			ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+			ctx = discovery.Asking(ctx)
+			// Whoever makes the change hears of what was not read, and not only that it is denied.
+			defer func() { discovery.PassOn(called, discovery.Unread(ctx, failures)) }()
 			actor, err := auth.RequirePersonSession(ctx)
 			if err != nil || actor != user || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 				return inventoryDenied
 			}
 			members, err := e.PersonAccounts(ctx, user)
+			discovery.NoteReadFailure(ctx, err)
 			if err != nil {
 				return inventoryDenied
 			}
@@ -200,10 +206,15 @@ func (r inventoryReader) accessPage(ctx context.Context, v *operationPage, site 
 				change.Minutes = n
 			}
 		}
-		if a.edit == nil || a.edit(ctx, site, policy, state.Revision, change) != nil {
+		if a.edit == nil {
 			return inventoryDenied
 		}
-		return nil
+		// Only what the store refuses is not theirs to do. Anything else is told as what it
+		// is: after a commit that failed, nobody knows whether the change was kept.
+		if err := a.edit(ctx, site, policy, state.Revision, change); !errors.Is(err, siteaccess.Denied) {
+			return err
+		}
+		return inventoryDenied
 	}
 	return version, nil
 }

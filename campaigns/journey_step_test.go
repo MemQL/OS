@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/email"
 )
@@ -978,6 +979,64 @@ func TestALeaverBetweenEnrollmentAndStepIsNeverMailed(t *testing.T) {
 			t.Fatalf("a skip wrote a receipt: %v", receipt)
 		}
 	})
+}
+
+// TestAStepWhoseOwnerCouldNotBeReadIsMadeAgain: while the engine cannot read what the
+// owner may see, it shows them no row and says so of the call alone. The step decides
+// nothing from that: the person has not left, the receipt is not missing and no attempt is
+// spent. The next pass sends the email, once.
+func TestAStepWhoseOwnerCouldNotBeReadIsMadeAgain(t *testing.T) {
+	unread := errors.New("the permissions could not be read")
+	hidden := func(query string, times int) func(*stepWorld) {
+		return func(st *stepWorld) {
+			asked := 0
+			st.e.answerPages(func(s sendStatement) bool {
+				if s.name != query {
+					return false
+				}
+				if asked++; asked != times {
+					return false
+				}
+				auth.NoteReadFailure(s.ctx, unread)
+				return true
+			}, fakeAnswer{})
+		}
+	}
+	refused := func(times int) func(*stepWorld) {
+		return func(st *stepWorld) {
+			may, asked := st.w.capable, 0
+			st.w.capable = func(ctx context.Context, account, verb, resource string) bool {
+				if asked++; asked != times {
+					return may(ctx, account, verb, resource)
+				}
+				auth.NoteReadFailure(ctx, unread)
+				return false
+			}
+		}
+	}
+	for name, lose := range map[string]func(*stepWorld){
+		"the person, as the step begins":   hidden("recipientById", 1),
+		"the person, as the email is made": hidden("recipientById", 2),
+		"the template":                     hidden("templateById", 1),
+		"the sender":                       hidden("senderIdentityById", 1),
+		"the receipt":                      hidden("campaignSingleSendById", 1),
+		"the right, as the step begins":    refused(1),
+		"the right, as the email is made":  refused(2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStepWorld(t)
+			lose(st)
+			if err := st.step(); err == nil {
+				t.Error("the step says nothing of the read that failed")
+			}
+			st.untouched("after a read that failed")
+			if posts := st.m.postCount(); posts != 0 {
+				t.Fatalf("%d emails went out", posts)
+			}
+			st.stepped()
+			st.sentAndMovedOn(1)
+		})
+	}
 }
 
 // TestAPauseThatLandsMidStepSendsNothing: a pause that lands before the POST

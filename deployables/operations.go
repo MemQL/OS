@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -330,6 +331,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 	case "reviews", "reviewWork", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings":
 		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
+		discovery.NoteReadFailure(ctx, err)
 		if err != nil {
 			return nil, err
 		}

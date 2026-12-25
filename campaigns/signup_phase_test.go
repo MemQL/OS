@@ -5,11 +5,13 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database"
 )
 
@@ -181,6 +183,38 @@ func TestASignupCountsTheAudienceOncePerDecision(t *testing.T) {
 			t.Errorf("the audience was counted %d times for a member, want never", len(counts))
 		}
 	})
+}
+
+// TestASignupWhoseAudienceCouldNotBeCountedIsNotTaken: a count that lost a read says that
+// nobody is there, and one more person would pass the audience's ceiling. The sign-up fails,
+// before the locks and under them, writes nothing, and is taken when it is made again.
+func TestASignupWhoseAudienceCouldNotBeCountedIsNotTaken(t *testing.T) {
+	for lost, when := range []string{"before the locks", "under the locks"} {
+		t.Run(when, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			counted := 0
+			e.after("query audienceRosterSize", func(ctx context.Context, _ string) {
+				if counted++; counted == lost+1 {
+					auth.NoteReadFailure(ctx, errors.New("the permissions could not be read"))
+				}
+			})
+			w := signupWorker(e, g)
+			ctx, args := storefrontPost("new@example.test")
+			if _, err := w.handleSubscribe(ctx, args, 0); err == nil || errors.Is(err, errSignupFull) {
+				t.Errorf("the sign-up answers %v, want that the count failed", err)
+			}
+			if writes := e.writes(); len(writes) != 0 {
+				t.Errorf("the sign-up wrote %s", writes[0].name)
+			}
+			if held := g.held(); len(held) != 0 {
+				t.Errorf("after the sign-up, the gate holds %v", held)
+			}
+			if _, err := w.handleSubscribe(ctx, args, 0); err != nil || e.signupRow("new@example.test") == nil {
+				t.Errorf("made again, the sign-up is not taken: %v", err)
+			}
+		})
+	}
 }
 
 func TestEveryLockedPhaseIsFarInsideTheGateSessionsIdleLimit(t *testing.T) {

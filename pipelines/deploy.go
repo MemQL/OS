@@ -154,6 +154,17 @@ func failedRun(did string, staged []map[string]any, phase string) map[string]any
 	}
 	return args
 }
+
+// closeRun writes what a run came to, in the server's own name: its person may have
+// lost the account meanwhile, and a run left open keeps its source from ever being
+// deployed again.
+func (s *Sources) closeRun(ctx context.Context, outcome map[string]any) error {
+	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:run")
+	if err != nil {
+		return err
+	}
+	return s.write(auth.ContextWithInternalOrigin(instance), "closePackageDeployment", outcome)
+}
 func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, upstream *downloadedSource, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
 	pid := canonical(packageConcept, value(row, "id"))
 	if err := s.checkHostedIdle(ctx, pid); err != nil {
@@ -250,7 +261,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			defer cancel()
 			failure := failedRun(did, outcomes, phase)
 			failure["buildLogTail"] = trace.Text()
-			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failure)
+			e := s.closeRun(cleanup, failure)
 			err = errors.Join(err, e)
 		}
 	}()
@@ -341,7 +352,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if outcomes == nil {
 		outcomes = []map[string]any{}
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes, "buildLogTail": trace.Text()}); err != nil {
+	if err = s.closeRun(publishCtx, map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes, "buildLogTail": trace.Text()}); err != nil {
 		return nil, err
 	}
 	result["status"] = "succeeded"

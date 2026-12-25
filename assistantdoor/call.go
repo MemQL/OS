@@ -21,6 +21,9 @@ func operations(marks []discovery.Mark) []string {
 	names := slices.Clone(catalogueReads)
 	for _, m := range marks {
 		names = append(names, m.Operation)
+		if touch := touchOf(m); touch != "" {
+			names = append(names, touch)
+		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names)

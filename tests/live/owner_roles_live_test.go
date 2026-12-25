@@ -42,6 +42,10 @@ const (
 	member                          // the Instance Owner again, made a Member by the Organization Owner
 )
 
+// sampleGroup names a group of the organization, whose id the test adds. Whoever
+// calls gives it a name of their own.
+var sampleGroup = map[string]any{}
+
 // ownerCalls are what an owner does in each app: a look, and a change where
 // one call makes it. The Organization Owner here is new to the instance, so a
 // Viewer of it: they see the sites and the screens and choose the people.
@@ -67,6 +71,8 @@ var ownerCalls = []struct {
 	{"fleet", "builtin", "fleetSettings", nil, both | member},
 	{"interface", "builtin", "interfaceVersionList", map[string]any{"accountId": "self", "screen": "identity/sign-in"}, both | instance | organization | member},
 	{"interface", "builtin", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"}, both | instance | member},
+	{"people", "builtin", "peopleList", nil, both | organization | member},
+	{"people", "builtin", "peopleGroupRename", sampleGroup, both | organization},
 	{"pipelines", "builtin", "listPlatformRepositories", nil, both | instance | member},
 	{"pipelines", "builtin", "sourceCredentialCreate", map[string]any{"label": "Sample", "host": "github.com", "token": "test-only-source-token"}, both | instance | member},
 	{"wholesale", "builtin", "wholesaleSetSettings", map[string]any{"storeId": "alpha", "siteId": "shop", "applicationsOpen": true}, both | member},
@@ -138,6 +144,7 @@ func TestOwnerRolesLive(t *testing.T) {
 	} {
 		owner.mustRows(t, ctx, c.name, call(t, c.kind+" "+c.name, c.args))
 	}
+	sampleGroup["id"] = owner.mustRows(t, ctx, "groupCreate", call(t, "builtin groupCreate", map[string]any{"name": "Sample", "accountId": "self"}))[0]["groupId"]
 	var readers []string
 	mayReadSales := func(p *livePerson) {
 		t.Helper()
@@ -153,6 +160,7 @@ func TestOwnerRolesLive(t *testing.T) {
 	refusals := func(name string, p *livePerson) map[string]error {
 		t.Helper()
 		out := map[string]error{}
+		sampleGroup["name"] = "Sample of " + name
 		for _, c := range ownerCalls {
 			result, err := p.queries.ExecuteNamed(ctx, c.name, call(t, c.kind+" "+c.name, c.args))
 			var refused *client.QueryError

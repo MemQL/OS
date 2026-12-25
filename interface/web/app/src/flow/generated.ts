@@ -1,6 +1,6 @@
 // Read one authorized page at a time. Keep no record cache across reads.
 import type { generatedRuntime } from "./load-generated";
-import type { ApiPort } from "../ports";
+import type { ApiOutcome, ApiPort } from "../ports";
 import type { Item } from "../state";
 import type { Flow } from "./flow";
 import type { FlowOptions } from "./home";
@@ -12,6 +12,18 @@ import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts,
 type Model = (typeof models)[number];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
+
+/**
+ * What the page says of an answer without rows. Whoever came in by a link can
+ * do something about their refusal, and reads what. No other code than that of a
+ * missing right refuses anybody: the instance could not read just then who asks,
+ * or a change failed, and nobody knows whether it was kept.
+ */
+function why(answer: ApiOutcome): string {
+  if (answer.kind !== "refused") return answer.kind;
+  if (answer.protocol === "address_not_shown") return "address-not-shown";
+  return answer.code === "PermissionDenied" ? "refused" : "server";
+}
 
 export function generatedFlow(
   { makeFlow, actionValues, textProblem, searchCursor, accountIdOf, systemClock }: typeof generatedRuntime,
@@ -492,11 +504,11 @@ export function generatedFlow(
             void ends.signOut();
             return;
           }
-          core.go("problem", { id: kind === "refused" ? "refused" : kind === "unreachable" ? "unreachable" : "server" });
+          core.go("problem", { id: kind === "refused" || kind === "address-not-shown" || kind === "unreachable" ? kind : "server" });
         };
         const mine = await api.call("myAccounts");
         if (!live() || stopped) return;
-        if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(mine.kind);
+        if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(why(mine));
         const accountId = accountIdOf(mine.rows);
         if (!valid(accountId) || (does !== "load" && accountId !== scope)) return fail("refused");
         const placing = page === "section" && section === model.placement.section;
@@ -515,7 +527,7 @@ export function generatedFlow(
           }
           const answer = await api.call(operation, request);
           if (!live() || stopped) return;
-          if (answer.kind !== "rows" || answer.rows.length !== 1) return fail(answer.kind);
+          if (answer.kind !== "rows" || answer.rows.length !== 1) return fail(why(answer));
           const reply = answer.rows[0]!;
           if (asking) {
             const connection = connections(reply.connections, publicLabel);
@@ -569,7 +581,7 @@ export function generatedFlow(
           const change = await api.call(placing ? model.placement.operation : model.change, { ...part, operation, revision, ...inputs });
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
-            return fail(change.kind);
+            return fail(why(change));
           const download = model.downloads?.find(d => d.operation === operation && d.section === section);
           if (download) {
             const data = change.rows[0].document;
@@ -598,7 +610,7 @@ export function generatedFlow(
           await api.call(report.operation,{...args,placement,period,...(product?{product}:{})}) :
           await api.call(placing ? model.placement.operation : model[page], page === "section" ? part : args);
         if (!live()) return;
-        if (result.kind !== "rows" || result.rows.length !== 1) return fail(result.kind);
+        if (result.kind !== "rows" || result.rows.length !== 1) return fail(why(result));
         const row = result.rows[0]!;
         if (page==="report") {
           if (row.id!==target || row.placement!==placement || typeof row.domain!=="string" || !placements.includes(placement)) return fail("refused");
@@ -679,6 +691,8 @@ export function generatedFlow(
               availableSections.add(s.id);
               items.push({ id: s.id, label: s.label });
             }
+            if (row.reportUnread === true)
+              items.push({ id: ":report", label: report.title, note: "Some of it could not be read just now. Refresh to try again.", off: ["explore"] });
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");

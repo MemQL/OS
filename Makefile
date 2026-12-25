@@ -2,6 +2,12 @@
 
 GO ?= go
 
+# What make artifact is told can be anybody's words, and make expands a variable of its
+# command line when it hands it to a program: "$5" would be gone, and "$(shell …)" would
+# run. So none of these is handed on by itself. It stands before the first shell function,
+# which a newer make hands its variables to as well.
+unexport BY APP NAME CONNECTOR ASSISTANT
+
 # The engine is a module at the version go.mod pins, never a workspace beside it,
 # whoever names one. With both words on one line, make 3.81 takes the caller's.
 override GOWORK := off
@@ -23,7 +29,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint check-rules nodes deploy-cli owner-cli web-types interface-preview test-fleet fleet-measure fleet-client
+.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint check-rules nodes deploy-cli owner-cli web-types interface-preview test-fleet fleet-measure fleet-client cockpit artifact artifact-preview test-artifacts
 
 ## Run the native Go suite, after the linter.
 test: lint test-client web-types
@@ -31,10 +37,14 @@ test: lint test-client web-types
 
 ## Run the tests of the Fleet machine program and of this repository's own rules. No model is called.
 test-fleet:
-	$(GO) test -count=1 $(FLEET_TEST_FLAGS) ./fleet/... ./cmd/memql-fleet/... ./cmd/os-fleet-measure/... ./interface/store ./tests/repo/...
+	$(GO) test -count=1 $(FLEET_TEST_FLAGS) ./fleet/... ./cmd/memql-cockpit/... ./cmd/memql-fleet/... ./cmd/os-fleet-measure/... ./interface/store ./tests/repo/...
 
 fleet-client:
 	$(GO) build -trimpath -o bin/memql-fleet ./cmd/memql-fleet
+
+## Build MemQL Cockpit, the program people add their Macs with, into fleet/cockpit/program. Every node program built after it hands it out. Needs a Mac.
+cockpit:
+	@GO="$(GO)" bash -p scripts/build-cockpit.sh
 
 fleet-measure:
 	@$(GO) run ./cmd/os-fleet-measure $(MEASURE_FLAGS)
@@ -43,8 +53,8 @@ fleet-measure:
 test-client:
 	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines branding
 
-## Run the WebAssembly lifecycle tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium.
-test-web: web-types
+## Run the WebAssembly lifecycle tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium, and the tests of the pages in artifacts/.
+test-web: web-types test-artifacts
 	BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 30m -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser ./deployables/sites/testdata/browser
 
 ## Draw every screen in every look, brand kit, room, mode and width in headless Chromium and measure text contrast, fit, control shapes, glare, the brand's mark and the focus ring.
@@ -63,6 +73,42 @@ web-types: $(WEB_TOOLS)/.installed
 $(WEB_TOOLS)/.installed: $(WEB_APP)/package.json $(WEB_APP)/package-lock.json
 	@mkdir -p $(WEB_TOOLS) && cp $(WEB_APP)/package.json $(WEB_APP)/package-lock.json $(WEB_TOOLS)/
 	cd $(WEB_TOOLS) && npm ci --ignore-scripts
+	@touch $@
+
+## Put a page of artifacts/ together for an instance, into bin/artifacts/<whose>/<app>/<name>. APP and NAME say
+## which page, BY whose where two have the same name, and CONNECTOR and ASSISTANT what the instance's connector
+## and the assistant are called.
+# The program gets the text of each as it was typed, under a name of its own.
+artifact artifact-preview: export ARTIFACT_BY := $(value BY)
+artifact artifact-preview: export ARTIFACT_APP := $(value APP)
+artifact artifact-preview: export ARTIFACT_NAME := $(value NAME)
+artifact: export ARTIFACT_CONNECTOR := $(value CONNECTOR)
+artifact: export ARTIFACT_ASSISTANT := $(value ASSISTANT)
+# Only a blank at the beginning is gone before that. The program looks for it on the
+# command line of make, which Linux has in a file and ps shows elsewhere.
+artifact:
+	@ARTIFACT_TYPED="$$(tr '\0' ' ' 2>/dev/null <"/proc/$$PPID/cmdline" || ps -ww -o args= -p "$$PPID")" $(GO) run ./cmd/os-artifact
+
+## Open the page that APP, NAME and BY name on this machine, with a stand-in for the assistant and the instance.
+artifact-preview:
+	@$(GO) run ./cmd/os-artifact -preview
+
+# What drives the browsers for those pages, installed under .cache/ at the version the lock file pins.
+ARTIFACT_TESTS := artifacts/testdata/browser
+ARTIFACT_TOOLS := .cache/artifact-tools-$(shell git hash-object $(ARTIFACT_TESTS)/package-lock.json | cut -c1-12)
+
+## Put every page of artifacts/ together and run its tests in headless Chromium and in WebKit, the engine of Safari.
+## They leave pictures of it in .cache/artifact-pictures.
+# WebKit goes where every program with that driver looks for its browsers. People empty
+# that folder, so each run looks whether it is there. The browsers of the others stay: by
+# itself the driver removes what it takes for unused.
+test-artifacts: $(ARTIFACT_TOOLS)/.installed
+	cd $(ARTIFACT_TOOLS) && PLAYWRIGHT_SKIP_BROWSER_GC=1 node node_modules/playwright-core/cli.js install webkit
+	PLAYWRIGHT="$(CURDIR)/$(ARTIFACT_TOOLS)/node_modules/playwright-core" BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 60m -v ./$(ARTIFACT_TESTS)
+
+$(ARTIFACT_TOOLS)/.installed: $(ARTIFACT_TESTS)/package.json $(ARTIFACT_TESTS)/package-lock.json
+	@mkdir -p $(ARTIFACT_TOOLS) && cp $(ARTIFACT_TESTS)/package.json $(ARTIFACT_TESTS)/package-lock.json $(ARTIFACT_TOOLS)/
+	cd $(ARTIFACT_TOOLS) && npm ci --ignore-scripts
 	@touch $@
 
 ## Open the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node.

@@ -226,6 +226,7 @@ var given = map[string]any{
 	"identityId": "token", "sessionId": "one", "requestId": "one", "invitationId": "one", "accountId": "one", "groupId": "acct-self",
 	"userId": "guest", "subject": "guest", "targetId": guest, "personalTokens/userId": discoverytest.Person, "groups/accountId": "self",
 	"createPATIdentity/identityId": "new", "createUser/userId": "new", "createAccount/accountId": "new",
+	"personInvite/email": "new@example.test", "personInvite/role": "viewer", "personInviteCheck/email": "new@example.test", "personInviteCheck/role": "viewer",
 	"ownerUserId": "other", "fromUserId": "guest", "toUserId": "other",
 	"name": "A Customer", "displayName": "Somebody", "primaryEmail": "new@example.test", "label": "Laptop", "keyHash": hash,
 	"avatar": "data:image/png;base64,iVBORw0KGgo=", "enabled": false,

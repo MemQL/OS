@@ -24,6 +24,9 @@ import (
 const (
 	notOpen  = "not open to assistants"
 	needsYou = "needs you, signed in"
+	// for a task with a touch, where nobody can be asked for one. Its app need not have a
+	// screen for it, so nobody is sent to one.
+	notHere = "not possible here just now"
 )
 
 // maxRecordBytes is the longest record id the catalogue takes.
@@ -79,6 +82,7 @@ type actionEntry struct {
 	Says        string       `json:"says"`
 	NeedsRecord bool         `json:"needsRecord"`
 	RecordType  string       `json:"recordType,omitempty"`
+	Touch       bool         `json:"touch,omitempty"` // the person approves it first
 	Inputs      []inputEntry `json:"inputs"`
 	// Changes are the reads whose answers the action changes.
 	Changes  []string `json:"changes"`
@@ -123,7 +127,7 @@ func (d *door) catalogueTools() []tool {
 		}, d.listApps),
 		newTool(mcp.Tool{
 			Name: "describe_app", Title: "Describe an app", Annotations: reads,
-			Description: "Describes one app: what you can read, what you can change, and what the person must do themselves. Pass a record to learn what can be done with that record. Use only the task names it returns.",
+			Description: "Describes one app: what you can read, what you can change, and what the person must do themselves. An action with \"touch\" is one the person approves with their passkey. Pass a record to learn what can be done with that record. Use only the task names it returns.",
 		}, d.describeApp),
 	}
 }
@@ -135,7 +139,7 @@ func (d *door) listApps(ctx context.Context, r *http.Request, who app.Assistant,
 	}
 	out := appsAnswer{Person: who.Name, Account: who.AccountName, Assistant: who.Label, Apps: []appEntry{}}
 	for _, a := range answer.Apps {
-		offered := slices.ContainsFunc(d.marks, func(m discovery.Mark) bool { return m.App == a.ID })
+		offered := slices.ContainsFunc(d.marks, func(m discovery.Mark) bool { return m.App == a.ID && d.open(m) })
 		out.Apps = append(out.Apps, appEntry{App: a.ID, Name: a.Name, Purpose: a.Purpose, Offered: offered})
 	}
 	return out, nil
@@ -209,8 +213,10 @@ func (d *door) describe(a *discovery.Description, withRecord bool) appDescriptio
 	for _, t := range a.Tasks {
 		m, offered := d.mark(a.ID, t)
 		switch {
-		case t.Confirm:
+		case t.Confirm && touchOf(m) == "":
 			out.hold(title(t), needsYou)
+		case !d.open(m):
+			out.hold(title(t), notHere)
 		case !offered:
 			out.hold(title(t), notOpen)
 		default:
@@ -228,6 +234,10 @@ func (d *door) describe(a *discovery.Description, withRecord bool) appDescriptio
 			continue
 		}
 		for _, form := range intents(m) {
+			if !d.open(m) {
+				out.hold(title(discovery.Task{Intent: form.Intent, Subject: m.Subject}), notHere)
+				continue
+			}
 			d.offer(&out, m, m.Operation+"."+form.Intent, form.Effect, m.Shape, []inputEntry{}, "")
 		}
 	}
@@ -246,7 +256,7 @@ func (d *door) offer(out *appDescription, m discovery.Mark, task, says, shape st
 		return
 	}
 	out.Actions = append(out.Actions, actionEntry{Task: task, Says: says, NeedsRecord: m.RequiresRecord, RecordType: m.RecordType,
-		Inputs: inputs, Changes: d.changes(m), Revision: revision})
+		Touch: touchOf(m) != "", Inputs: inputs, Changes: d.changes(m), Revision: revision})
 }
 
 // changes are the offered reads of the operations an action affects.

@@ -25,6 +25,14 @@ export type Result<T> = { ok: true; value: T } | { ok: false; failure: Failure }
 export interface Session {
   accessToken: string;
   expiresIn: number;
+  /**
+   * When every passkey and sign-in from before this session ended: only in the
+   * session of the sign-in that first showed that the person's email address is
+   * theirs, and at each of its refreshes.
+   */
+  earlierAccessEndedAt?: string;
+  /** Whose session it is: the person's id, as the access token names it, for telling another person's session from theirs. */
+  person?: string;
 }
 
 /** A passkey ceremony begun: its id, and the options to hand the browser. */
@@ -78,7 +86,7 @@ export interface Clock {
 }
 
 /** The protocol codes of a refusal the page reads (errors[0].metadata.code): a closed list. */
-export const PROTOCOL_CODES = ["VALIDATION_FAILED"] as const;
+export const PROTOCOL_CODES = ["VALIDATION_FAILED", "address_not_shown"] as const;
 
 /** A protocol code of PROTOCOL_CODES. */
 export type ProtocolCode = (typeof PROTOCOL_CODES)[number];
@@ -87,9 +95,9 @@ export type ProtocolCode = (typeof PROTOCOL_CODES)[number];
 export type ApiOutcome =
   | { kind: "rows"; rows: Record<string, unknown>[] }
   /**
-   * The operation said no: InvalidArgument, PermissionDenied, Unavailable,
-   * Internal; with the protocol code the answer gives, when it is one of
-   * PROTOCOL_CODES.
+   * The operation said no: InvalidArgument, PermissionDenied,
+   * FailedPrecondition, Unavailable, Internal; with the protocol code the answer
+   * gives, when it is one of PROTOCOL_CODES.
    */
   | { kind: "refused"; code: string; reference: string; protocol?: ProtocolCode }
   /** The session has ended. */

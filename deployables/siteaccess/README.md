@@ -11,7 +11,7 @@ In MemQL Interface, open a website and select **Access codes**. A site with no c
        queries.memql=<digest>
        mutations.memql=<digest>
 
-4. Grant reviewed operators execute on `app:deployables/access`, read on Deployables and data, and update on data for edits. Enable generated changes separately. No role, credential or grant is installed automatically. Revoke unwanted passes before removing or changing a binding. A previously configured scope retains its state.
+4. Grant reviewed operators execute on `app:deployables/access`, read on Deployables and data, and update on data for edits. Enable generated changes separately. No role, credential or grant is installed automatically. Whoever came in by the link of an invitation makes and changes no pass until they have signed in once by email or through the directory, because a pass opens the site to anybody who has it. Revoke unwanted passes before removing or changing a binding. A previously configured scope retains its state.
 
 ## Visitor flow
 

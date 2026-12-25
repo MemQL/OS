@@ -21,6 +21,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/language/ast"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
@@ -246,16 +247,76 @@ func Instance(t *testing.T, role auth.Role, split bool, ownership string, more .
 	return e
 }
 
+// Plugin gives the instance the operations of a plug-in that is linked into the test, as a
+// node does when it starts.
+func Plugin(t *testing.T, e *memql.MemQLEngine, name string) {
+	t.Helper()
+	for _, plugin := range memql.RegisteredPlugins() {
+		if plugin.Name != name {
+			continue
+		}
+		provider, err := plugin.Factory(memql.PluginContext{Engine: e})
+		if err == nil {
+			err = e.RegisterIntegration(provider)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	t.Fatalf("no plug-in %q is linked into this test", name)
+}
+
+// Builtin runs one of the instance's operations as the Engine does for whoever calls it,
+// and returns its one row.
+func Builtin(ctx context.Context, e *memql.MemQLEngine, name string, args map[string]any) (row map[string]any, err error) {
+	text, err := parser.RenderCall("builtin "+name, args)
+	if err != nil {
+		return nil, err
+	}
+	err = Told(ctx, func(ctx context.Context) error {
+		result, err := e.Execute(ctx, text)
+		if err != nil {
+			return err
+		}
+		if rows := memql.MaterializeRows(result.OutputPayload()); len(rows) == 1 {
+			row = rows[0]
+			return nil
+		}
+		return errors.New("not one row")
+	})
+	return row, err
+}
+
 type readKey struct{}
 
 var errLost = errors.New("this read failed")
 
 // toldOfTheFailure is whether err is the failure of the lost read: the error
-// itself, or the engine's answer to try again, which has it in its words.
+// itself, or an answer to try again, the engine's or ours, which has it in its words.
 func toldOfTheFailure(err error) bool {
 	var unread *memql.BuiltinRefusal
-	return errors.Is(err, errLost) ||
+	return errors.Is(err, errLost) || TriesAgain(err) && strings.Contains(err.Error(), errLost.Error()) ||
 		errors.As(err, &unread) && codes.Code(unread.Status) == codes.Unavailable && strings.Contains(unread.Sentence, errLost.Error())
+}
+
+// TriesAgain is whether the Engine tells whoever is answered err, an assistant
+// too, to try again. To an assistant it says so of one kind of error only, and not
+// of one that it answered the handler itself with (assistantFailure).
+func TriesAgain(err error) bool {
+	var unread *verifier.StandingUnavailableError
+	return errors.As(memql.OwnError(err), &unread)
+}
+
+// Told is what the Engine tells whoever makes a call. Where it heard on the call of
+// a read that failed, nobody is refused for a right: they are told of that failure.
+func Told(ctx context.Context, call func(context.Context) error) error {
+	ctx, heard := auth.ContextWithReadFailures(ctx)
+	err := call(ctx)
+	if errors.Is(err, memql.ErrCapabilityNotHeld) && heard.Err() != nil {
+		return heard.Err()
+	}
+	return err
 }
 
 // NeverRefused asks for somebody who may have what is asked for: once with
@@ -302,6 +363,18 @@ func NeverRefused(t *testing.T, what string, call context.Context, ask func(cont
 			t.Errorf("%s, with read %d lost: %v", what, at, err)
 		}
 	}
+}
+
+// LosingRead is call with one of its reads lost, by its number, and whether that read
+// has been asked for. Nothing else fails, and no time runs out.
+func LosingRead(call context.Context, number int64) (ctx context.Context, lost func() bool) {
+	var reads atomic.Int64
+	return context.WithValue(call, readKey{}, func() error {
+		if reads.Add(1) == number {
+			return errLost
+		}
+		return nil
+	}), func() bool { return reads.Load() >= number }
 }
 
 // CallIn is the person's own call in an account, and AssistantIn the call of

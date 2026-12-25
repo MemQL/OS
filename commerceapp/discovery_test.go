@@ -2,12 +2,18 @@ package commerce
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	_ "github.com/MemQL/OS/deployables" // whose websites and stores a report is of
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The authorization behind a sales report records a read that failed, on the
@@ -30,6 +36,91 @@ func TestASalesAuthorizationReadThatFailedIsRecorded(t *testing.T) {
 	ctx = discovery.Asking(ctx)
 	if _, _, err := p.authorizedReport(ctx, "a1", "s1", "production"); err == nil || failures.Err() != nil {
 		t.Fatal("a caller with no session is refused, not failed", err, failures.Err())
+	}
+}
+
+// aShop is an instance whose client has a shop, with sales that its person may see. The
+// operations of a website run there.
+func aShop(t *testing.T) (*memql.MemQLEngine, *provider) {
+	t.Helper()
+	const account = "v1:accounts:account:" + discoverytest.Client
+	reader := sha256.Sum256([]byte(discoverytest.Client + "/" + discoverytest.Person))
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", hex.EncodeToString(reader[:]))
+	t.Setenv("MEMQL_COMMERCE_DEVELOPMENT_STORE", "")
+	engine := discoverytest.Instance(t, auth.RoleDeveloper, false, "",
+		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.Client, Fields: map[string]any{
+			"name": "client", "status": "active", "ownerUserId": "v1:identity:user:" + discoverytest.Person, "allowedApps": []string{"app:interface", "app:deployables"}}},
+		discoverytest.Row{Kind: "v1:deployables:site", ID: "shop", Fields: map[string]any{
+			"accountId": account, "hostname": "shop.example.test", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "v1:deployables:store:store"}}},
+		discoverytest.Row{Kind: "v1:deployables:store", ID: "store", Fields: map[string]any{"accountId": account, "domain": "example.myshopify.com"}})
+	discoverytest.Plugin(t, engine, "packages")
+	return engine, &provider{engine}
+}
+
+// When something that a report goes by could not be read, whoever asked for it is told
+// that, and not that the report is not theirs to see.
+func TestNobodyIsRefusedAReportForWhatWasNotRead(t *testing.T) {
+	_, p := aShop(t)
+	report := func(ctx context.Context) error {
+		_, _, err := p.authorizedReport(ctx, discoverytest.Client, "shop", "production")
+		return err
+	}
+	discoverytest.NeverRefused(t, "a report", discoverytest.CallIn(auth.RoleDeveloper, discoverytest.Client, nil), func(ctx context.Context) error {
+		return discoverytest.Told(ctx, report)
+	})
+}
+
+// watched is the sales' own provider, and notes whether a read was lost while it was asked.
+type watched struct {
+	*provider
+	lost   func() bool
+	behind bool
+}
+
+func (w *watched) CanReport(ctx context.Context, account, site, placement string) bool {
+	before := w.lost()
+	defer func() { w.behind = !before && w.lost() }()
+	return w.provider.CanReport(ctx, account, site, placement)
+}
+
+// The page of a website comes also when whether its sales are theirs to see could not be
+// read. It says so then, and does not pass over the sales as if there were none.
+func TestAWebsiteComesWithoutTheSalesThatWereNotRead(t *testing.T) {
+	engine, p := aShop(t)
+	sales := &watched{provider: p}
+	if err := engine.RegisterIntegration(sales); err != nil {
+		t.Fatal(err)
+	}
+	// page is the website with one of its reads lost, by its number.
+	page := func(number int64) (map[string]any, error) {
+		var ctx context.Context
+		ctx, sales.lost = discoverytest.LosingRead(discoverytest.CallIn(auth.RoleDeveloper, discoverytest.Client, nil), number)
+		sales.behind = false
+		return discoverytest.Builtin(ctx, engine, "deployableDetails", map[string]any{"accountId": discoverytest.Client, "siteId": "shop"})
+	}
+	whole, err := page(0)
+	if err != nil || fmt.Sprint(whole["reportPlacements"]) != "[production]" || whole["reportUnread"] != nil {
+		t.Fatalf("a shop whose sales are theirs to see: %v, %v", whole, err)
+	}
+	without := 0
+	for number := int64(1); ; number++ {
+		got, err := page(number)
+		if !sales.lost() {
+			break
+		}
+		if !sales.behind {
+			if err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("with read %d lost, which is not behind the sales: %v, %v", number, got, err)
+			}
+			continue
+		}
+		without++
+		if err != nil || got["reportPlacements"] != nil || got["reportUnread"] != true || !reflect.DeepEqual(got["sections"], whole["sections"]) {
+			t.Errorf("with read %d lost, which is behind the sales: %v, %v", number, got, err)
+		}
+	}
+	if without == 0 {
+		t.Error("nothing is read for the sales")
 	}
 }
 

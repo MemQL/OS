@@ -22,8 +22,14 @@ func TestTheEngineRunsWhatTheAppsOffer(t *testing.T) {
 	engine := discoverytest.Instance(t, auth.RoleOwner, false, "")
 	var offered []string
 	for _, m := range discovery.Marks() {
-		if !slices.Contains(offered, m.Operation) {
-			offered = append(offered, m.Operation)
+		names := []string{m.Operation}
+		if action := m.Offered.Action; action != nil && action.Touch != "" {
+			names = append(names, action.Touch)
+		}
+		for _, name := range names {
+			if !slices.Contains(offered, name) {
+				offered = append(offered, name)
+			}
 		}
 	}
 	if err := app.CheckDoorOperations(engine, slices.Concat([]string{"myApps", "appForMe"}, offered)...); err != nil {

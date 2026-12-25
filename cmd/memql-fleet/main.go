@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,10 +15,10 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/MemQL/OS/fleet/machine"
 	"github.com/MemQL/OS/fleet/machine/host"
+	"github.com/MemQL/OS/fleet/machine/local"
 	"golang.org/x/term"
 )
 
@@ -58,7 +57,7 @@ func (env environment) command(ctx context.Context, args []string) error {
 	fs.SetOutput(io.Discard)
 	root, err := os.UserConfigDir()
 	if err != nil {
-		return errPrivate
+		return local.ErrPrivate
 	}
 	dir := fs.String("dir", filepath.Join(root, "MemQL", "Fleet"), "settings directory")
 	var name, models string
@@ -80,55 +79,51 @@ func (env environment) command(ctx context.Context, args []string) error {
 	}
 	*dir, err = filepath.Abs(*dir)
 	if err != nil {
-		return errPrivate
+		return local.ErrPrivate
 	}
 	if args[0] != "setup" {
 		if _, err := os.Lstat(*dir); err != nil {
 			return errors.New("Fleet is not configured")
 		}
 	}
-	if err := privateDir(*dir); err != nil {
+	if err := local.PrivateDir(*dir); err != nil {
 		return err
 	}
 	if args[0] == "setup" {
 		return env.setup(ctx, *dir, fs.Arg(0), name, models, login, download, battery, fileKey)
 	}
-	var s config
-	data, err := read(*dir, "settings.json")
-	if err != nil || json.Unmarshal(data, &s) != nil || s.ID == "" || len(s.Models) == 0 {
-		return errors.New("no valid pairing in this directory")
+	s, err := local.Load(*dir)
+	if err != nil {
+		return err
 	}
 	c, err := machine.New(s.Instance, env.runtime, env.roots, env.inspect)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
+	pairing := local.Pairing{Dir: *dir, Config: s, Client: c, Keys: storage(s, *dir), StopLogin: host.Fleet.Uninstall}
 	switch args[0] {
 	case "status":
 		fmt.Printf("Instance %s\nStart at login %t\nAllow battery %t\n", s.Instance, s.Login, s.AllowBattery)
 		for _, m := range s.Models {
 			fmt.Printf("Allowed model %s\n", m.Name)
 		}
-		if paused(*dir) {
-			fmt.Println("Paused")
-			return nil
-		}
-		lock, err := tryLock(*dir)
-		if err == nil {
-			lock.Close()
-			fmt.Println("Stopped")
-			return nil
-		}
-		if errors.Is(err, errPrivate) {
+		paused, running, state, err := local.Standing(*dir)
+		switch {
+		case err != nil:
 			return err
+		case paused:
+			fmt.Println("Paused")
+		case running:
+			fmt.Println("Running", state)
+		default:
+			fmt.Println("Stopped")
 		}
-		state, _ := read(*dir, "state")
-		fmt.Println("Running", string(state))
 		return nil
 	case "pause":
-		return pause(*dir)
+		return local.Pause(*dir)
 	case "resume":
-		if err := resume(*dir); err != nil {
+		if err := local.Resume(*dir); err != nil {
 			return err
 		}
 		if !s.Login {
@@ -136,15 +131,15 @@ func (env environment) command(ctx context.Context, args []string) error {
 		}
 		return nil
 	case "remove":
-		return remove(ctx, *dir, s, c)
+		return remove(ctx, pairing)
 	default:
-		return run(ctx, *dir, s, c)
+		return pairing.Run(ctx)
 	}
 }
 
-func storage(s config, dir string) vault {
+func storage(s local.Config, dir string) local.Vault {
 	if s.FileKey {
-		return fileVault{dir}
+		return local.FileVault{Dir: dir}
 	}
 	return host.Keychain{}
 }
@@ -157,7 +152,7 @@ func hidden(prompt string) (string, error) {
 	return string(b), err
 }
 func (env environment) setup(ctx context.Context, dir, instance, name, models string, login, download, battery, fileKey bool) error {
-	lock, err := tryLock(dir)
+	lock, err := local.TryLock(dir)
 	if err != nil {
 		return err
 	}
@@ -207,14 +202,13 @@ func (env environment) setup(ctx context.Context, dir, instance, name, models st
 	if err != nil {
 		return err
 	}
-	settings := config{s, login, fileKey}
+	settings := local.Config{Settings: s, Login: login, FileKey: fileKey}
 	v := storage(settings, dir)
-	if err := v.Put(settings.account(), key); err != nil {
+	if err := v.Put(settings.Account(), key); err != nil {
 		return errors.New("cannot store the key. Revoke this new device on the instance")
 	}
-	data, _ := json.MarshalIndent(settings, "", "  ")
-	if err := write(dir, "settings.json", data, false); err != nil {
-		if v.Delete(settings.account()) != nil {
+	if err := settings.Save(dir, false); err != nil {
+		if v.Delete(settings.Account()) != nil {
 			return errors.New("key cleanup failed. Revoke this device and check local key storage")
 		}
 		return errors.New("cannot save settings. Revoke this new device on the instance")
@@ -226,128 +220,22 @@ func (env environment) setup(ctx context.Context, dir, instance, name, models st
 			return errors.New("paired but cannot find executable")
 		}
 		lock.Close()
-		if err := host.Install(exe, dir); err != nil {
+		if err := host.Fleet.Install(exe, dir); err != nil {
 			return errors.New("paired but login job failed. Use run in the foreground or remove to unpair")
 		}
 		return nil
 	}
 	fmt.Println("Starting in the foreground. Press Control-C to stop.")
-	return supervise(ctx, dir, func(ctx context.Context) error { return work(ctx, dir, c, s, key) })
+	return local.Pairing{Dir: dir, Config: settings, Client: c, Keys: v}.Work(ctx, key)
 }
 
-func run(ctx context.Context, dir string, s config, c *machine.Client) error {
-	lock, err := tryLock(dir)
+func remove(ctx context.Context, p local.Pairing) error {
+	told, err := p.Remove(ctx)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	key, err := storage(s, dir).Get(s.account())
-	if err != nil {
-		return errors.New("cannot load machine key")
-	}
-	return supervise(ctx, dir, func(ctx context.Context) error { return work(ctx, dir, c, s.Settings, key) })
-}
-func work(ctx context.Context, dir string, c *machine.Client, s machine.Settings, key string) error {
-	last := ""
-	return c.Run(ctx, s, key, func(status string) {
-		if status != last {
-			if write(dir, "state", []byte(status), true) == nil {
-				last = status
-			}
-		}
-	})
-}
-
-// Observe a persistent pause even during a long poll, a retry or a call.
-// Wait for the previous loop to finish before accepting a resume.
-func supervise(ctx context.Context, dir string, start func(context.Context) error) error {
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for ctx.Err() == nil {
-		if removing(dir) {
-			return nil
-		}
-		if paused(dir) {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-tick.C:
-				continue
-			}
-		}
-		active, stop := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- start(active) }()
-		for active.Err() == nil {
-			select {
-			case <-active.Done():
-			case err := <-done:
-				stop()
-				return err
-			case <-tick.C:
-				if paused(dir) || removing(dir) {
-					stop()
-				}
-			}
-		}
-		stop()
-		if err := <-done; err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func removing(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, "removing"))
-	return !errors.Is(err, os.ErrNotExist)
-}
-func remove(ctx context.Context, dir string, s config, c *machine.Client) error {
-	if err := write(dir, "removing", []byte("stop"), true); err != nil {
-		return err
-	}
-	defer os.Remove(filepath.Join(dir, "removing"))
-	if err := pause(dir); err != nil {
-		return err
-	}
-	if s.Login {
-		if err := host.Uninstall(dir); err != nil {
-			return err
-		}
-	}
-	var lock *os.File
-	for i := 0; i < 60; i++ {
-		var err error
-		lock, err = tryLock(dir)
-		if err == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if lock == nil {
-		return errors.New("paused. Stop the foreground worker and retry remove")
-	}
-	defer lock.Close()
-	v := storage(s, dir)
-	key, err := v.Get(s.account())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot read the machine key. Local settings retained")
-	}
-	if err == nil {
-		if err := c.Bye(ctx, key); err != nil {
-			fmt.Println("Offline notification was not acknowledged.")
-		}
-		if v.Delete(s.account()) != nil {
-			return errors.New("cannot delete key. Local settings retained")
-		}
-	}
-	for _, name := range []string{"state", "paused", "settings.json"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errPrivate
-		}
+	if !told {
+		fmt.Println("Offline notification was not acknowledged.")
 	}
 	fmt.Println("Removed locally. Revoke the machine on the instance to invalidate the device key.")
 	return nil

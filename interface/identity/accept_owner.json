@@ -130,6 +130,13 @@
           "does": "leave",
           "weight": "quiet"
         }
+      ],
+      "notices": [
+        {
+          "id": "sent",
+          "tone": "info",
+          "text": "If this goes on, sign in and look who holds the role."
+        }
       ]
     },
     {
@@ -159,6 +166,35 @@
           "id": "address-in-use",
           "tone": "problem",
           "text": "There is an account with your address already. Ask an administrator to help you sign in to it."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again."
+        },
+        {
+          "id": "not-changed",
+          "tone": "problem",
+          "text": "Nothing was changed. Try again."
+        }
+      ]
+    },
+    {
+      "id": "uncertain",
+      "title": "Ownership not confirmed",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ],
+      "notices": [
+        {
+          "id": "uncertain",
+          "tone": "problem",
+          "text": "It is not certain that the role was handed over. Look who holds it before you try again."
         }
       ]
     }

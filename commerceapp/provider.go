@@ -83,9 +83,11 @@ func (p *provider) CanReport(ctx context.Context, account, site, placement strin
 
 func (p *provider) authorizedReport(ctx context.Context, raw, site, placement string) (Store, bool, error) {
 	e := p.engine
+	called := ctx
 	ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
-	// A catalogue question asking about the report hears these failures too.
-	defer func() { discovery.NoteReadFailure(ctx, failures.Err()) }()
+	ctx = discovery.Asking(ctx)
+	// Whoever asks for the report, or about it, hears of what was not read.
+	defer func() { discovery.PassOn(called, discovery.Unread(ctx, failures)) }()
 	deny := memql.ErrCapabilityNotHeld
 	person, err := auth.RequirePersonSession(ctx)
 	if err != nil || auth.IsRoleTestContext(ctx) {

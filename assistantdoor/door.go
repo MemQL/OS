@@ -39,6 +39,7 @@ type wiring interface {
 	Handle(app.Route) error
 	Logger() *slog.Logger
 	Plugin(name string) memql.IntegrationProvider
+	Approvals() (*app.Approvals, error)
 }
 
 // mount serves the door on a node that has one, and adds nothing to any other.
@@ -85,6 +86,7 @@ func newDoor(w wiring) (*door, error) {
 		marks:      marks,
 		registered: registeredApp,
 		recorder:   record,
+		approvals:  approvalsOf(w, marks),
 	}
 	d.tools = append(d.catalogueTools(), d.brandTools()...)
 	d.tools = append(d.tools, d.readTools()...)
@@ -118,6 +120,9 @@ type door struct {
 	brand brands
 	// recorder writes down each action before it runs.
 	recorder recorder
+	// approvals asks the person before an action with a touch, and is nil where
+	// nobody can be asked.
+	approvals approvals
 }
 
 // handler answers the door's address. The door keeps no session and streams

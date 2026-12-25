@@ -114,16 +114,17 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive)$}"
+    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetCockpitLive|TestFleetCockpitNotSwitchedOnLive|TestFleetDatabaseLive|TestFleetManyWaitingLive|TestFleetAccountsWaitApartLive|TestFleetLooksAtWhatIsOpenLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestDeploymentRunsLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive|TestAssistantApprovalLive|TestPeopleLive|TestFleetAndPeopleLive|TestMemberAndViewerLive|TestFleetWaitsForTheLetterLive|TestAWebsiteWaitsForTheLetterLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))"
     export LIVE_SIGNIN_LOG="$work/identity.log" LIVE_API_LOG="$work/bff.log"
     export LIVE_WORKBENCH_LOG="$work/workbench.log" LIVE_SITES_LOG="$work/sites.log"
     # One package after the other: the stand-in's test asks the sign-in node
-    # the tests in tests/live claim. Those wait for the nodes' own schedules,
-    # and all of them together come close to the ten minutes Go gives a package.
+    # the tests in tests/live claim. Those wait for the nodes' own schedules, and
+    # together they take 16 to 20 minutes, the longer the busier the machine is.
+    # Go gives a package ten.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 20m -v -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -run "$pattern" ./tests/live || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?

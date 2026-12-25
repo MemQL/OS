@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fleet machines</title>
+<meta name="claude:search" content="A console for the machines of a company: which are ready, working, paused or offline, who may use each of them, and which AI models they run. A person drags people and groups onto a machine to share it, approves with a passkey, adds a new machine step by step, and manages people, roles and groups. Dark machine panel with slots on a light page, in the company's colours. Reads through the viewer's own connector and holds no data itself. Also known as a fleet dashboard, device manager or machine list.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="kit/kit.css">
+<link rel="modulepreload" href="instance.js">
+<link rel="modulepreload" href="fields.js">
+<link rel="modulepreload" href="people-view.js">
+<link rel="modulepreload" href="kit/ui.js">
+<link rel="modulepreload" href="kit/connector.js">
+<link rel="modulepreload" href="kit/brand.js">
+<link rel="modulepreload" href="kit/live.js">
+<link rel="modulepreload" href="kit/approval.js">
+<link rel="modulepreload" href="kit/drag.js">
+<link rel="modulepreload" href="kit/focus.js">
+<link rel="modulepreload" href="kit/people.js">
+<style>
+:root { --gutter: clamp(16px, 2.6vw, 34px) }
+body { padding: 16px var(--gutter) 40px }
+.top, main { max-width: 1320px; margin-inline: auto }
+main { padding-top: 14px }
+.view { display: grid; gap: 14px 28px }
+.stage { display: grid; gap: 12px; align-content: start }
+.notes { padding-inline: 4px; font-size: 14px; max-width: 80ch }
+
+/* The machines: one calm row when they are few. Many of them wrap, and two rows
+   and a half say that there are more. "Add machine" stands beside them and does
+   not move. The one on the stage wears the colour of the stage. */
+.strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start }
+.units { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 8px; max-height: 174px; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent }
+.strip-side { display: grid; gap: 8px; width: 176px }
+.units:not(:has(> :nth-child(6))) { display: flex; flex-wrap: wrap }
+.units:not(:has(> :nth-child(6))) > li { flex: 1 1 176px; max-width: 250px }
+.unit { width: 100%; min-height: 60px; justify-content: start; gap: 11px; padding: 8px 12px 8px 9px; border-radius: var(--round); touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+.unit-text { display: grid; line-height: 1.3 }
+.unit-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.unit small { font-weight: 400 }
+.unit[data-asks] small { color: var(--accentText); font-weight: 550 }
+.unit[data-asks=waits] .lamp::after, .dot { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accentText) }
+.unit[data-asks=waits] .lamp { position: relative }
+.unit[data-asks=waits] .lamp::after { position: absolute; inset: -3px -3px auto auto; box-shadow: 0 0 0 2px var(--raised) }
+.tabs .dot { margin-inline-start: 7px }
+.unit:not([aria-current], [data-take=yes]) { background: light-dark(var(--raised), var(--background)) }
+.unit[aria-current] { color-scheme: dark; background: var(--raised); color: var(--text); border-color: var(--edge) }
+.unit.add { background: transparent; border-style: dashed; border-color: var(--edge) }
+.unit.add .lamp { color-scheme: inherit; background: transparent; box-shadow: none; color: var(--text) }
+.unit.add[aria-current] { border-color: transparent; background: var(--raised) }
+.unit[data-take=yes] { background: var(--open); color: var(--text); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) }
+.unit[data-take=yes][data-over] { box-shadow: 0 0 0 1px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 34%, transparent) }
+.unit[data-take=no], .unit[data-take=none], html[data-holding] .unit.add { opacity: .5 }
+.lamp { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; color-scheme: dark; background: var(--well); color: var(--quiet); box-shadow: inset 0 0 0 1px var(--line) }
+.lamp[data-state=ready], .lamp[data-state=working] { background: var(--accent); color: var(--onAccent); box-shadow: none }
+.lamp[data-state=needs_model] { color: var(--accentText); box-shadow: inset 0 0 0 1.5px var(--accentText) }
+
+/* The machine on the stage: one dark body, by day and by night, with a lit
+   panel for how it is and a deep slot for each thing it can do. */
+.slab { color-scheme: dark; container: slab / inline-size; padding: clamp(16px, 2.4vw, 26px); border-radius: 22px; background: linear-gradient(color-mix(in srgb, var(--text) 5%, var(--raised)), var(--raised) 120px); color: var(--text); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 22%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent), 0 26px 50px -30px rgb(0 0 0 / .55) }
+.slab-top { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 18px }
+.who { flex: 1 }
+.slab h2 { font-size: clamp(24px, 3vw, 32px); line-height: 1.12; font-weight: 640; letter-spacing: -.022em; overflow-wrap: anywhere }
+.slab h2 .icon-button { width: 34px; min-height: 34px; margin: -4px 0 -4px 6px; vertical-align: 3px }
+/* The point before each fact is cut off where a line begins with it. */
+.facts { --point: 20px; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; min-height: 1.45em; margin: 6px 0 0 calc(-1 * var(--point)); clip-path: inset(0 0 0 var(--point)); color: var(--quiet) }
+.facts li { position: relative; padding-inline-start: var(--point) }
+.facts li::before { content: "·"; position: absolute; inset-inline-start: 0; width: var(--point); text-align: center }
+.name-field { display: flex; flex-wrap: wrap; gap: 8px }
+.name-field input { flex: 1 1 180px; max-width: 420px }
+.name-field p { flex-basis: 100% }
+.asks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px }
+.asks:empty { display: none }
+.asks .bay { min-height: 0 }
+.asks .bay > h3 { overflow-wrap: anywhere }
+
+.fittings { display: grid; gap: 12px }
+.display { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: var(--round); background: var(--well); box-shadow: inset 0 0 0 1px var(--line); transition: background 260ms, color 260ms, opacity var(--quick) }
+.word { display: flex; align-items: center; gap: 9px; font-size: 24px; line-height: 1.15; font-weight: 640; letter-spacing: -.02em }
+.word .icon { width: 26px; height: 26px; stroke-width: 2 }
+.means { max-width: 52ch; text-wrap: pretty }
+.display:has(> .row) { min-height: 176px }
+.display .row { margin-top: auto; padding-top: 6px }
+.learning { min-height: 46px; align-items: center; font-size: 14px; animation: later 500ms 400ms both }
+@keyframes later { from { opacity: 0 } }
+.unlearnt { font-size: 14px }
+.display[data-state=ready], .display[data-state=working] { background: var(--accent); color: var(--onAccent); box-shadow: none }
+.display[data-state=ready] button:not(.main), .display[data-state=working] button:not(.main) { background: transparent; color: inherit; border-color: currentColor }
+.display[data-state=ready] button:hover:not(:disabled), .display[data-state=working] button:hover:not(:disabled) { background: color-mix(in srgb, var(--onAccent) 14%, transparent) }
+.display[data-state=ready] :focus-visible, .display[data-state=working] :focus-visible { outline-color: currentColor }
+.display[data-state=needs_model] { box-shadow: inset 0 0 0 1.5px var(--accentText) }
+.display[data-state=needs_model] .word .icon { color: var(--accentText) }
+.display[data-state=offline] .word, .display[data-state=offline] .means, .display[data-state=paused] .means { color: var(--quiet) }
+.display[data-state=working] .word .icon { stroke-dasharray: 26 8; animation: flow 1.6s linear infinite }
+@keyframes flow { to { stroke-dashoffset: -34 } }
+
+.sockets { padding: 4px; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--line) }
+.sockets h3 { padding: 9px 12px 4px; font-size: 13px; font-weight: 500; color: var(--quiet) }
+.socket { display: grid; grid-template-columns: 58px minmax(0, 1fr) 18px; align-items: center; justify-content: stretch; gap: 6px; width: 100%; min-height: 40px; padding: 4px 8px 4px 12px; border: 0; border-radius: 10px; background: transparent; font-weight: 500 }
+.socket > small { font-size: 14px }
+.socket-text { display: flex; gap: 6px; align-items: baseline; color: var(--quiet); font-weight: 400 }
+.socket-text bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.socket-text small { flex: none }
+.socket .icon { color: var(--quiet) }
+.socket[data-filled=true] .socket-text { color: var(--text); font-weight: 500 }
+button.socket:hover:not(:disabled) { background: var(--hover) }
+.only { display: flex; gap: 8px; align-items: start; margin-top: 16px; padding-inline: 2px; font-size: 14px }
+.only .icon { width: 17px; height: 17px; margin-top: 2px; color: var(--quiet) }
+
+/* While something is in the hand, what is no place for it steps back. */
+.slab-top, .sockets, .only, .part-top { transition: opacity var(--quick) }
+html[data-holding] :is(.slab-top, .display, .sockets, .only) { opacity: .38 }
+
+.trouble { max-width: 70ch; text-wrap: pretty }
+.sockets .trouble { padding: 2px 12px 8px; font-size: 14px }
+@container slab (min-width: 520px) {
+  .fittings { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .sockets { grid-area: 1 / 2 }
+}
+@container slab (min-width: 700px) {
+  .fittings { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto 1fr }
+  .sockets { grid-area: 2 / 1; align-self: start }
+  .fittings > .bay { grid-row: 1 / 3 }
+}
+/* A connector that tells only how a machine is: every machine has its panel at
+   once, and a single one has the page. */
+.slabs { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)) }
+.plain .fittings { grid-template: none }
+.plain .slab { display: grid; grid-template-rows: auto 1fr }
+.plain .display { flex: 1 }
+@media (max-width: 727px) { .facts:empty { display: none } }
+.plain[data-one] .slabs { display: block }
+.plain[data-one] .display:has(> .row) { min-height: clamp(210px, 26vw, 270px) }
+.plain[data-one] .display { padding: clamp(18px, 2.6vw, 28px); gap: 12px }
+.plain[data-one] .word { font-size: clamp(32px, 5.4vw, 54px); gap: .26em; margin-inline-start: -.05em }
+.plain[data-one] .word .icon { width: .9em; height: .9em }
+.plain[data-one] .means { font-size: 17px }
+.does { max-width: 58ch; font-size: 14px; text-wrap: pretty }
+.plain[data-one] .row { gap: 12px }
+@container slab (min-width: 760px) {
+  .plain[data-one] .display { display: grid; grid-template: "word does" auto "means does" 1fr / minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px clamp(24px, 5vw, 72px) }
+  .plain[data-one] .row { grid-area: does; align-self: end; margin: 0; padding: 0; display: grid; justify-items: start; gap: 16px }
+  .plain[data-one] .does { order: -1 }
+}
+
+/* ── Adding a machine ── */
+
+.slab.new { background: transparent; color-scheme: inherit; color: var(--text); box-shadow: none; outline: 1.5px dashed var(--edge); outline-offset: -1.5px }
+.plainly { font-size: 17px; max-width: 58ch }
+.steps { max-width: 720px }
+.step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 14px; padding-bottom: 20px; position: relative }
+.step:not(:last-child)::before { content: ""; position: absolute; inset: 28px auto 2px 12px; border-inline-start: 1.5px solid var(--line) }
+.step:last-child { padding-bottom: 0 }
+.step-sign { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge) }
+.step-sign .icon { width: 16px; height: 16px; stroke-width: 2.2 }
+.step[data-step=now] .step-sign { box-shadow: inset 0 0 0 7px var(--accent) }
+.step[data-step=done] .step-sign { background: var(--accent); color: var(--onAccent); box-shadow: none }
+.step h3 { font-size: 17px; line-height: 26px; overflow-wrap: anywhere }
+.step[data-step=later] h3 { color: var(--quiet); font-weight: 500 }
+.step > div { display: grid; gap: 11px; justify-items: start }
+.step input { max-width: 380px }
+.checks { display: grid; gap: 5px }
+.checks li { display: flex; gap: 8px; align-items: start }
+.checks .icon { width: 18px; height: 18px; margin-top: 2px; color: var(--accentText) }
+.checks [data-good=false] { font-weight: 550 }
+.command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 7px 7px 7px 15px; border-radius: 12px; color-scheme: dark; background: var(--raised); color: var(--text) }
+.command code { padding-block: 5px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all }
+
+/* ── People and groups ── */
+
+.part-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px }
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr)); gap: 12px; align-items: start }
+.bay.group { min-height: 150px; background: var(--raised) }
+.bay.group > header { display: flex; align-items: center; gap: 8px; min-height: 34px }
+.bay.group h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bay.group > header .quiet { flex: 1 0 auto; font-size: 13px; white-space: nowrap }
+.bay.group > header > h3:has(> .fold) { flex: 1; padding: 0 }
+.fold { justify-content: start; width: 100%; padding: 0 4px; border-color: transparent; background: transparent; font-weight: 600 }
+.fold .icon { transition: rotate var(--quick); color: var(--quiet) }
+.fold[aria-expanded=false] .icon { rotate: -90deg }
+.fold .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.bay.group > header .fold .quiet { flex: 1 0 34%; overflow: hidden; text-overflow: ellipsis; font-weight: 400 }
+.bay.group[data-folded=true] { min-height: 0; padding-block: 5px }
+.bay.group > header .name-field { flex: 1 }
+.bay.group .token { background: var(--background) }
+.bay.group:is(.wide, [data-everybody=true]) { grid-column: 1 / -1; min-height: 0 }
+.directory { display: grid; gap: 10px; align-content: start }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding-block: 5px; border-top: 1px solid var(--line) }
+.person button.role, .person > .plain { border-color: transparent; background: transparent; padding-inline: 10px 6px; gap: 3px; font-weight: 500 }
+.person button.role:hover:not(:disabled) { background: var(--hover) }
+.person .role { max-width: 170px }
+.role bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.person span.role { display: flex; padding-inline: 10px; color: var(--quiet) }
+.person .uses { grid-column: 1 / -1; padding: 0 6px 6px 49px; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere }
+.pending { grid-column: 1 / -1; margin: 2px 0 8px 48px; padding: 9px; border-radius: 12px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line) }
+.invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; padding: 15px; border-radius: var(--round); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line) }
+.invite label { display: grid; gap: 4px; font-size: 14px; font-weight: 550 }
+.invite > :is(p, .row, label:first-child) { grid-column: 1 / -1 }
+.wrong { font-weight: 550 }
+.invitations { margin-top: 16px }
+.person button.role[aria-busy=true] { background: var(--hover) }
+.person button.role[aria-busy=true] .icon { animation: turn 900ms linear infinite }
+.invitations h3 { padding: 0 6px 7px; color: var(--quiet); font-size: 13px; font-weight: 550 }
+
+/* ── Where people are taken from: a list beside the stage, or a tray under it ── */
+
+@media (min-width: 940px) {
+  .view.machines[data-roster] { grid-template-columns: minmax(0, 1fr) 250px }
+  .view.machines[data-roster] .strip { grid-column: 1 / -1 }
+  .rail { position: sticky; top: 12px; align-self: start; display: grid; gap: 14px; max-height: calc(100vh - 24px); overflow-y: auto; margin: -4px; padding: 4px; scrollbar-width: thin }
+  .view.people { grid-template-columns: minmax(0, 1fr) 400px }
+  .tray { display: none }
+}
+@media (max-width: 939px) {
+  .view.people { gap: 26px }
+  .view:has(> .rail) { padding-bottom: 46px }
+  .rail { position: fixed; z-index: 20; inset: auto 0 0; display: flex; align-items: center; gap: 6px; padding: 9px var(--gutter) max(9px, env(safe-area-inset-bottom, 0px)); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; background: var(--background); box-shadow: 0 -1px 0 var(--line), 0 -14px 30px -18px rgb(0 0 0 / .3) }
+  .rail .find { flex: 0 0 128px }
+  .rail section, .rail ul { display: contents }
+  .rail h3, .rail .token small { display: none }
+  .rail li { flex: none; max-width: 190px }
+  .rail .token { padding: 5px 13px 5px 6px; background: var(--raised); border-color: var(--line); touch-action: pan-x; flex-wrap: nowrap }
+  .rail [data-take=yes] { background: var(--open); border-color: var(--accent) }
+  body:has(.rail) .say { bottom: 76px }
+  html:has(.rail) { scroll-padding-bottom: 78px }
+}
+@media (min-width: 641px) {
+  .strip[data-many=true] .units { padding-bottom: 26px; mask-image: linear-gradient(#000 calc(100% - 30px), rgb(0 0 0 / .12)) }
+}
+@media (max-width: 640px) {
+  /* One row to swipe through, between the page's edge and "Add machine". */
+  .strip { margin-inline-start: calc(-1 * var(--gutter)) }
+  .units.units { display: flex; flex-wrap: nowrap; max-height: none; margin: 0; padding: 4px 4px 4px var(--gutter); overflow: auto hidden; scrollbar-width: none; overscroll-behavior-x: contain }
+  .units.units > li { flex: none; max-width: 212px }
+  .units .quiet { align-self: center }
+  .strip-side { display: contents }
+  .strip .add { width: 60px; margin-top: 4px; padding: 0; justify-content: center }
+  .strip .add .unit-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .strip .find { grid-area: 1 / 1 / auto / -1; margin-inline-start: var(--gutter) }
+}
+@media (max-width: 640px) and (pointer: fine) {
+  .units.units { scrollbar-width: thin }
+}
+@media (max-width: 560px) {
+  .top { flex-wrap: wrap; gap: 6px 10px }
+  .top h1 { flex: 1 }
+  .tabs { order: 3; width: 100%; margin: 0 }
+  .tabs a { flex: 1; justify-content: center }
+  .bay, .bay.group { min-height: 124px }
+  .display:has(> .row) { min-height: 136px }
+  .command { grid-template-columns: minmax(0, 1fr); padding: 10px 10px 10px 14px }
+}
+/* The same for what is this page's own: a finger needs 44 px. */
+@media (pointer: coarse), (max-width: 560px) {
+  .slab h2 .icon-button { width: 44px; min-height: 44px; margin: -12px 0 -12px -4px; vertical-align: middle }
+  .bay.group > header .icon-button { margin: -5px -5px -5px 0 }
+  .socket { min-height: 44px }
+}
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main id="main"><section class="notice"><h2 class="busy">Reading the machines</h2><p>Example Assistant may first ask whether this page may use your connector.</p></section></main>
+<div class="say" id="say" role="status" aria-live="polite" data-aside></div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="fleet.js"></script>
+</body>
+</html>

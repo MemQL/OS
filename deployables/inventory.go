@@ -76,7 +76,7 @@ func (p *publisher) inventoryRead(ctx context.Context, name string, args map[str
 	}
 	result, err := p.engine.Execute(ctx, q)
 	// Some planners go on without what they could not read. The catalogue
-	// must not take that for "no".
+	// must not take that for "no", and nor must a refusal of theirs.
 	discovery.NoteReadFailure(ctx, err)
 	if err != nil || result == nil {
 		return nil, err
@@ -91,11 +91,20 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			return nil, inventoryDenied
 		}
 		ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+		ctx, missing := discovery.Missing(ctx)
 		// Every refusal below, one for a right that is missing first of all, is a
-		// refusal only when everything was read.
+		// refusal only when everything was read. Until a change begins, nothing was
+		// done either, and whoever asked is told to try again. From then on they hear
+		// what it ended with, since it may have been made all the same.
+		begun := false
 		defer func() {
-			if err != nil {
-				err = cmp.Or(discovery.Unread(ctx, failures), err)
+			unread := cmp.Or(discovery.Unread(ctx, failures), missing.Err())
+			switch {
+			case err == nil || unread == nil:
+			case !begun:
+				err = discovery.NotRead(unread)
+			case errors.Is(err, inventoryDenied):
+				err = unread
 			}
 		}()
 		user, err := discovery.Admit(ctx, e, "packages", op)
@@ -110,6 +119,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			return nil, inventoryDenied
 		}
 		memberships, err := e.PersonAccounts(ctx, user)
+		discovery.NoteReadFailure(ctx, err)
 		if err != nil {
 			return nil, err
 		}
@@ -160,6 +170,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 				data = page
 				if args["operation"] != nil || args["revision"] != nil {
+					begun = true
 					data, err = page.apply(ctx, args, p)
 				}
 			}
@@ -171,6 +182,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				if err := failures.Err(); err != nil {
 					return nil, err
 				}
+				begun = true
 				return p.registerReviewedSource(ctx, fields)
 			})
 		case "details":
@@ -185,6 +197,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 					if err := failures.Err(); err != nil {
 						return nil, err
 					}
+					begun = true
 					data, err = page.apply(ctx, args, p)
 				}
 			}
@@ -326,13 +339,19 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if r.can != nil && r.can(partPrefix+"sales") && siteText(s, "kind") == "shopify_storefront" && siteText(s, "status") != "archived" {
 		var placements []string
+		// Whether the sales are theirs to see is asked aside. What cannot be read there
+		// takes the sales away and not the page, which then says so.
+		aside, unread := auth.ContextHearingReadFailures(ctx)
 		for _, p := range []struct{ field, name string }{{"binding", "production"}, {"previewBinding", "sandbox"}} {
-			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(ctx, account, id, p.name) {
+			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(aside, account, id, p.name) {
 				placements = append(placements, p.name)
 			}
 		}
 		if len(placements) > 0 {
 			out["reportPlacements"] = placements
+		}
+		if unread.Err() != nil {
+			out["reportUnread"] = true
 		}
 	}
 	sections := []string{"release"}

@@ -102,7 +102,7 @@ func TestAssistantActionLive(t *testing.T) {
 			t.Errorf("the owner's machines, with whether each is paused, are %v, want %v", got, want)
 		}
 	}
-	// offer is the one thing the owner can have done with the machine now, and
+	// offer is whether the owner can have the machine paused or resumed now, and
 	// the revision a page about it is drawn from.
 	offer := func(t *testing.T) (task, revision string) {
 		t.Helper()
@@ -110,10 +110,19 @@ func TestAssistantActionLive(t *testing.T) {
 			Actions []struct{ Task, Revision string }
 		}
 		ownerDoor.tell(t, ctx, "describe_app", fm{"app": "fleet", "record": machine}, &fleet)
-		if len(fleet.Actions) != 1 || fleet.Actions[0].Revision == "" {
-			t.Fatalf("what can be done with the machine is %+v, want one thing, with its revision", fleet.Actions)
+		for _, action := range fleet.Actions {
+			if action.Task != pause && action.Task != resume {
+				continue
+			}
+			if task != "" || action.Revision == "" {
+				t.Fatalf("what can be done with the machine is %+v, want one of pausing and resuming, with its revision", fleet.Actions)
+			}
+			task, revision = action.Task, action.Revision
 		}
-		return fleet.Actions[0].Task, fleet.Actions[0].Revision
+		if task == "" {
+			t.Fatalf("what can be done with the machine is %+v, without pausing or resuming", fleet.Actions)
+		}
+		return task, revision
 	}
 	// act asks for a task on the machine. It has to be done or, when refused is
 	// a code, refused with that one. It returns where it is on record. requests

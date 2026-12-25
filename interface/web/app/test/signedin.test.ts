@@ -160,6 +160,20 @@ test("signing in on / shows home", async () => {
   }
 });
 
+test("the sign-in that ended earlier access says so first, then goes on to home", async () => {
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [NO_SESSION, { ok: true, value: { ...SESSION, earlierAccessEndedAt: "2026-12-24T05:30:00Z" } }], () => api);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    primaries(page.host)[0]!.click();
+    await until("the person is told", () => page.host.dataset.step === "access-ended");
+    own<HTMLButtonElement>(page.host, '[data-action="continue"]')[0]!.click();
+    await until("home is drawn", () => page.host.dataset.step === "home");
+  } finally {
+    await page.stop();
+  }
+});
+
 test("signing in on /sandbox with a link goes on to the sandbox", async () => {
   const site = "b".repeat(64);
   const challenge = "c".repeat(64);
@@ -171,6 +185,33 @@ test("signing in on /sandbox with a link goes on to the sandbox", async () => {
     same(page.address.hash, "", "the hash at once");
     await until("sign-in is drawn", () => page.host.dataset.step === "start");
     primaries(page.host)[0]!.click();
+    await until("the page leaves", () => page.left.length > 0);
+    same(page.left, [`https://${host}/_memql/sandbox/enter#ticket=${ticket}`], "the address left for");
+    ok(
+      api.calls.includes(`builtin siteSandboxAuthorizeBrowser(siteId: "${site}", hostname: "${host}", challenge: "${challenge}")`),
+      `the ticket asked for: ${api.calls}`,
+    );
+    same([page.address.pathname, page.address.hash], ["/sandbox", ""], "the address");
+    ok(!document.title.includes(ticket) && !document.title.includes(challenge), "the title holds a secret");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a sandbox's link waits behind what the person is told about their earlier access", async () => {
+  const site = "b".repeat(64);
+  const challenge = "c".repeat(64);
+  const ticket = "d".repeat(64);
+  const host = "test--demo.example.test";
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, siteSandboxAuthorizeBrowser: rows({ ticket }) });
+  const page = pageAt("/sandbox", "#" + new URLSearchParams({ site, host, challenge }), [NO_SESSION, { ok: true, value: { ...SESSION, earlierAccessEndedAt: "2026-12-24T05:30:00Z" } }], () => api);
+  try {
+    same(page.address.hash, "", "the hash at once");
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    primaries(page.host)[0]!.click();
+    await until("the person is told", () => page.host.dataset.step === "access-ended");
+    same([page.left, api.calls.filter((c) => c.includes("siteSandboxAuthorizeBrowser"))], [[], []], "pages left for and tickets asked for before the person went on");
+    own<HTMLButtonElement>(page.host, '[data-action="continue"]')[0]!.click();
     await until("the page leaves", () => page.left.length > 0);
     same(page.left, [`https://${host}/_memql/sandbox/enter#ticket=${ticket}`], "the address left for");
     ok(

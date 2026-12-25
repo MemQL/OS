@@ -30,3 +30,10 @@ CREATE TABLE IF NOT EXISTS fleet_invite (
 CREATE TABLE IF NOT EXISTS fleet_throttle (
  source_hash text PRIMARY KEY, expires timestamptz NOT NULL, strikes integer NOT NULL
 );
+-- A person who pressed "Add machine", in which account, from when until when, and
+-- what the machine is to be called, or "" when it names itself. One press is open
+-- for each person, and the machine that it adds uses it up.
+CREATE TABLE IF NOT EXISTS fleet_expected (
+ person text PRIMARY KEY, account text NOT NULL REFERENCES fleet_account,
+ began timestamptz NOT NULL, expires timestamptz NOT NULL, name text NOT NULL
+);

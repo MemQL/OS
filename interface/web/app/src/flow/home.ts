@@ -14,7 +14,11 @@ import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import apps from "../builtin/apps.json";
 import { apiNotice } from "./refusal";
 
-/** The steps of os/home, in order: a view is drawn only when it has each, the cards' among them. */
+/**
+ * The steps of os/home that this flow goes through, in order: a view is drawn
+ * only when it has each, the cards' among them. Its step access-ended is
+ * another flow's (earlieraccess.ts).
+ */
 export const HOME_STEPS: readonly string[] = ["loading", "home", "first", "checkin", "problem"];
 
 /**

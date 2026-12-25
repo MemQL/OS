@@ -17,7 +17,7 @@ export function signInNotice(f: Failure): "rejected" | "expired" | "busy" | "unr
   return Object.hasOwn(SIGN_IN, f.code) ? SIGN_IN[f.code]! : "server";
 }
 
-const ADD_PASSKEY: Record<string, { step: "problem" | "refused"; id: string }> = {
+const ADD_PASSKEY: Record<string, { step: "start" | "problem" | "refused"; id: string }> = {
   enrolment_expired: { step: "refused", id: "link-expired" },
   enrolment_already_used: { step: "refused", id: "link-used" },
   enrolment_revoked: { step: "refused", id: "link-invalid" },
@@ -32,20 +32,24 @@ const ADD_PASSKEY: Record<string, { step: "problem" | "refused"; id: string }> =
   rate_limited: { step: "problem", id: "busy" },
   account_not_active: { step: "problem", id: "account-not-active" },
   account_check_unavailable: { step: "problem", id: "account-check-unavailable" },
+  // Whoever is signed in and has a passkey adds another one right after a sign-in.
+  fresh_sign_in_required: { step: "start", id: "fresh-sign-in" },
 };
 
 /**
  * The step and notice of adding a passkey for the failure: refused when the
- * link can never be used again, problem when trying again may help.
+ * link can never be used again, problem when trying again may help, and start
+ * when the person signs in again first.
  */
-export function addPasskeyNotice(f: Failure): { step: "problem" | "refused"; id: string } {
+export function addPasskeyNotice(f: Failure): { step: "start" | "problem" | "refused"; id: string } {
   if (f.kind === "unreachable") return { step: "problem", id: "unreachable" };
   return Object.hasOwn(ADD_PASSKEY, f.code) ? { ...ADD_PASSKEY[f.code]! } : { step: "problem", id: "server" };
 }
 
-const ADDRESS: Record<string, "account-suspended" | "address-in-use"> = {
+const ADDRESS: Record<string, "account-suspended" | "address-in-use" | "address-not-shown"> = {
   account_suspended: "account-suspended",
   address_in_use: "address-in-use",
+  address_not_shown: "address-not-shown",
 };
 
 /**
@@ -53,7 +57,7 @@ const ADDRESS: Record<string, "account-suspended" | "address-in-use"> = {
  * notice of the screen that sends or accepts it; undefined for a failure that
  * is not about the address.
  */
-export function addressNotice(f: Failure): "account-suspended" | "address-in-use" | undefined {
+export function addressNotice(f: Failure): (typeof ADDRESS)[string] | undefined {
   return f.kind === "refused" && Object.hasOwn(ADDRESS, f.code) ? ADDRESS[f.code] : undefined;
 }
 

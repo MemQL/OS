@@ -9,13 +9,10 @@ import (
 )
 
 func init() {
-	discovery.Register(discovery.App{Protected: []discovery.Protected{
-		{ID: "pair", Title: "Pair a machine with a one-use code", Operations: "fleetPairCode", Check: fleetArea(queue.Machines)},
-		{ID: "share", Title: "Choose who may use this machine", Operations: "fleetShare", Check: func(ctx context.Context, r discovery.Request) bool {
-			return ownsMachine(ctx, r) && fleetArea(queue.Lend)(ctx, r)
-		}},
-	},
-
+	discovery.Register(discovery.App{
+		Protected: []discovery.Protected{
+			{ID: "pair", Title: "Pair a machine with a one-use code", Operations: "fleetPairCode", Check: fleetArea(queue.Machines)},
+		},
 		RecordType: "machine", Inspect: inspectMachine,
 		ID: "fleet", Domain: "fleet", Provider: "fleet", Name: "Fleet",
 		Purpose:  "Inspect machines and manage your own.",
@@ -25,18 +22,23 @@ func init() {
 			{Channel: "builtin", Operation: "fleetPause", Subject: "machine", Intent: "pause", Effect: "Stop assigning work to this machine. The job it is working on is taken back and waits for a machine. It fails when none takes it in time, or at once if this was its last try.", Shape: "one", RequiresRecord: true,
 				Inputs: map[string]string{"id": discovery.Record, "paused": discovery.Fixed}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Variants: pauseChoice,
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Intents: []discovery.OfferedIntent{resume}}}},
-			{Channel: "builtin", Operation: "fleetPrivate", Subject: "machine", Intent: "private", Effect: "End sharing for this machine.", Shape: "one", RequiresRecord: true, Confirm: true,
-				Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: func(ctx context.Context, r discovery.Request) bool {
+			{Channel: "builtin", Operation: "fleetRename", Subject: "machine", Intent: "rename", Effect: "Give this machine another name. Access and sharing stay the same.", Shape: "one", RequiresRecord: true,
+				Inputs: map[string]string{"id": discovery.Record, "name": discovery.Person}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: ownsMachine,
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{}}},
+			{Channel: "builtin", Operation: "fleetLend", Subject: "machine", Intent: "share", Effect: "Let one person or group of fleetRecipients use inference on this machine. The others keep theirs. " + noAppYet, Shape: "one", RequiresRecord: true, Confirm: true,
+				Inputs:  map[string]string{"id": discovery.Record, "capability": discovery.Person, "kind": discovery.Person, "who": discovery.Person},
+				Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: func(ctx context.Context, r discovery.Request) bool {
 					m, _ := r.Facts.(machineChoices)
-					return m.own && m.shared
-				}},
-			{Channel: "builtin", Operation: "fleetRevoke", Subject: "machine", Intent: "revoke", Effect: "Disconnect your machine and revoke its credentials.", Shape: "one", RequiresRecord: true, Confirm: true,
-				Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: ownsMachine},
-			{Channel: "builtin", Operation: "fleetManageRevoke", Subject: "machine", Intent: "revoke", Effect: "Revoke the selected account machine.", Shape: "one", RequiresRecord: true, Confirm: true,
-				Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: func(ctx context.Context, r discovery.Request) bool {
-					m, _ := r.Facts.(machineChoices)
-					return !m.own && m.manage
-				}},
+					return m.own && m.lend
+				},
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "fleetLendSays", Refusals: []discovery.OfferedRefusal{ownAddress}}}},
+			{Channel: "builtin", Operation: "fleetUnlend", Subject: "machine", Intent: "unshare", Effect: "Stop sharing with one person, one group or everyone. It counts at once. Whoever has it through a group too keeps it.", Shape: "one", RequiresRecord: true,
+				Inputs:  map[string]string{"id": discovery.Record, "capability": discovery.Person, "kind": discovery.Person, "who": discovery.Person},
+				Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: ownsMachine,
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{}}},
+			{Channel: "builtin", Operation: "fleetRemove", Subject: "machine", Intent: "remove", Effect: "Remove this machine for good. To use it again, its owner has to disconnect it on the machine too and add it again.", Shape: "one", RequiresRecord: true, Confirm: true,
+				Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: mayRemove,
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "fleetRemoveSays"}}},
 			{
 				Channel: "builtin", Operation: "fleetMachines",
 				Subject: "machine", Intent: "list",
@@ -44,32 +46,70 @@ func init() {
 				Outputs: []string{"machines"},
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "machines", Key: "agent.ID",
 					Fields: []discovery.OfferedField{
-						{Name: "name", Says: "The machine's name, which its owner can change; two machines can have the same one."},
-						{Name: "online", Says: "Whether its program has been in touch in the last minutes; always false while paused or revoked is true, so false does not mean that it is switched off."},
-						{Name: "available", Says: "Whether it can be given work, busy or not; false when online is false, or when it has no tested AI model that the account's Fleet settings name."},
+						{Name: "name", Says: "Its name, which its owner can change; two machines can have the same one."},
+						{Name: "state", Says: "What it does: ready, working, needs_model (no tested model of it is chosen), paused or offline."},
+						{Name: "online", Says: "Whether its program has been in touch in the last minutes; always false while paused is true."},
+						{Name: "available", Says: "Whether it can be given work, busy or not; false when online is false, or when it has no tested model that is chosen for a size of work."},
 						{Name: "paused", Says: "Whether its owner paused it here, so that it gets no work until they resume it; a pause made on the machine itself shows as online false."},
-						{Name: "revoked", Says: "Whether its access was taken away for good; to get work again it has to be paired again, as a new machine."},
-						{Name: "seen", Says: "When its program was last in touch, in UTC; null soon after online turns false, so also while paused, and for a machine that is only shared with the person."},
+						{Name: "seen", Says: "When its program was last in touch, in UTC; null soon after online turns false, and for a machine that is only shared with the person."},
+						{Name: "mine", Says: "Whether it is the person's own."},
+						{Name: "owner", Says: "The name of whoever it belongs to; null when they are gone."},
+						{Name: "chip", Says: "Its chip; null, like memory, system, version and models, when it is only shared with the person."},
+						{Name: "memory", Says: "Its memory in GiB."},
+						{Name: "system", Says: "Its operating system when it was added."},
+						{Name: "version", Says: "The version of its program when it was added."},
+						{Name: "models", Says: "Its tested models, each with the sizes of work it is chosen for: small, medium or large."},
+						{Name: "capabilities", Says: "What it can do; exists: Fleet has it, shareable: it can be shared, shares: with whom, null when it is only shared with the person, note: say this with it."},
 					}}},
 			},
-			{
-				Channel: "builtin", Operation: "fleetRename",
-				Subject: "machine", Intent: "rename",
-				Form:  &discovery.Form{Method: "rename", Resource: "app:fleet/machines", UseDescription: true},
-				Shape: "one", RequiresRecord: true,
-				Check: ownsMachine, Confirm: true,
-				Variants: func(_ context.Context, r discovery.Request) []discovery.Variant {
-					m, ok := r.Facts.(machineChoices)
-					if !ok || !m.own {
-						return nil
-					}
-					return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": m.labelVersion}}}
-				},
-				Inputs:  map[string]string{"id": discovery.Record, "name": discovery.Person, "expectedVersion": discovery.Fixed},
-				Outputs: []string{"ok"},
-				Affects: []string{"fleetMachines"},
-			},
+			{Channel: "builtin", Operation: "fleetRecipients", Subject: "recipient", Intent: "list", Effect: "List the people and groups that a machine can be shared with.", Shape: "many", Outputs: []string{"recipients"}, Check: fleetArea(queue.Lend),
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "recipients", Key: "id", ReadAgainSeconds: 300, Fields: []discovery.OfferedField{
+					{Name: "kind", Says: "One of person and group; the record is this, a dot and the id that fleetLend takes as who."},
+					{Name: "name", Says: "The name; two can have the same one."},
+					{Name: "detail", Says: "A person's email address, or how many people are in the group."},
+				}}}},
+			{Channel: "builtin", Operation: "fleetModels", Subject: "model", Intent: "list", Effect: "List which models do which size of work in the whole account.", Shape: "many", Outputs: []string{"sizes"}, Check: fleetArea(queue.Manage),
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "sizes", Key: "size", Fields: []discovery.OfferedField{
+					{Name: "size", Says: "The size of work: small, medium or large."},
+					{Name: "models", Says: "The models chosen for it, the preferred one first."},
+					{Name: "offered", Says: "The other tested models of the account's machines, also those chosen for another size."},
+				}}}},
+			modelTask("use", "Use a model for a size of work in the whole account. It leaves the size it had."),
+			modelTask("stop", "Stop using a model for a size of work in the whole account."),
+			{Channel: "builtin", Operation: "fleetChanges", Subject: "machine", Intent: "wait", Effect: "Wait until the list of machines changes, for up to 25 seconds.", Shape: "one",
+				Inputs: map[string]string{"after": discovery.Person}, Outputs: []string{"mark"},
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "changes", Key: "id", ReadAgainSeconds: 1, Fields: []discovery.OfferedField{
+					{Name: "mark", Says: "The list as it is now, without seen; pass it as after to wait for a change; the same one at once: too many wait, so read the list now and then."},
+				}}}},
+			{Channel: "builtin", Operation: "fleetExpect", Subject: "machine", Intent: "add", Effect: "Let one machine join your fleet here in the next 30 minutes. It joins once you approve it with your passkey.", Shape: "one",
+				Inputs: map[string]string{"name": discovery.Person}, Outputs: []string{"ok"}, Affects: []string{"fleetExpected"}, Check: fleetArea(queue.Machines),
+				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Refusals: []discovery.OfferedRefusal{ownAddress}}}},
+			{Channel: "builtin", Operation: "fleetExpected", Subject: "machine", Intent: "status", Effect: "See whether a machine can be added now, and how.", Shape: "one",
+				Outputs: []string{"open", "until", "name", "command", "why", "needs"}, Check: fleetArea(queue.Machines),
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{ReadAgainSeconds: 5, Fields: []discovery.OfferedField{
+					{Name: "open", Says: "Whether a machine can join now: the person pressed add here in the last 30 minutes, and none has joined since."},
+					{Name: "until", Says: "When that ends, in UTC; null while open is false."},
+					{Name: "name", Says: "What the person chose to call the machine; null when it names itself, or open is false."},
+					{Name: "command", Says: "What the person types in Terminal on the Mac they add; null when no machine can be added here."},
+					{Name: "why", Says: "Why there is no command, as a sentence for the person; null when there is one."},
+					{Name: "needs", Says: "What a machine has to have before it can join, as a list of short phrases."},
+				}}}},
 		}})
+}
+
+// modelTask is one of the two things to do with a model. The operation is one,
+// so that both keep to one rule.
+func modelTask(intent, effect string) discovery.Binding {
+	return discovery.Binding{Channel: "builtin", Operation: "fleetModelUse", Subject: "model", Intent: intent, Effect: effect, Shape: "one",
+		Inputs:  map[string]string{"size": discovery.Person, "model": discovery.Person, "chosen": discovery.Fixed},
+		Outputs: []string{"ok"}, Affects: []string{"fleetModels", "fleetMachines"},
+		Variants: func(ctx context.Context, r discovery.Request) []discovery.Variant {
+			if !fleetArea(queue.Manage)(ctx, r) {
+				return nil
+			}
+			return []discovery.Variant{{Fixed: map[string]any{"chosen": intent == "use"}}}
+		},
+		Offered: &discovery.Offered{Action: &discovery.OfferedAction{}}}
 }
 
 // The ordinary queue transaction also creates an account and sweeps old
@@ -85,7 +125,8 @@ func inspectMachine(ctx context.Context, r discovery.Request) any {
 	}
 	access, err := p.resolve(ctx, a)
 	discovery.NoteReadFailure(ctx, err)
-	if err != nil || !access.Allows(queue.Machines) && !access.Allows(queue.Manage) {
+	// Everything that is done with one machine needs this right.
+	if err != nil || !access.Allows(queue.Machines) {
 		return nil
 	}
 	var data []byte
@@ -98,17 +139,20 @@ func inspectMachine(ctx context.Context, r discovery.Request) any {
 	if machine.Agent != (queue.Agent{Account: a.Account, ID: r.Target.ID}) || machine.Revoked {
 		return nil
 	}
-	return machineChoices{labelVersion: queue.LabelVersion(machine.Name), own: machine.Owner == a && access.Allows(queue.Machines), manage: access.Allows(queue.Manage), paused: machine.Paused, shared: machine.Share.Everyone || len(machine.Share.People)+len(machine.Share.Groups) > 0}
+	return machineChoices{own: machine.Owner == a, lend: access.Allows(queue.Lend), manage: access.Allows(queue.Manage), paused: machine.Paused}
 }
 
-type machineChoices struct {
-	labelVersion                string
-	own, manage, paused, shared bool
-}
+type machineChoices struct{ own, lend, manage, paused bool }
 
 func ownsMachine(_ context.Context, r discovery.Request) bool {
 	m, _ := r.Facts.(machineChoices)
 	return m.own
+}
+
+// mayRemove is for its owner, and for whoever manages the fleet.
+func mayRemove(_ context.Context, r discovery.Request) bool {
+	m, _ := r.Facts.(machineChoices)
+	return m.own || m.manage
 }
 
 // resume is the form fleetPause takes for a machine that is paused.

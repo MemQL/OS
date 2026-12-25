@@ -128,6 +128,7 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 // arbitrary account ID from a discovery request.
 func sessionTasks(ctx context.Context, r Request) ([]Task, error) {
 	members, err := r.Engine.PersonAccounts(ctx, r.Session.Person)
+	NoteReadFailure(ctx, err)
 	if err != nil {
 		return nil, err
 	}

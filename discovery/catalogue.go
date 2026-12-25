@@ -385,6 +385,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	defer func() { result, err = answered(ctx, failures, result, err) }()
 	ctx = Asking(ctx)
 	s, err := e.DiscoverySession(ctx)
+	NoteReadFailure(ctx, err)
 	if err != nil {
 		return denied, err
 	}

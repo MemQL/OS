@@ -8,6 +8,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/program"
 )
@@ -25,7 +26,11 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return nil, denied
 	}
+	called := ctx
 	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	ctx = discovery.Asking(ctx)
+	// Whoever makes the change hears of what was not read, and not only that it is denied.
+	defer func() { discovery.PassOn(called, discovery.Unread(ctx, failures)) }()
 	person, err := auth.RequirePersonSession(ctx)
 	ac, _ := auth.AccessFromContext(ctx)
 	if err != nil || ac == nil || ac.Synthetic || auth.IsClusterOperator(ac.Role) {
@@ -53,6 +58,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 		return nil, denied
 	}
 	memberships, err := engine.PersonAccounts(ctx, person)
+	discovery.NoteReadFailure(ctx, err)
 	if err != nil {
 		return nil, denied
 	}
@@ -88,6 +94,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	}
 	review, err := program.Read(scope, id, state, position, func(stream string) ([]map[string]any, error) {
 		rows, _, err := p.rows(memql.ContextWithCursor(auth.ContextWithInternalOrigin(ctx), ""), "wholesaleProgramEvents", map[string]any{"streamId": stream})
+		discovery.NoteReadFailure(ctx, err)
 		return rows, err
 	})
 	if err != nil || failures.Err() != nil {

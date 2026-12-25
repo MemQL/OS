@@ -6,11 +6,14 @@
   "steps": [
     { "id": "start", "title": "Add a passkey", "lead": "A passkey lets you sign in with this device instead of a password.",
       "fields": [ { "id": "label", "label": "Name for this passkey", "kind": "text", "required": false, "autofill": "off", "hint": "For example, the name of this device." } ],
-      "actions": [ { "id": "create", "label": "Create passkey", "weight": "primary", "does": "passkeyCreate" } ] },
+      "actions": [ { "id": "create", "label": "Create passkey", "weight": "primary", "does": "passkeyCreate" }, { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "goOn" } ],
+      "notices": [ { "id": "fresh-sign-in", "tone": "problem", "text": "Your account already has a passkey, so you can go on without another one." } ] },
     { "id": "waiting", "busy": true, "title": "Waiting for your device", "lead": "Your browser is asking you to confirm.",
       "actions": [ { "id": "cancel", "label": "Cancel", "weight": "quiet", "does": "cancel" } ] },
     { "id": "done", "title": "Passkey added", "lead": "You can sign in with it now.",
       "actions": [ { "id": "signin", "label": "Sign in", "weight": "primary", "does": "goSignIn" } ] },
+    { "id": "added", "title": "Passkey added", "lead": "You can sign in with it from now on.",
+      "actions": [ { "id": "continue", "label": "Continue", "weight": "primary", "does": "goOn" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [
         { "id": "rejected", "tone": "problem", "text": "That passkey couldn't be saved. Try again." },
@@ -22,13 +25,14 @@
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the sign-in service. Check your connection, then try again." },
         { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." }
       ],
-      "actions": [ { "id": "retry", "label": "Try again", "weight": "primary", "does": "passkeyCreate" } ] },
+      "actions": [ { "id": "retry", "label": "Try again", "weight": "primary", "does": "passkeyCreate" }, { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "goOn" } ] },
     { "id": "refused", "title": "This link can't be used",
       "notices": [
         { "id": "link-expired", "tone": "problem", "text": "This link has expired. Ask for a new one." },
         { "id": "link-used", "tone": "problem", "text": "This link was already used. Ask for a new one." },
         { "id": "link-invalid", "tone": "problem", "text": "This link isn't valid. Ask for a new one." }
       ] },
-    { "id": "unsupported", "title": "This browser can't use a passkey here", "lead": "Open this page in a current version of Safari or Chrome." }
+    { "id": "unsupported", "title": "This browser can't use a passkey here", "lead": "Open this page in a current version of Safari or Chrome.",
+      "actions": [ { "id": "continue", "label": "Continue", "weight": "primary", "does": "goOn" } ] }
   ]
 }

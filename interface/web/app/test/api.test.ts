@@ -227,12 +227,14 @@ test("the API port carries a refusal's protocol code from a closed list, and not
   const { fetch } = answering(
     json(200, LOST_RACE_BODY),
     json(200, INVALID_BODY),
+    json(200, { errors: [{ code: "FailedPrecondition", message: "Something went wrong.", metadata: { errorId: "ERR-SHOWN", code: "address_not_shown" } }] }),
     ...hostile.map((metadata) => json(200, { errors: [{ code: "InvalidArgument", message: "free text", metadata, details: { reason: "changed" } }] })),
   );
   const port = portWith(fetch);
   const call = () => port.call("interfaceLookSet", { accountId: "self", mode: "dark" });
   same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-RACE", protocol: "VALIDATION_FAILED" }, "a lost race");
   same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-INVALID" }, "another refusal");
+  same(await call(), { kind: "refused", code: "FailedPrecondition", reference: "ERR-SHOWN", protocol: "address_not_shown" }, "an address that nobody has shown");
   for (const metadata of hostile) {
     const got = await call();
     same(got.kind === "refused" ? Object.keys(got).sort() : got.kind, ["code", "kind", "reference"], `the outcome for metadata ${JSON.stringify(metadata).slice(0, 60)}`);

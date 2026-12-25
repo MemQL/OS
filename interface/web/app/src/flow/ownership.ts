@@ -44,7 +44,7 @@ export const OWNER_SETTINGS = [
   "waiting",
   "problem",
 ];
-export const ACCEPT_STEPS = ["checking", "new", "existing", "waiting", "accepted", "unavailable", "account"];
+export const ACCEPT_STEPS = ["checking", "new", "existing", "waiting", "accepted", "unavailable", "account", "uncertain"];
 export function ownershipStep(v: Ownership) {
   if (v.pending) return "pending";
   if (v.choose) return v.managed ? "managed" : "choose";
@@ -131,11 +131,21 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
 
 // The fragment is kept in this closure. Opening a link never accepts it.
 export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, proof: string, leave: () => void) {
-  /** Shows that the role was not given, and why when it is because of the person's account. */
-  const notGiven = (core: Core, answer: Result<Reply>) => {
-    const failure = answer.ok ? undefined : answer.failure;
-    const notice = failure && addressNotice(failure);
-    core.go(notice ? "account" : "unavailable", notice && noticeOf(notice, failure));
+  /**
+   * Shows that the role was not given, and why when Identity says it: the invitation, the person's account, or that it
+   * could not be stored. No answer, or one that says nothing of the role, leaves that open only once the passkey's answer
+   * was sent: Identity may have stored the role by then, and the node ends an answer that takes too long. The page then
+   * says that it is not certain, as when Identity cannot tell, and asks for nothing again. Before that nothing was changed.
+   */
+  const notGiven = (core: Core, sent: boolean, answer?: Result<Reply>) => {
+    const said = answer?.ok === false && answer.failure.kind === "refused" ? answer.failure : undefined;
+    const refused = said !== undefined && said.status >= 400 && said.status < 500;
+    const unchanged = said?.code === "ownership_not_changed" || (!refused && !sent);
+    if (said?.code === "ownership_uncertain" || (!refused && !unchanged)) return core.go("uncertain", noticeOf("uncertain", said));
+    const notice = unchanged ? "not-changed" : said && addressNotice(said);
+    if (notice) return core.go("account", noticeOf(notice, said));
+    // A browser may have sent the passkey's answer twice, and Identity refuses the second one.
+    core.go("unavailable", sent ? noticeOf("sent", said) : undefined);
   };
   return makeFlow(
     clock,
@@ -148,27 +158,32 @@ export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, 
         return;
       }
       await core.run(async ({ signal, live }) => {
+        let sent = false;
+        const asking: Call = (body) => {
+          sent = "credential" in body;
+          return call(body);
+        };
         try {
           if (action === "review") {
             const v = await call({ action, proof });
             if (!live()) return;
-            if (!v.ok || !v.value.scope) return notGiven(core, v);
+            if (!v.ok || !v.value.scope) return notGiven(core, sent, v);
             core.show({ facts: { scope: role(v.value.scope) } });
             return core.go(v.value.create ? "new" : "existing");
           }
           const form = core.state().step;
           if (action !== "accept" || !["new", "existing"].includes(form)) return;
           core.go("waiting");
-          const v = await confirm(call, passkey, { action, proof, name: values.name }, signal);
+          const v = await confirm(asking, passkey, { action, proof, name: values.name }, signal);
           if (!live()) return;
           if (typeof v === "string") return core.go(form, { id: v }, values);
           if (v.ok && v.value.accepted) {
             proof = "";
             return core.go("accepted", undefined, {});
           }
-          notGiven(core, v);
+          notGiven(core, sent, v);
         } catch {
-          if (live()) core.go("unavailable");
+          if (live()) notGiven(core, sent);
         }
       });
     },

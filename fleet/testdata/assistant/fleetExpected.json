@@ -1,0 +1,8 @@
+{
+  "open": true,
+  "until": "2026-01-02T03:34:05Z",
+  "name": "Front desk",
+  "command": "curl -fsSL https://os.example.test/fleet/cockpit | sh",
+  "why": null,
+  "needs": ["Apple Silicon", "macOS 13 or later", "16 GB of memory", "Ollama"]
+}

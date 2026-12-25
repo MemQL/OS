@@ -1,0 +1,161 @@
+@executor("integration.people.list")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("List the people of this company, each with their role and what you may do for them.")
+builtin peopleList {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.groups")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("List the groups of this company, each with the people in it and what you may do with it.")
+builtin peopleGroups {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.invitations")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("List the invitations to this company that nobody has accepted yet.")
+builtin peopleInvitations {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.roles")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("List the roles you may give in this company, each with what it allows.")
+builtin peopleRoles {
+}
+
+@executor("integration.people.invite")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Invite somebody into this company by their email address.")
+builtin peopleInvite {
+  /// A plain email address of at most 100 characters.
+  email string!
+  /// One of the roles that you may give. It has to rank below your own.
+  role enum("developer", "admin", "member", "viewer")!
+  /// The id of a group, as the list of groups has it. They join it, and the company's own in any case.
+  group string
+}
+
+/// What the person reads before they approve peopleInvite with their passkey.
+@executor("integration.people.inviteSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what inviting them would do, without inviting them.")
+builtin peopleInviteSays {
+  email string!
+  role enum("developer", "admin", "member", "viewer")!
+  group string
+}
+
+@executor("integration.people.callOff")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Call off this invitation. Its link stops working.")
+builtin peopleCallOff {
+  id string!
+}
+
+@executor("integration.people.setRole")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Give this person another role in this company.")
+builtin peopleSetRole {
+  id string!
+  /// One of the roles that you may give. It has to rank below your own.
+  role enum("developer", "admin", "member", "viewer")!
+}
+
+/// What the person reads before they approve peopleSetRole with their passkey.
+@executor("integration.people.setRoleSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what giving this person that role would change, without changing it.")
+builtin peopleSetRoleSays {
+  id string!
+  role enum("developer", "admin", "member", "viewer")!
+}
+
+@executor("integration.people.add")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Put somebody of this company into this group. They get what is shared with it.")
+builtin peopleGroupAdd {
+  id string!
+  /// The id of the person, as the list of people has it.
+  person string!
+}
+
+/// What the person reads before they approve peopleGroupAdd with their passkey.
+@executor("integration.people.addSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what putting this person into the group would change, without changing it.")
+builtin peopleGroupAddSays {
+  id string!
+  person string!
+}
+
+@executor("integration.people.takeOut")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Take somebody out of this group. They stay in the company, and lose what is shared with the group.")
+builtin peopleGroupRemove {
+  id string!
+  /// The id of the person, as the list of people has it.
+  person string!
+}
+
+@executor("integration.people.create")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Create a group in this company. Nobody is in it yet.")
+builtin peopleGroupCreate {
+  /// At most 100 characters. No other group of this company may have the name.
+  name string!
+}
+
+@executor("integration.people.rename")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Give this group another name. Who is in it and what is shared with it stay the same.")
+builtin peopleGroupRename {
+  id string!
+  /// At most 100 characters. No other group of this company may have the name.
+  name string!
+}
+
+/// What the person reads before they approve peopleGroupRename with their passkey.
+@executor("integration.people.renameSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what giving the group that name would change, without changing it.")
+builtin peopleGroupRenameSays {
+  id string!
+  name string!
+}
+
+@executor("integration.people.archive")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Archive this group. Everybody in it leaves it and loses what is shared with it. They stay in the company.")
+builtin peopleGroupArchive {
+  id string!
+}
+
+/// What the person reads before they approve peopleGroupArchive with their passkey.
+@executor("integration.people.archiveSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what archiving this group would change, without changing it.")
+builtin peopleGroupArchiveSays {
+  id string!
+}

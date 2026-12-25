@@ -16,17 +16,91 @@ The server derives the account and person from the call. Every account operation
 
 | Area | Default roles | Operations |
 | --- | --- | --- |
-| app:fleet, read | owner, developer, admin, user | fleetMachines |
-| app:fleet/machines, execute | owner, developer, admin, user | fleetPairCode, fleetRename, fleetPause, fleetPrivate, fleetRevoke |
-| app:fleet/lend, execute | owner, developer | fleetShare |
-| app:fleet/manage, execute | owner | fleetSettings, fleetManageRevoke |
+| app:fleet, read | owner, developer, admin, user | fleetMachines, fleetChanges |
+| app:fleet/machines, execute | owner, developer, admin, user | fleetExpect, fleetExpected, fleetPairCode, fleetRename, fleetPause, fleetUnlend, fleetRemove, fleetRemoveSays, fleetPrivate, fleetRevoke |
+| app:fleet/lend, execute | owner, developer | fleetRecipients, fleetLend, fleetLendSays, fleetShare |
+| app:fleet/manage, execute | owner | fleetSettings, fleetModels, fleetModelUse, fleetManageRevoke |
 | app:fleet/inference, execute | owner, developer, admin, user, viewer | fleetAsk, fleetAnswer, fleetCancel |
 
-An assistant that a person connected may call `fleetMachines` and `fleetPause` for them. Every other operation refuses it.
+These are roles on the instance. Where its two owner roles are separate, a Viewer of the instance's own organization holds no more of theirs than a viewer's role does, but for reading. They see their machine in the list, no operation changes it for them, and it gets no work. They disconnect it on the machine itself. A right that was given to them or to their group by name still counts.
 
-The sharing object takes `people` and `groups` as lists of bare IDs and `everyone` as a boolean. Only the machine's owner changes its sharing. Machine owners can see the text sent to them. Use private machines for personal suggestions. Do not send customer records, credentials or unapproved material.
+An assistant that a person connected may call `fleetMachines`, `fleetChanges`, `fleetRecipients`, `fleetModels`, `fleetPause`, `fleetRename`, `fleetUnlend`, `fleetModelUse`, `fleetExpect` and `fleetExpected` for them. `fleetLend` and `fleetRemove` need the person's passkey as well. What they read before they touch it comes from `fleetLendSays` and `fleetRemoveSays`, which refuse what the change would refuse and change nothing. They name each input as it was sent. A machine gets another name without a passkey, so besides its name they say its chip, its memory and the day it was added, whose it is when it is somebody else's, and whether another machine has the same name or the same hardware. The day is missing for a machine from before Fleet kept it. The connector asks for the words again before it makes the change, so they hold nothing that changes by itself. How many people are in a group is in them, because a person has to know: when somebody joins before the passkey is used, nothing is lent. Every other operation refuses an assistant.
+
+What some operations give goes on after the session of whoever asked for it. `fleetPairCode` gives a code that a machine gets a key with, and the key has no end. `fleetExpect` lets a machine join for half an hour, whichever session pressed. What `fleetLend` and `fleetShare` give stays until it is taken back. These are `lasting` in [provider.go](provider.go), and so is `fleetLendSays`, which refuses what `fleetLend` would. The Engine asks about their caller before Fleet does anything, and refuses:
+
+- `address_not_shown`: somebody who came in by the link of an invitation and has not signed in by email or through the directory since. Somebody else may have had that link. A machine of theirs would stay, and get what the person sends once they are in. One sign-in by email is enough. A page and an assistant say so in a sentence.
+- `session_revoked`: a stream that such a person's first letter has ended. They sign in again.
+- `person_session_required`: a badge at a shared terminal, a program that runs for a person, and work carried on without a grant. The person signs in as themselves, on their own device. Fleet's other operations refuse a badge and a program too, as `capability_not_held`.
+
+### Whose a machine is, and what it shares
+
+A machine belongs to the person who added it. No operation gives it to anybody else. Of what a machine can do, only `inference` and `workbench` can ever be shared. `commands`, `computer_use` and `apps` never are, whoever asks. The provider refuses them itself, besides what the operations declare. Fleet has no workbench yet, so sharing it is refused as `capability_not_available`. What Fleet stores as a machine's sharing is the sharing of its inference.
+
+`fleetLend` adds one person or group and leaves the others, and `fleetUnlend` takes one away, or `everyone`. Only the owner of the machine does either. Two changes at the same time are both kept. Taking back counts at once: a job the machine is working on is taken from it, and what waits can only go to another machine. A person who also has the machine through a group, or through everyone, keeps it that way. `fleetRecipients` lists whom a machine can be lent to, which is everybody in the account whom the Engine shows to the caller. That is nobody for a role below admin. Fleet keeps the IDs alone, and asks the Engine for names as the caller each time. A person or group that is gone stays in the list of shares without a name, so that it can be taken back. A person who only left the account, and not the instance, stays there with their name. They cannot use the machine, but can again, without another passkey, once they are back in the account.
+
+No app uses shared machines yet. Sharing gives the right, and a direct `fleetAsk` uses it, but every app here asks only for its own person's machines. Whoever shares reads that in the words of the touch, an assistant in the description of `fleetLend`, and a page in the `note` of the capability. All three are `noAppYet` in [lending.go](lending.go).
+
+Whoever has the link of an invitation is let in, so the person behind an address can be somebody else. As long as the Engine marks them so, with `addressNotShown`, the words of lending to that one person say it. Those of lending to a group do not: it is lent to as a whole, whoever is in it. Where the mark is missing nothing is known, and nothing is said.
+
+`fleetMachines` tells everybody who sees a machine the name of its owner, so that a person knows on whose machine their requests run. Its hardware, its models and whom else it is lent to are for its owner and whoever manages the fleet. For others they are null. A machine that was removed is not listed.
+
+`fleetRemove` is for the owner of a machine, and for whoever manages the fleet and may use machines of their own. It does what `fleetRevoke` and `fleetManageRevoke` do, which stay for direct calls, as do `fleetShare` and `fleetPrivate`. A removed machine cannot come back. It is added again as a new one, once it was disconnected on the machine as well (`disconnect` of MemQL Cockpit, `remove` of `memql-fleet`).
+
+`fleetChanges` answers with a mark of the caller's list, once that differs from the mark in `after`, and after 25 seconds at the latest. When a machine was last in touch is not in the mark, and neither are the names of people and groups. While it waits it holds no lock, transaction or connection. It asks the database every two seconds whether anything of the account was written. A right that somebody lost shows when the time is up. A person can wait five times at once on a node. One more gets the mark it sent, at once and before anything is read. A page that gets the mark it had, and gets it early, reads the list now and then instead.
+
+Everybody who waits hears of a change in the same two seconds, and then reads the list. So a node reads the lists of one account one after the other, and those of two accounts at once, for `fleetChanges` and for `fleetMachines`. A read keeps a connection while it waits for the account, and whoever has the account needs a second one to read the person's rights. An account whose lock is taken holds up its own lists, and one of the two places. Fleet's other transactions do not take turns. As many of them at once as the node has connections can still hold each other up.
+
+### Requests
+
+The object of `fleetShare` replaces all of a machine's sharing. It takes `people` and `groups` as lists of bare IDs and `everyone` as a boolean. Machine owners can see the text sent to them. Use private machines for personal suggestions. Do not send customer records, credentials or unapproved material.
 
 An application passes `fleetAsk` a `request` with `purpose`, `reference`, `messages`, `schema`, `size`, `machines` (own or any), optional `exact` and optional `answerWithin`. The result contains a ticket or a refusal. Use the same account and caller to retrieve a ticket through `fleetAnswer`. A waiting result can be polled. A finished result can be read once. Use `fleetCancel` to cancel outstanding work. The Go provider also implements deadline-bound Complete. Page rendering should never wait for inference.
+
+## Adding a Mac with MemQL Cockpit
+
+A person adds their Mac with one command, six digits and one touch of their passkey.
+
+1. They press **Add machine** on the Fleet page, which calls `fleetExpect`. For 30 minutes one machine can join their fleet in that account. `name` is what it will be called, by the rules of `fleetRename`. Without it the machine names itself.
+2. They run the command that `fleetExpected` answers on the Mac: `curl -fsSL https://os.<domain>/fleet/cockpit | sh`. It holds no code and no key.
+3. MemQL Cockpit checks the Mac, shows a six-digit number and opens a page of the sign-in node. The page says which machine would join, with its chip, memory and system.
+4. They type the number there and touch their passkey. The Mac gets its key and starts to work.
+
+Four things decide, and none of them replaces another:
+
+- The passkey says who the person is.
+- The press says that a machine is expected, and in which account. It counts only for a machine that asks after it. Whoever runs the command first runs it again after the press.
+- The number says that the person has this machine in front of them. The page asks for it and does not show it.
+- A secret of the machine's own says that the key goes to the machine that asked.
+
+The press alone does not show that the person wants a machine: an assistant that they connected can press for them, and may be misled by a text it reads. Then the number is what a stranger's link lacks.
+
+A press counts once, in the account and with the name of the last one. That is also so for a machine that is asking already: until it has its key, another press can still change its name. Pressing again in the same account keeps the time of the first press while that one is open. Two machines are added one after the other. The role is checked when the machine is added, not when the button is pressed.
+
+The log of the sites node has one line for each machine that joined this way: "a machine was added after a touch", with the machine, the account and the person. After a wrong touch it names the machine to remove.
+
+The instance hands out the script and the program itself. The program is inside the node's own program, put there by `make cockpit` or `make images` on a Mac. Without it `command` is null, and `why` says so in a sentence for the person.
+
+The page to approve on is there only while the instance takes assistants: the sign-in, API and sites nodes need `MEMQL_ASSISTANT_DOOR_URL`, and the sign-in node an entry in `MEMQL_ASSISTANT_CLIENTS`. The API and sites nodes ask the sign-in node whether it has the page, at most once a minute. Without the page `command` is null and `why` says that adding is not switched on. The address of the command prints the same sentence and installs nothing, and a machine that asks is refused with 501. It can then still be paired with a code.
+
+Until somebody has touched for it, a machine that asks learns nothing about the people here: Fleet does not look whether anybody has pressed, and neither the page nor an answer says so or says the chosen name.
+
+### On the Mac
+
+It needs Apple Silicon, macOS 13 or later, 16 GB of memory, and Ollama running. It says what is missing before it asks for a touch.
+
+| Command | Effect |
+| --- | --- |
+| `~/.memql-cockpit/bin/memql-cockpit status` | How each connection stands. |
+| `… pause` and `… resume` | Take no work until resumed, across restarts. |
+| `… connect https://os.example.org` | Add this Mac to another instance, after a press there. `--name` calls the Mac something else, `--allow-battery` lets it work unplugged. |
+| `… disconnect https://os.example.org` | Leave that fleet and delete the key here. Remove the machine on the Fleet page too. |
+| `… remove` | Leave every fleet and delete MemQL Cockpit. |
+
+Everything is in `~/.memql-cockpit`: the command in `bin`, and a folder for each instance under `instances`. The login jobs are named `io.memql.machine.*`, and the keys are in the login Keychain under `io.memql.machine`. None of these names is one of `memql-fleet`, of the older MemQL Cockpit (`~/.memql`) or of the Mac app. Nothing asks for a password, and no shell setting is changed, so the command is typed with its path.
+
+Each connection keeps a copy of the program it was made with. macOS lets only that program read the key without asking the person. A newer command therefore leaves the connections that are there on their program. To move one to the new program, disconnect it and add the Mac again.
+
+MemQL Cockpit offers every installed model that passes its test, one test at a time, and notices a model that is added, replaced or removed. No new pairing is needed. With no model it says which one to get: `ollama pull qwen3.5:4b-q4_K_M` (3.3 GB). Which of the offered models gets work stays a matter of the account's settings.
 
 ## Mac worker
 
@@ -38,10 +112,10 @@ features and protect its logs. The worker never starts the runtime.
 
 1. Run `bin/memql-fleet setup https://os.example.org` to inspect local capacity and eligible models. This lists models without pairing. An empty selection allows nothing.
 2. Select exact installed GGUF tags with `--models`. For example, use `bin/memql-fleet setup --models qwen3.5:4b-q4_K_M https://os.example.org`. An optional `--download` offers the recommended model only, through the local runtime, with confirmation and a free-space check. No queued job can trigger a download.
-3. Setup asks each choice a structured question. After the checks pass, request an invitation with the signed-in `fleetPairCode` operation, check the displayed instance and enter the code at the hidden terminal prompt. Never put it in shell history. The machine name defaults to “Local worker”. Choose a label with `--name` to distinguish several machines.
+3. Setup asks each choice a structured question. After the checks pass, request an invitation with the signed-in `fleetPairCode` operation (refused as `address_not_shown`, sign in by email once first), check the displayed instance and enter the code at the hidden terminal prompt. Never put it in shell history. The machine name defaults to “Local worker”. Choose a label with `--name` to distinguish several machines.
 4. By default the worker starts in the foreground. Stop with Control-C and start later with `bin/memql-fleet run`. To start at each user login, include `--login` during setup. This creates a per-user LaunchAgent. Startup requires login and access to the local login Keychain.
 5. Run `bin/memql-fleet status` to check the local state. Use `pause` to stop work across restarts and `resume` to enable the loop. Pause or shutdown cancels the in-flight runtime request and attempts to mark the machine offline. A stopped foreground worker needs `run` after resume.
-6. Use `bin/memql-fleet remove` to stop the loop, remove the login job, attempt an offline notification and forget local pairing data. The empty lock file and downloaded models can remain. **Revoke the device on the instance** with `fleetRevoke` or `fleetManageRevoke` for server-side invalidation. Revoke an orphaned pairing if setup loses its reply or cannot save the key. Removing a local key while offline cannot notify the instance.
+6. Use `bin/memql-fleet remove` to stop the loop, remove the login job, attempt an offline notification and forget local pairing data. The empty lock file and downloaded models can remain. **Revoke the device on the instance** with `fleetRemove` for server-side invalidation. Revoke an orphaned pairing if setup loses its reply or cannot save the key. Removing a local key while offline cannot notify the instance.
 
 The default directory is `~/Library/Application Support/MemQL/Fleet`. Each command accepts
 `--dir` for a dedicated private directory. Keep it out of shared storage. The
@@ -62,17 +136,19 @@ by the loop. Protect the instance, runtime and proxy independently.
 
 ## Machine protocol, version 1
 
-Use TLS on the interface host. Send POST requests with JSON bodies under `/fleet/v1/`. Route the original host through the proxy with a timeout above 33 seconds and a 64 KiB body ceiling. Disable logging of authorization, bodies and replies. Only pair accepts an invitation. All other routes require the scoped machine credential in a bearer header. A machine key never opens the ordinary API. Storage retains only credential digests. Never place a code or credential in a URL.
+Use TLS on the interface host. Send POST requests with JSON bodies under `/fleet/v1/`. Route the original host through the proxy with a timeout above 33 seconds and a 64 KiB body ceiling. Disable logging of authorization, bodies and replies. Only pair accepts an invitation. The routes join and joined are for a machine that has no key yet. All other routes require the scoped machine credential in a bearer header. A machine key never opens the ordinary API. Storage retains only credential digests. Never place a code or credential in a URL.
 
 | Path | Request | Response |
 | --- | --- | --- |
 | pair | code, name, chip, memory, system, version | id and key, shown once |
+| join | name, chip, memory, system, version, and proof: the SHA-256 of a secret of the machine's own | request, url, number, asked (the instance's time) and expires |
+| joined | the same facts, request, asked, and the secret | state: waiting, added, declined, ended, not_expected or not_allowed. With added also id and key, once, and name, company and owner |
 | work | version, state set to ready, models with name, tested, context and speed, optional wait in seconds | nothing, or a ticket, attempt, model, messages, schema, deadline and limits |
 | calls/{ticket}/alive | attempt and progress | continue, or a refusal |
 | calls/{ticket}/answer | attempt, model, json or failure, tokensIn, tokensOut, seconds | accepted, or a refusal |
 | bye | empty object | immediate disconnect |
 
-An invitation expires after ten minutes. A new invitation replaces the person's prior one. Five incorrect suffixes block a matching invitation bucket. The service limits attempts by transport peer, including attempts with unknown prefixes. Account for a shared proxy at release review. A lost pairing response requires revocation and fresh authorization. A resumed worker must advertise again. A rejected heartbeat means stop. Keep the model allowlist local, treat every message as data and discard work on cancellation.
+An invitation expires after ten minutes. A new invitation replaces the person's prior one. Five incorrect suffixes block a matching invitation bucket. The service limits attempts to pair by transport peer, including attempts with unknown prefixes. Account for a shared proxy at release review. Requests to be added are counted by visitor instead: by the last address in `X-Forwarded-For`, which the ingress writes, and an IPv6 visitor by their /64. A visitor may send ten join requests and 240 joined requests in a minute and fetch the program 30 times, and gets 429 above that. If another proxy stands in front of the ingress, its visitors share an address. Nothing of a join request is kept in Fleet but that count: the approval holds a digest of the facts and the proof, and the machine sends both again. A lost pairing response requires revocation and fresh authorization. A resumed worker must advertise again. A rejected heartbeat means stop. Keep the model allowlist local, treat every message as data and discard work on cancellation.
 
 ## Durability and rollback
 

@@ -30,7 +30,7 @@ builtin wholesaleSetSettings {
 @executor("integration.wholesale.setWholesaleTeam")
 @args(profile="object")
 @requiresCapability("execute", "app:wholesale/manage")
-@description("Name where a store's team is told of each new application, by email, and the sender of those emails; an empty address clears both, and nobody is told. The cluster's operators only, for a store they can read and that is set up. The address is one plain mailbox, and the sender an active one of the store's organization with another address. Every change leaves one log line naming the store, who made it and whether the team is told, never the address. Returns {storeId, told}.")
+@description("Name where a store's team is told of each new application, by email, and the sender of those emails; an empty address clears both, and nobody is told. The cluster's operators only, for a store they can read and that is set up. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Whoever came in by the link of an invitation is refused with address_not_shown until they have signed in once by email or through the directory. The address is one plain mailbox, and the sender an active one of the store's organization with another address. Every change leaves one log line naming the store, who made it and whether the team is told, never the address. Returns {storeId, told}.")
 builtin wholesaleSetTeam {
   storeId   string!  @description("The store, bare or canonical.")
   email     string   @description("The address the store's team is told at, or empty to tell nobody. Refused when it is not named at all.")

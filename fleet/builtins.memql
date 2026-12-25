@@ -90,11 +90,111 @@ builtin fleetCancel {
 @executor("integration.fleet.rename")
 @args(profile="object")
 @requiresCapability("execute", "app:fleet/machines")
-@description("Only the machine name will change. Access and sharing stay the same.")
+@description("Give a machine you own another name. Access and sharing stay the same.")
 builtin fleetRename {
   id string!
-  /// Use a name you will recognize in the machine list.
+  /// A name you will recognize in the list, of at most 120 bytes.
   name string!
-  /// The machine label version seen when the change was reviewed.
-  expectedVersion string
+}
+
+@executor("integration.fleet.lend")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/lend")
+@description("Let one person or group use a capability of a machine you own. The others keep theirs.")
+builtin fleetLend {
+  id string!
+  /// There is no workbench yet, so inference.
+  capability enum("inference", "workbench")!
+  kind enum("person", "group")!
+  /// The id in fleetRecipients, after the kind and its dot.
+  who string!
+}
+
+@executor("integration.fleet.lendSays")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/lend")
+@description("Say what fleetLend would do, in the words a person approves. It changes nothing.")
+builtin fleetLendSays {
+  id string!
+  capability enum("inference", "workbench")!
+  kind enum("person", "group")!
+  who string!
+}
+
+@executor("integration.fleet.unlend")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Stop sharing a capability of a machine you own with one person, one group or everyone.")
+builtin fleetUnlend {
+  id string!
+  capability enum("inference", "workbench")!
+  kind enum("person", "group", "everyone")!
+  /// The id in the machine's shares. It can be left out for everyone.
+  who string
+}
+
+@executor("integration.fleet.remove")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Remove a machine you own or, if you manage the fleet, any machine of the account.")
+builtin fleetRemove {
+  id string!
+}
+
+@executor("integration.fleet.removeSays")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Say what fleetRemove would do, in the words a person approves. It changes nothing.")
+builtin fleetRemoveSays {
+  id string!
+}
+
+@executor("integration.fleet.recipients")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/lend")
+@description("List the people and groups of the account that a machine can be shared with.")
+builtin fleetRecipients {
+}
+
+@executor("integration.fleet.models")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/manage")
+@description("List which models do which size of work in the account.")
+builtin fleetModels {
+}
+
+@executor("integration.fleet.modelUse")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/manage")
+@description("Choose a model for a size of work in the account, or stop using it.")
+builtin fleetModelUse {
+  size enum("small", "medium", "large")!
+  /// A name in models or offered of fleetModels.
+  model string!
+  chosen bool!
+}
+
+@executor("integration.fleet.changes")
+@args(profile="object")
+@requiresCapability("read", "app:fleet")
+@description("Wait until the machines visible in the current account change, for up to 25 seconds.")
+builtin fleetChanges {
+  /// The mark of the last answer. Without it the answer comes at once.
+  after string
+}
+
+@executor("integration.fleet.expect")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Let one machine that you approve join your fleet here in the next 30 minutes.")
+builtin fleetExpect {
+  /// What the machine will be called, in at most 120 bytes. Without it the machine names itself.
+  name string
+}
+
+@executor("integration.fleet.expected")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Whether a machine can be added now, until when, and with which command.")
+builtin fleetExpected {
 }

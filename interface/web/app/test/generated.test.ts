@@ -3,6 +3,7 @@ import { fakeApi, fakePorts, rows, settled } from "./fakes";
 import * as generated from "../src/flow/generated";
 import { generatedRuntime } from "../src/flow/load-generated";
 import { PAUSE_MS } from "../src/flow/gate";
+import type { ApiOutcome } from "../src/ports";
 import apps from "../src/builtin/apps.json";
 
 const generatedFlow = generated.generatedFlow.bind(undefined, generatedRuntime);
@@ -81,6 +82,62 @@ test("generated sections bind confirmations to the reviewed action and never ret
     'builtin deployableChange(accountId: "self", siteId: "one", section: "release", operation: "pause", revision: "r1")',
     "reviewed revision",
   );
+});
+
+test("a person whose address nobody has shown yet reads what to do before a change", async () => {
+  // Only what is not theirs to do reads as a refusal. The instance could not read just then
+  // who asks, or the change failed, perhaps after it was kept: then their access is as it was.
+  for (const [code, protocol, notice] of [
+    ["FailedPrecondition", "address_not_shown", "address-not-shown"],
+    ["PermissionDenied", undefined, "refused"],
+    ["Unavailable", undefined, "server"],
+    ["Internal", undefined, "server"],
+    ["FailedPrecondition", undefined, "server"],
+    ["InvalidArgument", undefined, "server"],
+  ] as const) {
+    const clock = fakePorts().clock;
+    const refused: ApiOutcome = { kind: "refused", code, reference: "ERR-1", ...(protocol ? { protocol } : {}) };
+    const api = fakeApi({
+      myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+      deployableInventory: rows({ records: [{ id: "one", label: "Store" }] }),
+      deployableDetails: rows({ id: "one", hostname: "shop.example", sections: ["release"] }),
+      deployableSection: rows({ id: "one", section: "release", revision: "r1", records: [{ id: "pause", label: "Take offline", note: "Visitors will lose access." }] }),
+      deployableChange: refused,
+    });
+    const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+    await settled();
+    for (const [action, item] of [["inspect", "one"], ["explore", "release"], ["choose", "pause"], ["apply"]] as const) {
+      clock.advance(PAUSE_MS);
+      await flow.act(action, {}, item);
+    }
+    same([flow.state().step, flow.state().notice?.id], ["problem", notice], `a change refused with ${protocol ?? code}`);
+  }
+});
+
+test("a page that could not be read just then does not say that access is gone", async () => {
+  for (const [code, notice] of [["PermissionDenied", "refused"], ["Unavailable", "server"], ["Internal", "server"]] as const) {
+    const flow = generatedFlow(apps[0]!, fakeApi({ myAccounts: { kind: "refused", code, reference: "ERR-1" } }), { openHome() {}, signOut() {} }, { clock: fakePorts().clock });
+    await settled();
+    same([flow.state().step, flow.state().notice?.id], ["problem", notice], `the accounts refused with ${code}`);
+  }
+});
+
+test("a website says that its sales could not be read, and not that it has none", async () => {
+  for (const [reportPlacements, reportUnread] of [[["production"], undefined], [undefined, undefined], [undefined, true], [["production"], true]] as const) {
+    const clock = fakePorts().clock;
+    const flow = generatedFlow(apps[0]!, fakeApi({
+      myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+      deployableInventory: rows({ records: [{ id: "one", label: "Store" }] }),
+      deployableDetails: rows({ id: "one", hostname: "shop.example", sections: ["release"], reportPlacements, reportUnread }),
+    }), { openHome() {}, signOut() {} }, { clock });
+    await settled();
+    clock.advance(PAUSE_MS);
+    await flow.act("inspect", {}, "one");
+    const { items, off } = flow.state();
+    same(items?.map((i) => [i.label, i.note, i.off]), [["Production and sandbox", undefined, undefined],
+      ...(reportUnread ? [["Store statistics", "Some of it could not be read just now. Refresh to try again.", ["explore"]]] : [])], "what is listed");
+    same(off?.includes("report"), !reportPlacements, "the way to the sales");
+  }
 });
 
 test("generated editor carries only reviewed public settings", async () => {

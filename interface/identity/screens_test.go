@@ -96,18 +96,33 @@ func TestSignInSteps(t *testing.T) {
 
 func TestAddPasskeySteps(t *testing.T) {
 	c := get(t, "identity/add-passkey")
-	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "problem", "refused", "unsupported"}) {
+	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "added", "problem", "refused", "unsupported"}) {
 		t.Fatalf("steps = %v", got)
 	}
 	start := step(t, c, "start")
 	if len(start.Fields) != 1 || start.Fields[0].ID != "label" || start.Fields[0].Kind != "text" || start.Fields[0].Required {
 		t.Fatalf("start's fields = %+v", start.Fields)
 	}
+	if got := noticeIDs(start); !slices.Equal(got, []string{"fresh-sign-in"}) {
+		t.Fatalf("start's notices = %v", got)
+	}
 	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "duplicate", "expired", "busy", "account-not-active", "account-check-unavailable", "unreachable", "server"}) {
 		t.Fatalf("problem's notices = %v", got)
 	}
 	if got := noticeIDs(step(t, c, "refused")); !slices.Equal(got, []string{"link-expired", "link-used", "link-invalid"}) {
 		t.Fatalf("refused's notices = %v", got)
+	}
+	// Somebody who is signed in goes on to their page from every step that
+	// waits for them, but for the one about a link: they have none.
+	for id, want := range map[string]screen.Action{
+		"start":       {ID: "not-now", Label: "Not now", Weight: "secondary", Does: "goOn"},
+		"problem":     {ID: "not-now", Label: "Not now", Weight: "secondary", Does: "goOn"},
+		"added":       {ID: "continue", Label: "Continue", Weight: "primary", Does: "goOn"},
+		"unsupported": {ID: "continue", Label: "Continue", Weight: "primary", Does: "goOn"},
+	} {
+		if s := step(t, c, id); !slices.Contains(s.Actions, want) {
+			t.Errorf("%s's actions = %+v, want %+v among them", id, s.Actions, want)
+		}
 	}
 }
 
@@ -163,6 +178,29 @@ func TestSignedOutAppearanceAction(t *testing.T) {
 				t.Errorf("appearance availability on %s/%s", name, s.ID)
 			}
 		}
+	}
+}
+
+// An owner's role goes to nobody whose address was never shown. Whoever gives it reads what
+// the other person does first, and that they send the invitation again afterwards: none was
+// sent. Whoever gets it reads the same of themselves, and opens the link that they have.
+func TestAnOwnersAddressIsShownFirst(t *testing.T) {
+	said := func(c screen.Contents, id string) string {
+		for _, notice := range step(t, c, id).Notices {
+			if notice.ID == "address-not-shown" && notice.Tone == "problem" {
+				return notice.Text
+			}
+		}
+		return ""
+	}
+	give, get := identity.OwnershipContents(false), identity.OwnershipContents(true)
+	for _, id := range []string{"invite", "bound", "transfer-organization", "transfer-instance"} {
+		if words := said(give, id); words != "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again." {
+			t.Errorf("%s says %q", id, words)
+		}
+	}
+	if words := said(get, "account"); words != "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again." {
+		t.Errorf("account says %q", words)
 	}
 }
 

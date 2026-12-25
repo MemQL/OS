@@ -5,7 +5,7 @@ import { fakePorts, later, refused, settled, unreachable, watched, type Script }
 import { contentsOf } from "./fixtures";
 import type { Challenge, Failure, Result } from "../src/ports";
 import type { Flow } from "../src/flow/flow";
-import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "../src/flow/addpasskey";
+import { ADD_PASSKEY_STEPS, addOwnPasskeyFlow, addPasskeyFlow } from "../src/flow/addpasskey";
 import { addPasskeyNotice } from "../src/flow/refusal";
 
 /** An add-passkey flow for the code "abc" on the ports, and how often it sent the person to sign in. */
@@ -156,6 +156,7 @@ test("adding a passkey: the flow and the screen name the same steps and notices"
         ["rate_limited", "problem", "busy"],
         ["account_not_active", "problem", "account-not-active"],
         ["account_check_unavailable", "problem", "account-check-unavailable"],
+        ["fresh_sign_in_required", "start", "fresh-sign-in"],
         ["bad_request", "problem", "server"],
       ] as const
     ).map(([code, step, id]): [Failure, { step: string; id: string }] => [
@@ -166,7 +167,7 @@ test("adding a passkey: the flow and the screen name the same steps and notices"
   for (const [failure, notice] of table) {
     same(addPasskeyNotice(failure), notice, `the step and notice for ${JSON.stringify(failure)}`);
   }
-  for (const step of ["problem", "refused"]) {
+  for (const step of ["start", "problem", "refused"]) {
     const returned = new Set(table.map(([f]) => addPasskeyNotice(f)).filter((n) => n.step === step).map((n) => n.id));
     const shown = contents.steps.find((s) => s.id === step)!.notices!.map((n) => n.id);
     for (const id of returned) ok(shown.includes(id), `${step} has no notice ${id}`);
@@ -245,4 +246,79 @@ test("adding a passkey: a refusal after a cancel at the finish returns to the fi
   same(flow.state(), { step: "start", busy: false, held: false, values: { label: "My Mac" } }, "the state after enrolment_invalid");
   flow = await cancelAtFinish(refused(429, "rate_limited", "r-12"));
   same(flow.state(), { step: "start", busy: false, held: true, values: { label: "My Mac" } }, "the state after rate_limited");
+});
+
+/** The flow of a signed-in person on the ports, and how often it went on. */
+function addingOwn(ports: ReturnType<typeof fakePorts>): { flow: Flow; wentOn: () => number } {
+  let wentOn = 0;
+  const { identity } = ports;
+  const flow = addOwnPasskeyFlow(
+    ports,
+    { begin: (label) => identity.registerBegin("Bearer x", label), finish: (id, label, credential) => identity.registerFinish("Bearer x", id, label, credential) },
+    () => wentOn++,
+  );
+  return { flow, wentOn: () => wentOn };
+}
+
+test("adding a passkey while signed in ends at added, and goes on from there", async () => {
+  const ports = fakePorts();
+  const { flow, wentOn } = addingOwn(ports);
+  const { steps } = watched(flow);
+  await flow.act("passkeyCreate", { label: "My Mac" });
+  same(ports.calls.slice(-3), ["identity.registerBegin", "passkey.create", "identity.registerFinish"], "calls");
+  same(steps, ["waiting", "added"], "steps seen");
+  await flow.act("goSignIn");
+  same([flow.state().step, wentOn()], ["added", 0], "after goSignIn, which is the link's");
+  await flow.act("goOn");
+  same(wentOn(), 1, "calls of goOn");
+});
+
+test("adding a passkey while signed in can be left at every step that waits for the person", async () => {
+  const cases: [string, Partial<Script>, boolean][] = [
+    ["start", {}, false],
+    ["problem", { registerBegin: refused(500, "server") }, true],
+    ["unsupported", { create: { kind: "unsupported" } }, true],
+    ["added", {}, true],
+  ];
+  for (const [step, script, press] of cases) {
+    const { flow, wentOn } = addingOwn(fakePorts(script));
+    if (press) await flow.act("passkeyCreate", {});
+    same(flow.state().step, step, "the step");
+    await flow.act("goOn");
+    same(wentOn(), 1, `calls of goOn at ${step}`);
+  }
+  const { flow, wentOn } = addingOwn(fakePorts({ create: "wait" }));
+  const running = flow.act("passkeyCreate", {});
+  await settled();
+  await flow.act("goOn");
+  same([flow.state().step, wentOn()], ["waiting", 0], "while the browser asks, only Cancel");
+  await flow.act("cancel");
+  await running;
+});
+
+test("adding a passkey while signed in: a browser without passkeys says so before a name is asked for", async () => {
+  const ports = fakePorts({ supported: false });
+  const { flow } = addingOwn(ports);
+  same(flow.state().step, "unsupported", "the first step");
+  same(ports.calls.filter((c) => c.startsWith("identity.")), [], "calls to the sign-in node");
+});
+
+test("adding a passkey while signed in: a screen that is taken down closes the browser's prompt and sends nothing more", async () => {
+  const ports = fakePorts();
+  let closed = false;
+  ports.passkey.create = (_options, signal) =>
+    new Promise((resolve) => signal.addEventListener("abort", () => ((closed = true), resolve({ kind: "credential", credential: { id: "late" } }))));
+  const { flow } = addingOwn(ports);
+  const running = flow.act("passkeyCreate", {});
+  await settled();
+  flow.dispose!();
+  await running;
+  await settled();
+  same([closed, ports.calls.filter((c) => c === "identity.registerFinish")], [true, []], "the prompt closed, and what was sent");
+});
+
+test("the way on is the signed-in person's: a link's flow has none", async () => {
+  const { flow } = adding(fakePorts());
+  await flow.act("goOn");
+  same(flow.state(), { step: "start", busy: false, held: false, values: {} }, "the state");
 });
