@@ -83,7 +83,7 @@ func newStepWorld(t *testing.T) *stepWorld {
 // timed puts w on the world's clock.
 func (st *stepWorld) timed(w *Worker) {
 	w.now = st.clock.read
-	w.limiter = newRateLimiter(30, st.clock.read)
+	w.limiter, w.newsletterPace = newRateLimiter(30, st.clock.read), newHourlyLimiter(60, st.clock.read)
 }
 
 // second is another worker over the world's engine, gate and mailer: another
@@ -351,9 +351,10 @@ func TestAJourneyOfAnInactiveOrganizationWaits(t *testing.T) {
 	st.sentAndMovedOn(1)
 }
 
-// TestAProviderRefusalIsRetriedNotSkipped: a throttle spends one attempt and is
-// sent again, no sooner than the provider asked. A retry that still lands
-// inside the provider's wait is refused at the reservation, before anything is
+// TestAProviderRefusalIsRetriedNotSkipped: a throttle spends no attempt and is
+// sent again, no sooner than the provider asked. Newsletters wait as long: the
+// provider counts every email of the instance. A retry that still lands inside
+// the provider's wait is refused at the reservation, before anything is
 // attempted: it spends nothing, leaves the receipt as it was, and waits out
 // what is left.
 func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
@@ -361,17 +362,34 @@ func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
 		st := newStepWorld(t)
 		st.m.answer(postThrottled(10 * time.Minute))
 		st.stepped()
-		if row := st.runRow(); str(row, "status") != "active" || integer(row, "attempts") != 1 || templateTime(row["nextAt"]).Before(st.clock.read().Add(10*time.Minute)) {
-			t.Fatalf("after a throttle that names 10 minutes the run is %v, want one attempt spent and no retry before then", row)
+		if row := st.runRow(); str(row, "status") != "active" || integer(row, "attempts") != 0 || templateTime(row["nextAt"]).Before(st.clock.read().Add(10*time.Minute)) {
+			t.Fatalf("after a throttle that names 10 minutes the run is %v, want no attempt spent and no retry before then", row)
 		}
 		st.clock.later(9 * time.Minute)
+		if st.w.newsletterPace.Allow() {
+			t.Error("a newsletter goes on inside the wait an automation's email was asked for")
+		}
 		st.stepped()
 		if reserves := st.m.callsTo("Reserve"); len(reserves) != 1 {
 			t.Fatalf("the step was tried %d times inside the provider's wait", len(reserves)-1)
 		}
 		st.clock.later(2 * time.Minute)
+		if !st.w.newsletterPace.Allow() {
+			t.Error("a newsletter still waits after the wait")
+		}
 		st.stepped()
 		st.sentAndMovedOn(2)
+	})
+	t.Run("however often the provider asks", func(t *testing.T) {
+		st := newStepWorld(t)
+		for range 5 {
+			st.m.answer(postThrottled(time.Minute))
+			st.stepped()
+			st.untouched("after a throttle")
+			st.clock.later(time.Minute)
+		}
+		st.stepped()
+		st.sentAndMovedOn(6)
 	})
 	t.Run("after the wait the provider keeps", func(t *testing.T) {
 		st := newStepWorld(t)
@@ -387,7 +405,7 @@ func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
 		st.clock.later(2 * time.Minute)
 		st.stepped()
 		row := st.runRow()
-		if st.m.postCount() != 1 || integer(row, "attempts") != 1 || str(row, "lastError") != throttledSendReason {
+		if st.m.postCount() != 1 || integer(row, "attempts") != 0 || str(row, "lastError") != throttledSendReason {
 			t.Fatalf("a retry inside the provider's wait: %d POSTs, run %v; want it refused with no attempt spent", st.m.postCount(), row)
 		}
 		if next, want := templateTime(row["nextAt"]), st.clock.read().Add(time.Minute); !next.Equal(want) {

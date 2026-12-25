@@ -228,6 +228,27 @@ func TestTheServiceSendsThroughTheStoredConnection(t *testing.T) {
 	}
 }
 
+// TestTheServiceSaysWhenAzureAsksToWait: whichever app the email was of, since
+// Azure counts them all together.
+func TestTheServiceSaysWhenAzureAsksToWait(t *testing.T) {
+	answers := []*http.Response{accepted(),
+		{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"90"}}, Body: http.NoBody},
+		{StatusCode: http.StatusUnauthorized, Body: http.NoBody}}
+	s := serviceFixture(t, &memoryACSOperations{}, acsRoundTrip(func(*http.Request) (*http.Response, error) {
+		answer := answers[0]
+		answers = answers[1:]
+		return answer, nil
+	}), fixtureNow)
+	var waits []time.Duration
+	s.Waits = func(asked time.Duration) { waits = append(waits, asked) }
+	for _, intent := range []string{"taken", "busy", "refused"} {
+		_ = s.Send(context.Background(), Message{IntentID: intent, To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}, asClient)
+	}
+	if !slices.Equal(waits, []time.Duration{90 * time.Second}) {
+		t.Errorf("told of the waits %v, want the one of 90 seconds", waits)
+	}
+}
+
 // TestOutcomesAnswerFromTheReceiptWithoutAConnection: what became of a message
 // is read from its receipt, on an instance with no connection, with no lock and
 // no request. Only a receipt that another resource than the connected one may

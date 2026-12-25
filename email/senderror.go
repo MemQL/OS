@@ -113,6 +113,14 @@ func IsThrottled(err error) (time.Duration, bool) {
 	return 0, false
 }
 
+// IsKeyRefused reports whether the provider refused the instance's access key,
+// or what it may do. That says nothing of the message or of who it is for, and
+// every other message gets the same answer until the connection is put right.
+func IsKeyRefused(err error) bool {
+	var se *SendError
+	return errors.As(err, &se) && (se.StatusCode == http.StatusUnauthorized || se.StatusCode == http.StatusForbidden)
+}
+
 // classifyHTTPSend turns a provider HTTP response into a SendError.
 //
 // 429 and 503 are the throttle pair: 429 is the standard

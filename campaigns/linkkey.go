@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
@@ -79,6 +80,7 @@ func wireCampaigns(w *app.Wiring) error {
 		return errors.New("campaigns: email provider unavailable")
 	}
 	worker.mail = mail
+	mail.Waits = func(asked time.Duration) { worker.restNewsletters(asked) }
 	// The delivery reports of the instance's ACS resource, which the email
 	// app matches with their receipts and this app's outcomes record.
 	routes, why := deliveryReportRoutes(w.NodeType(), os.Getenv("MEMQL_IDENTITY_BASE_URL"), mail.FeedbackHandler(worker))

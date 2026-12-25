@@ -347,16 +347,14 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		if errors.Is(sendErr, errCampaignRateLimited) || memql.IsWriteGateBusy(sendErr) || phase.Err() != nil {
 			return sendErr
 		}
+		// A provider that has enough mail says nothing about this person: the
+		// step waits as asked and spends no attempt, and so do all newsletters,
+		// whichever email it was.
+		if wait, throttled := email.IsThrottled(sendErr); throttled {
+			return holdStep(w.restNewsletters(wait), throttledSendReason)
+		}
 		if isUndecided(sendErr) {
-			// Nothing was attempted. When the provider asked this delivery to
-			// wait, the step waits as asked and spends nothing; anything else is
-			// tried again on the next pass.
-			if wait, throttled := email.IsThrottled(sendErr); throttled {
-				if j.newsletter() {
-					wait = w.restNewsletters(wait)
-				}
-				return holdStep(max(wait, time.Second), throttledSendReason)
-			}
+			// Nothing was attempted, so it is tried again on the next pass.
 			return sendErr
 		}
 		// Configuration an owner can fix holds the step without spending an
@@ -372,11 +370,6 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		if errors.As(sendErr, &uncertain) {
 			return unconfirmed(w.nowUTC(), uncertain.recorded)
 		}
-		// A provider that has enough mail says nothing about this person: a
-		// newsletter waits as asked, all of it, and spends no attempt.
-		if wait, throttled := email.IsThrottled(sendErr); throttled && j.newsletter() {
-			return holdStep(w.restNewsletters(wait), throttledSendReason)
-		}
 		attempts := integer(row, "attempts") + 1
 		status := "active"
 		// The same message again gets the same refusal: a newsletter does not
@@ -384,12 +377,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		if attempts >= w.maxAttempts || j.newsletter() && email.IsPermanent(sendErr) {
 			status = "failed"
 		}
-		// A throttle is an attempt, retried no sooner than the provider asked.
-		delay := backoffFor(attempts)
-		if wait, throttled := email.IsThrottled(sendErr); throttled && wait > delay {
-			delay = wait
-		}
-		if err := write(map[string]any{"status": status, "attempts": attempts, "lastError": sendErr.Error(), "nextAt": w.nowUTC().Add(delay).Format(time.RFC3339Nano)}); err != nil {
+		if err := write(map[string]any{"status": status, "attempts": attempts, "lastError": sendErr.Error(), "nextAt": w.nowUTC().Add(backoffFor(attempts)).Format(time.RFC3339Nano)}); err != nil {
 			return err
 		}
 		if status == "failed" {

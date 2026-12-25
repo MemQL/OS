@@ -677,3 +677,53 @@ func TestAPersonTheProviderWillNotTakeIsTriedOnce(t *testing.T) {
 		t.Errorf("%d posts, want one each, and the runs are %v", n, got)
 	}
 }
+
+// TestARefusedKeyHoldsTheNewsletter: a key Azure does not take says nothing of
+// the person whose email it was, and the next person's gets the same answer.
+func TestARefusedKeyHoldsTheNewsletter(t *testing.T) {
+	for _, status := range []int{401, 403} {
+		sg := newSendingWorld(t)
+		id := sg.started()
+		for range 3 {
+			posts := sg.m.postCount()
+			sg.m.answer(postRefused(status))
+			sg.passed()
+			sg.clock.later(journeyHeldRetry - time.Second)
+			sg.passed()
+			if n := sg.m.postCount() - posts; n != 1 {
+				t.Fatalf("%d: %d posts within %s, want one", status, n, journeyHeldRetry)
+			}
+			sg.clock.later(time.Minute)
+		}
+		if got := sg.ended(id); got["r1"] != "active" || got["r9"] != "active" {
+			t.Errorf("%d: the runs are %v, want everybody to wait", status, got)
+		}
+		if got := str(sg.e.row("journey", id), "lastError"); got != keyRefusedReason {
+			t.Errorf("%d: the newsletter says %q", status, got)
+		}
+		if rows := sg.e.rows["delivery"]; len(rows) != 0 {
+			t.Errorf("%d: the report has %v, want no email in it", status, rows)
+		}
+		for range 3 {
+			sg.passed()
+			sg.clock.later(journeyHeldRetry)
+		}
+		if got := sg.ended(id); got["r1"] != "completed" || got["r9"] != "completed" {
+			t.Errorf("%d: with a key Azure takes the runs are %v", status, got)
+		}
+	}
+}
+
+// TestANewsletterAsksNobodyToConfirm: the people it goes to confirmed already,
+// so its confirmation link would lead nowhere.
+func TestANewsletterAsksNobodyToConfirm(t *testing.T) {
+	for _, part := range []string{"subject", "preheader", "textBody", "htmlBody"} {
+		for _, tag := range []string{"{{confirmUrl}}", "{{ confirmUrl }}"} {
+			sg := newSendingWorld(t)
+			sg.e.change("template", "t1", func(row map[string]any) { row[part] = "<p>" + tag + "</p>" + str(row, part) })
+			if got := sg.ask(""); got["reason"] != "refused" || got["message"] != newsletterConfirms {
+				t.Errorf("%s in the %s: answered %v", tag, part, got)
+			}
+		}
+	}
+}

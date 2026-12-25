@@ -118,6 +118,9 @@ func singleSendIntent(receiptID string) string { return "campaign-single:" + rec
 // noConnectionReason is what a step held for want of an email connection says.
 const noConnectionReason = "This instance has no email connection. Connect one with os-deploy email-connection, and see os-deploy email-status."
 
+// keyRefusedReason is what a step held for a key Azure does not take says.
+const keyRefusedReason = "Azure refused this instance's access key, so no email goes. Connect the key in use now with os-deploy email-connection, and see os-deploy email-status."
+
 // singleSend is what only the step itself says about its send, never an
 // argument from outside. The zero value is an ordinary step.
 type singleSend struct {
@@ -397,7 +400,8 @@ func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *sin
 		// A provider that holds an earlier submission of the delivery took
 		// nothing now (email.HeldEarlier): the row keeps describing the earlier
 		// one, whose outcome decides the delivery.
-		if !email.HeldEarlier(sendErr) {
+		// A refused key says nothing of this delivery either: it waits.
+		if !email.HeldEarlier(sendErr) && !email.IsKeyRefused(sendErr) {
 			failed := ledger
 			failed.Status, failed.Attempts, failed.LastError = "failed", 1, sendErr.Error()
 			w.recordOutcome(ctx, receipt, failed)
@@ -416,6 +420,11 @@ func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *sin
 		}
 		if errors.Is(sendErr, email.ErrNotConfigured) {
 			return nil, sendHeld{reason: noConnectionReason}
+		}
+		if email.IsKeyRefused(sendErr) {
+			// The next person's would be refused too.
+			w.restNewsletters(journeyHeldRetry)
+			return nil, sendHeld{reason: keyRefusedReason}
 		}
 		return nil, err
 	}

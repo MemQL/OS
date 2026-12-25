@@ -39,14 +39,15 @@ const newsletterMost = 5000
 // "preparing". The same call again goes on from there.
 const newsletterEnrollFor = 20 * time.Second
 
-// newsletterRest is how long a newsletter waits when the provider has enough
-// mail and does not say until when.
+// newsletterRest is how long newsletters, and the email that was refused, wait
+// when the provider has enough mail and does not say until when.
 const newsletterRest = time.Minute
 
 const (
 	newsletterLeftOut  = "left out"
 	newsletterNobody   = "Nobody on this list has confirmed, so there is nobody to send to."
 	newsletterBlanks   = "%s would show as it is written: %d of the %d people have nothing to put there. Take it out of the email, or fill it in for everybody."
+	newsletterConfirms = "This email has a confirmation link, and a newsletter goes only to people who confirmed already. Take {{confirmUrl}} out of the email."
 	newsletterVoid     = "This is no longer what you confirmed: the list, the email or the sender changed. Nothing was sent. Look at it again without --confirm."
 	newsletterTaken    = "This email already went out, or was set up to, as a newsletter to another list or from another sender. An email is a newsletter once: save it as a new template to send it again."
 	newsletterNotSaved = "A newsletter is not edited or started like an automation. newsletter-send shows what goes out and asks you to confirm it."
@@ -124,6 +125,9 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 	}
 	if tmpl.Status != "ready" {
 		return plan, templateHeld(tmpl)
+	}
+	if confirmTag.MatchString(strings.Join([]string{tmpl.Subject, tmpl.Preheader, tmpl.TextBody, tmpl.HTMLBody}, "\n")) {
+		return plan, refusal(newsletterConfirms)
 	}
 	audience, found, err := w.store.AudienceByID(ctx, audienceID)
 	switch {

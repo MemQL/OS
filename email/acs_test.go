@@ -218,6 +218,9 @@ func TestACSDoesNotRetryAmbiguousAcceptanceOrEchoProviderSecrets(t *testing.T) {
 			if IsNotAccepted(err) != tc.notAccepted || IsPermanent(err) != tc.permanent {
 				t.Fatalf("not accepted %v, permanent %v, want %v and %v: %v", IsNotAccepted(err), IsPermanent(err), tc.notAccepted, tc.permanent, err)
 			}
+			if IsKeyRefused(err) != (tc.code == http.StatusUnauthorized || tc.code == http.StatusForbidden) {
+				t.Fatal("said the wrong thing of the key", err)
+			}
 			if delay, throttle := IsThrottled(err); throttle != tc.paused || tc.paused && delay != 15*time.Second {
 				t.Fatal("lost throttle", err)
 			}

@@ -87,6 +87,12 @@ type Service struct {
 	now       func() time.Time
 	passLimit time.Duration // how long one pass of the sweep may run; 0: sweepPassLimit
 	logger    *slog.Logger  // nil: nothing is logged
+
+	// Waits is told how long Azure asked to wait, 0 when it did not say,
+	// whichever app the email was of: Azure counts them all together. It hears
+	// of this node's emails alone, so not of a sign-in email, which another
+	// node sends. Set by the wiring; nil: nobody is told.
+	Waits func(asked time.Duration)
 }
 
 func (*Service) IntegrationName() string { return "email" }
@@ -108,7 +114,11 @@ func (s *Service) Send(ctx context.Context, msg Message, as SendAs) error {
 	if err != nil {
 		return err
 	}
-	return sender.Send(ctx, msg, as)
+	err = sender.Send(ctx, msg, as)
+	if asked, throttled := IsThrottled(err); throttled && s.Waits != nil {
+		s.Waits(asked)
+	}
+	return err
 }
 
 // Reserve takes a delivery's receipt lock through the connection stored now
