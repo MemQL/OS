@@ -164,6 +164,17 @@ func TestPlannerActionsHaveEffects(t *testing.T) {
 	}
 }
 
+// What emails buyers, names who removes reviews or shows them to the public is
+// never described to an assistant: a signed-in person confirms it by command.
+func TestReviewPolicyActionsAreNotDescribed(t *testing.T) {
+	page := &operationPage{ID: "site", Section: "reviewPolicy", moderate: func(context.Context, string) error { return nil }}
+	for _, key := range []string{"showReviews", "setApprover", "startInvitations", "stopInvitations"} {
+		if reviewedSectionAction(page, "", key, operation{}) {
+			t.Errorf("%s is described", key)
+		}
+	}
+}
+
 type manualReview bool
 
 func (r manualReview) Current() bool { return bool(r) }

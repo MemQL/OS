@@ -398,6 +398,13 @@ var changeEffects = map[string]string{
 	"withdrawTask":   "Cancel the held instruction. Store access and previously recorded outcomes stay unchanged.",
 	"suppressNotice": "Close follow-up for this stage without contacting the applicant. This leaves general marketing preferences unchanged.",
 
+	// A store's review policy, which only commands read. A person confirms each
+	// of these signed in, and reviewedSectionAction describes none of them.
+	"showReviews":      "Show this store's published reviews to everybody on its website.",
+	"setApprover":      "Name the one person who may remove a review, show or hide the reviews, and export or erase the records.",
+	"startInvitations": "Email each buyer of a paid order a private link to review, on your authority.",
+	"stopInvitations":  "Send no more review invitations. Links that were sent keep working until they expire.",
+
 	// Static wording only. The registration note names the sandbox domain.
 	"exportReviews":     "Save the reviews of the current store, with author names, decisions, display settings and request dates, as private JSON. Keep the file secure.",
 	"eraseReviewer":     "After verifying a request from its writer, permanently withdraw the review and remove its name, title, text and rating. The decision log remains. This cannot be undone.",
