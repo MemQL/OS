@@ -59,6 +59,13 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 	if in.changes() {
 		args := map[string]any{"accountId": at["accountId"], "siteId": at["siteId"], "storeId": store,
 			"senderId": changed(in.SenderID, col(row, "senderId")), "statement": changed(in.Statement, col(row, "statement"))}
+		// The instance takes the choice whole, so it is told what was read and
+		// refuses when that has moved on.
+		if row == nil {
+			args["readAt"] = noneWord
+		} else if at := col(row, "createdAt"); at != "" {
+			args["readAt"] = at
+		}
 		stands := map[string]string{}
 		for _, one := range records(row["emails"]) {
 			stands[col(one, "kind")] = col(one, "templateId")

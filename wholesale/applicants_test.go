@@ -979,3 +979,26 @@ func TestTheSecondOfTwoAcceptancesIsToldTheLinkIsUsed(t *testing.T) {
 		t.Errorf("the second is told %q", code)
 	}
 }
+
+// A change made to emails that somebody has written since is refused.
+func TestAChangeOfEmailsThatMovedOnIsRefused(t *testing.T) {
+	d := newDesk(t)
+	choose := func(readAt string) map[string]any {
+		nodes, err := d.p.setEmails(asAnOperator(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore,
+			"senderId": theSender, "rejectedTemplateId": "t-rejected", "readAt": readAt}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, answer := receiptOf(t)(nodes, nil)
+		return answer
+	}
+	read := trimmed(d.conf["createdAt"])
+	for _, stale := range []string{"none", stamp(d.now.Add(-2 * time.Hour))} {
+		if answer := choose(stale); answer["saved"] != false || !strings.Contains(fmt.Sprint(answer["issues"]), ChangedWhileEditingSentence) {
+			t.Errorf("a change read at %s answered %v", stale, answer)
+		}
+	}
+	if answer := choose(read); answer["saved"] != true {
+		t.Errorf("a change of what stands answered %v", answer)
+	}
+}

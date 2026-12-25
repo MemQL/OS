@@ -74,3 +74,23 @@ func TestAnEmailIsAskedForByItsApplication(t *testing.T) {
 		}
 	}
 }
+
+// A change is made to the emails as they were read: the instance is told which
+// version that was, so it can refuse one that would undo another's.
+func TestAChangeOfTheEmailsNamesWhatWasRead(t *testing.T) {
+	site := boundSite("v1:deployables:store:store-live", "")
+	site["accountId"] = "v1:accounts:account:self"
+	for want, held := range map[string][]row{
+		"2026-12-01T00:00:00.5Z": {{"storeId": "store-live", "createdAt": "2026-12-01T00:00:00.5Z"}},
+		"none":                   nil,
+	} {
+		var seen []recorded
+		if _, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": {site}, "query wholesaleEmailsById": held,
+			"builtin wholesaleSetEmails": {{"saved": true}}}, &seen), WholesaleEmailsInput{SiteID: "s1", SenderID: "desk", Templates: map[string]string{"terms": "t1"}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := seen[2].args["readAt"]; got != want {
+			t.Errorf("the change names %v, want %s", got, want)
+		}
+	}
+}

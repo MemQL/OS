@@ -97,6 +97,7 @@ builtin wholesaleSetEmails {
   storeId             string!  @description("The store, bare or canonical.")
   senderId            string   @description("The sending identity the emails go out as, an active one of the organization.")
   statement           string   @description("The sentence an applicant accepts; the usual one when it is left out.")
+  readAt              string   @description("The createdAt of the row the choice was read from, or none where there was none. A row written since refuses the call.")
   termsTemplateId     string   @description("The email that brings an applicant the terms. It shows {{fields.termsUrl}}.")
   approvedTemplateId  string   @description("The email that brings a buyer the price sheet, once access was verified in the store. It shows {{fields.priceSheetUrl}}.")
   rejectedTemplateId  string   @description("The email of a rejection.")

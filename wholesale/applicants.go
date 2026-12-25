@@ -187,6 +187,12 @@ func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[s
 		return nil, err
 	}
 	held, going, emails := storeEmailsOf(existing), []string{}, []any{}
+	// A caller that changes part of what it read sends the whole back, and names
+	// the version it read ("none" where there was none): another's change since
+	// would be undone.
+	if read := trimmed(args["readAt"]); read != "" && !rowTime(read).Equal(held.version) {
+		return nil, refusal(ChangedWhileEditingSentence)
+	}
 	for _, kind := range applicantMails {
 		template := bareID(trimmed(args[kind+"TemplateId"]))
 		if template == "" {
