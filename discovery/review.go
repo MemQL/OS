@@ -121,6 +121,10 @@ var routes = func() map[string]route {
 	add("wholesale", "intake operator or authorized merchant", "where a store's team is told of new applications, shown by os-deploy", restricted, "wholesaleTeamById")
 	add("wholesale", "authorized merchant", "what became of the emails to a store's team, shown by os-deploy", restricted, "applicationNoticeById applicationNoticesForStore")
 	add("wholesale", "scheduler", "emails to the stores' teams", "automation only", "wholesaleNotifyTeam")
+	add("wholesale", "intake operator or authorized merchant", "what a store's applicants and buyers are written with, chosen and shown by os-deploy", restricted, "wholesaleSetEmails wholesaleEmailsById")
+	add("wholesale", "authorized merchant", "the emails to a store's applicants and buyers, sent again and shown by os-deploy", restricted, "wholesaleSendEmail applicantEmailsByIds")
+	add("wholesale", "scheduler", "emails to the stores' applicants and buyers", "automation only", "wholesaleMailApplicants")
+	add("wholesale", "scheduler", "the checks of buyers' access that a store's worker makes", "automation only", "wholesaleSyncAccess")
 	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")
 	add("pipelines", "repository manager", "personal source credentials", protected, "sourceCredentialCreate")
 	add("email", "instance owner", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
@@ -187,4 +191,8 @@ var contextual = map[string]string{
 	"wholesale/wholesaleTeamById":               "intake.team",
 	"wholesale/applicationNoticeById":           "applications.notices",
 	"wholesale/applicationNoticesForStore":      "applications.notices",
+	"wholesale/wholesaleSetEmails":              "intake.emails",
+	"wholesale/wholesaleEmailsById":             "intake.emails",
+	"wholesale/wholesaleSendEmail":              "applications.emails",
+	"wholesale/applicantEmailsByIds":            "applications.emails",
 }

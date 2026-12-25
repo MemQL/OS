@@ -82,11 +82,11 @@ builtin wholesaleUpdateProgram {
   evidenceKey string
 }
 
-// The seven below carry no @requiresCapability either: each has its own gate in its
-// handler. The first is for the cluster's operators and for a merchant of the
-// store, the second for a merchant alone, the third and fourth for the schedule,
-// and the shopper surface runs the last three with a visitor's link, which is
-// judged there.
+// Six of the seven below carry no @requiresCapability either: each has its own gate
+// in its handler. The first is for the cluster's operators and for a merchant of the
+// store, whom no one capability names; the second is for a merchant alone, and says
+// so; the third and fourth are for the schedule, and the shopper surface runs the
+// last three with a visitor's link, which is judged there.
 
 @executor("integration.wholesale.setWholesaleEmails")
 @args(profile="object")
@@ -106,6 +106,7 @@ builtin wholesaleSetEmails {
 
 @executor("integration.wholesale.sendApplicantEmail")
 @args(profile="object")
+@requiresCapability("execute", "app:deployables/wholesale")
 @description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening once it has gone. Refused while the last one is still on its way or in doubt. Returns {saved, applicationId, email, attempt, issues}: with saved false, issues says why nothing is sent.")
 builtin wholesaleSendEmail {
   applicationId  string!  @description("The application, bare.")

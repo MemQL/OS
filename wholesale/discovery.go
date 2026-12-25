@@ -16,7 +16,10 @@ func init() {
 		ID: "wholesale", Domain: "wholesale", Name: "Wholesale", Provider: "wholesale",
 		Purpose:  "Review applications for a selected store.",
 		Resource: "app:wholesale",
-		Excluded: map[string]string{"wholesaleSubmitApplication": "storefront only", "wholesaleRevealApplicationField": "dedicated handler required"},
+		Excluded: map[string]string{
+			"wholesaleSubmitApplication": "storefront only", "wholesaleReadTerms": "storefront only", "wholesaleAcceptTerms": "storefront only",
+			"wholesaleReadPriceSheet": "storefront only", "wholesaleRevealApplicationField": "dedicated handler required",
+		},
 		Tasks: []discovery.Binding{
 
 			{
