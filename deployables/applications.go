@@ -177,11 +177,16 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 	}
 	// Preserve every merchant decision and the latest eight checks. The
 	// append-only log remains complete even after repeated manual retries.
+	cut := false
 	for i, event := range events {
 		if i < len(events)-8 && event != "approve" && event != "reject" && event != "revoke" {
+			cut = true
 			continue
 		}
 		v.fact(merchantEvents[event].recorded, dates[i]+checked[decisions.Key(selection, i)])
+	}
+	if cut {
+		v.fact("Earlier checks not shown", "Every decision and the latest eight checks are shown. All are kept.")
 	}
 	if merchant {
 		position := decisions.Key(selection, len(events))

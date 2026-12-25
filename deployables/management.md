@@ -96,7 +96,7 @@ Everything below can be done with `os-deploy`, signed in as the person who does 
 - `os-deploy wholesale-work --site ID` lists what waits for you, one next step for each application.
 - `os-deploy wholesale-emails --site ID` shows what applicants and buyers are written with, and changes it.
 - `os-deploy wholesale-send --id ID` sends one applicant the email their application stands for now, or sends it again.
-- `os-deploy wholesale-export --site ID --file FILE` writes every application with its decision, record, notice and emails, and the current documents, to a new file. Run it as a person of the store's organization to have the documents, acceptances and checks in it. Keep the file safe: it names people.
+- `os-deploy wholesale-export --site ID --file FILE` writes every application with its decision, record, notice and emails, and the current documents, to a new file. Run it as a person of the store's organization to have the documents, acceptances and checks in it. A record holds the latest four of each kind of entry, acceptances among them, and every decision with the latest eight checks of access. It says when older ones are left out; all are kept in the instance. Keep the file safe: it names people.
 
 ### Tell the team of a new application
 

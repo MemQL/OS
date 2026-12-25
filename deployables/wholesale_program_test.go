@@ -117,3 +117,40 @@ func TestAnOperatorIsToldWhatTheyAreNotShown(t *testing.T) {
 		}
 	}
 }
+
+// An application's page holds only the latest checks of access, and says so.
+func TestAPageWithOlderChecksLeftOutSaysSo(t *testing.T) {
+	const account, stamp, owner = "v1:accounts:account:self", "2026-12-01T00:00:00Z", "v1:identity:user:owner"
+	type row = map[string]any
+	site := row{"id": "v1:deployables:site:web", "ownerUserId": owner, "accountId": account, "binding": row{"storeId": "shop"}, "createdAt": stamp, "status": "live"}
+	settings := row{"id": "v1:wholesale:wholesaleSettings:shop", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
+	app := row{"id": "v1:wholesale:application:app-1", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
+	log := []string{"approve"}
+	for range 5 {
+		log = append(log, "grantFailed", "grantRetry")
+	}
+	r := inventoryReader{wholesale: true, read: func(_ context.Context, name string, args row) ([]row, error) {
+		switch name {
+		case "siteById":
+			return []row{site}, nil
+		case "wholesaleSettingsById":
+			return []row{settings}, nil
+		case "applicationById":
+			return []row{app}, nil
+		case "applicationDecisionById":
+			for i, event := range log {
+				if key := decisions.Key("app-1", i); key == args["decisionId"] {
+					return []row{{"id": decisions.Concept + ":" + key, "applicationId": "app-1", "siteId": "web", "storeId": "shop", "accountId": account, "transition": event, "decidedAt": stamp}}, nil
+				}
+			}
+		}
+		return nil, nil
+	}}
+	v, err := r.section(auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "someone", Role: auth.RoleOwner}), account, row{"siteId": "web", "section": "applications", "selection": "app-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown := fmt.Sprint(v.Facts); !strings.Contains(shown, "Earlier checks not shown") {
+		t.Errorf("checks were left out unsaid: %s", shown)
+	}
+}

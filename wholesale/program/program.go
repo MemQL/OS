@@ -56,6 +56,8 @@ type Review struct {
 	Terms, Map, Price, Rule, Follow, Check, Contact, Work Event
 	Access                                                decisions.Status
 	History                                               []Event
+	// Cut: a stream whose earlier entries the page lists holds more than are read.
+	Cut bool
 }
 
 var (
@@ -400,6 +402,9 @@ func Read(scope Scope, application, decision, position string, read func(string)
 			} else if app != "" || e.Document != "" {
 				v.History = append(v.History, e)
 			}
+		}
+		if dst.Number > len(rows) && (app != "" || dst.Document != "") {
+			v.Cut = true
 		}
 	}
 	if v.Required() && (v.Terms.ID == "" || v.Map.ID == "") {

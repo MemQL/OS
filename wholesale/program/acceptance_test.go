@@ -1,6 +1,7 @@
 package program
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -136,5 +137,39 @@ func TestWhatCannotBeAccepted(t *testing.T) {
 	// It is no action of the merchant's.
 	if _, err := read().Append("acceptTerms", "", "", "", "v1:identity:user:merchant", at); err == nil || ValidInput("acceptTerms", "", "", "") {
 		t.Error("a merchant accepted for the applicant")
+	}
+}
+
+// Only the latest four of a stream are read. A record that holds more says so.
+func TestARecordThatIsCutSaysSo(t *testing.T) {
+	scope, rows, _ := anApplication(t)
+	read := func(app string) Review {
+		decision, position := "", ""
+		if app != "" {
+			decision, position = "Submitted", "app-1"
+		}
+		v, err := Read(scope, app, decision, position, func(s string) ([]map[string]any, error) { return rows[s][:min(4, len(rows[s]))], nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	for i := range 6 {
+		at = at.Add(time.Hour)
+		row, err := read("app").Accept(anAssent(), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep(rows, row)
+		if cut := read("app").Cut; cut != (i >= 4) {
+			t.Errorf("after %d acceptances Cut is %v", i+1, cut)
+		}
+		// The store saves new terms, so the applicant is asked again.
+		row, err = read("").Append("publishTerms", fmt.Sprintf("v%d", i+2), fmt.Sprintf("terms %d", i+2), "", "v1:identity:user:merchant", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep(rows, row)
 	}
 }

@@ -169,6 +169,9 @@ func (v *operationPage) programFacts(review program.Review) {
 	for _, e := range review.History {
 		record("Earlier · ", e)
 	}
+	if review.Cut {
+		v.fact("Earlier entries not shown", "Only the latest four of each kind are shown. All are kept.")
+	}
 }
 
 // These are instructions and attestations. No generated operation invokes a
