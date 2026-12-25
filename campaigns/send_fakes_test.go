@@ -708,6 +708,7 @@ type fakeMailer struct {
 	resource string
 	records  map[string]*mailRecord // by intent
 	posts    []mailAnswer           // the answers of the next POSTs, in order
+	offline  error                  // what Connected answers
 	reserves []error                // the answers of the next Reserves, in order
 	calls    []mailCall
 	now      func() time.Time
@@ -737,6 +738,8 @@ func (m *fakeMailer) held(msg email.Message, as email.SendAs) *mailRecord {
 func sameMail(a, b email.Message) bool {
 	return a.To == b.To && a.Subject == b.Subject && a.TextBody == b.TextBody && a.HTMLBody == b.HTMLBody && maps.Equal(a.Headers, b.Headers)
 }
+
+func (m *fakeMailer) Connected(context.Context) error { return m.offline }
 
 func (m *fakeMailer) Send(_ context.Context, msg email.Message, as email.SendAs) error {
 	m.mu.Lock()

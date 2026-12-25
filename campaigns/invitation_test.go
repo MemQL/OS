@@ -210,7 +210,11 @@ func TestInvitationReady(t *testing.T) {
 		"an HTML part without the link": {func(sw *sendWorld, _ *reviewdue.Mail) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["htmlBody"] = "<p>Hello</p>" })
 		}, "review form"},
-		"no host for the opt-out": {func(sw *sendWorld, _ *reviewdue.Mail) { sw.e.removeRow("emailLinks", "self") }, "email links"},
+		"no email connection": {func(sw *sendWorld, _ *reviewdue.Mail) {
+			sw.m.offline = &email.SendError{Permanent: true, NotAccepted: true, Cause: email.ErrNotConfigured}
+		}, "no email connection"},
+		"a connection that cannot be read": {func(sw *sendWorld, _ *reviewdue.Mail) { sw.m.offline = errors.New("not ready") }, "not ready"},
+		"no host for the opt-out":          {func(sw *sendWorld, _ *reviewdue.Mail) { sw.e.removeRow("emailLinks", "self") }, "email links"},
 		"no right to send": {func(sw *sendWorld, _ *reviewdue.Mail) {
 			sw.w.capable = func(context.Context, string, string, string) bool { return false }
 		}, "permission"},

@@ -95,6 +95,11 @@ func (w *Worker) InvitationReady(ctx context.Context, m reviewdue.Mail) (string,
 	if tag := invitationLeaves(tmpl); tag != "" {
 		return "", refusal("the template has " + tag + ", which an invitation does not fill: take it out")
 	}
+	if err := w.mail.Connected(ctx); errors.Is(err, email.ErrNotConfigured) {
+		return "", refusal(noConnectionReason)
+	} else if err != nil {
+		return "", err
+	}
 	identity, refused := w.resolveSendIdentityFor(ctx, m.Account, bare(m.Sender))
 	if refused.refused() {
 		return "", refusal(refused.Reason)

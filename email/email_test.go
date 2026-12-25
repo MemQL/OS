@@ -156,7 +156,7 @@ func TestAnUnconnectedInstanceRefusesEverySend(t *testing.T) {
 			s.secret = tc.secret
 			sent := s.Send(context.Background(), msg, asClient)
 			_, _, reserved := s.Reserve(context.Background(), msg, asClient)
-			for call, err := range map[string]error{"Send": sent, "Reserve": reserved} {
+			for call, err := range map[string]error{"Send": sent, "Reserve": reserved, "Connected": s.Connected(context.Background())} {
 				switch {
 				case !IsNotAccepted(err):
 					t.Errorf("%s answered %v, want a refusal of a message not accepted", call, err)

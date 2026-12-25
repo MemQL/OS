@@ -321,4 +321,6 @@ type mailer interface {
 	email.Reserver
 	email.DeliveryOutcomes
 	email.AcceptanceTimes
+	// Connected says why the email app has no connection to send through.
+	Connected(context.Context) error
 }

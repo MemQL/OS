@@ -121,6 +121,13 @@ func (s *Service) Reserve(ctx context.Context, msg Message, as SendAs) (context.
 	return sender.Reserve(ctx, msg, as)
 }
 
+// Connected says why nothing could be sent through the stored connection, or nil.
+// It asks the provider nothing.
+func (s *Service) Connected(ctx context.Context) error {
+	_, err := s.sender(ctx)
+	return err
+}
+
 // DeliveryOutcome reads what a delivery's receipt says (DeliveryOutcomes). It
 // reads the stored connection's endpoint only for a receipt that another
 // resource may hold (heldElsewhere), which then reads unknown unless the
