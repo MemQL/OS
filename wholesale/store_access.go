@@ -179,10 +179,17 @@ func (p *Provider) storeChecks(ctx context.Context, pin access.Pin) ([]storeChec
 	return out, nil
 }
 
-// addressIsFree reports whether no other application of the same address is in the
-// way: one address is one customer, so an approval waits until an earlier removal
+// addressIsFree reports whether no other application of the same address or
+// customer is in the way: one address is one customer, so an approval waits until an earlier removal
 // is over, and a removal leaves alone a buyer who has access by another.
 func (p *Provider) addressIsFree(ctx context.Context, logs []history, c storeCheck) (bool, error) {
+	// The same customer may be approved under another address too: a removal
+	// leaves alone what that one stands on.
+	if c.Change == access.Remove && c.Customer != "" && slices.ContainsFunc(logs, func(h history) bool {
+		return h.application != c.Application && h.customer == c.Customer && h.Decision == "Approved" && h.Queue == ""
+	}) {
+		return false, nil
+	}
 	same, err := p.allRows(auth.ContextWithInternalOrigin(ctx), "applicationsOfAddress",
 		map[string]any{"storeId": c.Store, "spaced": " " + comparedAddress(c.Email) + " "})
 	if err != nil {

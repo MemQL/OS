@@ -243,3 +243,22 @@ func TestACheckTheWorkerNeverFinishesLeavesALine(t *testing.T) {
 		t.Errorf("nobody is told: %s", s.log)
 	}
 }
+
+// One customer may have two applications, under an old address and a new one.
+// Removing the old one leaves the tag the newer one stands on.
+func TestRemovingAnOldApplicationKeepsTheNewerOnesTag(t *testing.T) {
+	s := newStorefront(t)
+	s.applicant("app-1", "ada@example.test", true)
+	s.decides("app-1", "approve")
+	s.goes("the first", "ada@example.test")
+	s.shopify.Customers["gid://shopify/Customer/1001"].Email = "new@example.test"
+	s.applicant("app-2", "new@example.test", true)
+	s.decides("app-2", "approve")
+	s.goes("the second", "new@example.test")
+	s.decides("app-1", "revoke")
+	s.goes("the old one removed", "new@example.test")
+	s.logIs("the old one removed", "app-1", "approve", "grantVerified", "revoke")
+	s.logIs("the new one stands", "app-2", "approve", "grantVerified")
+	s.decides("app-2", "revoke")
+	s.goes("both removed")
+}
