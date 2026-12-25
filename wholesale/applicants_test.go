@@ -956,3 +956,26 @@ func TestAStoresEmailsFollowItsProgramToAnotherSite(t *testing.T) {
 		t.Fatalf("the row is %v", row)
 	}
 }
+
+// Of two acceptances at the same moment the second is told the link is used,
+// whichever way the write was refused.
+func TestTheSecondOfTwoAcceptancesIsToldTheLinkIsUsed(t *testing.T) {
+	d := newDesk(t)
+	d.applies(theStore, "app-1")
+	d.mailPass(1)
+	token := d.tokenOf("app-1", mailTerms)
+	shown, _ := d.asks("terms", token, nil)
+	first := true
+	d.fail = func(stmt string) error {
+		if !first || !strings.Contains(stmt, "appendWholesaleProgramEvent") {
+			return nil
+		}
+		first = false
+		node, _ := parser.ParseExpression(stmt)
+		d.keepEvent(node.(*parser.FunctionCallExpr).Args) // the other one was first
+		return fmt.Errorf("the write was refused: %w", errWrittenOnce)
+	}
+	if _, code := d.asks("acceptance", token, signs(shown)); first || code != RefusalLinkUsed {
+		t.Errorf("the second is told %q", code)
+	}
+}

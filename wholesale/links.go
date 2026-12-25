@@ -187,7 +187,8 @@ func (p *Provider) readTerms(ctx context.Context, args map[string]any, _ int) ([
 // or as a decision or a new document, is judged once more by what stands then.
 func (p *Provider) acceptTerms(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	err := p.accept(ctx, args)
-	if memql.IsRowVersionChanged(err) {
+	// Every entry is written once, so the other one may be refused as that.
+	if err != nil && lostTheRow(err) {
 		err = p.accept(ctx, args)
 	}
 	if err != nil {

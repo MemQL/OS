@@ -235,8 +235,8 @@ func applicationLock(storeID, email string) string {
 	return "wholesale:application:" + storeID + ":" + hex.EncodeToString(digest[:])
 }
 
-// lostTheRow reports whether a write of a new application failed because
-// another write took its id first. The engine may hand the guard's refusal
+// lostTheRow reports whether a write of a row that is written once failed
+// because another write took its id first. The engine may hand the guard's refusal
 // back as text, so the text is matched too.
 func lostTheRow(err error) bool {
 	return memql.IsRowVersionChanged(err) || errors.Is(err, errWrittenOnce) ||
