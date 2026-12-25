@@ -56,10 +56,19 @@ func (p *publisher) reviewLink(write bool) func(context.Context, map[string]any,
 			return nil, inventoryDenied
 		}
 		defer tx.Rollback()
+		// An email nobody could confirm may have arrived, and the code can be read
+		// nowhere else: a link whose invitation is still pending works too. The
+		// invitation is locked first, as the pass that settles it locks them.
+		var pending bool
+		e = tx.QueryRowContext(ctx, `SELECT i.state='pending' FROM deployables_review_invitations i JOIN deployables_review_requests r USING(account_id,site_id,store_id,line_digest)
+ WHERE `+reviewScope+` AND r.product=$4 AND r.token_digest=$5 FOR UPDATE OF i`, append(scope, product, digest)...).Scan(&pending)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return nil, inventoryDenied
+		}
 		var id string
 		var verified, expired bool
 		e = tx.QueryRowContext(ctx, `SELECT coalesce(review_id,''), verified, issued_at + interval '720 hours' <= clock_timestamp() FROM deployables_review_requests WHERE `+reviewScope+` AND product=$4 AND token_digest=$5 AND issued_at<=clock_timestamp() FOR UPDATE`, append(scope, product, digest)...).Scan(&id, &verified, &expired)
-		if errors.Is(e, sql.ErrNoRows) || e == nil && !verified && id == "" {
+		if errors.Is(e, sql.ErrNoRows) || e == nil && !verified && id == "" && !pending {
 			return nil, invalid
 		}
 		if e != nil {
@@ -68,7 +77,8 @@ func (p *publisher) reviewLink(write bool) func(context.Context, map[string]any,
 		// A request that lost its verification after a review came through it had
 		// its writer's data erased.
 		used := shopper.NewRefusal("link_used", "Review link closed")
-		if !verified {
+		unconfirmed := !verified && id == "" // and so pending
+		if !verified && !unconfirmed {
 			return nil, used
 		}
 		out := map[string]any{"state": "new", "productHandle": product}
@@ -111,6 +121,14 @@ func (p *publisher) reviewLink(write bool) func(context.Context, map[string]any,
 			}
 		} else {
 			_, e = tx.ExecContext(ctx, `UPDATE deployables_reviews SET title=$5,body=$6,author=$7,rating=$8 WHERE `+reviewScope+` AND review_id=$4`, append(append(scope, id), values...)...)
+		}
+		if e == nil && unconfirmed {
+			// The review proves that the email arrived.
+			_, e = tx.ExecContext(ctx, `UPDATE deployables_review_requests SET verified=true WHERE token_digest=$1`, digest)
+			if e == nil {
+				_, e = tx.ExecContext(ctx, `UPDATE deployables_review_invitations SET state='sent',envelope='',version=version+1
+ WHERE state='pending' AND (account_id,site_id,store_id,line_digest)=(SELECT account_id,site_id,store_id,line_digest FROM deployables_review_requests WHERE token_digest=$1)`, digest)
+			}
 		}
 		if e != nil || tx.Commit() != nil {
 			return nil, inventoryDenied

@@ -66,6 +66,47 @@ func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, hos
 		t.Fatal(err)
 	}
 	draft(unsent, product, 422, "link_invalid")
+	// An email nobody could confirm may have arrived, and only it carries the
+	// code: while its invitation is pending the link works. No other state of an
+	// invitation opens it.
+	arrived := issue(4, false)
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const fourth = "-review-link-arrived"
+	exec("UPDATE deployables_review_requests SET verified=false,product=product||$2 WHERE line_digest=$1", fmt.Sprintf("%064x", 4), fourth)
+	exec(`INSERT INTO deployables_review_invitations(account_id,site_id,store_id,line_digest,state,issued_at,retry_at)
+ SELECT account_id,site_id,store_id,line_digest,'failed',issued_at,issued_at FROM deployables_review_requests WHERE line_digest=$1`, fmt.Sprintf("%064x", 4))
+	invitation := func(state string) {
+		exec("UPDATE deployables_review_invitations SET state=$2 WHERE line_digest=$1", fmt.Sprintf("%064x", 4), state)
+	}
+	for _, state := range []string{"failed", "skipped", "erased"} {
+		invitation(state)
+		draft(arrived, product+fourth, 422, "link_invalid")
+	}
+	invitation("pending")
+	draft(arrived, product, 422, "link_invalid") // another product
+	draft(unsent, product, 422, "link_invalid")  // another line, with no invitation
+	draft(arrived, product+fourth, 200, "new")
+	// The review proves that the email arrived: the invitation settles as sent,
+	// the buyer counts as verified, and the writer can edit.
+	a0 := askSite(t, ctx, public, host, "POST", "/_memql/forms/reviews/review",
+		url.Values{"requestToken": {arrived}, "productHandle": {product + fourth}, "body": {"It arrived"}, "rating": {"4"}, "authorName": {"Buyer"}}.Encode(),
+		map[string]string{"Origin": "https://" + host, "Content-Type": "application/x-www-form-urlencoded"})
+	var state string
+	var verified bool
+	if err := db.QueryRowContext(ctx, `SELECT state,verified FROM deployables_review_invitations JOIN deployables_review_requests USING(account_id,site_id,store_id,line_digest)
+ WHERE line_digest=$1`, fmt.Sprintf("%064x", 4)).Scan(&state, &verified); err != nil || a0.header.Get("Location") != "/reviews/thank-you" || state != "sent" || !verified {
+		t.Fatalf("an unconfirmed link's review: %d, invitation %q, verified %v, %v", a0.code, state, verified, err)
+	}
+	draft(arrived, product+fourth, 200, "It arrived")
+	// Kept out of the counts and lists the later checks read.
+	exec("DELETE FROM deployables_review_invitations WHERE line_digest=$1", fmt.Sprintf("%064x", 4))
+	exec("DELETE FROM deployables_review_requests WHERE line_digest=$1", fmt.Sprintf("%064x", 4))
+	exec("DELETE FROM deployables_reviews WHERE product=$1", product+fourth)
 	draft(key, product, 200, "new")
 	const ok = "/reviews/thank-you"
 	post(key, "First draft", ok)
