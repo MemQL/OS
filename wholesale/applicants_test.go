@@ -164,6 +164,9 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	switch call.Name {
 	case "siteById":
 		site := aSite()
+		if id := bareID(arg("siteId")); id != theSite {
+			site = siteRow(id, theOwner, theAccount, theStore)
+		}
 		site["createdAt"] = "2026-12-01T00:00:00Z"
 		rows = append(rows, site)
 	case "wholesaleSettingsById":
@@ -936,5 +939,20 @@ func TestALinkOpensUntilANewerEmailGoes(t *testing.T) {
 			}
 			d.refuses("after a newer email went", "terms", token, RefusalLinkInvalid, nil)
 		})
+	}
+}
+
+// A store whose program was moved to another website is written for through that
+// one, with the templates it chose: nobody has to choose them again.
+func TestAStoresEmailsFollowItsProgramToAnotherSite(t *testing.T) {
+	d := newDesk(t)
+	d.stores[0]["siteId"] = "site-2"
+	d.applies(theStore, "app-1")
+	d.apps[0]["siteId"] = "site-2"
+	d.decides("app-1", "reject")
+	d.decisions[0]["siteId"] = "site-2"
+	d.mailPass(1)
+	if row := d.mails["app-1-rejected"]; row["siteId"] != "site-2" || row["status"] != noticeSent {
+		t.Fatalf("the row is %v", row)
 	}
 }

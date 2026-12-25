@@ -444,6 +444,13 @@ func (p *Provider) mailOne(ctx context.Context) (sent, failed int, err error) {
 // until one is out, Azure refuses the store's, or something holds back every store. It looks at a page of them
 // at most.
 func (p *Provider) mailStore(ctx context.Context, conf storeEmails, held []applicantMail) (told notice, failed int, err error) {
+	// The store's program may have moved to another website of its owner since
+	// the emails were chosen: the settings say where it is now.
+	settings, err := p.settingsRowAt(ctx, conf.store)
+	if err != nil {
+		return told, 0, err
+	}
+	conf.site = cmp.Or(bareID(trimmed(settings["siteId"])), conf.site)
 	looked := 0
 	each := func(was applicantMail) (more bool, err error) {
 		if looked++; looked > noticePage {

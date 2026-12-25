@@ -120,7 +120,7 @@ concept wholesaleProgramEvent {
 concept wholesaleEmails {
   ownerUserId  string!   @description("The owner of the store's settings; canonical.")
   storeId      string!   @description("The store; bare.")
-  siteId       string!   @description("The site the links of the emails open on; bare.")
+  siteId       string!   @description("The site they were chosen through; bare. The links open on the site the store's settings name now.")
   accountId    string!   @description("The account of the store's settings, which the emails go out for; canonical.")
   senderId     string    @description("The sending identity the emails go out as, an active one of this account; bare. Empty: no email goes.")
   statement    string    @description("The sentence an applicant accepts, shown beneath the terms and the MAP policy.")
