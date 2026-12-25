@@ -155,6 +155,17 @@ func (r *roster) roleOf(p *rosterPerson) string {
 	return strings.Join(held, ",")
 }
 
+// others names the groups a person is in that give none of these roles. No
+// command here changes who is in them.
+func (r *roster) others(id string) (names []string) {
+	for _, g := range r.Groups {
+		if g.Kind == "custom" && slices.Contains(g.UserIDs, id) && !slices.ContainsFunc(appRoles, func(a appRole) bool { return a.group == g.Name }) {
+			names = append(names, g.Name)
+		}
+	}
+	return names
+}
+
 // check refuses, before anything is changed, what the instance would refuse:
 // next is the role of the organization the person would hold, "" for none.
 func (r *roster) check(p *rosterPerson, next auth.AccountRole) error {
@@ -225,8 +236,9 @@ func (r *roster) ready(p *rosterPerson, w wanted) error {
 	return nil
 }
 
-// give makes the wanted role everything the person holds. What goes is taken
-// away first, so a change that stops halfway leaves less open, not more.
+// give puts the wanted role in place of the one the person holds. What goes is
+// taken away first, so a change that stops halfway leaves less open, not more.
+// Groups that give none of these roles stay as they are.
 func (r *roster) give(ctx context.Context, c Call, id string, w wanted) error {
 	move := func(add bool) error {
 		for _, role := range appRoles {
@@ -269,13 +281,7 @@ func People(ctx context.Context, c Call, account string) (map[string]any, error)
 	for i := range r.People {
 		p := &r.People[i]
 		shown := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": r.roleOf(p)}
-		var others []string
-		for _, g := range r.Groups {
-			if g.Kind == "custom" && slices.Contains(g.UserIDs, p.ID) && !slices.ContainsFunc(appRoles, func(a appRole) bool { return a.group == g.Name }) {
-				others = append(others, g.Name)
-			}
-		}
-		if others != nil {
+		if others := r.others(p.ID); others != nil {
 			shown["otherGroups"] = others
 		}
 		people = append(people, shown)
@@ -286,7 +292,8 @@ func People(ctx context.Context, c Call, account string) (map[string]any, error)
 	return map[string]any{"accountId": r.AccountID, "organization": r.AccountName, "yourRole": r.ActorRole, "people": people, "outside": outside}, nil
 }
 
-// PersonRole gives a person a role in place of what they held.
+// PersonRole gives a person a role in place of the one they held, and names the
+// other groups they are still in: what those open stays open.
 func PersonRole(ctx context.Context, c Call, account, who, role string) (map[string]any, error) {
 	w, err := readRole(account, role)
 	if err != nil {
@@ -315,6 +322,9 @@ func PersonRole(ctx context.Context, c Call, account, who, role string) (map[str
 		return nil, errors.New("the change was made, but the person is not in the list read back; look at it with people")
 	}
 	out["role"] = r.roleOf(p)
+	if others := r.others(p.ID); others != nil {
+		out["otherGroups"] = others
+	}
 	return out, nil
 }
 
@@ -345,16 +355,22 @@ func PersonRemove(ctx context.Context, c Call, account, who string) (map[string]
 	return out, nil
 }
 
-// signIns finds a person among everybody with a sign-in on the instance, which
-// is a list for those who run it: they may be in no organization.
+// signIns finds a person by id or address among everybody with a sign-in on the
+// instance, which is a list for those who run it: they may be in no
+// organization. Somebody whose sign-in is off is in it. Nil is nobody, and an
+// error says nothing of whether they have one.
 func signIns(ctx context.Context, c Call, who string) (*rosterPerson, error) {
-	rows, err := c(ctx, "query searchUsers", map[string]any{"search": who})
+	args := map[string]any{"search": who}
+	if !strings.Contains(who, "@") {
+		args = map[string]any{"memberIds": []string{"v1:identity:user:" + bareOf(who)}}
+	}
+	rows, err := c(ctx, "query searchUsers", args)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s could not be looked up, so nothing was done. Only somebody who runs the instance can look up its sign-ins; if you do, run the command again (%w)", who, err)
 	}
 	for _, row := range rows {
-		if strings.EqualFold(col(row, "primaryEmail"), who) {
-			return &rosterPerson{ID: bareOf(col(row, "id")), Name: col(row, "displayName"), Email: col(row, "primaryEmail"), off: row["active"] == false}, nil
+		if p := (rosterPerson{ID: bareOf(col(row, "id")), Name: col(row, "displayName"), Email: col(row, "primaryEmail"), off: row["active"] == false}); p.ID == bareOf(who) || strings.EqualFold(p.Email, who) {
+			return &p, nil
 		}
 	}
 	return nil, nil
@@ -381,10 +397,7 @@ func PersonInvite(ctx context.Context, c Call, account, email, name, role string
 	}
 	if p == nil {
 		if p, err = signIns(ctx, c, email); err != nil {
-			if managing != nil {
-				return nil, managing
-			}
-			return nil, fmt.Errorf("nobody has a sign-in for %s yet, and only somebody who runs the instance can add one. The Instance Owner runs: person-invite --email %s --role %s (%w)", email, email, role, err)
+			return nil, fmt.Errorf("%w. The Instance Owner runs: person-invite --email %s --role %s", err, email, role)
 		}
 	}
 	if p != nil && p.off {
@@ -442,8 +455,8 @@ func PersonLink(ctx context.Context, c Call, account, who string) (map[string]an
 	}
 	if p == nil {
 		var err error
-		if p, err = signIns(ctx, c, who); err != nil && managing != nil {
-			return nil, noLink(who, err)
+		if p, err = signIns(ctx, c, who); err != nil {
+			return nil, fmt.Errorf("%w. The Instance Owner runs: person-link --person %s", err, who)
 		}
 	}
 	if p == nil {
@@ -549,18 +562,32 @@ func granted(row map[string]any, err error) error {
 	return fmt.Errorf("the instance refused the change: %s", col(row, "message"))
 }
 
-// OwnerAccess opens wholesale, reviews and email to one person by name, or
-// closes them again. It is for the Organization Owner, whom nobody can give a
-// role: the Instance Owner runs it. It grants the apps alone, never the right to
-// write data: an owner has that inside their organization already.
+// OwnerAccess opens wholesale, reviews and email to the Organization Owner by
+// name, whom nobody can give a role, or closes them again: the Instance Owner
+// runs it. It grants the apps alone, never the right to write data: an owner has
+// that inside their organization already. The grants are the person's, not the
+// organization's, so they outlast the ownership. Closing therefore works for
+// anybody, also for somebody who owns nothing any more.
 func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string]any, error) {
 	who = strings.TrimSpace(who)
 	p, err := signIns(ctx, c, who)
 	if err != nil {
-		return nil, fmt.Errorf("%w (%w)", errNotGranter, err)
+		return nil, fmt.Errorf("%w: %w", errNotGranter, err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("%s has no sign-in here; name them by their email address", who)
+		return nil, fmt.Errorf("%s has no sign-in here", who)
+	}
+	if open {
+		if p.off {
+			return nil, p.switchedOff()
+		}
+		row, err := single(ctx, c, "query clientAccountById", map[string]any{"accountId": "v1:accounts:account:" + primaryAccount})
+		if err != nil {
+			return nil, fmt.Errorf("who owns the organization could not be read, so nothing was opened (%w)", err)
+		}
+		if bareOf(col(row, "ownerUserId")) != p.ID {
+			return nil, fmt.Errorf("%s does not own the organization, so nothing was opened. Give anybody else a role with person-role", p.called())
+		}
 	}
 	var pairs []string
 	for _, role := range appRoles {
@@ -595,7 +622,8 @@ func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string
 
 // MyAccess says what the person who runs it may do: their role in each
 // organization, and whether each app a role can open is open to them in the
-// instance's main one.
+// instance's main one. The server decides that by what they may do in that
+// organization, not on the instance, so only its own entries count here.
 func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 	me, err := single(ctx, c, "query currentUser", nil)
 	if err != nil {
@@ -614,8 +642,8 @@ func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 		organizations = append(organizations, map[string]any{"id": col(a, "accountId"), "name": col(a, "name"), "role": col(a, "role")})
 	}
 	allowed := map[string]bool{}
-	for _, e := range append(records(held["entries"]), records(held["organizationEntries"])...) {
-		if account := col(e, "accountId"); col(e, "effect") == "allow" && (account == "" || account == primaryAccount) {
+	for _, e := range records(held["organizationEntries"]) {
+		if col(e, "effect") == "allow" && col(e, "accountId") == primaryAccount {
 			allowed[col(e, "verb")+" "+col(e, "resource")] = true
 		}
 	}

@@ -4,12 +4,12 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 ## People and roles
 
-Every step works by command, for the person it belongs to. An Instance Owner runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. That tool takes nobody else's session. Anybody else runs `os-deploy` itself with an access token of their own, as `bin/os-deploy --help` says. The commands work on the instance's main organization. `--account ID` names a client's.
+Every step works by command, for the person it belongs to. Anybody with a sign-in runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. It says who signed in before the command runs, and the instance decides what that person may do. The commands work on the instance's main organization. `--account ID` names a client's.
 
 | Command | What it does | Who runs it |
 | --- | --- | --- |
 | `people` | Lists the organization's people with their roles, and who has a sign-in and is outside it. | Organization Owner or Admin |
-| `person-role --person ADDRESS --role ROLE` | Gives a role in place of everything the person held. | Organization Owner or Admin |
+| `person-role --person ADDRESS --role ROLE` | Gives a role in place of the one the person held. Their other groups stay, and the answer names them. | Organization Owner or Admin |
 | `person-remove --person ADDRESS` | Takes the person out of the organization. | Organization Owner or Admin |
 | `person-invite --email ADDRESS --role ROLE` | Adds a sign-in and the role, and prints a link for the first passkey. | Whoever runs the instance |
 | `person-link --person ADDRESS` | Prints a link for another passkey. | Whoever runs the instance |
@@ -36,7 +36,7 @@ Set them up once for each instance:
 - One person holds both owner roles: run `person-roles`.
 - Two people hold them: the Organization Owner runs `person-roles`. It makes the groups and prints the command the Instance Owner runs next, with the ids of the groups.
 
-The Organization Owner opens none of the three by being the owner. Nobody can give an owner a role, so the Instance Owner runs `owner-access` for them. `people` does not show it. Turn it off with `--state off` when the organization gets another owner.
+The Organization Owner opens none of the three by being the owner. Nobody can give an owner a role, so the Instance Owner runs `owner-access` for them. It belongs to the person and outlasts their ownership, and no command shows it. So turn it off with `--state off` before the organization gets another owner. Turning it off works for anybody, also afterwards.
 
 ### When access is taken away
 

@@ -267,6 +267,13 @@ func TestPeopleCommandLive(t *testing.T) {
 	// changes what they hold. The person stays on the connection they opened
 	// first: every change counts at their next request.
 	opens("the owner of everything", owner, "email", "sealed fields", "wholesale settings", "site", "sign-ins", "grants")
+	openTo := func(p *livePerson, want string) {
+		t.Helper()
+		if out := runs(p, "my-access"); fmt.Sprint(out["opens"]) != want {
+			t.Errorf("my-access answered %v, want %s", out["opens"], want)
+		}
+	}
+	openTo(owner, "map[email:true reviews:false wholesale:false]")
 	for range 2 {
 		if out := runs(owner, "person-roles"); out["ready"] != true {
 			t.Fatalf("person-roles answered %v", out)
@@ -277,9 +284,7 @@ func TestPeopleCommandLive(t *testing.T) {
 		t.Fatalf("person-invite answered role %v, added %v, next %v", invited["role"], invited["added"], invited["next"])
 	}
 	first := joins(invited, "ana")
-	if out := runs(first, "my-access"); fmt.Sprint(out["opens"]) != "map[email:false reviews:false wholesale:true]" {
-		t.Errorf("my-access answered %v", out)
-	}
+	openTo(first, "map[email:false reviews:false wholesale:true]")
 	opens("wholesale", first, "wholesale")
 	role(owner, ana, "reviews", "wholesale")
 	opens("reviews in its place", first, "reviews")
@@ -289,6 +294,19 @@ func TestPeopleCommandLive(t *testing.T) {
 	opens("a viewer", first)
 	role(owner, ana, "wholesale,reviews,email", "viewer")
 	opens("all three", first, "wholesale", "reviews", "email")
+	openTo(first, "map[email:true reviews:true wholesale:true]")
+	// Somebody whose sign-in is off is found by address and by id, and the
+	// answer says that it is off, not that they have none.
+	anaID, _ := invited["id"].(string)
+	suspend(t, ctx, owner, anaID, true)
+	for _, who := range []string{ana, anaID} {
+		refuses(owner, "a sign-in that is switched off", "person-link", "--person", who)
+		refuses(owner, "a sign-in that is switched off", "owner-access", "--person", who, "--state", "on")
+	}
+	refuses(owner, "a sign-in that is switched off", "person-invite", "--email", ana, "--role", "email")
+	suspend(t, ctx, owner, anaID, false)
+	refuses(owner, "nobody has no sign-in here", "person-link", "--person", "nobody")
+	again(first, signIn)
 	refuses(first, "its Owner or an Admin", "people")
 	refuses(first, "its Owner or an Admin", "person-role", "--person", ana, "--role", "admin")
 	if out := runs(owner, "person-remove", "--person", ana); out["was"] != "wholesale,reviews,email" {
@@ -335,9 +353,16 @@ func TestPeopleCommandLive(t *testing.T) {
 	// From here the commands go to the API's web address, as memql-owner sends them.
 	n.api = "ws://" + web
 	opens("the Organization Owner", next)
+	// Whoever runs the instance alone does nothing in the organization.
+	opens("the Instance Owner outside the organization", owner, "sign-ins", "grants")
+	openTo(owner, "map[email:false reviews:false wholesale:false]")
+	refuses(owner, "Ana Example does not own the organization", "owner-access", "--person", ana, "--state", "on")
+	refuses(owner, "Instance Owner does not own the organization", "owner-access", "--person", "owner@example.test", "--state", "on")
 	runs(owner, "owner-access", "--person", "next@example.test", "--state", "on")
 	opens("the Organization Owner with owner-access", next, "wholesale", "reviews", "email")
+	openTo(next, "map[email:true reviews:true wholesale:true]")
 	runs(owner, "owner-access", "--person", "next@example.test", "--state", "off")
+	openTo(next, "map[email:false reviews:false wholesale:false]")
 	opens("the Organization Owner without it", next)
 	refuses(next, "only the Instance Owner", "owner-access", "--person", "next@example.test", "--state", "on")
 

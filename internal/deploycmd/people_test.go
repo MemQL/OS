@@ -23,6 +23,7 @@ type fakePeople struct {
 	revision int
 	users    []rosterPerson // everybody with a sign-in; Role is their role here
 	off      []string       // whose sign-in is switched off: no roster lists them
+	broken   string         // a call that fails
 	groups   []rosterGroup
 	grants   map[string][]string
 	changes  []string
@@ -58,6 +59,9 @@ var errRefused = errors.New("the instance refused or could not complete the oper
 
 func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
 	ids, _ := args["userIds"].([]string)
+	if op == f.broken {
+		return nil, errRefused
+	}
 	switch op {
 	case "query currentUser":
 		return []map[string]any{{"id": f.me}}, nil
@@ -71,12 +75,19 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 			return nil, errRefused
 		}
 		var found []map[string]any
+		search, _ := args["search"].(string)
+		members, named := args["memberIds"].([]string)
 		for _, u := range f.users {
-			if strings.Contains(u.Email, args["search"].(string)) {
-				found = append(found, map[string]any{"id": u.ID, "displayName": u.Name, "primaryEmail": u.Email, "active": !slices.Contains(f.off, u.ID)})
+			if named && slices.Contains(members, "v1:identity:user:"+u.ID) || !named && strings.Contains(u.Email, search) {
+				found = append(found, map[string]any{"id": "v1:identity:user:" + u.ID, "displayName": u.Name, "primaryEmail": u.Email, "active": !slices.Contains(f.off, u.ID)})
 			}
 		}
 		return found, nil
+	case "query clientAccountById":
+		if !f.runs || args["accountId"] != "v1:accounts:account:self" {
+			return nil, errRefused
+		}
+		return []map[string]any{{"id": args["accountId"], "ownerUserId": "v1:identity:user:boss"}}, nil
 	case "mutation createUser":
 		if !f.runs {
 			return nil, errRefused
@@ -209,6 +220,14 @@ func TestPersonRoleReplacesWhatThePersonHad(t *testing.T) {
 		}
 		if role := strings.ReplaceAll(tc.role, " ", ""); out["role"] != role || out["was"] != tc.was {
 			t.Errorf("%s to %s: reported %v", tc.who, tc.role, out)
+		}
+		// Ana's other group stays, whatever her role becomes, and the answer says so.
+		var stay any
+		if strings.HasPrefix(strings.ToLower(tc.who), "ana") {
+			stay = []string{"Warehouse"}
+		}
+		if !reflect.DeepEqual(out["otherGroups"], stay) {
+			t.Errorf("%s to %s: other groups %v, want %v", tc.who, tc.role, out["otherGroups"], stay)
 		}
 		// A role above viewer may be one of the instance too, which lasts a while
 		// where the person is signed in.
@@ -396,6 +415,31 @@ func TestOwnerAccess(t *testing.T) {
 	if want := []string{"revoke 0", "revoke 3"}; err != nil || out["open"] != false || !reflect.DeepEqual(f.changes, want) {
 		t.Errorf("%v, %v: did %q, want %q", out, err, f.changes, want)
 	}
+	// It is for whoever owns the organization, by their address or their id.
+	// Closing it asks nothing of the person: they may own it no longer.
+	f.grants, f.changes = map[string][]string{}, nil
+	if _, err = OwnerAccess(context.Background(), f.call, "ana@example.test", true); err == nil || !strings.Contains(err.Error(), "Ana does not own the organization") || len(f.grants) != 0 {
+		t.Errorf("somebody who is not the owner: %v, granted %v", err, f.grants)
+	}
+	if _, err = OwnerAccess(context.Background(), f.call, "boss", true); err != nil || len(f.grants["boss"]) != len(all) {
+		t.Errorf("the owner by id: %v, granted %v", err, f.grants)
+	}
+	f.grants, f.off = map[string][]string{"ana": {"read app:campaigns"}}, []string{"ana"}
+	if _, err = OwnerAccess(context.Background(), f.call, "ana@example.test", false); err != nil || !reflect.DeepEqual(f.changes, []string{"revoke 0"}) {
+		t.Errorf("closing it to somebody else: %v, did %q", err, f.changes)
+	}
+	f.grants, f.off = map[string][]string{}, []string{"boss"}
+	if _, err = OwnerAccess(context.Background(), f.call, "boss", true); err == nil || !strings.Contains(err.Error(), "switched off") || len(f.grants) != 0 {
+		t.Errorf("an owner whose sign-in is off: %v, granted %v", err, f.grants)
+	}
+	f.off = nil
+	for _, broken := range []string{"query searchUsers", "query clientAccountById"} {
+		f.broken = broken
+		if _, err = OwnerAccess(context.Background(), f.call, "boss@example.test", true); err == nil || strings.Contains(err.Error(), "has no sign-in") || !strings.Contains(err.Error(), "ERR-1") || len(f.grants) != 0 {
+			t.Errorf("%s fails: %v, granted %v", broken, err, f.grants)
+		}
+	}
+	f.broken = ""
 	if _, err = OwnerAccess(context.Background(), f.call, "nobody@example.test", true); err == nil || !strings.Contains(err.Error(), "has no sign-in here") {
 		t.Errorf("nobody: %v", err)
 	}
@@ -433,13 +477,24 @@ func TestMyAccessSaysWhatIsOpen(t *testing.T) {
 	}
 	// Somebody who runs the instance decides nothing in the shop, whatever they hold.
 	all := []any{}
+	here := func(entries []any) (held []any) {
+		for _, e := range entries {
+			held = append(held, entry(col(e.(map[string]any), "verb")+" "+col(e.(map[string]any), "resource"), "self", "allow"))
+		}
+		return held
+	}
 	for _, r := range appRoles {
 		for _, pair := range r.grants {
 			all = append(all, entry(pair, "", "allow"))
 		}
 	}
-	if out := answer(string(auth.RoleOwner), all, nil); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": true}) {
+	if out := answer(string(auth.RoleOwner), all, here(all)); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": true}) {
 		t.Errorf("the Instance Owner: %v", out["opens"])
+	}
+	// Where the organization has an owner of its own, whoever runs the instance
+	// may do nothing in it, whatever they may do on the instance.
+	if out := answer(string(auth.RoleOwner), all, nil); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": false}) {
+		t.Errorf("the Instance Owner outside the organization: %v", out["opens"])
 	}
 }
 
@@ -450,11 +505,20 @@ func TestASwitchedOffSignInGetsNoLinkAndNoRole(t *testing.T) {
 		"person-link": func(c Call) (map[string]any, error) {
 			return PersonLink(context.Background(), c, "", "ana@example.test")
 		},
+		"person-link by id": func(c Call) (map[string]any, error) {
+			return PersonLink(context.Background(), c, "", "ana")
+		},
 		"person-invite": func(c Call) (map[string]any, error) {
 			return PersonInvite(context.Background(), c, "", "ana@example.test", "", "member")
 		},
 	} {
 		for _, actor := range []string{"owner", ""} { // of the organization too, or of the instance alone
+			// A look-up that fails says nothing of whether they have a sign-in.
+			g := anOrganization()
+			g.runs, g.actor, g.off, g.broken = true, actor, []string{"ana"}, "query searchUsers"
+			if out, err := ask(g.call); err == nil || !strings.Contains(err.Error(), "could not be looked up") || strings.Contains(err.Error(), "has no sign-in") || len(g.changes) != 0 {
+				t.Errorf("%s as %q answered a failed look-up %v, %v after %q", name, actor, out, err, g.changes)
+			}
 			f := anOrganization()
 			f.runs, f.actor, f.off = true, actor, []string{"ana"}
 			if out, err := ask(f.call); err == nil || !strings.Contains(err.Error(), "switched off") || len(f.changes) != 0 {

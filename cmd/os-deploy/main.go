@@ -69,7 +69,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   person-remove --person ID|ADDRESS [--account ID]
   person-link --person ID|ADDRESS [--account ID]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
-  owner-access --person ADDRESS --state on|off
+  owner-access --person ID|ADDRESS --state on|off
   my-access
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
@@ -168,10 +168,12 @@ sign-in on the instance and is outside it. It and the commands after it work on
 the instance's main organization unless --account names another. Whoever manages
 the organization runs them, its Owner or an Admin, for people and roles below
 their own. A person is named by their email address or by the id people prints.
-Person-role gives a role in place of everything the person held. ROLE is admin,
-developer, member or viewer; or wholesale, reviews or email, which open that one
-app and nothing else, or several of those with commas between them. Only the
-main organization has these three, once person-roles has set them up.
+Person-role gives a role in place of the one the person held. Other groups of
+the organization they are in stay, with what those open; otherGroups in the
+answer names them. ROLE is admin, developer, member or viewer; or wholesale,
+reviews or email, which open that one app and nothing else, or several of those
+with commas between them. Only the main organization has these three, once
+person-roles has set them up.
 Person-remove takes the person out of the organization and of its groups. Their
 sign-in on the instance stays, and opens nothing of the organization.
 A change of wholesale, reviews and email counts at the person's next request,
@@ -197,8 +199,9 @@ who is both Organization Owner and Instance Owner runs it once. Otherwise the
 Organization Owner runs it first, and the Instance Owner then runs the command
 it prints, with the ids of the groups.
 Owner-access opens wholesale, reviews and email to the Organization Owner, whom
-nobody can give a role, or closes them. The Instance Owner runs it. People does
-not show it, so close it when the organization gets another owner.
+nobody can give a role, or closes them. The Instance Owner runs it. It belongs to
+the person: before the organization gets another owner, turn it off for this one.
+No command shows it, and turning it off works for anybody, at any time.
 My-access says what the person who runs it may do: their role in each
 organization, and which of the three apps are open to them.
 `
