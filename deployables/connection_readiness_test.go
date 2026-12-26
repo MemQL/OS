@@ -70,7 +70,7 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 		key   string
 		value any
 	}{
-		{run, "accountId", "other"}, {run, "status", "failed"}, {item, "kind", "static"}, {item, "testing", nil}, {site, "status", "archived"}, {site, "candidateRef", "blob://sites/other/staged/"}, {source, "autoDeploy", true}, {source, "ownerUserId", "other"}, {outcome, "name", "another"}, {outcome, "refusal", map[string]any{}},
+		{run, "accountId", "other"}, {run, "status", "failed"}, {item, "kind", "static"}, {item, "testing", nil}, {site, "status", "archived"}, {site, "candidateRef", "blob://sites/other/staged/"}, {source, "autoDeploy", true}, {outcome, "name", "another"}, {outcome, "refusal", map[string]any{}},
 	} {
 		old := test.row[test.key]
 		test.row[test.key] = test.value
@@ -90,17 +90,33 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 	if page().changes["registerTestStore"].name != "" {
 		t.Fatal("owner only")
 	}
-	// Somebody else owns the organization: the Instance Owner registers the
-	// store, with the same grants.
-	r.instanceOwner = true
-	if page().changes["registerTestStore"].name == "" {
-		t.Fatal("nobody can register the store once the owner roles are apart")
+	r.owner = true
+	// In its own organization whoever owns the instance registers it for a repository that somebody
+	// else added and a build that somebody else began. In another account both have to be theirs.
+	for in, theirs := range map[string]bool{"self": false, "client": true} {
+		in := "v1:accounts:account:" + in
+		for _, row := range []map[string]any{site, source, run} {
+			row["accountId"] = in
+		}
+		session := auth.ContextWithSessionAccount(ctx, user, auth.SessionAccount{Account: strings.TrimPrefix(in, "v1:accounts:account:"), SetBy: auth.SessionAccountChosen})
+		offered := func() bool {
+			v, err := r.section(session, in, map[string]any{"siteId": "web", "section": "stores"})
+			return err == nil && v.changes["registerTestStore"].name != ""
+		}
+		if !offered() {
+			t.Errorf("not offered in %s", in)
+		}
+		for key, row := range map[string]map[string]any{"ownerUserId": source, "requestedBy": run} {
+			row[key] = "v1:identity:user:somebody"
+			if got := offered(); got == theirs {
+				t.Errorf("in %s with the %s of somebody else: offered %v", in, key, got)
+			}
+			row[key] = user
+		}
 	}
-	grants[partPrefix+"deploy"] = false
-	if page().changes["registerTestStore"].name != "" {
-		t.Fatal("the Instance Owner without a role in the organization")
+	for _, row := range []map[string]any{site, source, run} {
+		row["accountId"] = account
 	}
-	grants[partPrefix+"deploy"], r.instanceOwner, r.owner = true, false, true
 	catalog = []map[string]any{
 		{"id": "v1:deployables:store:first", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},
 		{"id": "v1:deployables:store:second", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},

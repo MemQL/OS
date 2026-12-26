@@ -14,7 +14,7 @@
     {
       "id": "new",
       "title": "Accept ownership",
-      "lead": "This link verifies your email. Enter your name and create a passkey to accept this role.",
+      "lead": "This link verifies your email. Enter your name and create a passkey to accept this role. The Instance Owner can see and change everything in the organization.",
       "actions": [
         {
           "id": "accept",
@@ -60,7 +60,7 @@
     {
       "id": "existing",
       "title": "Accept ownership",
-      "lead": "Use your existing passkey to confirm that you want to take this role.",
+      "lead": "Use your existing passkey to confirm that you want to take this role. The Instance Owner can see and change everything in the organization.",
       "actions": [
         {
           "id": "accept",

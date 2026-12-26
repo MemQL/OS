@@ -31,42 +31,10 @@ func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	const mia, host = "mia@example.test", "desk.example.test"
-	const gate = `@accessGate(deployable="desk", gate="reports")
-@cache(0)
-@serverOnly
-query brief reports {
- args {
-  siteId string!
-  accessCodeId string!
- }
- filter row => row.siteId == args.siteId && row.accessCodeId == args.accessCodeId
- shape briefFull
-}`
-	// What a package brings with a website that has a closed part.
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "gatefixture"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for name, text := range map[string]string{
-		"memql.toml":     "memql = \"1.0\"\nedition = \"2026\"\n",
-		"queries.memql":  gate,
-		"concepts.memql": "@serverWritten\nconcept brief {\n siteId string!\n accessCodeId string!\n topic string!\n}",
-		"shapes.memql":   "@row\nshape brief briefFull {\n row.id\n topic\n}",
-	} {
-		if err := os.WriteFile(filepath.Join(root, "gatefixture", name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("MEMQL_DSL_PATH", root)
-	if mounted := dsl.MountRuntimeDomainsFromEnv(nil); len(mounted) != 1 {
-		t.Fatal("the package's domain is not there")
-	}
-	t.Cleanup(func() { dsl.UnregisterTree("gatefixture") })
-	bound, _ := json.Marshal([]siteaccess.Binding{{Account: "v1:accounts:account:workshop", Site: "v1:deployables:site:desk", Package: "v1:deployables:package:p", Deployable: "desk", Domain: "gatefixture",
-		Manifest: siteaccess.Digest("queries.memql=" + siteaccess.Digest(gate) + "\n")}})
+	gatedPackage(t, "workshop")
 	dsn := dbtest.EmptyDatabase(t, "a website after a letter")
 	for setting, value := range map[string]string{"MEMQL_DATABASE_DSN": dsn, "MEMQL_FILE_STORAGE_DIR": t.TempDir(), "MEMQL_ASSISTANT_DOOR_URL": "https://" + apiHost + "/mcp",
-		"MEMQL_SITE_ACCESS": string(bound), "MEMQL_GENERATED_CHANGES": "on"} {
+		"MEMQL_GENERATED_CHANGES": "on"} {
 		t.Setenv(setting, value)
 	}
 	letters := mailbox(t)
@@ -80,22 +48,12 @@ query brief reports {
 	// A client's website, whose operator has given it access codes.
 	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn)))
 	defer db.Close()
-	schema, err := os.ReadFile("deployables/siteaccess/schema.sql")
-	if err == nil {
-		_, err = db.ExecContext(ctx, string(schema))
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
 	owner := claimOwner(t, ctx, signIn)
 	owner.connect(t, ctx, api)
 	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", fm{"accountId": "workshop", "name": "Workshop"}))
 	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", fm{"accountId": "workshop"}))[0]
 	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", fm{"accountId": "workshop", "operation": "apps", "apps": []string{"app:interface", "app:people", "app:deployables"}, "revision": access["revision"]}))
-	owner.mustRows(t, ctx, "createSite", call(t, "mutation createSite", fm{"siteId": "desk", "hostname": host, "accountId": "workshop", "kind": "static", "bundleRef": "blob://sites/desk/v1/", "status": "live"}))
-	if _, err := db.ExecContext(ctx, `UPDATE "MemoryNodes" SET payload = payload || '{"packageId": "v1:deployables:package:p", "packageDeployableName": "desk"}' WHERE id = 'v1:deployables:site:desk'`); err != nil {
-		t.Fatal(err)
-	}
+	gatedDesk(t, ctx, db, owner, "workshop", host)
 	// The owner invites somebody to look after it, and whoever has the link comes.
 	whoever := comesByTheLink(t, ctx, owner, signIn, api, "workshop", "admin", mia)
 
@@ -144,5 +102,60 @@ query brief reports {
 		if status := opens(code); status != want {
 			t.Errorf("the website answers %d to the code of %q, want %d", status, map[string]string{early: "before", late: "the old stream", good: "after"}[code], want)
 		}
+	}
+}
+
+// gatedPackage mounts what a package brings with a website that has a closed part, and lets the
+// website desk in account have access codes to it. Whatever starts after it has both.
+func gatedPackage(t *testing.T, account string) {
+	t.Helper()
+	const gate = `@accessGate(deployable="desk", gate="reports")
+@cache(0)
+@serverOnly
+query brief reports {
+ args {
+  siteId string!
+  accessCodeId string!
+ }
+ filter row => row.siteId == args.siteId && row.accessCodeId == args.accessCodeId
+ shape briefFull
+}`
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "gatefixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"memql.toml":     "memql = \"1.0\"\nedition = \"2026\"\n",
+		"queries.memql":  gate,
+		"concepts.memql": "@serverWritten\nconcept brief {\n siteId string!\n accessCodeId string!\n topic string!\n}",
+		"shapes.memql":   "@row\nshape brief briefFull {\n row.id\n topic\n}",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "gatefixture", name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MEMQL_DSL_PATH", root)
+	if mounted := dsl.MountRuntimeDomainsFromEnv(nil); len(mounted) != 1 {
+		t.Fatal("the package's domain is not there")
+	}
+	t.Cleanup(func() { dsl.UnregisterTree("gatefixture") })
+	bound, _ := json.Marshal([]siteaccess.Binding{{Account: "v1:accounts:account:" + account, Site: "v1:deployables:site:desk", Package: "v1:deployables:package:p", Deployable: "desk", Domain: "gatefixture",
+		Manifest: siteaccess.Digest("queries.memql=" + siteaccess.Digest(gate) + "\n")}})
+	t.Setenv("MEMQL_SITE_ACCESS", string(bound))
+}
+
+// gatedDesk is the website desk of account at host, live, from that package.
+func gatedDesk(t *testing.T, ctx context.Context, db *sql.DB, owner *livePerson, account, host string) {
+	t.Helper()
+	schema, err := os.ReadFile("deployables/siteaccess/schema.sql")
+	if err == nil {
+		_, err = db.ExecContext(ctx, string(schema))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.mustRows(t, ctx, "createSite", call(t, "mutation createSite", fm{"siteId": "desk", "hostname": host, "accountId": account, "kind": "static", "bundleRef": "blob://sites/desk/v1/", "status": "live"}))
+	if _, err := db.ExecContext(ctx, `UPDATE "MemoryNodes" SET payload = payload || '{"packageId": "v1:deployables:package:p", "packageDeployableName": "desk"}' WHERE id = 'v1:deployables:site:desk'`); err != nil {
+		t.Fatal(err)
 	}
 }

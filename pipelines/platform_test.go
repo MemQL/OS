@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -130,6 +131,62 @@ func TestPlatformAuthorityFollowsThePersonalGrantOnEachAction(t *testing.T) {
 	if err := authorizePlatformSource(ctx, q, c, row); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Fatalf("revoked: %v", err)
 	}
+}
+
+// Whoever may not is told so. Whoever could not be asked about is not, and a read that
+// failed is kept for whoever listens.
+func TestPlatformAuthorityThatCouldNotBeAskedIsNoRefusal(t *testing.T) {
+	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
+	cipher, _, err := secret.Encrypt("fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := &platformCredentialQuery{credential: map[string]any{"id": credentialConcept + ":fixture", "ownerUserId": "account-member", "encryptedValue": cipher, "status": "active", "host": "github.com"}}
+	row := map[string]any{"ownerUserId": "account-member", "credentialId": "fixture", "repoUrl": "https://github.com/memql/os.git"}
+	answer := func(status int, body string, header http.Header) roundTripFunc {
+		return func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: header, Request: r}, nil
+		}
+	}
+	for _, tc := range []struct {
+		label  string
+		runner memql.QueryRunner
+		github roundTripFunc
+		unread bool
+	}{
+		{"GitHub does not answer", stored, func(*http.Request) (*http.Response, error) { return nil, errors.New("no route to the host") }, true},
+		{"GitHub fails", stored, answer(502, "", nil), true},
+		{"GitHub asks to wait", stored, answer(429, "", nil), true},
+		{"GitHub has a limit for an hour", stored, answer(403, "", http.Header{"X-Ratelimit-Remaining": {"0"}}), true},
+		{"GitHub has a limit for a minute", stored, answer(403, "", http.Header{"Retry-After": {"60"}}), true},
+		{"GitHub has a limit that only its message tells", stored, answer(403, `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`, http.Header{"X-Ratelimit-Remaining": {"41"}}), true},
+		{"GitHub breaks off its refusal", stored, func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 403, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)), Request: r}, nil
+		}, true},
+		{"GitHub breaks off", stored, answer(200, `{"id":42,"full_na`, nil), true},
+		{"the connection cannot be read", unreadableCredential{}, answer(200, "{}", nil), true},
+		{"the repository is not theirs", stored, answer(404, "", nil), false},
+		{"the token is refused", stored, answer(401, "", nil), false},
+		{"the repository is forbidden", stored, answer(403, `{"message":"Resource not accessible by personal access token"}`, http.Header{"X-Ratelimit-Remaining": {"41"}}), false},
+		{"the repository moved", stored, answer(301, "", http.Header{"Location": {"https://api.github.com/repositories/42"}}), false},
+		{"they only read it", stored, answer(200, `{"id":42,"full_name":"MemQL/OS","permissions":{"pull":true}}`, nil), false},
+	} {
+		ctx, failures := auth.ContextWithReadFailures(auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: "account-member", Role: "developer"}))
+		client := sourceClient()
+		client.Transport = tc.github
+		if err := authorizePlatformSource(ctx, tc.runner, client, row); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s: %v", tc.label, err)
+		}
+		if got := failures.Err(); (got != nil) != tc.unread {
+			t.Errorf("%s: it is kept as a failed read: %v", tc.label, got)
+		}
+	}
+}
+
+type unreadableCredential struct{}
+
+func (unreadableCredential) Execute(context.Context, string) (*memql.ExecuteResult, error) {
+	return nil, errors.New("the database is unreachable")
 }
 
 func TestSourceRedirectKeepsTheRegisteredRepositoryIdentity(t *testing.T) {

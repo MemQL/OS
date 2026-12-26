@@ -144,7 +144,11 @@ func (s *session) about(ctx context.Context, a queue.Actor, machine queue.Machin
 	return lines, nil
 }
 
-func (p *provider) machines(ctx context.Context, a queue.Actor, _ map[string]any) (any, error) {
+func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]any) (any, error) {
+	after, err := placeAfter(args)
+	if err != nil {
+		return nil, err
+	}
 	var list []queue.MachineInfo
 	var paired map[string]device
 	if err := p.list(ctx, a, func(s *session) (err error) {
@@ -172,12 +176,11 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, _ map[string]any
 		names[at] = orNull(name)
 		return names[at], nil
 	}
-	rows := []machineRow{}
-	for _, m := range list {
+	return page(list, after, func(m queue.MachineInfo) (machineRow, error) {
 		row := machineRow{Agent: m.Agent, Name: m.Name, State: m.State, Online: m.Online, Available: m.Available, Paused: m.Paused, Seen: m.Seen, Mine: m.Mine, Capabilities: []capabilityRow{}}
 		var err error
 		if row.Owner, err = named(queue.Person, m.Owner.Person); err != nil {
-			return nil, err
+			return row, err
 		}
 		if !m.Whole {
 			// They are told of what they may use, and not who else may.
@@ -185,8 +188,7 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, _ map[string]any
 				c := capabilities[0]
 				row.Capabilities = append(row.Capabilities, capabilityRow{c.ID, c.Name, c.Exists, c.Shareable, nil, orNull(c.Note)})
 			}
-			rows = append(rows, row)
-			continue
+			return row, nil
 		}
 		h := paired[m.Agent.ID]
 		row.Chip, row.Memory, row.System, row.Version = orNull(h.Chip), orNull(h.Memory), orNull(h.System), orNull(h.Version)
@@ -210,7 +212,7 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, _ map[string]any
 			for _, id := range kept.ids {
 				name, err := named(kept.kind, id)
 				if err != nil {
-					return nil, err
+					return row, err
 				}
 				shares = append(shares, shareRow{kept.kind, id, name})
 			}
@@ -222,7 +224,6 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, _ map[string]any
 			}
 			row.Capabilities = append(row.Capabilities, listed)
 		}
-		rows = append(rows, row)
-	}
-	return map[string]any{"machines": rows}, nil
+		return row, nil
+	})
 }

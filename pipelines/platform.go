@@ -3,6 +3,7 @@ package pipelines
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"runtime/debug"
@@ -71,10 +72,20 @@ func isPlatformRepository(repo githubRepo) bool {
 	return false
 }
 
+// IsPlatformSource is whether a source is a repository of the platform. Whoever added it is the only
+// one who may deploy it (authorizePlatformSource).
+func IsPlatformSource(source map[string]any) bool {
+	repo, err := githubRepository(value(source, "repoUrl"))
+	return err == nil && isPlatformRepository(repo)
+}
+
 func platformRefusal() error {
 	return fmt.Errorf("%w: platform repository actions require the caller's own current repository write access", memql.ErrCapabilityNotHeld)
 }
 
+// authorizePlatformSource refuses whoever may not write to a repository of the platform.
+// What could not be read or asked is a refusal too, and is noted for whoever listens
+// (auth.NoteReadFailure): they can ask again.
 func authorizePlatformSource(ctx context.Context, runner memql.QueryRunner, client *http.Client, row map[string]any) error {
 	raw := value(row, "repoUrl")
 	if raw == "" {
@@ -111,6 +122,9 @@ func checkPlatformAccess(ctx context.Context, runner memql.QueryRunner, client *
 	// supplies repository authority. It is never cached between actions.
 	data, err := repo.request(ctx, client, "", token, 1<<20)
 	if err != nil {
+		if _, unanswered := errors.AsType[noAnswer](err); unanswered {
+			auth.NoteReadFailure(ctx, err)
+		}
 		return platformRefusal()
 	}
 	var view struct {
@@ -118,7 +132,11 @@ func checkPlatformAccess(ctx context.Context, runner memql.QueryRunner, client *
 		FullName    string `json:"full_name"`
 		Permissions struct{ Admin, Maintain, Push bool }
 	}
-	if json.Unmarshal(data, &view) != nil || view.ID <= 0 || !strings.EqualFold(view.FullName, repo.owner+"/"+repo.name) || !(view.Permissions.Admin || view.Permissions.Maintain || view.Permissions.Push) {
+	if err := json.Unmarshal(data, &view); err != nil {
+		auth.NoteReadFailure(ctx, err)
+		return platformRefusal()
+	}
+	if view.ID <= 0 || !strings.EqualFold(view.FullName, repo.owner+"/"+repo.name) || !(view.Permissions.Admin || view.Permissions.Maintain || view.Permissions.Push) {
 		return platformRefusal()
 	}
 	return nil

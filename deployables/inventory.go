@@ -33,13 +33,14 @@ type inventoryReader struct {
 	sourceWriter   bool
 	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
+	ownerMayDeploy func(context.Context, map[string]any) (bool, error) // of a source; nil in a role test, which asks about nobody else
 	reviews        *sql.DB
 	moderator      string
 	recheckReview  func(context.Context, map[string]any, string, bool) error
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
-	owner          bool // of the account
-	instanceOwner  bool // while somebody else owns the account
+	owner          bool // of the account, or of the instance
+	ownsInstance   bool
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -123,7 +124,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err != nil {
 			return nil, err
 		}
-		member, _, _ := inventoryMember(memberships, account)
+		member, _ := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
 		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
 			return nil, inventoryDenied
@@ -267,15 +268,15 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 	return out, nil
 }
 
-// inventoryMember is how the person belongs to the account: as a member of it,
-// as its owner, or as the Instance Owner while somebody else owns it.
-func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner, instanceOwner bool) {
+// inventoryMember is how the person belongs to the account: as a member of it, and
+// as its owner. The Instance Owner is one too while somebody else owns it.
+func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner bool) {
 	for _, m := range memberships {
 		if m.AccountID == account {
-			return true, m.Role == "owner" || m.Role == "organization-owner", m.Role == "instance-owner"
+			return true, m.Role == "owner" || m.Role == "organization-owner" || m.Role == "instance-owner"
 		}
 	}
-	return false, false, false
+	return false, false
 }
 
 func (r inventoryReader) site(ctx context.Context, account, id string) (map[string]any, error) {
@@ -366,7 +367,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
-		if r.merchant(ctx, s) {
+		if r.merchant(ctx, account, s) {
 			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
 		}
 	}
@@ -408,9 +409,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
-			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
+			if review, ok := r.trackingReview(ctx, s, source[0]); ok {
 				sections = append(sections, "tracking")
-				if r.canRead {
+				if user, err := auth.RequirePersonSession(ctx); err == nil && review.AddedBy(user) && r.canRead {
 					sections = append(sections, "sourceConnection")
 				}
 			}
@@ -506,9 +507,9 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // Share the execution policy with the record inspection path. Constructing
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, memberships []memql.PersonAccount) inventoryReader {
-	_, owner, instanceOwner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
-	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, instanceOwner: instanceOwner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
-		if resource == partPrefix+"sales" && !business.Allows(account, user) {
+	_, owner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		if resource == partPrefix+"sales" && !business.Allows(ctx, account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
@@ -516,7 +517,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if e, ok := p.engine.(*memql.MemQLEngine); ok {
 		r.access = r.accessControls(ctx, p, e, account, user)
 	}
-	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(account, user) {
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(ctx, account, user) {
 		if reports, ok := e.IntegrationByName("commerce").(interface {
 			CanReport(context.Context, string, string, string) bool
 		}); ok {
@@ -526,11 +527,14 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if p.sources != nil {
 		r.hosted = p.sources.ReviewHosted
 		r.notifications = p.sources.ReviewNotifications
+		if !auth.IsRoleTestContext(ctx) {
+			r.ownerMayDeploy = p.sources.OwnerMayDeploy
+		}
 	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()
-		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
-			r.moderator = memql.BareShortId(user)
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data") {
+			r.moderator, r.ownsInstance = memql.BareShortId(user), ac.IsClusterOwner()
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
 			}

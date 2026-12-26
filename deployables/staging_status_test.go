@@ -77,6 +77,10 @@ func TestGeneratedStageVerification(t *testing.T) {
 			t.Fatal("missing historical detail", want)
 		}
 	}
+	run["error"].(map[string]any)["code"] = "deployment_interrupted"
+	if _, interrupted := page(); !strings.Contains(interrupted, "Sandbox matches") {
+		t.Error("an interrupted build says nothing of its sandboxes")
+	}
 	result := func(index int, code string) map[string]any {
 		s := sites[index]
 		return map[string]any{"name": s["packageDeployableName"], "siteId": s["id"], "hostname": s["hostname"], "version": version, "refusal": map[string]any{"code": code, "message": "not-public"}}

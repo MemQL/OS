@@ -165,11 +165,11 @@ func checkStageExpectation(ctx context.Context, row map[string]any) error {
 
 func addReleaseAsset(files map[string][]byte, path string, data []byte) error {
 	if !fs.ValidPath(path) || path == "." || strings.ContainsAny(path, "\\\x00") {
-		return errors.New("invalid asset path")
+		return fmt.Errorf("%w: invalid asset path", packages.ErrUnbuildable)
 	}
 	for name := range files {
 		if path == name || strings.HasPrefix(path, name+"/") || strings.HasPrefix(name, path+"/") {
-			return fmt.Errorf("release asset conflicts with build file %q", name)
+			return fmt.Errorf("%w: release asset conflicts with build file %q", packages.ErrUnbuildable, name)
 		}
 	}
 	files[path] = data

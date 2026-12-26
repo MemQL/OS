@@ -365,11 +365,11 @@ func (s changingStmt) Query(args []driver.Value) (driver.Rows, error) {
 type reviewDB struct{ left [][]driver.Value }
 
 var reviewRows = map[string][]driver.Value{
-	"SELECT display,approver": {true, discoverytest.Person, "1"},
-	"SELECT count(*)":         {int64(1), int64(0), int64(0)},
-	"SELECT review_id FROM":   {"r1"},
-	"SELECT 1 FROM":           {int64(1)},
-	"SELECT line_digest FROM": {"line"},
+	"SELECT display,approver":            {true, discoverytest.Person, "1"},
+	"SELECT count(*)":                    {int64(1), int64(0), int64(0)},
+	"SELECT review_id FROM":              {"r1"},
+	"SELECT COALESCE((SELECT xmin::text": {"1"},
+	"SELECT line_digest FROM":            {"line"},
 	// Nobody may open a closed part of a website yet.
 	"SELECT revision,codes": {int64(0), []byte("[]"), []byte("{}")},
 	"SELECT r.product": {"hat", "Title", "Text", "Writer", "published", int64(5), int64(1), int64(1),

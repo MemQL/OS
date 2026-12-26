@@ -661,6 +661,12 @@ test('reads the pages that follow, and says when there is more than fits', async
   await sees(page.locator('.notes'), /There are more than fit into one answer/);
 });
 
+test('shows the whole list when only its first page says that it is cut', async t => {
+  const page = await open(t, door => { door.pageSize = 2; Object.defineProperty(door, 'cut', { get: () => !door.calls.at(-1)?.input.after }); });
+  await eventually(() => page.locator('.strip [data-machine]').count(), 4);
+  assert.doesNotMatch(await textOf(page.locator('.notes')), /more than fit/);
+});
+
 test('finds somebody among many', async t => {
   const page = await open(t, door => { door.fill(true); });
   await page.getByLabel('Find a person or group').fill('zielinski');

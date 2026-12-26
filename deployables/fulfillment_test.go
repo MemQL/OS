@@ -125,7 +125,12 @@ func TestAccessReview(t *testing.T) {
 	if _, err := after.apply(ctx, map[string]any{"operation": "grantVerified", "entry": "forged", "revision": after.Revision}, nil); err == nil {
 		t.Fatal("arbitrary input")
 	}
-	for _, deny := range []func(){func() { allowed = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleOwner }, func() { site["status"] = "archived" }} {
+	ac.Role = auth.RoleOwner
+	if len(page("accessPending", "").Records) == 0 || page("accessPending", "waiting").changes["grantVerified"].name == "" {
+		t.Fatal("whoever owns the instance decides nothing")
+	}
+	ac.Role = "user"
+	for _, deny := range []func(){func() { allowed = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleDeveloper }, func() { ac.Role = auth.RoleAdmin }, func() { site["status"] = "archived" }} {
 		deny()
 		if _, err := read("accessPending", "", ""); err == nil {
 			t.Fatal("ungranted queue")

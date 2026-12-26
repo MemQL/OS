@@ -3,7 +3,7 @@
 // shown comes through the viewer's connector, with the viewer's rights.
 import { CONNECTOR, ASSISTANT } from './instance.js';
 import { expectation, expected, notHere, NOT_HERE } from './fields.js';
-import { connector, denial, because } from './kit/connector.js';
+import { connector, denial, withoutApp, because } from './kit/connector.js';
 import { wear, onTheme } from './kit/brand.js';
 import { live, signal, unread } from './kit/live.js';
 import { changes, card, standing, needsPerson } from './kit/approval.js';
@@ -114,6 +114,8 @@ function machinesRead({ rows }) {
   if (!machines.some(m => m.id === page.picked)) page.picked = (machines.find(m => m.mine) ?? machines[0])?.id ?? null;
   looking = false;
   if (!opening) page.told = null;
+  // Somebody who did not have Fleet has it now, and perhaps more than that.
+  if (apps.fleet === null) { con.forget(); apps.fleet = undefined; }
   // What can be done changes too, also while the page stays open.
   if (!beginning && (apps.fleet === undefined || apps.people === undefined || !worn || Date.now() - learnt > 300e3)) dress().then(learnApps);
   learn();
@@ -242,9 +244,10 @@ function denied(e) {
 }
 function machinesLost(l, e) {
   if (denied(e)) return;
-  if (e.from === 'app' && (e.code === 'not_allowed' || e.code === 'not_offered')) {
+  const lacks = withoutApp(e, 'Fleet');
+  if (lacks) {
     machines = null;
-    return tell({ title: 'The machines are not open to you here', text: 'Your role does not include them, or your company does not open them to this page.', only: 'machines' });
+    return tell({ ...lacks, only: 'machines' });
   }
   if (machines) return paint(); // the last reading stays, and the page says when it was
   if (e.code === 'upstream_error') {

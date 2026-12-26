@@ -52,7 +52,7 @@ func (cmd operation) programInput(op string, args map[string]any) error {
 }
 
 func (r inventoryReader) wholesaleProgram(ctx context.Context, v *operationPage, site, settings, app map[string]any, application, decision, position string) (program.Review, string, error) {
-	if !r.merchant(ctx, site) {
+	if !r.merchant(ctx, siteText(site, "accountId"), site) {
 		return program.Review{}, "", inventoryDenied
 	}
 	ac, _ := auth.AccessFromContext(ctx)

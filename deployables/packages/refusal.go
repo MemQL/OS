@@ -1,6 +1,13 @@
 package packages
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrUnbuildable says that it is the version itself that cannot be built. To build it once more
+// changes nothing.
+var ErrUnbuildable = errors.New("this version cannot be built")
 
 const (
 	CodeManifestMissing       = "package_manifest_missing"

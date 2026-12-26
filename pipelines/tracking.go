@@ -7,27 +7,40 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // SourceTracking is a server-side review of the existing repository. Source
 // credentials never become operands that an Interface client may supply.
 type SourceTracking struct {
 	registration        registrationSource
+	adder               string
 	version             time.Time
 	archived, automatic bool
 }
 
-func ReviewSourceTracking(row map[string]any, caller string) (SourceTracking, bool) {
+// ReviewSourceTracking answers for whoever looks after a repository: whoever added it, and
+// whoever owns the instance, for every one of its own organization. A repository of the platform
+// is only for whoever added it, since what may be done with it goes by their access at GitHub.
+func ReviewSourceTracking(ctx context.Context, row map[string]any, caller string) (SourceTracking, bool) {
 	source, err := readRegistrationSource(row, "id")
 	status := value(row, "status")
 	at := packageVersion(row)
 	if err != nil || at.IsZero() || value(row, "sourceKind") != "repo" || (status != "active" && status != "archived") ||
-		caller == "" || !same(value(row, "ownerUserId"), caller) || source.packageID != value(row, "id") ||
+		source.packageID != value(row, "id") ||
 		source.accountID != value(row, "accountId") || len(source.ref) > 200 || strings.ContainsAny(source.ref, "\r\n\x00") {
 		return SourceTracking{}, false
 	}
-	return SourceTracking{registration: source, version: at.UTC(), archived: status == "archived", automatic: row["autoDeploy"] == true}, true
+	review := SourceTracking{registration: source, adder: sourceID("v1:identity:user", value(row, "ownerUserId")), version: at.UTC(), archived: status == "archived", automatic: row["autoDeploy"] == true}
+	if !review.AddedBy(caller) && (isPlatformRepository(source.repo) || !discovery.InstanceOwnerIn(ctx, source.accountID, caller)) {
+		return SourceTracking{}, false
+	}
+	return review, true
 }
+
+// AddedBy is whether this person added the repository. The token it is read with is theirs, and
+// so are its connection and the notices of its pipeline.
+func (r SourceTracking) AddedBy(person string) bool { return same(r.adder, person) }
 
 func (r SourceTracking) Repository() string {
 	return r.registration.repo.owner + "/" + r.registration.repo.name
@@ -88,7 +101,7 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 	if err != nil {
 		return err
 	}
-	if current, ok := ReviewSourceTracking(row, caller); !ok || current != review {
+	if current, ok := ReviewSourceTracking(ctx, row, caller); !ok || current != review {
 		return memql.ErrRowVersionChanged
 	}
 	if err = s.trackingAccess(ctx, row); err != nil {
@@ -116,7 +129,7 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 		}
 		return s.write(checked, "setTrackedSourceStatus", map[string]any{"packageId": pkg, "status": "archived"})
 	case "restoreSource":
-		if err = s.checkRegistration(ctx, review.registration, caller); err != nil {
+		if err = s.checkRegistration(ctx, review.registration, review.adder); err != nil {
 			return err
 		}
 		if err = s.trackingAccess(ctx, row); err != nil {

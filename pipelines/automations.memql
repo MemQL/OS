@@ -1,6 +1,7 @@
 /// How a change in a tracked repository is noticed: every ten minutes the poll asks each
 /// repository for its head. A noted change deploys nothing by itself unless the source's
-/// auto-deploy is armed.
+/// auto-deploy is armed. Before it asks, it closes a run whose node has given no sign of life for
+/// twenty minutes, because a source takes no other run beside one that is open.
 @trigger(schedule="0 */10 * * * *", node="workbench", lease="package-poll")
 automation pollPackageUpstreams {
   poll := builtin packagePollUpstream()

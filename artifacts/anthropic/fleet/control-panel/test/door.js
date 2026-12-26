@@ -32,6 +32,7 @@
   const door = {
     speaks: 'contract',
     viewer: 'u1',
+    lacks: [],              // the apps that the viewer does not have
     calls: [],
     noMcp: false,
     assistant: null,        // while set, the assistant turns every call down with it
@@ -242,6 +243,7 @@
     get_brand: () => ({ value: copy(door.brand) }),
     async read_data(given, gone) {
       const read = READS[given.task];
+      if (door.lacks.includes(given.app)) return refused('not_allowed');
       if (!spoken(read) || read.app !== given.app) return refused('not_offered');
       if (read.open && !read.open()) return refused('not_allowed');
       const all = read.hold ? await read.hold(given.inputs ?? {}, gone) : read.rows();
@@ -254,6 +256,7 @@
     describe_app(given) {
       if (!['fleet', 'people'].includes(given.app)) return refused('not_offered');
       if (given.app === 'people' && door.speaks === 'today') return refused('not_offered');
+      if (door.lacks.includes(given.app)) return refused('not_allowed');
       const type = given.recordType ?? (given.app === 'fleet' ? 'machine' : 'person');
       const record = given.record && recordOf(type, given.record);
       const entry = (task, a, full) => ({ task, says: a.says, needsRecord: !!a.type, ...(a.type && { recordType: a.type }), inputs: full ? copy(typeof a.inputs === 'function' ? a.inputs(record) : a.inputs ?? []) : [], changes: a.changes, ...(a.touch && { touch: true }), ...(full && { revision: door.revision }) });
@@ -293,6 +296,7 @@
     // What was asked for as it is now: the action, its record, or why not.
     const look = () => {
       const a = ACTIONS[given.task];
+      if (door.lacks.includes(given.app)) return { not: no('not_allowed') };
       if (!spoken(a) || a.app !== given.app) return { not: no('not_offered') };
       const record = a.type ? recordOf(a.type, given.record) : null;
       if (a.type && !record) return { not: no('not_allowed') };
@@ -475,6 +479,15 @@
       for (let i = 10; i < 18; i++) door.groups.push({ id: `g${i}`, name: `Group ${i}`, kind: 'custom', people: [`u${i}`, `u${i + 1}`] });
       for (let i = 10; i < 24; i++) door.machines.push({ ...door.machines[0], id: `m${i}`, name: `Render node ${i}`, shares: {} });
     }
+  };
+  // Each role as this page meets it where an instance has two owners: who looks, and which
+  // of the two apps they do not have. A role on the instance gives Fleet, but for one that
+  // only looks, and that is what an Organization Owner has there unless they were given more.
+  const AS = { 'Instance Owner': ['u1'], 'Organization Owner': ['u1', 'fleet'], Developer: ['u2'], Admin: ['u4'], Member: ['u3'], Viewer: ['u6', 'fleet'] };
+  door.as = role => {
+    if (!AS[role]) throw new Error(`nobody here is a ${role}`);
+    if (!door.people.length) door.fill();
+    [door.viewer, ...door.lacks] = AS[role];
   };
   // A new Mac runs the command and its owner touches there.
   door.arrive = (more = {}) => {

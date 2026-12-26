@@ -660,6 +660,32 @@
             {
               "id": "role",
               "label": "Role"
+            },
+            {
+              "id": "recovery",
+              "label": "Recovery key works from"
+            }
+          ],
+          "notices": [
+            {
+              "id": "recovery-own",
+              "tone": "problem",
+              "text": "Your recovery key was used. If that wasn't you, sign out and sign in again before it works: that stops it. Then get a new key with the command memql-owner recovery-key, which ends this one."
+            },
+            {
+              "id": "recovery-owner",
+              "tone": "problem",
+              "text": "The other owner's recovery key was used. Ask them about it: if that wasn't them, a sign-in of theirs before it works stops it."
+            },
+            {
+              "id": "recovery-other",
+              "tone": "problem",
+              "text": "Somebody's recovery key was used. The audit log says whose. If that wasn't them, a sign-in of theirs before it works stops it."
+            },
+            {
+              "id": "recovery-missing",
+              "tone": "info",
+              "text": "You have no recovery key. Without one, a lost passkey can lock you out. Get one with the command memql-owner recovery-key."
             }
           ],
           "actions": [

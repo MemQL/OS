@@ -302,8 +302,15 @@ func TestPersonInvite(t *testing.T) {
 	if want := []string{"createUser eve@example.test as viewer", `members: ` + id + ` "viewer" remove=false`, "Wholesale only: " + id + " remove=false", "link eve@example.test for 86400"}; !reflect.DeepEqual(f.changes, want) {
 		t.Errorf("did %q, want %q", f.changes, want)
 	}
-	// The Instance Owner outside the organization adds the person, and says who
-	// gives the role.
+	// The Instance Owner does it in one go too, where the organization has an owner of its own.
+	f = anOrganization()
+	f.me, f.runs = "host", true
+	out, err = invite(f, "eve@example.test", "wholesale,email")
+	if err != nil || out["link"] != link || out["role"] != "wholesale,email" || out["next"] != nil {
+		t.Errorf("%v, %v", out, err)
+	}
+	// Somebody who runs the instance and does not manage the organization adds the
+	// person, and says who gives the role.
 	f = anOrganization()
 	f.me, f.actor, f.runs = "host", "", true
 	out, err = invite(f, "eve@example.test", "wholesale, email")
@@ -337,7 +344,7 @@ func TestPersonInvite(t *testing.T) {
 
 func TestPersonLink(t *testing.T) {
 	f := anOrganization()
-	f.me, f.actor, f.runs = "host", "", true // the Instance Owner sees no roster
+	f.me, f.actor, f.runs = "host", "", true // somebody who runs the instance and sees no roster
 	out, err := PersonLink(context.Background(), f.call, "", "ana@example.test")
 	if err != nil || out["id"] != "ana" || out["link"] != "https://os.example.test/identity/enroll#code=c" || !reflect.DeepEqual(f.changes, []string{"link ana@example.test for 900"}) {
 		t.Errorf("%v, %v after %q", out, err, f.changes)
@@ -373,15 +380,21 @@ func TestPersonRolesSetsTheThreeRolesUp(t *testing.T) {
 	if want := []string{"createGroup Reviews only", "createGroup Email only"}; !reflect.DeepEqual(f.changes, want) {
 		t.Errorf("did %q, want %q", f.changes, want)
 	}
-	// Two owners: the Organization Owner makes the groups, the Instance Owner says what they open.
+	// Two owners: the Instance Owner does it all. The Organization Owner makes the groups and
+	// says what the Instance Owner runs then.
+	f = anOrganization()
+	f.me, f.runs = "host", true
+	if out, err := PersonRoles(context.Background(), f.call, nil); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["w"], grants["wholesale"]) {
+		t.Errorf("the Instance Owner: %v, %v: %v", out, err, f.grants)
+	}
 	f = anOrganization()
 	out, err := PersonRoles(context.Background(), f.call, nil)
 	if err != nil || out["ready"] != false || out["next"] != "the Instance Owner runs: person-roles --wholesale w --reviews r --email e" {
 		t.Fatalf("%v, %v", out, err)
 	}
 	f.me, f.actor, f.runs = "host", "", true
-	if _, err := PersonRoles(context.Background(), f.call, nil); err == nil || !strings.Contains(err.Error(), "--wholesale") {
-		t.Errorf("the Instance Owner with no group: %v", err)
+	if _, err := PersonRoles(context.Background(), f.call, nil); err == nil || !strings.Contains(err.Error(), "the Instance Owner") {
+		t.Errorf("somebody who does not manage the organization: %v", err)
 	}
 	named := map[string]string{"wholesale": "w", "reviews": "r", "email": "e"}
 	if out, err = PersonRoles(context.Background(), f.call, named); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["r"], grants["reviews"]) {
@@ -475,7 +488,8 @@ func TestMyAccessSaysWhatIsOpen(t *testing.T) {
 	if !reflect.DeepEqual(out, want) {
 		t.Errorf("got  %v\nwant %v", out, want)
 	}
-	// Somebody who runs the instance decides nothing in the shop, whatever they hold.
+	// Whoever helps run the instance decides nothing in the shop, whatever they hold.
+	// Whoever owns it decides.
 	all := []any{}
 	here := func(entries []any) (held []any) {
 		for _, e := range entries {
@@ -488,13 +502,15 @@ func TestMyAccessSaysWhatIsOpen(t *testing.T) {
 			all = append(all, entry(pair, "", "allow"))
 		}
 	}
-	if out := answer(string(auth.RoleOwner), all, here(all)); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": true}) {
-		t.Errorf("the Instance Owner: %v", out["opens"])
+	for role, decides := range map[auth.Role]bool{auth.RoleOwner: true, auth.RoleDeveloper: false, auth.RoleAdmin: false} {
+		if out := answer(string(role), all, here(all)); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": decides, "reviews": decides, "email": true}) {
+			t.Errorf("%s: %v", role, out["opens"])
+		}
 	}
-	// Where the organization has an owner of its own, whoever runs the instance
+	// Where the organization has an owner of its own, whoever helps run the instance
 	// may do nothing in it, whatever they may do on the instance.
-	if out := answer(string(auth.RoleOwner), all, nil); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": false}) {
-		t.Errorf("the Instance Owner outside the organization: %v", out["opens"])
+	if out := answer(string(auth.RoleDeveloper), all, nil); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": false}) {
+		t.Errorf("a developer of the instance, outside the organization: %v", out["opens"])
 	}
 }
 

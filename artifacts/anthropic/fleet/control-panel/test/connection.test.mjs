@@ -146,6 +146,8 @@ const APART = {
   approval_required: /approv|allow/i,
   blocked_by_policy: /not available/i,
 };
+// Whom to ask is said where nobody can go on by themselves without ever having had access.
+const ASKS = ['server_not_connected', 'needs_reauth'];
 test('says for each way the assistant can turn it down what to do, no two alike, and blames nobody', async t => {
   const seen = new Map();
   for (const [code, says] of Object.entries(APART)) {
@@ -153,7 +155,7 @@ test('says for each way the assistant can turn it down what to do, no two alike,
     await sees(notice(page), says);
     assert.equal(await page.locator('.slab').count(), 0);
     const text = await textOf(notice(page));
-    assert.doesNotMatch(text, /administrator|admin/i);
+    (ASKS.includes(code) ? assert.match : assert.doesNotMatch)(text, /administrator|admin/i);
     seen.set(code, text);
   }
   assert.equal(new Set(seen.values()).size, seen.size - 1, 'only not_in_manifest and consent_required are the same thing');
@@ -165,8 +167,8 @@ test('calls the assistant by the name it was given, in every sentence that has i
   const its = '“MemQL - Example LLC”', settings = `in ${ASSISTANT}’s settings, under Connectors. This page then goes on by itself.`;
   for (const [set, says] of [
     [{ noMcp: true }, `Open this page in ${ASSISTANT} It works through your own connector ${its}, which this view cannot reach.`],
-    [{ assistant: { code: 'needs_reauth' } }, `The connection has ended Connect ${its} again ${settings}`],
-    [{ assistant: { code: 'server_not_connected' } }, `Not connected Add or connect ${its} ${settings}`],
+    [{ assistant: { code: 'needs_reauth' } }, `The connection has ended Connect ${its} again ${settings} If that does not let you in, ask your administrator.`],
+    [{ assistant: { code: 'server_not_connected' } }, `Not connected Add or connect ${its} ${settings} If you have never had access, ask your administrator.`],
     [{ assistant: { code: 'selection_required' } }, `You have more than one that is named ${its}. Choose one when ${ASSISTANT} asks, or keep only one ${settings}`],
     [{ assistant: { code: 'blocked_by_policy' } }, `${ASSISTANT} does not let the page use it.`],
     [{ assistant: { code: 'approval_required' } }, `${ASSISTANT} asks you when you press the button.`],
@@ -188,6 +190,34 @@ test('calls the assistant by the name it was given, in every sentence that has i
     await button(slab(page), 'Pause').click();
     await sees(line(page), new RegExp(`${says} nothing was changed\\.`));
   }
+});
+
+// ── Without Fleet ──
+
+test('says that somebody does not have Fleet and whom to ask, and shows them the people all the same', async t => {
+  const says = /^Fleet is not open to you This page works with the app Fleet\. Ask your administrator for it\. This page then goes on by itself\.$/;
+  const page = await open(t, door => { door.lacks = ['fleet']; });
+  await sees(notice(page), says);
+  assert.equal(await page.locator('.slab, .strip, .rail').count(), 0);
+  await page.getByRole('link', { name: 'People' }).click();
+  await sees(page.locator('.directory'), /Ana Flores/);
+  const neither = await open(t, door => { door.lacks = ['fleet', 'people']; });
+  await sees(notice(neither), says);
+  assert.equal(await neither.locator('.tabs').count(), 0);
+  // An instance can also be without the app.
+  const gone = await open(t, door => { door.instead['fleetMachines.list'] = Array(9).fill({ refused: { code: 'not_offered', message: 'This is not open to assistants.' } }); });
+  await sees(notice(gone), says);
+});
+
+test('goes on by itself once somebody has Fleet, with all that they may do', async t => {
+  const page = await open(t, door => { door.lacks = ['fleet']; });
+  await sees(notice(page), /Fleet is not open to you/);
+  await sees(page.locator('.tabs'), /People/);
+  await page.evaluate(() => { door.lacks = []; });
+  await poll(page);
+  await button(slab(page), 'Pause').waitFor();
+  await inHand(page, 'person.u2').waitFor();
+  await button(page.locator('.strip'), 'Add machine').waitFor();
 });
 
 test('asks the viewer once, with the first call alone, and only for the four tools it was given', async t => {

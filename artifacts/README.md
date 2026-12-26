@@ -8,6 +8,23 @@ instance, only what the connector and the assistant are called.
 **What is published is made from these files, never edited beside them.** A page
 made for one company alone belongs in that company's own repository.
 
+## A page is for everybody
+
+Whoever has a page passes it on to colleagues of every role. So each of them reads
+something there, and nobody meets an empty page or a bare error:
+
+- What somebody may not do is not offered to them.
+- Whoever does not have the page's app reads, in place of the page, which app it is and
+  whom to ask for it. `withoutApp` in `kit/connector.js` has the words. The page tells it
+  the name of the app, because the connector describes an app only to whoever has it.
+- Whoever is not connected reads how to connect, and whom to ask if they have never had
+  access. `denial` in the same file has the words.
+- The words are those of a person: which app and whom to ask, no name of a right or a role.
+
+The tests hold every page to this, also one that is added later. They open it as an
+Instance Owner, an Organization Owner, a developer, an admin, a member and a viewer, as
+somebody without its app and as somebody who is not connected.
+
 ## Where things are
 
 First comes whose artifacts they are, then the app, then one folder for each page.
@@ -54,6 +71,8 @@ whichever app the page is for.
   it was put together in `PAGE`, what it calls the assistant in `ASSISTANT`, the
   engine in `ENGINE`, what drives it in `PLAYWRIGHT` and `BROWSER`, and a folder for
   pictures in `PICTURES`.
+- `test/door.js` is the stand-in for the assistant and the instance. Its `door.as(role)`
+  makes whoever looks a person of that role, for the tests that open the page as everybody.
 - `test/serve.mjs` serves the folder in `PAGE` for the preview.
 
 Names, addresses and times in tests are made up. None comes from an instance.

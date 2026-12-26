@@ -3,6 +3,8 @@
 @requiresCapability("read", "app:fleet")
 @description("List the machines visible in the current account.")
 builtin fleetMachines {
+  /// The marker of the next page, from the page before it.
+  after string
 }
 
 @executor("integration.fleet.pair")
@@ -93,7 +95,7 @@ builtin fleetCancel {
 @description("Give a machine you own another name. Access and sharing stay the same.")
 builtin fleetRename {
   id string!
-  /// A name you will recognize in the list, of at most 120 bytes.
+  /// A name you recognize in the list, of at most 120 bytes.
   name string!
 }
 
@@ -129,7 +131,7 @@ builtin fleetUnlend {
   id string!
   capability enum("inference", "workbench")!
   kind enum("person", "group", "everyone")!
-  /// The id in the machine's shares. It can be left out for everyone.
+  /// The id in the machine's shares. Not needed for everyone.
   who string
 }
 
@@ -179,7 +181,7 @@ builtin fleetModelUse {
 @requiresCapability("read", "app:fleet")
 @description("Wait until the machines visible in the current account change, for up to 25 seconds.")
 builtin fleetChanges {
-  /// The mark of the last answer. Without it the answer comes at once.
+  /// The last mark. Without it the answer comes at once.
   after string
 }
 
@@ -188,7 +190,7 @@ builtin fleetChanges {
 @requiresCapability("execute", "app:fleet/machines")
 @description("Let one machine that you approve join your fleet here in the next 30 minutes.")
 builtin fleetExpect {
-  /// What the machine will be called, in at most 120 bytes. Without it the machine names itself.
+  /// The machine's name, in at most 120 bytes. Without it the machine names itself.
   name string
 }
 

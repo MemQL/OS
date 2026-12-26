@@ -62,6 +62,40 @@ func TestPagesAskOnlyForWhatIsOffered(t *testing.T) {
 	}
 }
 
+// Whoever does not have the app of a page is told by the page which one it is, in the words
+// of the kit. The instance tells them nothing of it, so the page brings its name, and that
+// is the one that everybody else reads.
+func TestPagesNameTheirAppToWhoeverLacksIt(t *testing.T) {
+	pages, err := artifacts.Pages("../artifacts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range pages {
+		into := t.TempDir()
+		files, err := page.PutTogether(page.Sample, into)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _, _ := discovery.Registered(page.App)
+		named := false
+		for _, file := range files {
+			if filepath.Ext(file) != ".js" {
+				continue
+			}
+			text, err := os.ReadFile(filepath.Join(into, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, call := range lacksApp.FindAllStringSubmatch(string(text), -1) {
+				named = named || call[1] == want
+			}
+		}
+		if want == "" || !named {
+			t.Errorf("%s nowhere says withoutApp(…, '%s'), so whoever does not have the app is not told which one it is", page, want)
+		}
+	}
+}
+
 // The ways in which a page may write the name of a task are read or refused. The rule is
 // there for an oversight, and does not see a name whose beginning is put together inside a
 // template (`${app}Pause.goOn`), one that is escaped from its first letter on, one that is
@@ -125,6 +159,8 @@ func offeredTasks() map[string]bool {
 var (
 	// whole is the name of a task in a string of its own.
 	whole = regexp.MustCompile("'[a-z][A-Za-z]*\\.[a-z][A-Za-z]*'|\"[a-z][A-Za-z]*\\.[a-z][A-Za-z]*\"|`[a-z][A-Za-z]*\\.[a-z][A-Za-z]*`")
+	// lacksApp is where a page says that somebody does not have its app, by the app's name.
+	lacksApp = regexp.MustCompile(`\bwithoutApp\([^()']*'([^'\\]+)'`)
 	// before and after are what makes such a string a part of something longer.
 	before = regexp.MustCompile(`(\+|\$\{)\s*$`)
 	after  = regexp.MustCompile(`^\s*[+.]`)

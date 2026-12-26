@@ -49,7 +49,7 @@ another app. An action with `"touch": true` is one the person approves first.
 A read's `fields` are the values it answers, each with a sentence of its app's:
 
 ```json
-{"name": "paused", "says": "Whether its owner paused it here, so that it gets no work until they resume it; a pause made on the machine itself shows as online false."}
+{"name": "paused", "says": "Whether its owner paused it here: it gets no work until they resume it; a pause made on the machine itself shows as online false."}
 ```
 
 An assistant has nothing else from which to tell its person what a value means,
@@ -178,6 +178,10 @@ asking again.
 An answer stays under 100,000 bytes. One that would not ends before the first
 row that does not fit, says `"cut": true` and has no `next`. A single record
 that is too large is no row at all.
+
+A list can also say `"cut": true` beside the `next` of its first page
+(`OfferedRead.SaysCut`). So whoever asks for no other page is told that there is
+more, and whoever does goes by what the last page says.
 
 An answer that is not what the mark says, such as one without the list, a row's
 id or a marked field, is a failure, never a shorter list.

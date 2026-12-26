@@ -47,6 +47,11 @@ leave its session too, and says nothing.
 same moment, or one that ends with an error, two keys can be valid. Run it once
 more then, and only the key that it prints is.
 
+The key is for an owner who has lost their passkeys. It adds a new one at
+`https://identity.DOMAIN/recover`, once, and
+[can take a day](../../interface/identity/FIRST_OWNER.md#when-a-new-owner-cannot-sign-in).
+Run the command again after a key was used.
+
 ## Signing in
 
 An owner whose passkeys are in browsers signs in with a touch. The tool opens

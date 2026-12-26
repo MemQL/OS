@@ -59,7 +59,7 @@
     {
       "id": "reminder",
       "title": "You hold both owner roles",
-      "lead": "For added security, we recommend choosing someone else as Organization Owner. You can keep both roles. After a handover, most apps, like sites, sales and email, are closed to you until the new owner gives you a role in the organization.",
+      "lead": "For added security, we recommend choosing someone else as Organization Owner. You can keep both roles. After a handover you stay the Instance Owner, who can still see and change everything in the organization.",
       "actions": [
         {
           "id": "read",
@@ -180,7 +180,7 @@
     {
       "id": "instance",
       "title": "Ownership",
-      "lead": "You manage the instance. The Organization Owner controls business access.",
+      "lead": "You manage the instance, and you can see and change everything in the organization. The Organization Owner manages business access.",
       "actions": [
         {
           "id": "technical",
@@ -209,7 +209,7 @@
     {
       "id": "organization",
       "title": "Ownership",
-      "lead": "You manage business access. The Instance Owner runs the installation.",
+      "lead": "You manage business access. The Instance Owner runs the installation and can see and change everything in the organization.",
       "actions": [
         {
           "id": "business",
@@ -257,7 +257,7 @@
     {
       "id": "invite",
       "title": "Invite the Organization Owner",
-      "lead": "You’ll stay the Instance Owner. Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You’ll stay the Instance Owner. You can still see and change everything in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -323,7 +323,7 @@
     {
       "id": "bound",
       "title": "Invite the Organization Owner",
-      "lead": "You’ll stay the Instance Owner. Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You’ll stay the Instance Owner. You can still see and change everything in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -384,7 +384,7 @@
     {
       "id": "transfer-organization",
       "title": "Transfer the Organization Owner role",
-      "lead": "You keep this role until the recipient accepts. Then most apps, like sites, sales and email, are closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You keep this role until the recipient accepts. Then, unless you’re the Instance Owner, most apps are closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -450,7 +450,7 @@
     {
       "id": "transfer-instance",
       "title": "Transfer the Instance Owner role",
-      "lead": "You keep this role until the recipient accepts. Then your role in the instance is Viewer. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You keep this role until the recipient accepts. Then you’re a Viewer, and you leave the organization unless you own it. They can see and change everything there. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",

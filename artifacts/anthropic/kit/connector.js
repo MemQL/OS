@@ -63,10 +63,11 @@ export function denial(code, server, says) {
   const elsewhere = { title: `Open this page in ${ASSISTANT}`, text: `It works through your own connector “${server}”, which this view cannot reach.` };
   const no = { title: 'This page is not allowed to use your connector', text: `Its access to “${server}” was declined or switched off.`, button: 'Ask again' };
   const looks = { looks: true, button: 'Try again' };
+  const apart = { title: 'Not connected', text: `Add or connect “${server}” ${inSettings} If you have never had access, ask your administrator.`, ...looks };
   return {
-    server_not_connected: { title: 'Not connected', text: `Add or connect “${server}” ${inSettings}`, ...looks },
-    server_not_found: { title: 'Not connected', text: `Add or connect “${server}” ${inSettings}`, ...looks },
-    needs_reauth: { title: 'The connection has ended', text: `Connect “${server}” again ${inSettings}`, ...looks },
+    server_not_connected: apart,
+    server_not_found: apart,
+    needs_reauth: { title: 'The connection has ended', text: `Connect “${server}” again ${inSettings} If that does not let you in, ask your administrator.`, ...looks },
     selection_required: { title: 'Which connector?', text: `You have more than one that is named “${server}”. Choose one when ${ASSISTANT} asks, or keep only one ${inSettings}`, ...looks },
     blocked_by_policy: { title: 'Your connector is not available to this page', text: `${ASSISTANT} does not let the page use it. One of its tools may be switched off for “${server}”.`, ...looks },
     approval_required: { title: 'Reading needs your approval', text: `${ASSISTANT} asks you when you press the button.`, button: 'Go on' },
@@ -79,6 +80,14 @@ export function denial(code, server, says) {
     user_changed: { title: '', text: '' },
   }[code];
 }
+
+// What whoever does not have the app of a page reads in place of it: which app it is, and
+// whom to ask for it. e is why a reading did not come, and where that is something else,
+// this is null. called is the name that the instance has for the app. A page brings it
+// along, because the connector describes an app only to whoever has it. No task says who
+// can give an app to somebody, so nobody is named here.
+export const withoutApp = ({ from, code }, called) => (from === 'app' && (code === 'not_allowed' || code === 'not_offered')
+  ? { title: `${called} is not open to you`, text: `This page works with the app ${called}. Ask your administrator for it. This page then goes on by itself.` } : null);
 
 export function connector(server) {
   let mcp = null;

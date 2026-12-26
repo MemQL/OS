@@ -68,21 +68,55 @@ func (r githubRepo) requestType(ctx context.Context, client *http.Client, suffix
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("source_unreadable: request to GitHub failed")
+		failed := errors.New("source_unreadable: request to GitHub failed")
+		if _, refused := errors.AsType[redirectRefused](err); refused {
+			return nil, failed
+		}
+		return nil, noAnswer{failed}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("source_unreadable: GitHub returned HTTP %d", resp.StatusCode)
+		failed := fmt.Errorf("source_unreadable: GitHub returned HTTP %d", resp.StatusCode)
+		if asksToWait(resp) {
+			return nil, noAnswer{failed}
+		}
+		return nil, failed
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, errors.New("source_unreadable: reading the repository failed")
+		return nil, noAnswer{errors.New("source_unreadable: reading the repository failed")}
 	}
 	if int64(len(data)) > limit {
 		return nil, errors.New("source_too_large: repository response exceeded its limit")
 	}
 	return data, nil
 }
+
+// noAnswer is a request that GitHub did not answer. The same one can have an answer later.
+type noAnswer struct{ error }
+
+// asksToWait is an answer that says nothing about what was asked: GitHub has a fault, or
+// has had enough requests for now, which it also says with a 403.
+func asksToWait(resp *http.Response) bool {
+	switch {
+	case resp.StatusCode >= 500, resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode == http.StatusRequestTimeout:
+		return true
+	case resp.StatusCode == http.StatusForbidden:
+		if resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" {
+			return true
+		}
+		// One kind of limit is told by the message alone.
+		message, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return err != nil || strings.Contains(strings.ToLower(string(message)), "rate limit")
+	}
+	return false
+}
+
+// redirectRefused is an answer: what was asked for stands somewhere else.
+type redirectRefused string
+
+func (r redirectRefused) Error() string { return string(r) }
+
 func redirectRepository(u *url.URL) string {
 	path := strings.TrimPrefix(u.EscapedPath(), "/")
 	switch u.Host {
@@ -106,18 +140,18 @@ func redirectRepository(u *url.URL) string {
 func sourceClient() *http.Client {
 	return &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.User != nil {
-			return errors.New("unsupported repository download redirect")
+			return redirectRefused("unsupported repository download redirect")
 		}
 		original := via[0].URL
 		if req.URL.Host == "release-assets.githubusercontent.com" {
 			prefix := "/repos/" + redirectRepository(original) + "/releases/assets/"
 			if !strings.HasPrefix(original.EscapedPath(), prefix) {
-				return errors.New("unexpected release asset redirect")
+				return redirectRefused("unexpected release asset redirect")
 			}
 		} else {
 			registered := redirectRepository(original)
 			if registered == "" || !strings.EqualFold(registered, redirectRepository(req.URL)) {
-				return errors.New("source repository moved; register its current address")
+				return redirectRefused("source repository moved; register its current address")
 			}
 		}
 		if req.URL.Host != original.Host {

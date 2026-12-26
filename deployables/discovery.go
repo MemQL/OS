@@ -138,7 +138,7 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 			return nil
 		}
 		facts.page = page
-		facts.merchant = reader.merchant(ctx, data)
+		facts.merchant = reader.merchant(ctx, full, data)
 	}
 	return facts
 }
@@ -321,8 +321,8 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	case "checkSource", "archiveSource", "restoreSource":
 		return page.Section == "tracking" && cmd.name == "" && cmd.fields["tracking"] != nil
 	case "cancelAnalysis":
-		// The planner checks repository ownership, requester, deployment
-		// privileges and automation. Require its current manual review too.
+		// The planner checks who looks after the repository, who began the analysis,
+		// deployment privileges and automation. Require its current manual review too.
 		review, ok := cmd.fields["review"].(interface{ Current() bool })
 		return page.Section == "history" && selection != "" && cmd.name == "" && ok && review.Current()
 	case "discardAnalysis":
@@ -371,7 +371,7 @@ var changeEffects = map[string]string{
 	"notifyStopEmail":     "Stop pipeline emails.",
 	"notifyDiscord":       "Enable delivery to the approved Discord destination.",
 	"notifyStopDiscord":   "Stop pipeline delivery to Discord.",
-	"cancelAnalysis":      "Cancel your selected manual analysis after rechecking the branch.",
+	"cancelAnalysis":      "Cancel the selected manual analysis after rechecking the branch.",
 	"checkSource":         "Check the upstream revision without starting a build.",
 	"archiveSource":       "Stop checks and new deployments for this package.",
 	"restoreSource":       "Resume source checks with automatic builds off.",

@@ -20,8 +20,14 @@ import (
 //go:embed review_hide.sql
 var reviewHide string
 
+// approves says whether the person takes reviews down: whoever the store names for it, and
+// whoever owns the instance.
+func (r inventoryReader) approves(approver string) bool {
+	return r.moderator != "" && (r.moderator == approver || r.ownsInstance)
+}
+
 func (r inventoryReader) canHideReviews(approver string, display bool) bool {
-	return display && r.moderator != "" && r.moderator == approver && r.can != nil && r.can(partPrefix+"reviews") && r.can(partPrefix+"publish")
+	return display && r.approves(approver) && r.can != nil && r.can(partPrefix+"reviews") && r.can(partPrefix+"publish")
 }
 
 // Side-table writes do not participate in Engine mutations. Recheck the
@@ -33,7 +39,7 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 		defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 		person, err := auth.RequirePersonSession(ctx)
 		ac, ok := auth.AccessFromContext(ctx)
-		if err != nil || person != user || !ok || ac == nil || auth.IsClusterOperator(ac.Role) || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
+		if err != nil || person != user || !ok || ac == nil || discovery.HelpsRunInstance(ac.Role, account) || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
 			os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || os.Getenv("MEMQL_PRODUCT_REVIEWS") != "on" {
 			return inventoryDenied
 		}
@@ -79,7 +85,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 	switch {
 	case policyVersion == "":
 		approverStatus = "No display policy. Public reviews stay hidden."
-	case approver != "" && approver == r.moderator:
+	case r.approves(approver):
 		approverStatus = "You approve removals"
 	case approver != "":
 		approverStatus = "A removal approver is named. Current moderation rights are required."
@@ -127,7 +133,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 			if err := r.recheckReview(ctx, site, f.store, true); err != nil {
 				return err
 			}
-			result, err := r.reviews.ExecContext(ctx, reviewHide, f.account, f.site, f.store, r.moderator, policyVersion)
+			result, err := r.reviews.ExecContext(ctx, reviewHide, f.account, f.site, f.store, approver, policyVersion, r.moderator)
 			if err != nil {
 				return err
 			}

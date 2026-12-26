@@ -27,7 +27,7 @@ const primaryAccount = "self"
 type appRole struct {
 	name, group string
 	grants      []string
-	merchant    bool // the app refuses it to whoever runs the instance
+	merchant    bool // the app refuses it to whoever helps run the instance, and not to its owner
 }
 
 var appRoles = []appRole{
@@ -77,7 +77,7 @@ type roster struct {
 
 // managedRoster reads the organization's people for somebody who manages them.
 func managedRoster(ctx context.Context, c Call, account string) (*roster, error) {
-	const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin"
+	const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
 	me, err := single(ctx, c, "query currentUser", nil)
 	if err != nil {
 		return nil, err
@@ -181,7 +181,7 @@ func (r *roster) check(p *rosterPerson, next auth.AccountRole) error {
 }
 
 func notSeen(who string) error {
-	return fmt.Errorf("%s is not among the people you see here; people lists them. Only the organization's Owner gives the first role to somebody who has a sign-in, and person-invite adds somebody who has none", who)
+	return fmt.Errorf("%s is not among the people you see here; people lists them. Only the organization's Owner or the Instance Owner gives the first role to somebody who has a sign-in, and person-invite adds somebody who has none", who)
 }
 
 func (p *rosterPerson) switchedOff() error {
@@ -378,8 +378,9 @@ func signIns(ctx context.Context, c Call, who string) (*rosterPerson, error) {
 
 // PersonInvite adds somebody new: a sign-in, the role, and a link that gives
 // them their first passkey. Adding a sign-in and giving links is for those who
-// run the instance, giving a role for those who manage the organization. Where
-// they are two people, each does their half and the answer says what is left.
+// run the instance, giving a role for those who manage the organization. The
+// Instance Owner does both. Where they are two people, each does their half and
+// the answer says what is left.
 func PersonInvite(ctx context.Context, c Call, account, email, name, role string) (map[string]any, error) {
 	w, err := readRole(account, role)
 	if err != nil {
@@ -486,14 +487,15 @@ func noLink(who string, err error) error {
 
 // PersonRoles sets up the roles that open one app: their groups, which somebody
 // who manages the organization makes, and what the groups open, which the
-// Instance Owner grants. Where they are two people it is run twice: the second
-// time with the groups the first run printed. Running it again changes nothing.
+// Instance Owner grants. The Instance Owner does both. Run by an Organization Owner
+// who is not that person, it makes the groups and prints what the Instance Owner
+// runs then. Running it again changes nothing.
 func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[string]any, error) {
 	named := len(groups) > 0
 	if !named {
 		r, err := managedRoster(ctx, c, primaryAccount)
 		if err != nil {
-			return nil, fmt.Errorf("%w. The Instance Owner names the groups it printed there: person-roles --wholesale ID --reviews ID --email ID", err)
+			return nil, err
 		}
 		groups = map[string]string{}
 		for _, role := range appRoles {
@@ -647,9 +649,10 @@ func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 			allowed[col(e, "verb")+" "+col(e, "resource")] = true
 		}
 	}
-	opens := map[string]bool{}
+	opens, on := map[string]bool{}, auth.Role(col(held, "role"))
+	helpsRun := on != auth.RoleOwner && auth.IsClusterOperator(on)
 	for _, role := range appRoles {
-		opens[role.name] = !(role.merchant && auth.IsClusterOperator(auth.Role(col(held, "role")))) &&
+		opens[role.name] = !(role.merchant && helpsRun) &&
 			!slices.ContainsFunc(role.grants, func(pair string) bool { return !allowed[pair] })
 	}
 	return map[string]any{"email": col(me, "primaryEmail"), "organizations": organizations, "opens": opens}, nil

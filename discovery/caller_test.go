@@ -116,6 +116,45 @@ func machinesApp() App {
 	}}
 }
 
+// Whoever owns the instance has a say in what its own organization decides for itself, and in no
+// other account.
+func TestWhoHelpsRunTheInstance(t *testing.T) {
+	for account, own := range map[string]bool{"v1:accounts:account:self": true, "self": true, "v1:accounts:account:client": false, "client": false, "": false} {
+		for role, want := range map[auth.Role]bool{auth.RoleDeveloper: true, auth.RoleAdmin: true, auth.RoleOwner: !own, auth.RoleWriter: false, "viewer": false, "": false} {
+			if got := HelpsRunInstance(role, account); got != want {
+				t.Errorf("%q in %q: %v", role, account, got)
+			}
+		}
+	}
+}
+
+// Only whoever owns the instance is it, in their own call and in the instance's own organization.
+func TestInstanceOwnerIn(t *testing.T) {
+	as := func(access *auth.AccessContext) context.Context { return auth.ContextWithAccess(t.Context(), access) }
+	owner := as(&auth.AccessContext{UserId: thePerson, Role: auth.RoleOwner})
+	for _, c := range []struct {
+		what            string
+		ctx             context.Context
+		account, person string
+		is              bool
+	}{
+		{"the owner", owner, "v1:accounts:account:self", thePerson, true},
+		{"the owner by their short id", owner, "self", "u1", true},
+		{"the owner in another account", owner, "v1:accounts:account:client", thePerson, false},
+		{"the owner in no account", owner, "", thePerson, false},
+		{"the owner, for somebody else", owner, "self", somebodyElse, false},
+		{"the owner, for nobody", owner, "self", "", false},
+		{"a developer", as(&auth.AccessContext{UserId: thePerson, Role: auth.RoleDeveloper}), "self", thePerson, false},
+		{"the server", as(&auth.AccessContext{UserId: thePerson, Role: auth.RoleOwner, Synthetic: true}), "self", thePerson, false},
+		{"the server for nobody", as(&auth.AccessContext{Role: auth.RoleOwner}), "self", "", false},
+		{"nobody", t.Context(), "self", thePerson, false},
+	} {
+		if got := InstanceOwnerIn(c.ctx, c.account, c.person); got != c.is {
+			t.Errorf("%s: %v", c.what, got)
+		}
+	}
+}
+
 // runs is the installed builtin of that name, as the domain declares it.
 func runs(domain, operation, executor string) *memql.Function {
 	return &memql.Function{Name: operation, Type: memql.FunctionTypeBuiltin, Enabled: true, Origin: "unified:" + domain + "/builtins.memql:" + operation, Executor: executor}

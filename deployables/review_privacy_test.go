@@ -21,6 +21,11 @@ func TestReviewPrivacyPolicy(t *testing.T) {
 		if !r.privacyAllowed("named", op) || r.privacyAllowed("", op) || r.privacyAllowed("other", op) || r.privacyAllowed("named", "unexpected") {
 			t.Fatal("scope")
 		}
+		owner := r
+		owner.moderator, owner.ownsInstance = "owner", true
+		if !owner.privacyAllowed("named", op) || !owner.privacyAllowed("", op) {
+			t.Fatal("whoever owns the instance")
+		}
 		for _, grant := range []string{"publish", "reviews"} {
 			denied := r
 			denied.can = func(s string) bool { return s != partPrefix+grant }

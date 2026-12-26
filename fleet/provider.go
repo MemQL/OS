@@ -69,7 +69,7 @@ var takes = map[string][]string{
 	"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"},
 	"ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"},
 	"lend": {"id", "capability", "kind", "who"}, "lendSays": {"id", "capability", "kind", "who"}, "unlend": {"id", "capability", "kind", "who"},
-	"remove": {"id"}, "removeSays": {"id"}, "modelUse": {"size", "model", "chosen"}, "changes": {"after"}, "expect": {"name"},
+	"remove": {"id"}, "removeSays": {"id"}, "modelUse": {"size", "model", "chosen"}, "changes": {"after"}, "expect": {"name"}, "machines": {"after"},
 }
 
 // apart are the methods that do more than one transaction of the account can:

@@ -85,11 +85,15 @@ func deliveryEnabled() bool {
 
 // Review independently of the latest deployment. A later attempt must never
 // erase the owner's ability to read earlier outcomes or withdraw consent.
+// The notices are for whoever added the repository. Anybody else has none.
 func (s *Sources) ReviewNotifications(ctx context.Context, source SourceTracking) (NotificationReview, error) {
 	if !noticesEnabled() || source.archived {
 		return NotificationReview{}, nil
 	}
 	person, err := auth.RequirePersonSession(ctx)
+	if err == nil && !source.AddedBy(person) {
+		return NotificationReview{}, nil
+	}
 	scope := noticeScope{source.registration.accountID, source.registration.packageID, sourceID("v1:identity:user", person)}
 	db := s.hostedQueue().DB
 	if err != nil || !scope.valid() || db == nil {

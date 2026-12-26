@@ -38,6 +38,23 @@ func Caller(ctx context.Context) (person string, viaAssistant bool, err error) {
 	return person, false, nil
 }
 
+// ownOrganization is the instance's own account: the Engine names it "self".
+const ownOrganization = "self"
+
+// HelpsRunInstance says that a role on the instance gives no say in what this account decides for
+// itself. An owner's gives it in the instance's own organization, and in no other account.
+func HelpsRunInstance(role auth.Role, account string) bool {
+	return auth.IsClusterOperator(role) && !(role == auth.RoleOwner && memql.BareShortId(account) == ownOrganization)
+}
+
+// InstanceOwnerIn says that person, who calls, owns the instance, and that this account is its own
+// organization. There they do whatever anybody else may.
+func InstanceOwnerIn(ctx context.Context, account, person string) bool {
+	ac, _ := auth.AccessFromContext(ctx)
+	return ac.IsClusterOwner() && !ac.Synthetic && person != "" && memql.BareShortId(ac.UserId) == memql.BareShortId(person) &&
+		!HelpsRunInstance(ac.Role, account)
+}
+
 // Admit is what a provider's handler calls first, with the names of its
 // provider and its method. It answers whom the call is for, or
 // memql.ErrCapabilityNotHeld.

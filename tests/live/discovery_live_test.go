@@ -69,22 +69,23 @@ func TestAppDiscoveryLive(t *testing.T) {
 	owner.connect(t, ctx, api)
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
-	apps := discoveryRead(t, ctx, owner, "myApps", nil)
-	for _, id := range []string{"campaigns", "deployables", "fleet", "identity", "branding", "pipelines", "wholesale", "work", "people", "email"} {
-		if !strings.Contains(apps, `"id":"`+id+`"`) {
-			t.Errorf("missing %s in %s", id, apps)
+	// Whoever owns the instance is offered every app, with one owner and with two.
+	everyApp := func(when string) string {
+		t.Helper()
+		apps := discoveryRead(t, ctx, owner, "myApps", nil)
+		for _, id := range []string{"campaigns", "commerce", "deployables", "fleet", "identity", "branding", "pipelines", "wholesale", "work", "people", "email"} {
+			if !strings.Contains(apps, `"id":"`+id+`"`) {
+				t.Errorf("%s: missing %s in %s", when, id, apps)
+			}
 		}
+		return apps
 	}
-	if strings.Contains(apps, "commerce") {
-		t.Fatal("sales app offered without business authority")
-	}
+	apps := everyApp("one person has both owner roles")
 	scope := navigationScope(t, apps)
 	if apps != discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Fatal("unstable discovery")
 	}
-	for _, id := range []string{"commerce", "nonexistent"} {
-		discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": id})
-	}
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "nonexistent"})
 	discoveryDenied(t, ctx, owner, "myApps", map[string]any{"accountId": "other"})
 	campaigns := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "campaigns"})
 	for _, s := range []string{"audiences", "campaignSaveAudience", "confirmation", "archived", "revision"} {
@@ -280,6 +281,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 		discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "branding"})
 	}
 	discoveryDenied(t, ctx, viewer, "appForMe", target)
+	discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "commerce"})
 	identityTasks := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "identity"})
 	if !strings.Contains(identityTasks, "currentUser") || strings.Contains(identityTasks, "userById") || strings.Contains(identityTasks, "authSessionByTokenHash") || strings.Contains(identityTasks, "accountSwitch") {
 		t.Error("viewer personal access or protected operations")
@@ -306,13 +308,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	owner.signIn(t, ctx, identity, "split")
 	owner.connect(t, ctx, api)
-	tech := discoveryRead(t, ctx, owner, "myApps", nil)
-	if strings.Contains(tech, "campaigns") || strings.Contains(tech, "commerce") {
-		t.Error("technical ownership crossed into business data")
-	}
-	if !strings.Contains(tech, `"id":"identity"`) {
-		t.Error("the Instance Owner is offered no personal settings")
-	}
+	everyApp("the organization has an owner of its own")
 	identityArgs := map[string]any{"app": "identity"}
 	setup := discoveryRead(t, ctx, owner, "appForMe", identityArgs)
 	for _, intent := range []string{"assign", "claim", "defer"} {
@@ -541,20 +537,19 @@ func TestIdentityStepsLive(t *testing.T) {
 		{"registrar", strings.Replace(instance, "admission invitations ", "", 1)},
 		{"manager", instance},
 		{"visitor", theirOwn},
-		{"owner without a place in the instance's account", strings.Replace(everything, "groups ", "", 1)},
+		{"owner without a place in the instance's account", everything},
 	} {
 		role, want := person.name, person.want
 		t.Run(role, func(t *testing.T) {
-			p, invitedTo := people[role], "self"
+			p := people[role]
 			if p == nil {
 				// The last, because it changes who the owner is to the instance.
-				// They see the invitations to an account they are in.
 				if err := node.Engine().StartOwnership(ctx, owner.id, ""); err != nil {
 					t.Fatal(err)
 				}
 				owner.signIn(t, ctx, signIn, "apart")
 				owner.connect(t, ctx, api)
-				p, role, invitedTo = owner, "apart", "second"
+				p, role = owner, "apart"
 			}
 			if shown := identityEntries(t, ctx, p); shown != want {
 				t.Errorf("the catalogue shows %q, want %q", shown, want)
@@ -586,7 +581,7 @@ func TestIdentityStepsLive(t *testing.T) {
 			g.mustRows(t, ctx, "scheduleMyAccountDeletion", call(t, "mutation scheduleMyAccountDeletion", nil))
 			made := newBadge(g, guest).GetSuccess() &&
 				administer(owner, &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: guest}}}).GetOk() &&
-				administer(owner, &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{Email: guest + "-friend@example.test", Role: "viewer", AccountId: invitedTo}}}).GetOk()
+				administer(owner, &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{Email: guest + "-friend@example.test", Role: "viewer", AccountId: "self"}}}).GetOk()
 			if !made {
 				t.Fatal("no badge, link or invitation of the guest's")
 			}

@@ -192,7 +192,7 @@ test("a view with facts, a collection and a choice parses", () => {
   same(manage.fields?.map((f) => [f.kind, f.does, f.options?.length ?? 0]),
     [["choice", "pickScreen", 0], ["choice", "pickLook", 0], ["choice", "pickRoom", 3], ["choice", "pickMode", 2]], "the choices");
   const home = parseView(builtinCopy("os/home")).view;
-  same(home.contents.steps[1]?.facts?.map((f) => f.id), ["name", "account", "role"], "home's facts");
+  same(home.contents.steps[1]?.facts?.map((f) => f.id), ["name", "account", "role", "recovery"], "home's facts");
 });
 
 test("a view whose choice has one option falls back", () => {

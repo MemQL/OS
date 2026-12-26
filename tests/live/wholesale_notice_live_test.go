@@ -605,9 +605,9 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	})
 	owner.signIn(t, ctx, hosted, "owners")
 	owner.connect(t, ctx, api)
-	if _, err := owner.queries.ExecuteNamed(ctx, "wholesaleSetSettings", call(t, "builtin wholesaleSetSettings",
-		map[string]any{"storeId": shop + "-store", "siteId": shop, "applicationsOpen": true})); err == nil {
-		t.Fatal("step 9: the first owner still sets the store up: the organization was not handed over")
+	first := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]
+	if organization := owner.mustRows(t, ctx, "clientAccountById", call(t, "query clientAccountById", map[string]any{"accountId": "v1:accounts:account:self"}))[0]; organization["ownerUserId"] == nil || organization["ownerUserId"] == first {
+		t.Fatalf("step 9: the organization was not handed over: %v", organization)
 	}
 	startSourceTestNode(t, ctx, "workbench")
 	applies("step 9", publicB, "handed@example.test")

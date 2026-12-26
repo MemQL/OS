@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -69,8 +70,8 @@ func TestStagingChecksTheRowAgainAtTheWrite(t *testing.T) {
 func TestReleaseAssetNeverOverwritesABuiltFile(t *testing.T) {
 	files := map[string][]byte{"index.html": []byte("ok"), "media/img": []byte("old")}
 	for _, path := range []string{"index.html", "media", "media/img/deep"} {
-		if err := addReleaseAsset(files, path, []byte("asset")); err == nil {
-			t.Errorf("overwrote build path %q", path)
+		if err := addReleaseAsset(files, path, []byte("asset")); !errors.Is(err, packages.ErrUnbuildable) {
+			t.Errorf("build path %q: %v", path, err)
 		}
 	}
 	if err := addReleaseAsset(files, "media/new", []byte("new")); err != nil {

@@ -146,7 +146,7 @@ func TestCancelOwnManualAnalysis(t *testing.T) {
 	const later = "2026-10-08T16:00:01Z"
 	commit := strings.Repeat("a", 40)
 	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": user})
-	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleOwner})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleDeveloper})
 	site := map[string]any{"id": "v1:deployables:site:web", "accountId": account, "packageId": pkg, "packageDeployableName": "web", "kind": "static", "status": "live", "hostname": "web.apps.example", "createdAt": at}
 	source := map[string]any{
 		"id": pkg, "accountId": account, "ownerUserId": user, "sourceKind": "repo", "status": "active", "autoDeploy": false, "createdAt": later,
@@ -219,13 +219,19 @@ func TestCancelOwnManualAnalysis(t *testing.T) {
 		t.Fatal("require a later upstream observation and show how to get one")
 	}
 	source["createdAt"] = later
+	// Whoever added the repository cancels what waits on it, whoever began it.
+	run["ownerUserId"], run["requestedBy"] = "v1:identity:user:somebody", "v1:identity:user:somebody"
+	if !available(page(ctx)) {
+		t.Error("what somebody else began waits for them alone")
+	}
+	run["ownerUserId"], run["requestedBy"] = user, user
 	for _, change := range []struct {
 		row   map[string]any
 		key   string
 		value any
 	}{
 		{source, "ownerUserId", "other"}, {source, "autoDeploy", true}, {source, "autoDeploy", nil}, {source, "status", "archived"}, {source, "latestKnownVersion", ""}, {source, "latestKnownVersion", strings.Repeat("b", 40)},
-		{site, "status", "archived"}, {site, "status", "unknown"}, {run, "requestedBy", ""}, {run, "requestedBy", "other"}, {run, "requestedBy", "v1:deployables:site:operator"}, {run, "ownerUserId", "other"},
+		{site, "status", "archived"}, {site, "status", "unknown"},
 		{run, "automatic", true}, {run, "automatic", nil}, {run, "status", "building"}, {run, "status", "cancelled"}, {run, "snapshotArtifactId", ""}, {run, "report", nil},
 	} {
 		old := change.row[change.key]

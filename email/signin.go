@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/app"
@@ -44,6 +45,18 @@ func (s *Service) OwnerInvitationDelivery(w *app.Wiring) (magiclink.OwnerInvitat
 	}, nil
 }
 
+// OwnerLetterDelivery sends what the sign-in node writes to an owner about who can sign in, on
+// the same node and with the same pin. Such a letter has no private link.
+func (s *Service) OwnerLetterDelivery(w *app.Wiring) (func(ctx context.Context, from, to, subject, text string) error, error) {
+	private, endpoint, err := s.signInSender(w)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, from, to, subject, text string) error {
+		return private.deliverOwnerLetter(ctx, endpoint, from, to, subject, text)
+	}, nil
+}
+
 func (s *Service) signInSender(w *app.Wiring) (*Service, string, error) {
 	endpoint := os.Getenv("MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT")
 	if w.NodeType() != "identity" || !loginEndpoint.MatchString(endpoint) {
@@ -70,7 +83,7 @@ func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in mag
 	subject := "You are invited to become " + in.Role
 	at, err := url.Parse(in.Link)
 	if err != nil || at.Host == "" {
-		return s.unsent(subject, "the link is not a whole address")
+		return s.unsent(linkUnsent, subject, "the link is not a whole address")
 	}
 	return s.deliverLink(ctx, endpoint, in.From, in.To, linkLetter{
 		subject: subject,
@@ -81,48 +94,67 @@ func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in mag
 	})
 }
 
+// deliverOwnerLetter sends the words of the sign-in node as they are.
+func (s *Service) deliverOwnerLetter(ctx context.Context, endpoint, from, to, subject, text string) error {
+	var page strings.Builder
+	for paragraph := range strings.SplitSeq(strings.TrimSpace(text), "\n\n") {
+		page.WriteString("<p>" + html.EscapeString(paragraph) + "</p>")
+	}
+	return s.deliver(ctx, endpoint, from, to, ownerUnsent, subject, text, page.String())
+}
+
 // linkLetter is a letter around one private link.
 type linkLetter struct{ subject, lead, link, label, note string }
 
+func (s *Service) deliverLink(ctx context.Context, endpoint, from, to string, l linkLetter) error {
+	return s.deliver(ctx, endpoint, from, to, linkUnsent, l.subject, l.lead+"\n\n"+l.link+"\n\n"+l.note,
+		"<p>"+html.EscapeString(l.lead)+"</p><p><a href=\""+html.EscapeString(l.link)+"\">"+html.EscapeString(l.label)+"</a></p><p>"+html.EscapeString(l.note)+"</p>")
+}
+
+// What the log says of a letter that did not go.
+const (
+	linkUnsent  = "a letter with a private link was not sent"
+	ownerUnsent = "a letter to an owner was not sent"
+)
+
 // unsent is all that Identity hears of a letter that did not go. The operator
 // finds the cause in this node's log, with no link, address or key.
-func (s *Service) unsent(subject, cause string) error {
+func (s *Service) unsent(says, subject, cause string) error {
 	if s.logger != nil {
-		s.logger.Warn("a letter with a private link was not sent", "letter", subject, "cause", cause)
+		s.logger.Warn(says, "letter", subject, "cause", cause)
 	}
 	return errLogin
 }
 
 // Use the transport directly. A private link must never enter campaign
 // rendering, click tracking, delivery receipts, stored bodies or retries.
-func (s *Service) deliverLink(ctx context.Context, endpoint, from, to string, l linkLetter) error {
+func (s *Service) deliver(ctx context.Context, endpoint, from, to, unsent, subject, plain, page string) error {
 	for _, address := range []string{from, to} {
 		a, err := mail.ParseAddress(address)
 		if err != nil || a.Address != address {
-			return s.unsent(l.subject, "an address is not a plain one")
+			return s.unsent(unsent, subject, "an address is not a plain one")
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	sender, err := s.sender(ctx)
 	if err != nil {
-		return s.unsent(l.subject, err.Error())
+		return s.unsent(unsent, subject, err.Error())
 	}
 	if sender.cfg.Endpoint != endpoint {
-		return s.unsent(l.subject, "the connection is not the one that MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT names")
+		return s.unsent(unsent, subject, "the connection is not the one that MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT names")
 	}
 	body, err := json.Marshal(map[string]any{
-		"senderAddress": from,
-		"recipients":    map[string]any{"to": []map[string]string{{"address": to}}},
-		"content": map[string]string{"subject": l.subject, "plainText": l.lead + "\n\n" + l.link + "\n\n" + l.note,
-			"html": "<p>" + html.EscapeString(l.lead) + "</p><p><a href=\"" + html.EscapeString(l.link) + "\">" + html.EscapeString(l.label) + "</a></p><p>" + html.EscapeString(l.note) + "</p>"},
+		"senderAddress":                  from,
+		"recipients":                     map[string]any{"to": []map[string]string{{"address": to}}},
+		"content":                        map[string]string{"subject": subject, "plainText": plain, "html": page},
 		"userEngagementTrackingDisabled": true,
 	})
 	if err == nil {
 		err = sender.post(ctx, id.NewShortId(), body)
 	}
 	if err != nil {
-		return s.unsent(l.subject, err.Error())
+		return s.unsent(unsent, subject, err.Error())
 	}
 	return nil
 }

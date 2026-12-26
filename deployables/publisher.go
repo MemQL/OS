@@ -68,11 +68,13 @@ func init() {
 		}
 		p.readBundle = reader.ReadWithLimit
 		p.files, p.sources, p.names = files, s, w.Hostnames()
-		p.build, err = build.BuilderFor(w)
+		var taken func() bool
+		p.build, taken, err = build.BuilderFor(w)
 		if err != nil {
 			return err
 		}
 		s.SetPublisher(p.publish)
+		s.SetTaken(taken)
 		s.SetResolutionCheck(p.resolvedStore)
 		s.SetReconciler(p.reconcile)
 		return wireHealth(w, p, nil)
@@ -238,15 +240,11 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		}
 		packages.Note(ctx, "uploaded")
 	}
-	rows, err := p.rows(ctx, "packageById", byPkg)
-	if err != nil {
+	if ctx, err = run.Publishing(ctx); err != nil {
 		return nil, err
 	}
-	if len(rows) != 1 || siteText(rows[0], "status") != "active" || !sameSiteID(siteText(rows[0], "accountId"), run.AccountID) || !sameSiteID(siteText(rows[0], "ownerUserId"), run.OwnerID) || !allow(run.AccountID, "deploy") || run.Automatic && rows[0]["autoDeploy"] != true {
-		return nil, errors.New("source authority or deployment policy changed during build")
-	}
-	if err = p.write(ctx, "advancePackageDeployment", map[string]any{"deploymentId": run.DeploymentID, "status": "publishing"}); err != nil {
-		return nil, err
+	if !allow(run.AccountID, "deploy") {
+		return nil, fmt.Errorf("%w: deployment authority changed during build", memql.ErrCapabilityNotHeld)
 	}
 	out := make([]map[string]any, 0, len(stages))
 	for _, s := range stages {

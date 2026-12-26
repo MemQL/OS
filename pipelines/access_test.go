@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -104,51 +104,17 @@ func TestNoWriteByABadgeOrAProgramTakesACredentialBack(t *testing.T) {
 func TestASourceThatWorksInItsOwnersNameIsSetUpByThem(t *testing.T) {
 	const kind, credential, person = "v1:deployables:package", "v1:pipelines:sourceCredential", "v1:identity:user:" + discoverytest.Person
 	const client = "v1:accounts:account:" + discoverytest.Client
-	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
-	sealed, fingerprint, err := secret.Encrypt("fixture")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var used []string // the tokens that were read, and what GitHub was asked
-	archive := pipelines.RepositoryArchive(t, map[string]string{"repo/web/dist/index.html": "page",
-		"repo/memql-package.yaml": "formatVersion: 1\nname: sample\ndeployables: [{name: web, path: web, kind: static}]\n"})
-	network := http.DefaultTransport
-	http.DefaultTransport = pipelines.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		used = append(used, r.URL.Path)
-		body := archive
-		if strings.Contains(r.URL.Path, "/commits/") {
-			body = []byte(`{"sha":"` + strings.Repeat("a", 40) + `"}`)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
-	})
-	t.Cleanup(func() { http.DefaultTransport = network })
-	token := func(id string) discoverytest.Row {
-		return discoverytest.Row{Kind: credential, ID: id, Fields: map[string]any{
-			"ownerUserId": person, "host": "github.com", "label": id, "encryptedValue": sealed, "fingerprint": fingerprint, "status": "active",
-			"lastUsedAt": discoverytest.WhenRead(func() { used = append(used, id) })}}
-	}
+	token := sampleRepositories(t, func(what string) { used = append(used, what) })
 	source := func(id, status, credentialID string, deploys bool) discoverytest.Row {
 		return discoverytest.Row{Kind: kind, ID: id, Fields: map[string]any{
 			"accountId": "v1:accounts:account:self", "name": id, "sourceKind": "repo", "repoUrl": "https://github.com/example/shop", "repoRef": "main",
 			"credentialId": credentialID, "autoDeploy": deploys, "status": status, "ownerUserId": person}}
 	}
-	e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", token("one"), token("two"),
+	e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", token("one", person), token("two", person),
 		source("named", "active", credential+":one", false), source("automatic", "active", "", true), source("plain", "active", "", false),
 		source("archived", "archived", credential+":one", false))
-	gates := sql.OpenDB(freeLocks{})
-	t.Cleanup(func() { gates.Close() })
-	for _, p := range memql.RegisteredPlugins() {
-		if p.Name != "pipelines" {
-			continue
-		}
-		provider, err := p.Factory(memql.PluginContext{Engine: e, Logger: e.Logger, GateDB: func() *sql.DB { return gates }})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := e.RegisterIntegration(provider); err != nil {
-			t.Fatal(err)
-		}
-	}
+	sourcesOf(t, e)
 	own := discoverytest.CallIn(auth.RoleDeveloper, "self", nil)
 	row := func(id, fields string) string {
 		return `insert("` + kind + `", id="` + id + `", payload={` + fields + `})`
@@ -219,34 +185,104 @@ func TestASourceThatWorksInItsOwnersNameIsSetUpByThem(t *testing.T) {
 	}
 }
 
-// freeLocks stands in for a database on which every lock is free, and whose sessions have no
-// limit.
-type freeLocks struct{ driver.Conn }
-
-func (freeLocks) Connect(context.Context) (driver.Conn, error) { return freeLocks{}, nil }
-func (freeLocks) Driver() driver.Driver                        { return nil }
-func (freeLocks) Close() error                                 { return nil }
-func (freeLocks) Begin() (driver.Tx, error)                    { return freeLocks{}, nil }
-func (freeLocks) Commit() error                                { return nil }
-func (freeLocks) Rollback() error                              { return nil }
-func (freeLocks) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
-	if strings.Contains(query, "pg_advisory_xact_lock") {
-		return &oneNumber{1, false}, nil
+// Whoever owns the instance checks, archives and restores a repository of its own organization that
+// somebody else added. It is read with the token of whoever added it, as its automatic builds do,
+// and that person alone changes the connection. A review of theirs is of no use to anybody else.
+func TestWhoeverOwnsTheInstanceLooksAfterARepositoryOfSomebodyElse(t *testing.T) {
+	const adder, theirs = "v1:identity:user:adder", "v1:pipelines:sourceCredential:theirs"
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	for _, c := range []struct {
+		role       auth.Role
+		in         string
+		looksAfter bool
+	}{
+		{auth.RoleOwner, "self", true}, {auth.RoleOwner, discoverytest.Client, false}, {auth.RoleDeveloper, "self", false},
+	} {
+		for operation, status := range map[string]string{"checkSource": "active", "archiveSource": "active", "restoreSource": "archived"} {
+			var asked []string // what GitHub was asked, and with which token
+			token := sampleRepositories(t, func(what string) {
+				if what != "theirs" {
+					asked = append(asked, what)
+				}
+			})
+			e := discoverytest.Instance(t, c.role, false, "", token("theirs", adder), discoverytest.Row{Kind: "v1:deployables:package", ID: "shop", Fields: map[string]any{
+				"accountId": "v1:accounts:account:" + c.in, "name": "shop", "sourceKind": "repo", "repoUrl": "https://github.com/example/shop", "repoRef": "main",
+				"credentialId": theirs, "autoDeploy": false, "status": status, "ownerUserId": adder}})
+			sources := sourcesOf(t, e)
+			call := discoverytest.CallIn(c.role, c.in, nil)
+			found, err := e.Execute(call, `query packageById(packageId="v1:deployables:package:shop")`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := memql.MaterializeRows(found.OutputPayload())[0]
+			review, ok := pipelines.ReviewSourceTracking(call, row, "v1:identity:user:"+discoverytest.Person)
+			if ok != c.looksAfter {
+				t.Fatalf("%s in %s looks after it: %v", c.role, c.in, ok)
+			}
+			if !ok {
+				review, _ = pipelines.ReviewSourceTracking(t.Context(), row, adder)
+			}
+			if connection, ok := review.Connection(theirs, time.Now()); !ok || !errors.Is(sources.ChangeConnection(call, connection), memql.ErrRowVersionChanged) || asked != nil {
+				t.Errorf("%s in %s checked the connection of somebody else, after %q", c.role, c.in, asked)
+			}
+			err = sources.ChangeTracking(call, review, operation)
+			if want := map[bool]error{false: memql.ErrRowVersionChanged}[c.looksAfter]; !errors.Is(err, want) || (asked != nil) != (c.looksAfter && operation != "archiveSource") {
+				t.Errorf("%s by the %s in %s: %v, after %q", operation, c.role, c.in, err, asked)
+			}
+			for _, what := range asked {
+				if !strings.HasPrefix(what, "Bearer theirs ") {
+					t.Errorf("%s by the %s asked GitHub %q", operation, c.role, what)
+				}
+			}
+		}
 	}
-	return &oneNumber{0, false}, nil
 }
 
-type oneNumber struct {
-	n    int64
-	read bool
+// sampleRepositories stands in for GitHub, where every repository holds one static website. It
+// answers the record of a token that somebody stored, which goes by its id. used hears of each
+// record that is read, and of each address that GitHub is asked for and with which token.
+func sampleRepositories(t *testing.T, used func(string)) (token func(id, person string) discoverytest.Row) {
+	t.Helper()
+	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
+	archive := pipelines.RepositoryArchive(t, map[string]string{"repo/web/dist/index.html": "page",
+		"repo/memql-package.yaml": "formatVersion: 1\nname: sample\ndeployables: [{name: web, path: web, kind: static}]\n"})
+	network := http.DefaultTransport
+	http.DefaultTransport = pipelines.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		used(r.Header.Get("Authorization") + " " + r.URL.Path)
+		body := archive
+		if strings.Contains(r.URL.Path, "/commits/") {
+			body = []byte(`{"sha":"` + strings.Repeat("a", 40) + `"}`)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = network })
+	return func(id, person string) discoverytest.Row {
+		sealed, fingerprint, err := secret.Encrypt(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return discoverytest.Row{Kind: "v1:pipelines:sourceCredential", ID: id, Fields: map[string]any{
+			"ownerUserId": person, "host": "github.com", "label": id, "encryptedValue": sealed, "fingerprint": fingerprint, "status": "active",
+			"lastUsedAt": discoverytest.WhenRead(func() { used(id) })}}
+	}
 }
 
-func (*oneNumber) Columns() []string { return []string{"n"} }
-func (*oneNumber) Close() error      { return nil }
-func (r *oneNumber) Next(out []driver.Value) error {
-	if r.read {
-		return io.EOF
+// sourcesOf gives the instance the operations of this package, with every lock free.
+func sourcesOf(t *testing.T, e *memql.MemQLEngine) *pipelines.Sources {
+	t.Helper()
+	gates := sql.OpenDB(pipelines.FreeLocks{})
+	t.Cleanup(func() { gates.Close() })
+	for _, p := range memql.RegisteredPlugins() {
+		if p.Name != "pipelines" {
+			continue
+		}
+		provider, err := p.Factory(memql.PluginContext{Engine: e, Logger: e.Logger, GateDB: func() *sql.DB { return gates }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.RegisterIntegration(provider); err != nil {
+			t.Fatal(err)
+		}
 	}
-	r.read, out[0] = true, r.n
-	return nil
+	return e.IntegrationByName("pipelines").(*pipelines.Sources)
 }

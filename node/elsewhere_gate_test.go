@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -28,7 +29,8 @@ const repository = ".."
 // An instance can have a program of its own: this package, linked with an app of
 // another repository. The tests here run on that program too. What they compare
 // with a list or a review that is kept here is about the apps of this
-// repository. The loader holds every app to the rules when a node starts.
+// repository. The loader holds every app to the rules when a node starts, and
+// readWithoutAnApp asks every app for the one that the loader does not hold.
 func appsFromElsewhere(t *testing.T, root string) map[string]bool {
 	t.Helper()
 	var here []string
@@ -116,8 +118,9 @@ func definitions(t *testing.T, tree fs.FS) map[string]string {
 func TestAnAppIsJudgedWhereItsDefinitionsStand(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "madeup")
 	if err := os.CopyFS(folder, fstest.MapFS{
-		"memql.toml":      {Data: []byte("memql = \"1.0\"\nedition = \"2026\"\n")},
-		"concepts.memql":  {Data: []byte("@rowAuthz(owner=\"writtenBy\")\n@belongsTo(cluster)\nconcept page {\n  text string!\n  writtenBy string! @serverSet\n}\n")},
+		"memql.toml": {Data: []byte("memql = \"1.0\"\nedition = \"2026\"\n")},
+		"concepts.memql": {Data: []byte("@rowAuthz(owner=\"writtenBy\")\n@belongsTo(cluster)\nconcept page {\n  text string!\n  writtenBy string! @serverSet\n}\n" +
+			"@rowAuthz(owner=\"writtenBy\", account=\"accountId\")\n@belongsTo(account, stated)\nconcept letter {\n  text string!\n  writtenBy string! @serverSet\n  accountId string\n}\n")},
 		"logic.memql":     {Data: []byte("logic madeupCount {\n  return 1\n}\n")},
 		"mutations.memql": {Data: []byte("@actor\nmutation page madeupWrite {\n  args {\n    pageId string!\n    text string!\n  }\n  insert {\n    accept { text }\n    stamp {\n      id: args.pageId\n      writtenBy: actor.userId\n    }\n  }\n}\n")},
 	}); err != nil {
@@ -145,8 +148,11 @@ func TestAnAppIsJudgedWhereItsDefinitionsStand(t *testing.T) {
 	}
 
 	ofIdentity := "madeupKeep of identity has no place in the catalogue: unreviewed task"
+	ofNoApp := `v1:madeup:letter is read by an account's members and registered for no app. Where the app madeup registers its tree, add memql.RegisterOrganizationOwned("v1:madeup:letter", "app:madeup")`
 	itsOwn := []string{
 		"madeup/loose.memql: ",
+		ofNoApp,
+		`v1:madeup:letter says @rowAuthz(owner="writtenBy", account="accountId") @belongsTo(account, stated) and is not in rowRules.`,
 		`v1:madeup:page says @rowAuthz(owner="writtenBy") @belongsTo(cluster) and is not in rowRules.`,
 		"v1:madeup:page madeupWrite says insert writtenBy: actor.userId and is not in clientWrites.",
 		"madeup madeupCount states no gate and is not in clientCalls.",
@@ -173,7 +179,12 @@ func TestAnAppIsJudgedWhereItsDefinitionsStand(t *testing.T) {
 			t.Errorf("it is said that %q, want %q", said, want)
 		}
 	}
-	t.Run("in another repository", func(t *testing.T) { check(t, repository, []string{ofIdentity}) })
+	t.Run("in another repository", func(t *testing.T) { check(t, repository, []string{ofNoApp, ofIdentity}) })
+	t.Run("in another repository, with an app for each kind", func(t *testing.T) {
+		memql.RegisterOrganizationOwned("v1:madeup:letter", "app:madeup")
+		t.Cleanup(func() { memql.UnregisterOrganizationOwned("v1:madeup:letter") })
+		check(t, repository, []string{ofIdentity})
+	})
 	for _, c := range []struct {
 		place          string
 		said, notThere []string
@@ -182,7 +193,7 @@ func TestAnAppIsJudgedWhereItsDefinitionsStand(t *testing.T) {
 		{"letters", itsOwn, []string{"letters/concepts.memql: no app letters ", "letters/logic.memql: no app letters ", "letters/loose.memql: no app letters ", "letters/mutations.memql: no app letters "}},
 		{"work/letters", itsOwn, []string{"work/letters/concepts.memql: no app work ", "work/letters/logic.memql: no app work ", "work/letters/loose.memql: no app work ", "work/letters/mutations.memql: no app work "}},
 		{"work/_letters", itsOwn, []string{"work/_letters/concepts.memql: no app work ", "work/_letters/logic.memql: no app work ", "work/_letters/loose.memql: no app work ", "work/_letters/mutations.memql: no app work "}},
-		{".cache/madeup", []string{ofIdentity}, []string{"no definition stands here"}},
+		{".cache/madeup", []string{ofNoApp, ofIdentity}, []string{"no definition stands here"}},
 	} {
 		t.Run("in its own as "+c.place, func(t *testing.T) {
 			root := t.TempDir()

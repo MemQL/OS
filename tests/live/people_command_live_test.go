@@ -30,7 +30,7 @@ import (
 
 // TestPeopleCommandLive runs the people commands as the people who would: first on an
 // instance whose one owner holds both owner roles, then with an Organization
-// Owner and an Instance Owner. What a role opens is judged by the work itself: a
+// Owner and an Instance Owner, who does everything. What a role opens is judged by the work itself: a
 // decision on a wholesale application, a published review and a saved audience,
 // each asked for over the connection the person had open all along.
 func TestPeopleCommandLive(t *testing.T) {
@@ -238,9 +238,6 @@ func TestPeopleCommandLive(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: open %q, want %q", step, got, want)
 		}
-		if p == owner {
-			return
-		}
 		for query, app := range map[string]string{"applicationsForStore": "wholesale", "audiences": "email", "searchUsers": "sign-ins"} {
 			args := map[string]map[string]any{"applicationsForStore": {"storeId": store}, "audiences": {"accountId": "self"}, "searchUsers": {"search": "example"}}[query]
 			res, err := p.queries.ExecuteNamed(ctx, query, call(t, "query "+query, args))
@@ -262,18 +259,22 @@ func TestPeopleCommandLive(t *testing.T) {
 		}
 	}
 	const ana, bea = "ana@example.test", "bea@example.test"
+	var everything []string
+	for _, w := range work {
+		everything = append(everything, w.name)
+	}
 
 	// 1. One owner with both roles sets the three roles up, invites somebody and
 	// changes what they hold. The person stays on the connection they opened
 	// first: every change counts at their next request.
-	opens("the owner of everything", owner, "email", "sealed fields", "wholesale settings", "site", "sign-ins", "grants")
+	opens("the owner of everything", owner, everything...)
 	openTo := func(p *livePerson, want string) {
 		t.Helper()
 		if out := runs(p, "my-access"); fmt.Sprint(out["opens"]) != want {
 			t.Errorf("my-access answered %v, want %s", out["opens"], want)
 		}
 	}
-	openTo(owner, "map[email:true reviews:false wholesale:false]")
+	openTo(owner, "map[email:true reviews:true wholesale:true]")
 	for range 2 {
 		if out := runs(owner, "person-roles"); out["ready"] != true {
 			t.Fatalf("person-roles answered %v", out)
@@ -341,8 +342,8 @@ func TestPeopleCommandLive(t *testing.T) {
 	runs(owner, "person-remove", "--person", ana)
 
 	// 2. The same instance with two owners. The Organization Owner manages the
-	// people; the Instance Owner, who is outside the organization, adds sign-ins
-	// and gives links.
+	// people. The Instance Owner, who has no role in the organization, does that too,
+	// adds sign-ins and gives links.
 	hosted := separateOwnerRoles(t, ctx, endpoint)
 	again(owner, hosted)
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
@@ -353,9 +354,8 @@ func TestPeopleCommandLive(t *testing.T) {
 	// From here the commands go to the API's web address, as memql-owner sends them.
 	n.api = "ws://" + web
 	opens("the Organization Owner", next)
-	// Whoever runs the instance alone does nothing in the organization.
-	opens("the Instance Owner outside the organization", owner, "sign-ins", "grants")
-	openTo(owner, "map[email:false reviews:false wholesale:false]")
+	opens("the Instance Owner with no role in the organization", owner, everything...)
+	openTo(owner, "map[email:true reviews:true wholesale:true]")
 	refuses(owner, "Ana Example does not own the organization", "owner-access", "--person", ana, "--state", "on")
 	refuses(owner, "Instance Owner does not own the organization", "owner-access", "--person", "owner@example.test", "--state", "on")
 	runs(owner, "owner-access", "--person", "next@example.test", "--state", "on")
@@ -372,26 +372,19 @@ func TestPeopleCommandLive(t *testing.T) {
 	if halfway["ready"] != false || !ok {
 		t.Fatalf("person-roles answered the Organization Owner %v", halfway)
 	}
-	refuses(owner, "its Owner or an Admin", "person-roles")
-	if out := runs(owner, strings.Fields(command)...); out["ready"] != true {
-		t.Errorf("%s answered %v", command, out)
+	for _, args := range [][]string{strings.Fields(command), {"person-roles"}} {
+		if out := runs(owner, args...); out["ready"] != true {
+			t.Errorf("%s answered %v", args, out)
+		}
 	}
 
 	refuses(next, "person-invite --email "+bea+" --role email", "person-invite", "--email", bea, "--role", "email")
 	invited = runs(owner, "person-invite", "--email", bea, "--role", "email")
-	command, _ = invited["next"].(string)
-	command, ok = strings.CutPrefix(command, "somebody who manages the organization runs: ")
-	if invited["role"] != "" || !ok {
+	if invited["role"] != "email" || invited["next"] != nil {
 		t.Fatalf("person-invite answered the Instance Owner role %v, next %v", invited["role"], invited["next"])
 	}
 	second := joins(invited, "bea")
-	opens("invited, with no role yet", second)
-	if out := runs(next, strings.Fields(command)...); out["role"] != "email" {
-		t.Errorf("%s answered %v", command, out)
-	}
-	// Their connection is older than their place in the organization.
-	second.connect(t, ctx, api)
-	opens("email from the Organization Owner", second, "email")
+	opens("email from the Instance Owner", second, "email")
 	list := n
 	list.owner = second
 	audience := list.audienceOf(t, ctx, "self", "from-bea", "none")
@@ -410,7 +403,8 @@ func TestPeopleCommandLive(t *testing.T) {
 	if out := runs(second, "wholesale-applications", "--site", shop, "--store", store, "--limit", "1"); len(out["applications"].([]any)) != 1 {
 		t.Errorf("wholesale-applications answered %v", out)
 	}
-	refuses(owner, "its Owner or an Admin", "person-role", "--person", bea, "--role", "admin")
+	role(owner, bea, "reviews", "wholesale")
+	role(owner, bea, "wholesale", "reviews")
 	refuses(next, "Instance Owner helps run the instance itself", "person-role", "--person", "owner@example.test", "--role", "wholesale")
 	// Here the organization's own roles are no roles of the instance, and open
 	// none of this work, also after a new sign-in.
@@ -451,8 +445,8 @@ func TestPeopleCommandLive(t *testing.T) {
 	}
 
 	// 4. Taken away by the Organization Owner, on the connection that was open.
-	// The engine switches no passkey off, so the lost one still signs in: with
-	// the person removed, it opens nothing.
+	// Nobody removed the lost passkey, so it still signs in: with the person
+	// removed, it opens nothing.
 	runs(next, "person-remove", "--person", bea)
 	opens("removed by the Organization Owner", second)
 	again(&lost, hosted)

@@ -204,20 +204,35 @@ func TestAnOwnersAddressIsShownFirst(t *testing.T) {
 	}
 }
 
+// Whoever holds or accepts an owner role reads what the Instance Owner can do in the
+// organization, whichever of the two roles it is.
+func TestOwnersReadWhatTheInstanceOwnerCanDo(t *testing.T) {
+	for _, id := range []string{"instance", "organization"} {
+		if lead := step(t, identity.OwnershipContents(false), id).Lead; !strings.Contains(lead, "can see and change everything in the organization") {
+			t.Errorf("%s says %q", id, lead)
+		}
+	}
+	for _, id := range []string{"new", "existing"} {
+		if lead := step(t, identity.OwnershipContents(true), id).Lead; !strings.HasSuffix(lead, " The Instance Owner can see and change everything in the organization.") {
+			t.Errorf("accepting, %s says %q", id, lead)
+		}
+	}
+}
+
 func TestOwnershipInvitationCopy(t *testing.T) {
 	contents := identity.OwnershipContents(false)
 	// What the person inviting has left once the recipient accepts.
-	const closed = "most apps, like sites, sales and email, are closed to you until "
+	const everything = "see and change everything in the organization"
 	for _, tc := range []struct {
 		step, title, effect string
 		fields              int
 		cost                string
 	}{
-		{"reminder", "You hold both owner roles", "You can keep both roles.", 0, "After a handover, " + closed + "the new owner gives you a role in the organization."},
-		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
-		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
-		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1, "Then " + closed + "they give you a role in the organization."},
-		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1, "Then your role in the instance is Viewer."},
+		{"reminder", "You hold both owner roles", "You can keep both roles.", 0, "After a handover you stay the Instance Owner, who can still " + everything + "."},
+		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1, "You can still " + everything + "."},
+		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0, "You can still " + everything + "."},
+		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1, "Then, unless you’re the Instance Owner, most apps are closed to you until they give you a role in the organization."},
+		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1, "Then you’re a Viewer, and you leave the organization unless you own it. They can see and change everything there."},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
 			for _, step := range contents.Steps {

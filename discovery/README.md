@@ -39,9 +39,11 @@ A person can connect an assistant that works for them in one account. No task
 is open to it until its app says so with `Binding.Offered`. A read names the
 fields an assistant may see and says what each of them is, where its rows and
 their record IDs are, how the next page is asked for and how soon the answer is
-worth reading again. An action names the other intents its variants can take. A
-mark names no assistant and grants nothing. Adding one is a review of what is
-safe to show or to change in the person's name.
+worth reading again. The first page of a list can also say that it is cut
+(`SaysCut`), for readers that ask for no other. An action names the other
+intents its variants can take. A mark names no assistant and grants nothing.
+Adding one is a review of what is safe to show or to change in the person's
+name.
 
 An assistant knows of a field only what its `Says` tells, and passes on to its
 person what it makes of that. So the sentence is for somebody who has never
@@ -316,13 +318,14 @@ tests together when adding a workflow.
   fields. Unknown, required, secret or unredacted replacements remove
   the discovery binding. Review links remain storefront-only. Review
   follow-up, moderation and display changes retain distinct checks.
-* Tracking advertises only operations the signed-in source owner can review.
+* Tracking advertises only operations the signed-in person can review.
   Queue, notification and repository state stay with the provider. A
   confirmation rechecks the section revision and underlying authorization.
 * The store report entry point, discovery and the API resolve the same
   account, site, placement and authorized store. A person needs membership,
   account content, Deployables read, sales execute, the separate business
-  reader authorization and access to the bound store. A development pin
+  reader authorization, which the Instance Owner has without a list, and
+  access to the bound store. A development pin
   further limits eligible placements. Only the API opens a snapshot.
   Product keys come from the selected ranking.
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func checkReviewPrivacy(t *testing.T, ctx context.Context, db *sql.DB, site string, merchant, operator func(string, map[string]any) map[string]any, refused func(map[string]any) bool) {
+func checkReviewPrivacy(t *testing.T, ctx context.Context, db *sql.DB, site string, merchant, owner, operator func(string, map[string]any) map[string]any, refused func(map[string]any) bool) {
 	t.Helper()
 	setting := map[string]any{"accountId": "self", "siteId": site, "section": "reviewSettings"}
 	target := map[string]any{"accountId": "self", "siteId": site, "section": "reviews", "selection": "focus"}
@@ -21,12 +21,15 @@ func checkReviewPrivacy(t *testing.T, ctx context.Context, db *sql.DB, site stri
 	if strings.Contains(fmt.Sprint(page(setting)["records"]), "exportReviews") || strings.Contains(fmt.Sprint(page(target)["records"]), "eraseReviewer") {
 		t.Fatal("without publication grant")
 	}
-	if operator("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})["ok"] != true {
+	if owner("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})["ok"] != true {
 		t.Fatal("fixture grant")
 	}
 	for _, input := range []map[string]any{target, setting} {
 		if len(operator("deployableSection", input)["records"].([]any)) != 0 {
 			t.Fatal("operator has merchant privileges")
+		}
+		if records := fmt.Sprint(owner("deployableSection", input)["records"]); !strings.Contains(records, "eraseReviewer") && !strings.Contains(records, "exportReviews") {
+			t.Fatal("whoever owns the instance is offered neither")
 		}
 	}
 	const add = `INSERT INTO deployables_review_requests(account_id,site_id,store_id,product,line_digest,token_digest,verified,issued_at,submitted_at,review_id)

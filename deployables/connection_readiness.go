@@ -8,12 +8,13 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Registration is metadata only. It uses the existing owner-only builtin
 // and accepts no store ID, domain, credential or version from the browser.
 func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, site map[string]any, ids, domains map[string]bool) []string {
-	if !r.owner && !r.instanceOwner || !r.canPlace() || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
+	if !r.owner || !r.canPlace() || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
 		return nil
 	}
 	ac, ok := auth.AccessFromContext(ctx)
@@ -49,7 +50,9 @@ func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, 
 		return nil
 	}
 	source := sources[0]
-	if source["id"] != pkg || source["accountId"] != account || source["ownerUserId"] != actor || source["status"] != "active" || source["autoDeploy"] != false || rowTime(source, "createdAt").IsZero() {
+	// Whoever owns the instance looks after every repository of its own organization.
+	theirs := func(person any) bool { return person == actor || discovery.InstanceOwnerIn(ctx, account, actor) }
+	if source["id"] != pkg || source["accountId"] != account || !theirs(source["ownerUserId"]) || source["status"] != "active" || source["autoDeploy"] != false || rowTime(source, "createdAt").IsZero() {
 		return nil
 	}
 	runs, err := r.read(ctx, "packageDeployments", args)
@@ -60,7 +63,7 @@ func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, 
 	// recovery does not grant registration for an obsolete testing plan.
 	run := runs[0]
 	report, _ := run["report"].(map[string]any)
-	if run["status"] != "succeeded" || run["packageId"] != pkg || run["accountId"] != account || run["automatic"] != false || run["requestedBy"] != actor || rowTime(run, "createdAt").IsZero() || report["ok"] != true {
+	if run["status"] != "succeeded" || run["packageId"] != pkg || run["accountId"] != account || run["automatic"] != false || !theirs(run["requestedBy"]) || rowTime(run, "createdAt").IsZero() || report["ok"] != true {
 		return nil
 	}
 	found := false

@@ -213,7 +213,8 @@ query package recentSourceRegistrations {
   shape     registeredSource
 }
 
-/// Only this person's active manual sources can start private placement.
+/// The active manual sources that can start private placement: this person's own, and everybody's
+/// for whoever owns the instance. The page leaves out those that they don't look after.
 @actor
 @serverOnly
 @cache(0)
@@ -221,9 +222,9 @@ query package placementSources {
   args {
     accountId string!
   }
-  filter    row => row.ownerUserId == actor.userId && row.accountId == args.accountId
+  filter    row => (row.ownerUserId == actor.userId || actor.isClusterOwner == true) && row.accountId == args.accountId
                 && row.sourceKind == "repo" && statusIsActive(row) && row.autoDeploy == false
   sort      "row.createdAt", "desc"
   paginate  100
-  shape     registeredSource
+  shape     packageFull
 }

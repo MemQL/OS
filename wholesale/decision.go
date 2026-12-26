@@ -20,7 +20,8 @@ type merchantReview struct {
 	events []string
 }
 
-// An intake manager or cluster operator is not a merchant by virtue of that role.
+// Neither an intake manager nor whoever helps run the instance is a merchant by virtue of that
+// role. Whoever owns the instance is, in its own organization.
 func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, decision bool) (*merchantReview, error) {
 	engine, ok := p.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
@@ -33,7 +34,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	defer func() { discovery.PassOn(called, discovery.Unread(ctx, failures)) }()
 	person, err := auth.RequirePersonSession(ctx)
 	ac, _ := auth.AccessFromContext(ctx)
-	if err != nil || ac == nil || ac.Synthetic || auth.IsClusterOperator(ac.Role) {
+	if err != nil || ac == nil || ac.Synthetic {
 		return nil, denied
 	}
 	id, _ := args["applicationId"].(string)
@@ -51,7 +52,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 			account, site, store = trimmed(app["accountId"]), trimmed(app["siteId"]), trimmed(app["storeId"])
 		}
 	}
-	if account == "" || site == "" || store == "" || !engine.MayAccessAccountContent(ctx, account) || !p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) || !p.capable(ctx, account, "read", "app:deployables") || !p.capable(ctx, account, "read", "app:wholesale") || !p.capable(ctx, account, "execute", decisions.Part) {
+	if account == "" || site == "" || store == "" || discovery.HelpsRunInstance(ac.Role, account) || !engine.MayAccessAccountContent(ctx, account) || !p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) || !p.capable(ctx, account, "read", "app:deployables") || !p.capable(ctx, account, "read", "app:wholesale") || !p.capable(ctx, account, "execute", decisions.Part) {
 		return nil, denied
 	}
 	if bound, ok := auth.SessionAccountFromContext(ctx); ok && bound.Account != bareID(account) {

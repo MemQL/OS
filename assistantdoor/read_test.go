@@ -296,6 +296,33 @@ func TestReadDataPages(t *testing.T) {
 	}
 }
 
+// The list of machines tells whoever asks for no other page that these are not all
+// machines. Whoever goes on is told so by the marker alone.
+func TestAFirstPageThatIsNotAllSaysSo(t *testing.T) {
+	machines := func(next any) map[string]any {
+		return map[string]any{"machines": []any{aMachine(t, nil)}, "next": next}
+	}
+	for what, c := range map[string]struct {
+		after      string
+		next       any
+		says, more bool
+	}{
+		"the first page of several": {"", "c2", true, true},
+		"the first page and last":   {"", nil, false, false},
+		"a page in the middle":      {"c1", "c2", false, true},
+		"the last page":             {"c1", nil, false, false},
+	} {
+		more := map[string]any{}
+		if c.after != "" {
+			more["after"] = c.after
+		}
+		got, _ := readOne(t, readMark(t, "fleetMachines"), machines(c.next), more)
+		if shown := shownBy(t, got).Value; len(shown.Rows) != 1 || (shown.Next != nil) != c.more || (shown.Cut != nil && *shown.Cut) != c.says {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+}
+
 // sites is an answer of the website list with that many rows of about 200 bytes,
 // and another page after it.
 func sites(rows int) map[string]any {
@@ -423,9 +450,9 @@ func TestReadDataTellsATimeThatWasNeverSetAsNothing(t *testing.T) {
 }
 
 func TestReadDataRefusals(t *testing.T) {
-	list, sitesList := readMark(t, "fleetMachines"), readMark(t, "deployableInventory")
-	marks := []discovery.Mark{list, pauseMark, recordMark}
-	theirs := theirTasks(list, recordMark)
+	list, onePage, sitesList := readMark(t, "fleetMachines"), readMark(t, "fleetModels"), readMark(t, "deployableInventory")
+	marks := []discovery.Mark{list, onePage, pauseMark, recordMark}
+	theirs := theirTasks(list, onePage, recordMark)
 	theirs.App.Tasks = append(theirs.App.Tasks, pauseTask(), revokeTask())
 	ok := func(more map[string]any) map[string]any {
 		arguments := map[string]any{"app": "fleet", "task": "fleetMachines.list"}
@@ -452,7 +479,7 @@ func TestReadDataRefusals(t *testing.T) {
 		"an old revision":                     {nil, ok(map[string]any{"revision": "0123456789ab"}), refused("stale_offer", ""), false},
 		"a record type with no record":        {nil, ok(map[string]any{"recordType": "machine"}), refused("invalid_input", `,"inputs":["record"]`), false},
 		"a record for a list":                 {nil, ok(map[string]any{"record": "m1"}), refused("invalid_input", `,"inputs":["record"]`), false},
-		"a next page where there is one page": {nil, ok(map[string]any{"after": "c1"}), refused("invalid_input", `,"inputs":["after"]`), false},
+		"a next page where there is one page": {nil, ok(map[string]any{"task": "fleetModels.list", "after": "c1"}), refused("invalid_input", `,"inputs":["after"]`), false},
 		"an input it does not take":           {nil, ok(map[string]any{"inputs": map[string]any{"accountId": "other"}}), refused("invalid_input", `,"inputs":["accountId"]`), false},
 		"inputs that are no object":           {nil, ok(map[string]any{"inputs": "x"}), refused("invalid_input", `,"inputs":["inputs"]`), false},
 		"an argument it does not take":        {nil, ok(map[string]any{"cursor": "c1"}), refused("invalid_input", `,"inputs":["cursor"]`), false},

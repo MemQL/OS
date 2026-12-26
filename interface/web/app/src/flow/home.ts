@@ -1,8 +1,9 @@
 // Home: the signed-in person's name, the account the session is in and their
 // role in it, read from the instance's own data, with the way to Screens, to
-// Your look and to sign out. When the person's look says a card is due, and
-// the welcome's examples have loaded, home offers it instead: an invitation
-// to pick a look for the first time, or to a check-in.
+// Your look and to sign out. It says when a recovery key was used and waits,
+// and when an Instance Owner has none. When the person's look says a card is
+// due, and the welcome's examples have loaded, home offers it instead: an
+// invitation to pick a look for the first time, or to a check-in.
 import type { Ownership } from "./ownership";
 import type { ApiOutcome, ApiPort, Clock, Result } from "../ports";
 import type { PersonLook } from "../ownlook";
@@ -73,6 +74,28 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
   return facts;
 }
 
+/** What home says of recovery keys: its notice, and from when a key that waits works. */
+interface Recovery {
+  notice: { id: string };
+  waits: boolean;
+  from?: string;
+}
+
+/**
+ * What myAccounts' row tells this person of recovery keys, if anything: that
+ * one was used and waits, theirs, the other owner's or somebody else's, or
+ * that they are the Instance Owner and have none.
+ */
+function recoveryOf(mine: Loose[]): Recovery | undefined {
+  const said = mine[0]?.["recoveryKey"];
+  if (!isObject(said)) return undefined;
+  if (said["missing"] === true) return { notice: { id: "recovery-missing" }, waits: false };
+  if (!text(said["opensAt"])) return undefined;
+  const opens = new Date(text(said["opensAt"]));
+  const whose = said["own"] === true ? "own" : text(said["owns"]) ? "owner" : "other";
+  return { notice: { id: `recovery-${whose}` }, waits: true, ...(Number.isNaN(opens.getTime()) ? {} : { from: opens.toLocaleString() }) };
+}
+
 /**
  * The home flow. It loads at once, and again on load from its problem step;
  * a session that has ended calls ends.signOut. Sign out calls it too, busy
@@ -87,6 +110,9 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  * do not load, give home with no card. The read waits VIEW_TIMEOUT_MS at
  * most, as the first screen after sign-in does: past it, home is shown with
  * no card, and the read may end behind it.
+ *
+ * While a recovery key waits, home says so before anything else: no card is
+ * offered, and Ownership opens only by its action.
  */
 export function homeFlow(
   api: ApiPort,
@@ -106,6 +132,8 @@ export function homeFlow(
   };
   /** The person's look, when home offers its card. */
   let person: PersonLook | undefined;
+  /** What home says of recovery keys, as last loaded. */
+  let recovery: Recovery | undefined;
 
   /** The card due, when the person's look says one is and the examples have come; else none. */
   const cardDue = async (rows: Record<string, unknown>[]): Promise<string | undefined> => {
@@ -141,7 +169,8 @@ export function homeFlow(
       if (user.kind !== "rows") return core.go("problem", apiNotice(user));
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
       owners=owner;
-      const offer = owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
+      recovery = recoveryOf(mine.rows);
+      const offer = !recovery?.waits && owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
       // An unavailable app never delays the rest of home or moves focus.
       appAllowed = false;
       if (ends.openApp) {
@@ -151,12 +180,14 @@ export function homeFlow(
           if (core.state().step !== "loading") core.show({off:hidden()});
         }).catch(() => {});
       }
-      const card = offer ? undefined : await cardDue(mine.rows);
+      const card = offer || recovery?.waits ? undefined : await cardDue(mine.rows);
       if (!live()) return;
       const facts=factsOf(user.rows,mine.rows,words);
       if (owner) facts.role = words[owner.instance?(owner.organization?"role-both":"role-instance-owner"):"role-organization-owner"]||facts.role||"";
+      if (recovery?.from) facts.recovery = recovery.from;
       core.show({ facts, off:hidden() });
-      core.go(card ?? "home");
+      if (card) core.go(card);
+      else core.go("home", recovery?.notice);
       // A failed load of the ownership module always leaves Home usable.
       if(offer && owner && ends.ownership) callEnd(()=>ends.ownership!(owner));
     });
@@ -169,7 +200,7 @@ export function homeFlow(
       if (!live()) return;
       if (answer.kind === "signedOut") return void callEnd(() => ends.signOut());
       if (answer.kind !== "rows") reportError(new Error(`home: the card could not be put off (${answer.kind})`));
-      core.go("home");
+      core.go("home", recovery?.notice);
     });
 
   return makeFlow(

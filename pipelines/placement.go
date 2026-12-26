@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery"
 )
 
 type placementReviewKey struct{}
@@ -25,5 +26,5 @@ func placementCurrent(ctx context.Context, source map[string]any) bool {
 		return true
 	}
 	user, err := auth.RequirePersonSession(ctx)
-	return err == nil && source["ownerUserId"] == user && source["id"] == expected.id && !expected.at.IsZero() && packageVersion(source).Equal(expected.at) && source["autoDeploy"] == false && source["status"] == "active"
+	return err == nil && (source["ownerUserId"] == user || discovery.InstanceOwnerIn(ctx, value(source, "accountId"), user)) && source["id"] == expected.id && !expected.at.IsZero() && packageVersion(source).Equal(expected.at) && source["autoDeploy"] == false && source["status"] == "active"
 }

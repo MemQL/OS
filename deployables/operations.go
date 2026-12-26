@@ -227,7 +227,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
 	if stage, present := args["stage"]; present {
 		v.Stage, _ = stage.(string)
-		if section != "applications" || selection != "" || !r.merchant(ctx, s) || decisionStages[v.Stage] == "" {
+		if section != "applications" || selection != "" || !r.merchant(ctx, account, s) || decisionStages[v.Stage] == "" {
 			return nil, inventoryDenied
 		}
 	}
@@ -384,7 +384,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 		}
 		v.fact("From this website in the latest 51 visible submissions", fmt.Sprint(count))
-		if r.merchant(ctx, s) {
+		if r.merchant(ctx, account, s) {
 			_, rev, err := r.wholesaleProgram(ctx, v, s, program, nil, "", "", "")
 			if err != nil {
 				return nil, err
@@ -537,13 +537,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			revision = append(revision, rev...)
 			break
 		}
+		// What may be done with a repository of the platform goes by the access at GitHub of
+		// whoever added it. Nobody else analyzes it or changes its builds.
+		caller, _ := auth.AccessFromContext(ctx)
+		added := caller != nil && sameSourceOwner(caller.UserId, siteText(source, "ownerUserId"))
+		platform := pipelines.IsPlatformSource(source)
+		automates := (added || caller.IsClusterOwner() && !platform) && r.can != nil && r.can("app:pipelines/repositories")
 		if section == "source" && source["status"] == "archived" {
 			v.fact("Source", "Archived. Restore the repository in Pipelines and repository tracking before starting a deployment.")
-			if source["autoDeploy"] == true {
-				caller, ok := auth.AccessFromContext(ctx)
-				if ok && sameSourceOwner(caller.UserId, siteText(source, "ownerUserId")) && r.can != nil && r.can("app:pipelines/repositories") {
-					v.change(source, "automation", "Stop automatic builds", "Keep automatic builds off when this source is restored.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": false})
-				}
+			if source["autoDeploy"] == true && automates {
+				v.change(source, "automation", "Stop automatic builds", "Keep automatic builds off when this source is restored.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": false})
 			}
 			break
 		}
@@ -581,6 +584,20 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			auto := source["autoDeploy"] == true
 			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
+			if auto && !r.planning && r.ownerMayDeploy != nil {
+				may, err := r.ownerMayDeploy(ctx, source)
+				discovery.NoteReadFailure(ctx, err)
+				if err != nil {
+					return nil, err
+				}
+				if !may {
+					waits := "They run in the name of whoever added this repository, and that person may not deploy to its sandboxes now. They go on by themselves once the person may again."
+					if !platform {
+						waits += " Until then, anybody who may deploy can analyze the latest source here."
+					}
+					v.fact("Automatic builds wait", waits)
+				}
+			}
 			if can("deploy") && status != "archived" {
 				runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 				if err != nil {
@@ -605,12 +622,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 						available = false
 					}
 				}
-				if available {
+				if available && (added || !platform) {
 					v.change(source, "analyze", label, note, "builtin packageDeploy", map[string]any{"packageId": pkg})
 				}
 			}
-			caller, ok := auth.AccessFromContext(ctx)
-			if ok && (caller.IsClusterOwner() || sameSourceOwner(caller.UserId, siteText(source, "ownerUserId"))) && r.can != nil && r.can("app:pipelines/repositories") {
+			if automates {
 				v.change(source, "automation", map[bool]string{true: "Stop automatic builds", false: "Enable automatic builds"}[auto], "This changes the update policy for the entire package.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": !auto})
 			}
 			break
@@ -677,9 +693,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			if can("deploy") {
 				report, _ := run["report"].(map[string]any)
-				diagnostic, _ := run["error"].(map[string]any)
-				if state == "failed" && siteText(diagnostic, "code") == "deployment_failed" {
-					v.fact("Failed phase", map[string]string{"source": "Fetch and inspect source", "analysis": "Save analysis", "confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result"}[siteText(diagnostic, "scope")])
+				v.fact("Failed phase", failedPhase(run))
+				if run["automatic"] == true && pipelines.BeginsAgain(run) {
+					next := "While automatic builds are on and this is the latest revision, the next scheduled check that finds no other build running begins it again, up to three attempts in all."
+					if pipelines.LastAttempt(source, run) {
+						next = "None begins by itself, since this was the third. Use Retry analysis from latest source in Source and automation."
+					}
+					v.fact("Next attempt", next)
 				}
 				if can("preview") {
 					revision = append(revision, r.stagingStatus(ctx, account, v, s, source, run)...)
@@ -775,7 +795,7 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 	if err != nil || !r.pipelineReader || !r.can("app:pipelines/repositories") {
 		return nil
 	}
-	review, ok := pipelines.ReviewManualAnalysis(source, run, user)
+	review, ok := pipelines.ReviewManualAnalysis(ctx, source, run, user)
 	if !ok {
 		return nil
 	}
@@ -783,7 +803,7 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 		v.fact("Cancellation", "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt.")
 		return nil
 	}
-	msg := "Cancel your pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."
-	v.change(site, "cancelAnalysis", "Cancel my pending analysis", msg, "", map[string]any{"review": review})
+	msg := "Cancel the pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."
+	v.change(site, "cancelAnalysis", "Cancel pending analysis", msg, "", map[string]any{"review": review})
 	return []string{"cancelAnalysis", review.Revision}
 }

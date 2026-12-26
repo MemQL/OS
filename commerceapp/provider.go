@@ -113,7 +113,7 @@ func (p *provider) authorizedReport(ctx context.Context, raw, site, placement st
 		}
 	}
 	full := "v1:accounts:account:" + account
-	if !member || !access.Allows(account, person) || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
+	if !member || !access.Allows(ctx, account, person) || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
 		return Store{}, false, deny
 	}
 	store, shared, err := p.reportTarget(ctx, account, site, placement)

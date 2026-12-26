@@ -20,7 +20,7 @@ func TestGeneratedPlacementCreation(t *testing.T) {
 	const at = "2026-10-08T16:00:00Z"
 	commit := strings.Repeat("a", 40)
 	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": user})
-	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleOwner})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleDeveloper})
 	source := map[string]any{"id": pkg, "accountId": account, "ownerUserId": user, "sourceKind": "repo", "status": "active", "autoDeploy": false, "createdAt": at, "repoUrl": "https://github.com/example/sample.git", "repoRef": "main", "credentialId": "private-input"}
 	plans := []any{map[string]any{"name": "store", "kind": "shopify_storefront", "deployment": map[string]any{"slug": "market"}, "testing": map[string]any{"binding": map[string]any{"store": "private-input"}}}, map[string]any{"name": "web", "kind": "static"}}
 	run := map[string]any{"id": "v1:deployables:packageDeployment:manual", "accountId": account, "packageId": pkg, "ownerUserId": user, "requestedBy": user, "status": "awaiting_confirm", "automatic": false, "createdAt": at, "sourceVersion": commit, "snapshotArtifactId": "blob://packages/snapshots/" + pkg + "/" + commit + ".tar.gz", "report": map[string]any{"sourceVersion": commit, "ok": true, "deployables": plans}}
@@ -100,12 +100,18 @@ func TestGeneratedPlacementCreation(t *testing.T) {
 	if _, err := next.apply(ctx, map[string]any{"operation": "build", "revision": page.Revision}, nil); err == nil {
 		t.Fatal("stale placement allowed")
 	}
+	// Whoever added the repository places what waits on it, whoever began it.
+	run["ownerUserId"], run["requestedBy"] = "v1:identity:user:somebody", "v1:identity:user:somebody"
+	if v, err := r.placement(ctx, account, args); err != nil || v.changes["build"].name == "" {
+		t.Error("what somebody else began waits for them alone", err)
+	}
+	run["ownerUserId"], run["requestedBy"] = user, user
 	for _, bad := range []struct {
 		row map[string]any
 		key string
 		val any
 	}{
-		{source, "status", "archived"}, {source, "accountId", "other"}, {source, "ownerUserId", "other"}, {source, "autoDeploy", true}, {run, "requestedBy", "other"}, {run, "automatic", true}, {run, "accountId", "other"}, {run, "snapshotArtifactId", "wrong"}, {existing[0], "accountId", "other"},
+		{source, "status", "archived"}, {source, "accountId", "other"}, {source, "ownerUserId", "other"}, {source, "autoDeploy", true}, {run, "automatic", true}, {run, "accountId", "other"}, {run, "snapshotArtifactId", "wrong"}, {existing[0], "accountId", "other"},
 	} {
 		old := bad.row[bad.key]
 		bad.row[bad.key] = bad.val

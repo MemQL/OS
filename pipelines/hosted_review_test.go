@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 func TestHostedReviewBinding(t *testing.T) {
@@ -16,7 +18,7 @@ func TestHostedReviewBinding(t *testing.T) {
 	image := "local.example/worker@sha256:" + strings.Repeat("7", 64)
 	snapshot, _ := snapshotKey(pkg, sha)
 	source := map[string]any{"accountId": account, "ownerUserId": person, "id": pkg, "repoUrl": "https://github.com/example/sample", "status": "active", "sourceKind": "repo", "createdAt": stamp}
-	review, ok := ReviewSourceTracking(source, person)
+	review, ok := ReviewSourceTracking(t.Context(), source, person)
 	if !ok {
 		t.Fatal("invalid fixture")
 	}
@@ -24,26 +26,43 @@ func TestHostedReviewBinding(t *testing.T) {
 	manifest := map[string]any{"pipeline": map[string]any{"stages": []any{stage}}}
 	report := map[string]any{"sourceVersion": sha, "manifest": manifest}
 	run := map[string]any{"accountId": account, "packageId": pkg, "ownerUserId": person, "id": deploymentConcept + ":attempt", "sourceVersion": sha, "snapshotArtifactId": "blob://" + snapshot, "report": report, "createdAt": stamp, "status": "succeeded"}
-	target, ok := hostedTarget(review, run, person, image)
+	target, ok := hostedTarget(t.Context(), review, run, person, image)
 	if !ok || target.Steps != 1 || target.Archive != "" || target.Owner != person || target.Revision != sha {
 		t.Fatal("eligible source missed")
 	}
-	for k, v := range map[string]any{"id": "bad", "accountId": account + "2", "packageId": pkg + "2", "ownerUserId": person + "2", "snapshotArtifactId": "blob://other", "status": "awaiting_confirm", "sourceVersion": strings.Repeat("c", 40), "createdAt": nil, "report": nil} {
+	for k, v := range map[string]any{"id": "bad", "accountId": account + "2", "packageId": pkg + "2", "snapshotArtifactId": "blob://other", "status": "awaiting_confirm", "sourceVersion": strings.Repeat("c", 40), "createdAt": nil, "report": nil} {
 		before := run[k]
 		run[k] = v
-		if _, ok := hostedTarget(review, run, person, image); ok {
+		if _, ok := hostedTarget(t.Context(), review, run, person, image); ok {
 			t.Errorf("accepted %s mismatch", k)
 		}
 		run[k] = before
 	}
-	if _, ok := hostedTarget(review, run, person+"2", image); ok {
+	if _, ok := hostedTarget(t.Context(), review, run, person+"2", image); ok {
 		t.Error("wrong caller")
 	}
-	if _, ok := hostedTarget(review, run, person, "latest"); ok {
+	// Whoever looks after the repository runs the pipeline of any run. The job stays with whoever
+	// added it: the operator's worker and the notices go by that.
+	const boss = "v1:identity:user:boss"
+	owner := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: boss, Role: auth.RoleOwner})
+	for _, began := range []string{person, boss, "v1:identity:user:somebody"} {
+		run["ownerUserId"] = began
+		if target, ok := hostedTarget(owner, review, run, boss, image); !ok || target.Owner != person {
+			t.Errorf("the Instance Owner and a run that %s began: %v, %q", began, ok, target.Owner)
+		}
+		if target, ok := hostedTarget(t.Context(), review, run, person, image); !ok || target.Owner != person {
+			t.Errorf("whoever added the repository and a run that %s began: %v, %q", began, ok, target.Owner)
+		}
+		if _, ok := hostedTarget(t.Context(), review, run, "v1:identity:user:somebody", image); ok {
+			t.Errorf("somebody else and a run that %s began", began)
+		}
+	}
+	run["ownerUserId"] = person
+	if _, ok := hostedTarget(t.Context(), review, run, person, "latest"); ok {
 		t.Error("mutable worker")
 	}
 	review.archived = true
-	if _, ok := hostedTarget(review, run, person, image); ok {
+	if _, ok := hostedTarget(t.Context(), review, run, person, image); ok {
 		t.Error("archived package")
 	}
 	t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "")

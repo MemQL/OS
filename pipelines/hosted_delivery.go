@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,36 +132,42 @@ func (n HostedNotice) Label() string {
 	return map[string]string{"succeeded": "Succeeded", "cancelled": "Cancelled", "failed": "Failed", "cleanup": "Cleanup pending"}[n.State]
 }
 
-// Use the original owner's current identity and permissions, never the
-// schedule's own synthetic authority, to qualify any external dispatch.
-func (s *Sources) noticeOwner(ctx context.Context, scope noticeScope) bool {
-	e, ok := s.engine.(*memql.MemQLEngine)
-	if !ok || !scope.valid() {
-		return false
+// noticeOwner is whether a notice may go to the original owner of a source, asked with their
+// current identity and permissions, never with the schedule's own synthetic authority.
+//
+// An error means that this could not be read now, and says neither yes nor no.
+func (s *Sources) noticeOwner(ctx context.Context, scope noticeScope) (bool, error) {
+	if !scope.valid() {
+		return false, nil
 	}
-	user, err := s.one(auth.ContextWithInternalOrigin(ctx), "userByIdSystem", map[string]any{"userId": scope.Owner})
-	role := value(user, "role")
-	if err != nil || role == "" || user["active"] == false || !same(value(user, "id"), scope.Owner) {
-		return false
+	return s.asOwner(ctx, scope.Owner, func(ctx context.Context, e *memql.MemQLEngine) (bool, error) { return s.noticeAccess(ctx, e, scope) })
+}
+
+// noticeAccess is whether the person that ctx is about still owns and may deploy the
+// source, in an account that they are in.
+func (s *Sources) noticeAccess(ctx context.Context, e *memql.MemQLEngine, scope noticeScope) (bool, error) {
+	accounts, err := e.PersonAccounts(ctx, scope.Owner)
+	if err != nil {
+		return false, err
 	}
-	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), scope.Owner)
-	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), scope.Owner, auth.Role(role)))
-	accounts, err := e.PersonAccounts(actor, scope.Owner)
-	if err != nil || !e.MayAccessAccountContent(actor, scope.Account) {
-		return false
+	in := func(m memql.PersonAccount) bool { return accountConcept+":"+m.AccountID == scope.Account }
+	if !e.MayAccessAccountContent(ctx, scope.Account) || !slices.ContainsFunc(accounts, in) {
+		return false, nil
 	}
-	for _, m := range accounts {
-		if accountConcept+":"+m.AccountID != scope.Account {
-			continue
-		}
-		row, err := s.packageRow(actor, scope.Package)
-		if err != nil || value(row, "id") != scope.Package || value(row, "accountId") != scope.Account {
-			return false
-		}
-		_, owns := ReviewSourceTracking(row, scope.Owner)
-		return owns && s.trackingAccess(actor, row) == nil && failures.Err() == nil
+	rows, err := s.query(ctx, "packageById", map[string]any{"packageId": scope.Package})
+	if err != nil {
+		return false, err
 	}
-	return false
+	if len(rows) != 1 || value(rows[0], "id") != scope.Package || value(rows[0], "accountId") != scope.Account || value(rows[0], "status") != "active" {
+		return false, nil
+	}
+	if source, ok := ReviewSourceTracking(ctx, rows[0], scope.Owner); !ok || !source.AddedBy(scope.Owner) {
+		return false, nil
+	}
+	if err = s.trackingAccess(ctx, rows[0]); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // DeliverNotifications is for the internal operator pass only. A channel is
@@ -185,13 +192,17 @@ func (s *Sources) DeliverNotifications(ctx context.Context, limit int) (int, err
 	return s.hostedQueue().deliver(ctx, limit, routes, index, s.noticeOwner, noticeTransport{mail: s.mailer})
 }
 
-func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[noticeScope]noticeRoute, allowed func(context.Context, noticeScope) bool, sender noticeTransport) (int, error) {
+// deliver answers for up to limit channels. Where it could not be read whether a notice may
+// go out, the notice waits for the next pass, and with it the later ones of its scope. It
+// does not count, so that the others get their turn.
+func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[noticeScope]noticeRoute, allowed func(context.Context, noticeScope) (bool, error), sender noticeTransport) (int, error) {
 	if q.DB == nil {
 		return 0, errNotice
 	}
 	sent := 0
 	var failure error
-	for range limit {
+	var waiting []string // the scopes whose notices wait, each in one word: no id has a blank or a comma
+	for answered := 0; answered < limit; {
 		if !deliveryEnabled() {
 			break
 		}
@@ -200,7 +211,8 @@ func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[n
 		var channel string
 		err := q.DB.QueryRowContext(ctx, `SELECT account_id,package_id,owner_id,version,attempt,state,
    CASE WHEN email_state='pending' THEN 'email' ELSE 'discord' END
-   FROM public.hosted_pipeline_notices WHERE email_state='pending' OR discord_state='pending' ORDER BY version LIMIT 1`).
+   FROM public.hosted_pipeline_notices WHERE (email_state='pending' OR discord_state='pending')
+   AND account_id||' '||package_id||' '||owner_id <> ALL(string_to_array($1,',')) ORDER BY version LIMIT 1`, strings.Join(waiting, ",")).
 			Scan(&scope.Account, &scope.Package, &scope.Owner, &n.Version, &n.Attempt, &n.State, &channel)
 		if errors.Is(err, sql.ErrNoRows) {
 			break
@@ -213,9 +225,16 @@ func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[n
 		if channel == "discord" {
 			key, expected, column = route.bindings().Discord, index[scope].Discord, "discord"
 		}
-		if key == "" || key != expected || !scope.valid() || !allowed(ctx, scope) {
+		if key == "" || key != expected || !scope.valid() {
+			key = ""
+		} else if may, err := allowed(ctx, scope); err != nil {
+			waiting = append(waiting, scope.Account+" "+scope.Package+" "+scope.Owner)
+			failure = errNotice
+			continue
+		} else if !may {
 			key = ""
 		}
+		answered++
 		// Read the current generation and selected fingerprint in the same
 		// statement as the claim. Any intervening preference change suppresses
 		// pending events, including a later resubscription to the same channel.

@@ -2,12 +2,16 @@ package deployables
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestReadOnlyInventory(t *testing.T) {
@@ -129,13 +133,14 @@ func TestDomainActionsAndHistoryPages(t *testing.T) {
 func TestBuildDiagnostics(t *testing.T) {
 	const account = "v1:accounts:account:demo"
 	const pkg = "v1:deployables:package:project"
+	source := map[string]any{"id": pkg, "accountId": account}
 	run := map[string]any{"id": "v1:deployables:packageDeployment:run", "packageId": pkg, "accountId": account, "status": "failed", "error": map[string]any{"code": "deployment_failed", "scope": "publish", "message": "excluded"}, "buildLogTail": "excluded\nexcluded", "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:00:25Z", "report": map[string]any{"ok": true, "deployables": []any{map[string]any{"name": "web", "kind": "static", "command": "excluded", "buildPlan": "excluded", "output": "dist"}}}}
 	r := inventoryReader{read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
 		switch name {
 		case "siteById":
 			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "packageId": pkg, "packageDeployableName": "web", "kind": "static"}}, nil
 		case "packageById":
-			return []map[string]any{{"id": pkg, "accountId": account}}, nil
+			return []map[string]any{source}, nil
 		case "packageDeploymentById", "packageDeployments":
 			return []map[string]any{run}, nil
 		}
@@ -163,6 +168,39 @@ func TestBuildDiagnostics(t *testing.T) {
 		data, _ := json.Marshal(v)
 		if strings.Contains(string(data), "excluded") || !strings.Contains(string(data), "25s") || strings.Contains(string(data), "2 lines") != grant || strings.Contains(string(data), "Build and stage") != grant {
 			t.Fatal("wrong diagnostics or unsafe build output")
+		}
+	}
+	// Only a build by itself that its version did not end is begun again, and only twice. The
+	// version of one that ended before it was recorded is the one that the last check found.
+	last := fmt.Sprintf("auto-%x", sha256.Sum256([]byte(pkg+"\x00latest\x00"+"3")))
+	for _, c := range []struct {
+		id, version  string
+		automatic    bool
+		status, code string
+		next         string
+	}{
+		{"run", "latest", true, "failed", "deployment_interrupted", "begins it again"}, {"run", "latest", true, "abandoned", "deployment_abandoned", "begins it again"},
+		{"run", "latest", true, "failed", "deployment_failed", ""}, {"run", "latest", false, "abandoned", "deployment_abandoned", ""},
+		{last, "latest", true, "failed", "deployment_interrupted", "None begins by itself"}, {last, "", true, "abandoned", "deployment_abandoned", "None begins by itself"},
+		{last, "latest", true, "failed", "deployment_failed", ""},
+	} {
+		run["id"], run["sourceVersion"], source["latestKnownVersion"] = "v1:deployables:packageDeployment:"+c.id, c.version, "latest"
+		run["automatic"], run["status"], run["error"] = c.automatic, c.status, map[string]any{"code": c.code, "scope": "publish"}
+		v, err := r.section(context.Background(), account, map[string]any{"siteId": "web", "section": "history", "selection": c.id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := ""
+		for _, fact := range v.Facts {
+			if fact.Label == "Next attempt" {
+				next = fact.Note
+			}
+		}
+		if (next == "") != (c.next == "") || !strings.Contains(next, c.next) {
+			t.Errorf("%s of %q, automatic %v, %s with %s: %q", c.id, c.version, c.automatic, c.status, c.code, next)
+		}
+		if data, _ := json.Marshal(v); strings.Contains(string(data), "Build and stage") != (c.status == "failed") {
+			t.Errorf("%s with %s: %s", c.status, c.code, data)
 		}
 	}
 }
@@ -300,46 +338,63 @@ func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
 	check(0)
 }
 
-// The account's owner reads its archived history. While somebody else owns the
-// organization, the Instance Owner is known apart, and only in the account
-// asked about.
+// The account's owner reads its archived history. So does the Instance Owner while
+// somebody else owns the organization, and only in the account asked about.
 func TestWhoOwnsAnAccountsWebsites(t *testing.T) {
-	type is struct{ member, owner, instanceOwner bool }
+	type is struct{ member, owner bool }
 	for _, tc := range []struct {
 		role string
 		want is
 	}{
-		{"owner", is{true, true, false}},
-		{"organization-owner", is{true, true, false}},
-		{"instance-owner", is{true, false, true}},
-		{"developer", is{true, false, false}},
-		{"viewer", is{true, false, false}},
+		{"owner", is{true, true}},
+		{"organization-owner", is{true, true}},
+		{"instance-owner", is{true, true}},
+		{"developer", is{true, false}},
+		{"viewer", is{true, false}},
 	} {
-		member, owner, instanceOwner := inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "self")
-		if got := (is{member, owner, instanceOwner}); got != tc.want {
+		member, owner := inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "self")
+		if got := (is{member, owner}); got != tc.want {
 			t.Errorf("%s: %+v", tc.role, got)
 		}
-		member, owner, instanceOwner = inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "other")
-		if got := (is{member, owner, instanceOwner}); got != (is{member: true}) {
+		member, owner = inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "other")
+		if got := (is{member, owner}); got != (is{member: true}) {
 			t.Errorf("%s in another account: %+v", tc.role, got)
 		}
 	}
-	if member, _, _ := inventoryMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "third"); member {
+	if member, _ := inventoryMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "third"); member {
 		t.Error("a member of an account they are not in")
 	}
 }
 
-// The reader built for an account, for a list or for one record, knows the
-// Instance Owner from the memberships it is given.
-func TestTheReaderOfAnAccountKnowsTheInstanceOwner(t *testing.T) {
-	p := &publisher{capable: func(context.Context, string, string, string) bool { return true }}
-	for role, want := range map[string]bool{"instance-owner": true, "owner": false, "developer": false} {
-		r := p.inventoryFor(context.Background(), "v1:accounts:account:self", "person", []memql.PersonAccount{{AccountID: "self", Role: role}})
-		if r.instanceOwner != want {
-			t.Errorf("%s: instanceOwner %v", role, r.instanceOwner)
-		}
-		if r.owner != (role == "owner") {
-			t.Errorf("%s: owner %v", role, r.owner)
+// What the organization decides for itself is closed to a developer and an admin of
+// the instance, also with every right. Whoever owns the instance decides it, and needs
+// nobody to name them for the reviews or the sales. In another account they don't by that.
+// Anybody else goes by their rights.
+func TestWhoDecidesForAnOrganization(t *testing.T) {
+	for _, part := range []string{"MEMQL_PRODUCT_REVIEWS", "MEMQL_GENERATED_CHANGES"} {
+		t.Setenv(part, "on")
+	}
+	t.Setenv("MEMQL_SITE_ACCESS", "[]")
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+	for role, want := range map[auth.Role]struct{ decides, owns bool }{
+		auth.RoleOwner: {true, true}, auth.RoleDeveloper: {}, auth.RoleAdmin: {}, auth.RoleWriter: {decides: true}, "viewer": {decides: true},
+	} {
+		p := &publisher{engine: discoverytest.Instance(t, role, false, ""), reviewDB: func() *sql.DB { return new(sql.DB) },
+			capable: func(context.Context, string, string, string) bool { return true }}
+		for _, in := range []string{"self", discoverytest.Client} {
+			if in != "self" && want.owns {
+				want.decides, want.owns = false, false
+			}
+			account := "v1:accounts:account:" + in
+			site := map[string]any{"status": "live"} // what an assistant's page is told of a website names no account
+			ctx := discoverytest.CallIn(role, in, nil)
+			r := p.inventoryFor(ctx, account, discoverytest.Person, []memql.PersonAccount{{AccountID: in, Role: "member"}})
+			if r.merchant(ctx, account, site) != want.decides || (r.moderator != "") != want.decides || (r.recheckReview != nil) != want.decides || (r.access != nil) != want.decides {
+				t.Errorf("%s in %s: applications %v, reviews %q, access codes %v, want %v", role, in, r.merchant(ctx, account, site), r.moderator, r.access != nil, want.decides)
+			}
+			if r.approves("somebody") != want.owns || r.approves("") != want.owns || r.can(partPrefix+"sales") != want.owns {
+				t.Errorf("%s in %s: takes reviews down %v, sees the sales %v, want %v", role, in, r.approves("somebody"), r.can(partPrefix+"sales"), want.owns)
+			}
 		}
 	}
 }

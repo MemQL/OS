@@ -33,10 +33,10 @@ func (c ConnectionReview) Current() bool {
 }
 
 // A parked manual analysis is immutable. It needs a working connection
-// before its owner can recheck the branch and cancel it, including when
+// before anybody can recheck the branch and cancel it, including when
 // the old connection was revoked. Leave its bytes and review untouched.
-func (r SourceTracking) ConnectionBusy(row map[string]any, runs []map[string]any, caller string) (bool, error) {
-	if current, ok := ReviewSourceTracking(row, caller); !ok || current != r {
+func (r SourceTracking) ConnectionBusy(ctx context.Context, row map[string]any, runs []map[string]any, caller string) (bool, error) {
+	if current, ok := ReviewSourceTracking(ctx, row, caller); !ok || current != r || !r.AddedBy(caller) {
 		return false, memql.ErrCapabilityNotHeld
 	}
 	busy := false
@@ -46,7 +46,7 @@ func (r SourceTracking) ConnectionBusy(row map[string]any, runs []map[string]any
 			return false, err
 		}
 		if pending {
-			if _, parked := ReviewManualAnalysis(row, run, caller); !parked {
+			if _, parked := ReviewManualAnalysis(ctx, row, run, caller); !parked {
 				busy = true
 			}
 		}
@@ -73,8 +73,8 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 	if err != nil {
 		return err
 	}
-	current, ok := ReviewSourceTracking(row, caller)
-	if !ok || current != review.source {
+	current, ok := ReviewSourceTracking(ctx, row, caller)
+	if !ok || current != review.source || !current.AddedBy(caller) {
 		return memql.ErrRowVersionChanged
 	}
 	if validated, ok := current.Connection(review.target, review.at); !ok || validated != review {
@@ -93,7 +93,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 		if err != nil {
 			return err
 		}
-		busy, err := current.ConnectionBusy(row, runs, caller)
+		busy, err := current.ConnectionBusy(ctx, row, runs, caller)
 		if err != nil {
 			return err
 		}

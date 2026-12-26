@@ -174,7 +174,8 @@ People lists who is in an organization and with which role, and who has a
 sign-in on the instance and is outside it. It and the commands after it work on
 the instance's main organization unless --account names another. Whoever manages
 the organization runs them, its Owner or an Admin, for people and roles below
-their own. A person is named by their email address or by the id people prints.
+their own, and so does the Instance Owner. A person is named by their email
+address or by the id people prints.
 Person-role gives a role in place of the one the person held. Other groups of
 the organization they are in stay, with what those open; otherGroups in the
 answer names them. ROLE is admin, developer, member or viewer; or wholesale,
@@ -201,10 +202,10 @@ Person-link prints such a link for somebody who lost their passkey, or never had
 one. It works once, within 15 minutes. Somebody who runs the instance gives it,
 for a person below them. The person opens it in their browser.
 Person-roles sets up the roles wholesale, reviews and email, once for each
-instance: it makes a group for each and says what the group opens. One person
-who is both Organization Owner and Instance Owner runs it once. Otherwise the
-Organization Owner runs it first, and the Instance Owner then runs the command
-it prints, with the ids of the groups.
+instance: it makes a group for each and says what the group opens. The Instance
+Owner runs it. An Organization Owner who is somebody else can run it first: then
+it makes the groups and prints the command the Instance Owner runs next, with
+the ids of the groups.
 Owner-access opens wholesale, reviews and email to the Organization Owner, whom
 nobody can give a role, or closes them. The Instance Owner runs it. It belongs to
 the person: before the organization gets another owner, turn it off for this one.

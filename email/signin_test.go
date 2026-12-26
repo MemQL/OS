@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,43 @@ func TestAnOwnerInvitationHasItsOwnLetter(t *testing.T) {
 	}
 }
 
+// What the sign-in node writes to an owner goes out in its own words, over the same connection
+// and tracked by nobody. A page shows the text as text.
+func TestALetterToAnOwnerGoesOutAsItWasWritten(t *testing.T) {
+	const endpoint, from, to = "https://mail.communication.azure.com", "login@example.org", "owner@example.org"
+	const subject, text = "Somebody used your key", "It opens nothing before tomorrow.\n\nWas it <you>? See https://identity.example.org/recover"
+	var sent []string
+	s := Service{secret: func(_ context.Context, k string) (string, error) {
+		return map[string]string{EndpointSecret: endpoint, AccessKeySecret: base64.StdEncoding.EncodeToString(make([]byte, 32))}[k], nil
+	}}
+	s.transport = captureLogin(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			SenderAddress string
+			Recipients    struct{ To []struct{ Address string } }
+			Content       struct{ Subject, PlainText, HTML string }
+
+			UserEngagementTrackingDisabled bool
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || !body.UserEngagementTrackingDisabled || body.SenderAddress != from ||
+			len(body.Recipients.To) != 1 || body.Recipients.To[0].Address != to {
+			t.Fatal("delivery contract")
+		}
+		sent = []string{body.Content.Subject, body.Content.PlainText, body.Content.HTML}
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	if err := s.deliverOwnerLetter(t.Context(), endpoint, from, to, subject, text); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{subject, text, "<p>It opens nothing before tomorrow.</p><p>Was it &lt;you&gt;? See https://identity.example.org/recover</p>"}
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+	sent = nil
+	if s.deliverOwnerLetter(t.Context(), "https://other.communication.azure.com", from, to, subject, text) == nil || sent != nil {
+		t.Error("a letter went out through another connection")
+	}
+}
+
 // Identity is told only that a letter did not go. What stopped it is in the
 // log of the node that sends, which names no link, address or key.
 func TestALetterThatDidNotGoLeavesItsCauseInTheLog(t *testing.T) {
@@ -140,6 +178,12 @@ func TestALetterThatDidNotGoLeavesItsCauseInTheLog(t *testing.T) {
 			}
 			if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, tc.cause) || !strings.Contains(got, "Organization Owner") {
 				t.Errorf("the log lacks the letter or %q: %s", tc.cause, got)
+			}
+			if err := s.deliverOwnerLetter(t.Context(), endpoint, "login@example.org", tc.to, "Somebody used your key", "It opens nothing yet."); !errors.Is(err, errLogin) {
+				t.Fatalf("Identity is told %v", err)
+			}
+			if got := logs.String(); strings.Count(got, "\n") != 2 || strings.Count(got, tc.cause) != 2 || !strings.Contains(got, "a letter to an owner was not sent") {
+				t.Errorf("the log lacks the letter to an owner or %q: %s", tc.cause, got)
 			}
 			for _, private := range []string{link, "@example.org", key} {
 				if strings.Contains(logs.String(), private) {

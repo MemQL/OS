@@ -3,6 +3,7 @@ package pipelines
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -41,8 +42,8 @@ func TestReadReleaseAssetUsesThePackagesOwnRepoAndDigest(t *testing.T) {
 		t.Fatalf("read asset %q %v", got, err)
 	}
 	asset.SHA256 = strings.Repeat("0", 64)
-	if _, err := repo.releaseAsset(context.Background(), client, asset, "fixture"); err == nil {
-		t.Fatal("accepted changed asset bytes")
+	if _, err := repo.releaseAsset(context.Background(), client, asset, "fixture"); !errors.Is(err, packages.ErrUnbuildable) {
+		t.Fatal("changed asset bytes", err)
 	}
 	asset.Source = "https://github.com/another/source/releases/download/v1/icon"
 	before := count

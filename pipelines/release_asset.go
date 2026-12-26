@@ -73,7 +73,7 @@ func (r githubRepo) releaseAsset(ctx context.Context, client *http.Client, asset
 			}
 			sum := sha256.Sum256(data)
 			if int64(len(data)) != asset.Size || hex.EncodeToString(sum[:]) != asset.SHA256 {
-				return nil, errors.New("release asset differs from its declared size or SHA-256")
+				return nil, fmt.Errorf("%w: release asset differs from its declared size or SHA-256", packages.ErrUnbuildable)
 			}
 			return data, nil
 		}

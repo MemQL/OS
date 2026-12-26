@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
@@ -50,7 +51,7 @@ func TestDeploymentRunsLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+signIn)
 	_, builder, _ := startSourceTestNode(t, ctx, "workbench")
 	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+builder)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	node, _, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, signIn)
 	owner.connect(t, ctx, api)
 	one := func(p *livePerson, name string, args fm) client.Row {
@@ -263,6 +264,8 @@ func TestDeploymentRunsLive(t *testing.T) {
 			}
 		}
 	})
+	fetching := func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/tarball/") }
+	building := func(r *http.Request) bool { return r.Header.Get("X-MemQL-Deployment") != "" }
 	t.Run("a run ends whatever happens to its person or its account meanwhile", func(t *testing.T) {
 		wes := people["wes-runs"]
 		deploys("wes-runs")
@@ -300,8 +303,6 @@ func TestDeploymentRunsLive(t *testing.T) {
 			}
 			restore()
 		}
-		fetching := func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/tarball/") }
-		building := func(r *http.Request) bool { return r.Header.Get("X-MemQL-Deployment") != "" }
 		// A run is one request and keeps the rights it began with, so it goes on without
 		// the app. An account that is archived stops it at the next write, and not its end.
 		for i, halfway := range []struct {
@@ -375,6 +376,45 @@ func TestDeploymentRunsLive(t *testing.T) {
 			// A run that is left open would keep the source from ever being deployed again.
 			if next, err := deploy(owner, nil); err != nil || next["status"] != "awaiting_confirm" {
 				t.Errorf("%s: the next run is %v: %v", halfway.name, next["status"], err)
+			}
+		}
+	})
+	t.Run("a run goes on beside what is noted of its source, and ends when that is another one", func(t *testing.T) {
+		instance, err := memql.ContextAsInstance(ctx, "system:source-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for ends, meanwhile := range map[string]func(pkg string) error{
+			"succeeded": func(pkg string) error {
+				_, err := node.Engine().Execute(auth.ContextWithInternalOrigin(instance), call(t, "mutation recordPackageUpstreamVersion", fm{
+					"packageId": pkg, "latestKnownVersion": strings.Repeat("c", 40), "updateAvailable": true, "versionTime": time.Now().UTC().Format(time.RFC3339Nano)}))
+				return err
+			},
+			"failed": func(pkg string) error {
+				_, err := owner.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf(`insert("v1:deployables:package", id="v1:deployables:package:%s", payload={"repoRef": "second"})`, pkg))
+				return err
+			},
+		} {
+			pkg := "noted-" + ends
+			one(owner, "mutation createPackage", fm{"packageId": pkg, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"]})
+			waits := one(owner, "builtin packageDeploy", fm{"packageId": pkg})
+			happened := false
+			happens := sync.OnceFunc(func() {
+				if err := meanwhile(pkg); err != nil {
+					t.Errorf("the run that %s: %v", ends, err)
+				}
+				happened = true
+			})
+			fixture.watch(func(r *http.Request) {
+				if building(r) {
+					happens()
+				}
+			})
+			_, err := owner.queries.ExecuteNamed(ctx, "packageDeploy", call(t, "builtin packageDeploy", fm{"packageId": pkg, "deploymentId": waits["deploymentId"], "confirm": true, "placements": fm{"web": fm{"hostname": pkg + ".example.test"}}}))
+			fixture.watch(nil)
+			run := one(owner, "query packageDeployments", fm{"packageId": pkg})
+			if sites := owner.mustRows(t, ctx, "sitesForPackage", call(t, "query sitesForPackage", fm{"packageId": pkg})); !happened || run["status"] != ends || (err == nil) != (ends == "succeeded") || (len(sites) == 1) != (ends == "succeeded") {
+				t.Errorf("happened %v: the run is %v with %v, want %s: %v, %d sites", happened, run["status"], run["error"], ends, err, len(sites))
 			}
 		}
 	})

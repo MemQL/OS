@@ -30,6 +30,11 @@ const credentialConcept = "v1:pipelines:sourceCredential"
 const packageConcept = "v1:deployables:package"
 const deploymentConcept = "v1:deployables:packageDeployment"
 
+// snapshotWriter keeps the snapshot of a source, which is never written over.
+type snapshotWriter interface {
+	PutImmutable(ctx context.Context, key string, data []byte) error
+}
+
 type Sources struct {
 	engine      memql.QueryRunner
 	capable     func(context.Context, string, string, string) bool
@@ -39,9 +44,11 @@ type Sources struct {
 	client      *http.Client
 	logger      *slog.Logger
 	reader      *app.Storage
-	writer      *app.StorageWriter
+	writer      snapshotWriter
 	callbacksMu sync.RWMutex
 	publish     PublishFunc
+	taken       func() bool
+	building    sync.Mutex // held by the check that builds
 	resolved    ResolutionCheck
 	reconcile   func(context.Context, string) error
 }
@@ -88,6 +95,13 @@ func (s *Sources) SetPublisher(fn PublishFunc) {
 	s.publish = fn
 }
 
+// SetTaken says how to tell whether a build is at work in the one place that there is for them.
+func (s *Sources) SetTaken(is func() bool) {
+	s.callbacksMu.Lock()
+	defer s.callbacksMu.Unlock()
+	s.taken = is
+}
+
 // SetResolutionCheck lets the publisher verify a previously incomplete
 // placement. A missing check leaves every refusal pending.
 func (s *Sources) SetResolutionCheck(check ResolutionCheck) {
@@ -102,6 +116,12 @@ func (s *Sources) SetReconciler(fn func(context.Context, string) error) {
 	defer s.callbacksMu.Unlock()
 	s.reconcile = fn
 }
+func (s *Sources) othersBuild() bool {
+	s.callbacksMu.RLock()
+	defer s.callbacksMu.RUnlock()
+	return s.taken != nil && s.taken()
+}
+
 func (s *Sources) publisher() PublishFunc {
 	s.callbacksMu.RLock()
 	defer s.callbacksMu.RUnlock()
@@ -271,6 +291,9 @@ func readSourceCredential(ctx context.Context, runner memql.QueryRunner, rawID, 
 	ownerCtx := auth.ContextWithInternalOrigin(auth.ContextWithUserActor(ctx, owner))
 	result, err := runner.Execute(memql.ContextWithFreshRead(ownerCtx), q)
 	if err != nil {
+		if !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			auth.NoteReadFailure(ctx, err)
+		}
 		return "", "", fmt.Errorf("credential_not_found: %w", err)
 	}
 	if result == nil {

@@ -12,7 +12,9 @@ package live
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"html"
 	"net/http"
 	"os"
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	"github.com/MemQL/OS/fleet/machine"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // atDoor is a person at the door for assistants, where the page calls for them.
@@ -263,6 +266,50 @@ func TestFleetAndPeopleLive(t *testing.T) {
 	if got := lentTo(again.ID); got != "" {
 		t.Errorf("after it was taken back it is lent to %q", got)
 	}
+
+	// Somebody else in the company has more machines than one answer holds. The owner sees
+	// them all, page after page, and their own in the first one. That one says that it is
+	// not all, so that whoever asks for no other knows it too.
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	stored := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored(`INSERT INTO fleet_machine(account,id,payload) SELECT account,'many'||n,(payload::jsonb
+ || jsonb_build_object('agent',jsonb_build_object('Account',account,'ID','many'||n),'owner',jsonb_build_object('Account',account,'Person',$2::text)))::text
+ FROM fleet_machine, generate_series(1,300) n WHERE id=$1`, again.ID, friend)
+	stored(`INSERT INTO fleet_device(account,id,hardware) SELECT account,'many'||n,hardware FROM fleet_device, generate_series(1,300) n WHERE id=$1`, again.ID)
+	ask, seenOnce := fm{"app": "fleet", "task": "fleetMachines.list"}, map[string]bool{}
+	for page := 1; ; page++ {
+		var told struct {
+			Rows []pageRow
+			Next string
+			Cut  bool
+		}
+		owner.tell(t, ctx, "read_data", ask, &told)
+		for _, row := range told.Rows {
+			if seenOnce[row.ID] {
+				t.Errorf("page %d has %s again", page, row.ID)
+			}
+			seenOnce[row.ID] = true
+		}
+		if told.Cut != (page == 1) || !seenOnce[again.ID] || (told.Next == "") != (page == 3) {
+			t.Errorf("page %d has %d machines, says cut: %v, and the next one is %q", page, len(told.Rows), told.Cut, told.Next)
+		}
+		if ask["after"] = told.Next; told.Next == "" || page == 3 {
+			break
+		}
+	}
+	for n := 1; n <= 300; n++ {
+		if !seenOnce[fmt.Sprintf("many%d", n)] {
+			t.Fatalf("machine %d is on no page", n)
+		}
+	}
+	stored("DELETE FROM fleet_device WHERE id LIKE 'many%'")
+	stored("DELETE FROM fleet_machine WHERE id LIKE 'many%'")
 
 	// The instance is the other tests' as well.
 	owner.presses(t, ctx, "fleet", "fleetRemove.remove", again.ID, nil)

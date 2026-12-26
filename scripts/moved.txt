@@ -168,6 +168,8 @@ dsl/platform/builtins.memql builtin customDomainDNSGuidance
 dsl/platform/builtins.memql builtin customDomainReconcile
 dsl/platform/automations.memql automation reconcileCustomDomains
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-domains
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-access
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-retire
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-wholesale
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-reviews
 

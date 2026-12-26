@@ -4,14 +4,16 @@ package live
 
 // owner_roles_live_test.go -- an instance that already has its owner gets the
 // two owner roles, and its owner hands the organization to somebody else by
-// email. Every app answers each owner as its permissions say. Nobody else's
-// access changes, and a visitor's form keeps reaching the organization. A
+// email. Every app answers whoever owns the instance, whatever place they have in
+// the organization, and the Organization Owner as their permissions say. Nobody
+// else's access changes, and a visitor's form keeps reaching the organization. A
 // developer who takes the organization over keeps what they had.
 
 import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -30,6 +32,7 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // owners says which owners a call answers.
@@ -39,7 +42,9 @@ const (
 	both         owners = 1 << iota // one person with both roles
 	instance                        // the Instance Owner, once somebody else owns the organization
 	organization                    // that Organization Owner
-	member                          // the Instance Owner again, made a Member by the Organization Owner
+	viewer                          // the Instance Owner again, made a Viewer by the Organization Owner
+
+	ownsInstance = both | instance | viewer
 )
 
 // sampleGroup names a group of the organization, whose id the test adds. Whoever
@@ -47,40 +52,41 @@ const (
 var sampleGroup = map[string]any{}
 
 // ownerCalls are what an owner does in each app: a look, and a change where
-// one call makes it. The Organization Owner here is new to the instance, so a
-// Viewer of it: they see the sites and the screens and choose the people.
+// one call makes it. Whoever owns the instance does all of it. The Organization
+// Owner here is new to the instance, so a Viewer of it: they see the sites and the
+// screens and choose the people.
 var ownerCalls = []struct {
 	app, kind, name string
 	args            map[string]any
 	answers         owners
 }{
-	{"branding", "builtin", "brandKitList", map[string]any{"accountId": "self"}, both | member},
+	{"branding", "builtin", "brandKitList", map[string]any{"accountId": "self"}, ownsInstance},
 	{"branding", "builtin", "brandKitCreate", map[string]any{"accountId": "self", "name": "Harbor",
 		"light": map[string]any{"background": "#ffffff", "text": "#111111", "accent": "#004488", "onAccent": "#ffffff"},
-		"dark":  map[string]any{"background": "#111111", "text": "#ffffff", "accent": "#bbddff", "onAccent": "#111111"}}, both | member},
-	{"campaigns", "builtin", "campaignSendingReadiness", map[string]any{"accountId": "self"}, both | member},
-	{"campaigns", "builtin", "campaignSaveAudience", map[string]any{"audienceId": "letters", "accountId": "self", "name": "Letters"}, both | member},
-	{"commerceapp", "builtin", "commerceStatistics", map[string]any{"accountId": "self", "siteId": "shop", "period": "week", "placement": "production"}, both | member},
-	{"deployables", "builtin", "deployableInventory", map[string]any{"accountId": "self"}, both | organization | member},
-	{"deployables", "query", "siteById", map[string]any{"siteId": "shop"}, both | organization | member},
-	{"deployables", "mutation", "updateSiteStoreBinding", map[string]any{"siteId": "shop", "storeId": "alpha"}, both | member},
-	{"discovery", "builtin", "myApps", nil, both | instance | organization | member},
-	{"email", "builtin", "emailClearFeedbackReceiver", nil, both | instance | member},
-	{"fleet", "builtin", "fleetMachines", nil, both | member},
-	{"fleet", "builtin", "fleetPairCode", nil, both | member},
-	{"fleet", "builtin", "fleetSettings", nil, both | member},
-	{"interface", "builtin", "interfaceVersionList", map[string]any{"accountId": "self", "screen": "identity/sign-in"}, both | instance | organization | member},
-	{"interface", "builtin", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"}, both | instance | member},
-	{"people", "builtin", "peopleList", nil, both | organization | member},
-	{"people", "builtin", "peopleGroupRename", sampleGroup, both | organization},
-	{"pipelines", "builtin", "listPlatformRepositories", nil, both | instance | member},
-	{"pipelines", "builtin", "sourceCredentialCreate", map[string]any{"label": "Sample", "host": "github.com", "token": "test-only-source-token"}, both | instance | member},
-	{"wholesale", "builtin", "wholesaleSetSettings", map[string]any{"storeId": "alpha", "siteId": "shop", "applicationsOpen": true}, both | member},
-	{"wholesale", "query", "wholesaleSettingsById", map[string]any{"settingsId": "alpha"}, both | member},
-	{"wholesale", "builtin", "wholesaleSetTeam", map[string]any{"storeId": "alpha", "email": ""}, both | member},
-	{"wholesale", "query", "wholesaleTeamById", map[string]any{"teamId": "alpha"}, both | member},
-	{"work", "builtin", "workMine", nil, both | organization | member},
-	{"work", "builtin", "workAccount", nil, both | organization},
+		"dark":  map[string]any{"background": "#111111", "text": "#ffffff", "accent": "#bbddff", "onAccent": "#111111"}}, ownsInstance},
+	{"campaigns", "builtin", "campaignSendingReadiness", map[string]any{"accountId": "self"}, ownsInstance},
+	{"campaigns", "builtin", "campaignSaveAudience", map[string]any{"audienceId": "letters", "accountId": "self", "name": "Letters"}, ownsInstance},
+	{"commerceapp", "builtin", "commerceStatistics", map[string]any{"accountId": "self", "siteId": "shop", "period": "week", "placement": "production"}, ownsInstance},
+	{"deployables", "builtin", "deployableInventory", map[string]any{"accountId": "self"}, ownsInstance | organization},
+	{"deployables", "query", "siteById", map[string]any{"siteId": "shop"}, ownsInstance | organization},
+	{"deployables", "mutation", "updateSiteStoreBinding", map[string]any{"siteId": "shop", "storeId": "alpha"}, ownsInstance},
+	{"discovery", "builtin", "myApps", nil, ownsInstance | organization},
+	{"email", "builtin", "emailClearFeedbackReceiver", nil, ownsInstance},
+	{"fleet", "builtin", "fleetMachines", nil, ownsInstance},
+	{"fleet", "builtin", "fleetPairCode", nil, ownsInstance},
+	{"fleet", "builtin", "fleetSettings", nil, ownsInstance},
+	{"interface", "builtin", "interfaceVersionList", map[string]any{"accountId": "self", "screen": "identity/sign-in"}, ownsInstance | organization},
+	{"interface", "builtin", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"}, ownsInstance},
+	{"people", "builtin", "peopleList", nil, ownsInstance | organization},
+	{"people", "builtin", "peopleGroupRename", sampleGroup, ownsInstance | organization},
+	{"pipelines", "builtin", "listPlatformRepositories", nil, ownsInstance},
+	{"pipelines", "builtin", "sourceCredentialCreate", map[string]any{"label": "Sample", "host": "github.com", "token": "test-only-source-token"}, ownsInstance},
+	{"wholesale", "builtin", "wholesaleSetSettings", map[string]any{"storeId": "alpha", "siteId": "shop", "applicationsOpen": true}, ownsInstance},
+	{"wholesale", "query", "wholesaleSettingsById", map[string]any{"settingsId": "alpha"}, ownsInstance},
+	{"wholesale", "builtin", "wholesaleSetTeam", map[string]any{"storeId": "alpha", "email": ""}, ownsInstance},
+	{"wholesale", "query", "wholesaleTeamById", map[string]any{"teamId": "alpha"}, ownsInstance},
+	{"work", "builtin", "workMine", nil, ownsInstance | organization},
+	{"work", "builtin", "workAccount", nil, ownsInstance | organization},
 	// Only the server writes Work's record: nobody's own call does.
 	{"work", "mutation", "workRunClose", map[string]any{"runId": "alpha", "status": "succeeded"}, 0},
 }
@@ -113,6 +119,10 @@ func TestOwnerRolesLive(t *testing.T) {
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
 	t.Setenv("MEMQL_FLEET", "on")
+	for _, part := range []string{"MEMQL_GENERATED_CHANGES", "MEMQL_PRODUCT_REVIEWS", "MEMQL_REVIEW_EXPORT", "MEMQL_REVIEW_ERASE"} {
+		t.Setenv(part, "on")
+	}
+	gatedPackage(t, "self")
 	t.Setenv("MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS", shellOrigin)
 	t.Setenv(secret.EnvMasterKey, hex.EncodeToString(master))
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
@@ -144,19 +154,26 @@ func TestOwnerRolesLive(t *testing.T) {
 	} {
 		owner.mustRows(t, ctx, c.name, call(t, c.kind+" "+c.name, c.args))
 	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	sampleReviews(t, ctx, db, owner)
 	sampleGroup["id"] = owner.mustRows(t, ctx, "groupCreate", call(t, "builtin groupCreate", map[string]any{"name": "Sample", "accountId": "self"}))[0]["groupId"]
+	named := func(p *livePerson) {
+		t.Helper()
+		p.id = strings.TrimPrefix(fmt.Sprint(p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
+	}
+	named(owner)
+	// Everybody but whoever owns the instance is on the list of who reads the sales.
 	var readers []string
 	mayReadSales := func(p *livePerson) {
 		t.Helper()
-		p.id = strings.TrimPrefix(fmt.Sprint(p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
+		named(p)
 		readers = append(readers, fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+p.id))))
 		t.Setenv("MEMQL_COMMERCE_READERS_SHA256", strings.Join(readers, ","))
 	}
-	mayReadSales(owner)
 
-	// refusals makes every call as one person. Two refusals of the Instance
-	// Owner, for a site they may not see, reach the caller as an internal
-	// error.
+	// refusals makes every call as one person. A refusal can reach the caller as an
+	// internal error, as that of workRunClose does.
 	refusals := func(name string, p *livePerson) map[string]error {
 		t.Helper()
 		out := map[string]error{}
@@ -239,16 +256,18 @@ func TestOwnerRolesLive(t *testing.T) {
 		}
 	}
 	applies("during")
+	instanceOwnerWorks(t, ctx, db, public, owner, others)
+	instanceOwnerLooksAfterASource(t, ctx, owner, others["developer"], others["admin"])
 
-	// A role in the organization opens it to the Instance Owner again.
+	// A role in the organization takes nothing from the Instance Owner.
 	gives := func(p *livePerson, role string) {
 		t.Helper()
 		access := p.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "self"}))
 		p.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
 			"accountId": "self", "operation": "members", "role": role, "userIds": []string{owner.id}, "revision": access[0]["revision"]}))
 	}
-	gives(next, "member")
-	asks(member, "the Instance Owner as a Member", owner)
+	gives(next, "viewer")
+	asks(viewer, "the Instance Owner as a Viewer", owner)
 	applies("after")
 
 	// The developer takes the organization over: they keep what they had,

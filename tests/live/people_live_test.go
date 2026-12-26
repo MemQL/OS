@@ -533,9 +533,9 @@ func TestPeopleLive(t *testing.T) {
 	t.Run("the Engine records the changes as the owner's", func(t *testing.T) {
 		me := memql.BareShortId(fmt.Sprint(owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]))
 		roles := 0
-		for _, event := range owner.mustRows(t, ctx, "recentAuditEvents", call(t, "query recentAuditEvents", nil)) {
+		for _, event := range owner.mustRows(t, ctx, "auditEventsByTarget", call(t, "query auditEventsByTarget", fm{"targetId": viewer})) {
 			detail := fmt.Sprint(event["detail"])
-			if event["action"] == "user_role_changed" && fmt.Sprint(event["targetId"]) == viewer && strings.Contains(detail, "admin") && memql.BareShortId(fmt.Sprint(event["actorUserId"])) == me {
+			if event["action"] == "user_role_changed" && strings.Contains(detail, "admin") && memql.BareShortId(fmt.Sprint(event["actorUserId"])) == me {
 				roles++
 			}
 		}

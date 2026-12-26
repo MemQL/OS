@@ -141,7 +141,12 @@ func TestApplicationStages(t *testing.T) {
 			t.Fatal("stage allowed outside list")
 		}
 	}
-	for _, deny := range []func(){func() { authorized = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleOwner }, func() { site["status"] = "archived" }} {
+	ac.Role = auth.RoleOwner
+	if len(get("approved", "").Records) != 2 {
+		t.Fatal("whoever owns the instance reads less")
+	}
+	ac.Role = "user"
+	for _, deny := range []func(){func() { authorized = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleDeveloper }, func() { ac.Role = auth.RoleAdmin }, func() { site["status"] = "archived" }} {
 		deny()
 		if _, err := page("work", ""); err == nil {
 			t.Fatal("ungranted work queue")

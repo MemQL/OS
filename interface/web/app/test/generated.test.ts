@@ -679,7 +679,7 @@ test("a visitor trend rechecks its ranking page and removes the comparison on lo
 
 for (const [operation, label, note] of [
   ["discardAnalysis", "Discard stale analysis", "Discard revision A after checking B. No build or publication."],
-  ["cancelAnalysis", "Cancel my pending analysis", "Cancel revision A after checking A. No build or publication."],
+  ["cancelAnalysis", "Cancel pending analysis", "Cancel revision A after checking A. No build or publication."],
 ] as const) test(`generated ${operation} confirms only the reviewed analysis and never stages`, async () => {
   const clock = fakePorts().clock;
   const api = fakeApi({

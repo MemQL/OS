@@ -44,12 +44,20 @@ seed capability cap-developer-execute-app-deployables-store { roleSlug: "develop
 @description("owner: bind or remove a custom domain for a deployable.")
 seed capability cap-owner-execute-app-deployables-domains { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/domains"  predefined: true }
 
-// Register this part for explicit grants to merchants. Cluster operators
-// themselves cannot decide, even when their role carries the capability.
+// ---- app:deployables/access -- the access codes of a website ----
+@description("owner: give out the access codes of a website, and withdraw them.")
+seed capability cap-owner-execute-app-deployables-access { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/access"  predefined: true }
+
+// ---- app:deployables/retire -- archive a website ----
+@description("owner: archive a deployable, or bring an archived one back.")
+seed capability cap-owner-execute-app-deployables-retire { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/retire"  predefined: true }
+
+// Register this part for explicit grants to merchants. The owner decides too.
+// Other cluster operators cannot, even when their role carries the capability.
 @description("The merchant decision part, subject to the independent person and account checks.")
 seed capability cap-owner-execute-app-deployables-wholesale { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/wholesale" predefined: true }
 
-@description("View store reviews. Only a separately authorized merchant may moderate.")
+@description("owner: view the reviews of a store, and moderate them.")
 seed capability cap-owner-execute-app-deployables-reviews { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/reviews" predefined: true }
 
 // Request health is independent of visitor reports.

@@ -25,7 +25,7 @@ type accessReader struct {
 
 func (r inventoryReader) accessControls(ctx context.Context, p *publisher, e *memql.MemQLEngine, account, user string) *accessReader {
 	ac, ok := auth.AccessFromContext(ctx)
-	if !siteaccess.Enabled() || !ok || ac == nil || auth.IsClusterOperator(ac.Role) || !r.canRead || !r.can(partPrefix+"access") || p.reviewDB == nil {
+	if !siteaccess.Enabled() || !ok || ac == nil || discovery.HelpsRunInstance(ac.Role, account) || !r.canRead || !r.can(partPrefix+"access") || p.reviewDB == nil {
 		return nil
 	}
 	db := p.reviewDB()

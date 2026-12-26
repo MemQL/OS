@@ -9,7 +9,7 @@ import (
 	"os"
 )
 
-// Port the legacy named approver check independently of ordinary moderation.
+// Whoever takes reviews down, independently of ordinary moderation.
 // Exports and destructive actions each require a separate operator opt-in.
 func (r inventoryReader) privacyAllowed(approver, action string) bool {
 	if !r.canHideReviews(approver, true) || r.recheckReview == nil {
@@ -36,12 +36,14 @@ func (p reviewPrivacy) tx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	var found int
-	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM deployables_review_policy WHERE "+reviewScope+" AND approver=$4 AND xmin::text=$5 FOR SHARE", p.account, p.site, p.store, p.actor, p.policy).Scan(&found); err != nil {
+	// The version of the policy holds who is named in it.
+	var policy string
+	err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT xmin::text FROM deployables_review_policy WHERE "+reviewScope+" FOR SHARE),'')", p.account, p.site, p.store).Scan(&policy)
+	if err == nil && policy != p.policy {
+		err = inventoryDenied
+	}
+	if err != nil {
 		tx.Rollback()
-		if errors.Is(err, sql.ErrNoRows) {
-			err = inventoryDenied
-		}
 		return nil, err
 	}
 	return tx, nil

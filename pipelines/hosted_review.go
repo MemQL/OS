@@ -25,17 +25,18 @@ type HostedReview struct {
 	source          SourceTracking
 }
 
-func hostedTarget(source SourceTracking, run map[string]any, person, image string) (HostedTarget, bool) {
+// hostedTarget is the pipeline of a run, for whoever looks after the repository. The job belongs to
+// whoever added it, whoever asks for it.
+func hostedTarget(ctx context.Context, source SourceTracking, run map[string]any, person, image string) (HostedTarget, bool) {
 	reg := source.registration
 	plan, err := InspectDeclaration(run)
-	owner := sourceID("v1:identity:user", person)
 	key, keyErr := snapshotKey(reg.packageID, plan.Revision)
 	if err != nil || keyErr != nil || source.archived || source.version.IsZero() || packageVersion(run).IsZero() ||
 		value(run, "status") != "succeeded" || value(run, "snapshotArtifactId") != "blob://"+key ||
-		owner == "" || !same(value(run, "ownerUserId"), owner) || value(run, "packageId") != reg.packageID || value(run, "accountId") != reg.accountID {
+		!source.AddedBy(person) && !discovery.InstanceOwnerIn(ctx, reg.accountID, person) || value(run, "packageId") != reg.packageID || value(run, "accountId") != reg.accountID {
 		return HostedTarget{}, false
 	}
-	target := HostedTarget{Account: reg.accountID, Package: reg.packageID, Owner: owner, Deployment: value(run, "id"), Revision: plan.Revision, Image: image, Steps: plan.Steps}
+	target := HostedTarget{Account: reg.accountID, Package: reg.packageID, Owner: source.adder, Deployment: value(run, "id"), Revision: plan.Revision, Image: image, Steps: plan.Steps}
 	return target, target.declarationValid()
 }
 
@@ -48,7 +49,7 @@ func (s *Sources) hostedQueue() HostedQueue {
 
 const hostedImage = "MEMQL_HOSTED_PIPELINE_IMAGE"
 
-// ReviewHosted is called after ReviewSourceTracking has checked ownership.
+// ReviewHosted is called after ReviewSourceTracking has checked who looks after the source.
 // An unset operator image disables the feature without requiring the table.
 func (s *Sources) ReviewHosted(ctx context.Context, source SourceTracking, run map[string]any) (HostedReview, error) {
 	image := os.Getenv(hostedImage)
@@ -62,7 +63,7 @@ func (s *Sources) ReviewHosted(ctx context.Context, source SourceTracking, run m
 	if err != nil {
 		return HostedReview{}, memql.ErrCapabilityNotHeld
 	}
-	target, ok := hostedTarget(source, run, caller, image)
+	target, ok := hostedTarget(ctx, source, run, caller, image)
 	if !ok {
 		return HostedReview{}, nil
 	}
@@ -79,7 +80,7 @@ func (s *Sources) ReviewHosted(ctx context.Context, source SourceTracking, run m
 func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action, siteID string, siteAt time.Time) error {
 	caller, err := auth.RequirePersonSession(ctx)
 	pkg := review.target.Package
-	if err != nil || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || review.PreviousImage || review.Fence == "" || pkg == "" || !review.Status.Allows(action) || sourceID("v1:identity:user", caller) != review.target.Owner {
+	if err != nil || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || review.PreviousImage || review.Fence == "" || pkg == "" || !review.Status.Allows(action) {
 		return memql.ErrCapabilityNotHeld
 	}
 	unlock, err := s.gate(ctx, pkg)
@@ -91,7 +92,7 @@ func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action,
 	if err != nil {
 		return err
 	}
-	source, ok := ReviewSourceTracking(row, caller)
+	source, ok := ReviewSourceTracking(ctx, row, caller)
 	if !ok || source != review.source {
 		return memql.ErrRowVersionChanged
 	}
@@ -187,7 +188,7 @@ func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, 
 	if err != nil {
 		return err
 	}
-	if source, ok := ReviewSourceTracking(row, person); !ok || source != expected {
+	if source, ok := ReviewSourceTracking(ctx, row, person); !ok || source != expected {
 		return memql.ErrRowVersionChanged
 	}
 	if err = s.trackingAccess(ctx, row); err != nil {

@@ -20,7 +20,7 @@ func TestGeneratedHostedPipeline(t *testing.T) {
 	const user = "v1:identity:user:source-owner"
 	const at = "2026-12-08T09:00:00Z"
 	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": user})
-	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleOwner})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleDeveloper})
 	site := map[string]any{"id": "v1:deployables:site:web", "kind": "static", "status": "live", "hostname": "web.example", "packageId": pkg, "accountId": acct, "createdAt": at}
 	source := map[string]any{"id": pkg, "sourceKind": "repo", "status": "active", "ownerUserId": user, "accountId": acct, "createdAt": at, "repoUrl": "https://github.com/example/sample.git"}
 	revision := strings.Repeat("a", 40)

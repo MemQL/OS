@@ -49,15 +49,15 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		}
 		for _, s := range rows {
 			id, ok := strings.CutPrefix(siteText(s, "id"), "v1:deployables:package:")
-			if !ok || s["ownerUserId"] != actor || s["sourceKind"] != "repo" || s["status"] != "active" || s["accountId"] != account {
+			if !ok || s["sourceKind"] != "repo" || s["status"] != "active" || s["accountId"] != account {
 				return nil, inventoryDenied
 			}
-			if s["autoDeploy"] == false && inventoryID.MatchString(id) {
+			if _, theirs := pipelines.ReviewSourceTracking(ctx, s, actor); theirs && s["autoDeploy"] == false && inventoryID.MatchString(id) {
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review private sandbox placements"})
 			}
 		}
 		if len(v.Records) == 0 {
-			v.fact("Getting started", "Add a repository first. Only your active repositories with automatic builds off appear here.")
+			v.fact("Getting started", "Add a repository first. Only active repositories that you look after, with automatic builds off, appear here.")
 		}
 		if len(rows) == 100 {
 			v.fact("Scope", "Showing up to 100 recent repositories.")
@@ -71,18 +71,18 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		if err != nil {
 			return nil, err
 		}
-		if len(rows) != 1 || rows[0]["id"] != pkg || rows[0]["accountId"] != account || rows[0]["ownerUserId"] != actor || rows[0]["status"] != "active" || rows[0]["autoDeploy"] != false {
+		if len(rows) != 1 || rows[0]["id"] != pkg || rows[0]["accountId"] != account || rows[0]["status"] != "active" || rows[0]["autoDeploy"] != false {
 			return nil, inventoryDenied
 		}
 		source := rows[0]
-		tracking, ok := pipelines.ReviewSourceTracking(source, actor)
+		tracking, ok := pipelines.ReviewSourceTracking(ctx, source, actor)
 		if !ok {
 			return nil, inventoryDenied
 		}
 		v.Host = key
 		rev = append(rev, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
 		// Connection reviews also contribute their version to this page.
-		if _, allowed := r.trackingReview(ctx, nil, source); allowed && r.canRead {
+		if _, allowed := r.trackingReview(ctx, nil, source); allowed && tracking.AddedBy(actor) && r.canRead {
 			connection, err := populateConnection(ctx, &r, v, source)
 			if err != nil {
 				return nil, err
@@ -110,7 +110,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 				return nil, inventoryDenied
 			}
 			run := runs[0]
-			review, ok := pipelines.ReviewManualAnalysis(source, run, actor)
+			review, ok := pipelines.ReviewManualAnalysis(ctx, source, run, actor)
 			if !ok {
 				return nil, inventoryDenied
 			}
@@ -123,7 +123,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 				v.discardAction(source, stale)
 			} else {
 				if review.Current() {
-					v.change(source, "cancelAnalysis", "Cancel my pending analysis", "Cancel this analysis if the branch still matches. Existing placements stay unchanged.", "", map[string]any{"review": review})
+					v.change(source, "cancelAnalysis", "Cancel pending analysis", "Cancel this analysis if the branch still matches. Existing placements stay unchanged.", "", map[string]any{"review": review})
 				}
 				existing, err := r.read(ctx, "sitesForPackage", map[string]any{"packageId": pkg})
 				if err != nil {

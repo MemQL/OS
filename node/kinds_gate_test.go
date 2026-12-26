@@ -183,7 +183,8 @@ func TestAKindThatAnAccountReadsHasAnApp(t *testing.T) {
 		own:   {RowAuthz: &parser.RowAuthzDecl{Tier: parser.RowAuthzOwned, Owner: "writtenBy"}},
 		store: {},
 	}
-	if problems := readWithoutAnApp(kinds); len(problems) != 1 || !strings.HasPrefix(problems[0], run+" is read by an account's members and registered for no app.") {
+	const told = run + ` is read by an account's members and registered for no app. Where the app madeup registers its tree, add memql.RegisterOrganizationOwned("` + run + `", "app:madeup")`
+	if problems := readWithoutAnApp(kinds); !slices.Equal(problems, []string{told}) {
 		t.Errorf("without a registration: %q", problems)
 	}
 	memql.RegisterOrganizationOwned(run, "app:madeup")
@@ -268,9 +269,9 @@ func TestTheListOfMutationsNoticesAChange(t *testing.T) {
 }
 
 // kindsOtherwiseThanListed loads what a node of this program loads and compares
-// the kinds of the apps with rowRules, those of the apps from elsewhere aside. A
-// kind that was left out is one more problem: the loader says what is missing
-// above it.
+// the kinds of the apps with rowRules, those of the apps from elsewhere aside.
+// Whether a kind has an app is asked of theirs too. A kind that was left out is
+// one more problem: the loader says what is missing above it.
 func kindsOtherwiseThanListed(t *testing.T, elsewhere map[string]bool) (problems []string) {
 	t.Helper()
 	t.Setenv("MEMQL_DSL_PATH", "")
@@ -288,22 +289,21 @@ func kindsOtherwiseThanListed(t *testing.T, elsewhere map[string]bool) (problems
 		}
 	}
 	kinds := nodes.All()
-	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool {
-		return dsl.IsCoreDomain(app(kind.DeclaredIn)) || elsewhere[app(kind.DeclaredIn)]
-	})
+	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool { return dsl.IsCoreDomain(app(kind.DeclaredIn)) })
 	problems = append(problems, readWithoutAnApp(kinds)...)
+	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool { return elsewhere[app(kind.DeclaredIn)] })
 	problems = append(problems, registeredForAnotherApp(t, os.DirFS(repository), kinds)...)
 	return append(problems, otherwiseThanListed("rowRules", rowRulesOf(kinds), rowRules)...)
 }
 
 // readWithoutAnApp names the kinds that whoever is in the account of a row reads
-// and that are registered for no app. Nobody would be asked for the app then. An
-// app from elsewhere is left aside, and the loader does not ask this of it either:
-// that is for the repository it stands in.
+// and that are registered for no app. Nobody would be asked for the app then. The
+// loader takes such a kind as it is, so an app from elsewhere is told here as well.
 func readWithoutAnApp(kinds map[string]*nodes.Concept) (problems []string) {
 	for _, name := range slices.Sorted(maps.Keys(kinds)) {
 		if rule := kinds[name].RowAuthz; rule != nil && rule.Account != "" && !memql.HasOrganizationBoundary(name) {
-			problems = append(problems, name+" is read by an account's members and registered for no app. Name its app with memql.RegisterOrganizationOwned, beside its write guard")
+			app := strings.Split(name, ":")[1]
+			problems = append(problems, fmt.Sprintf("%s is read by an account's members and registered for no app. Where the app %s registers its tree, add memql.RegisterOrganizationOwned(%q, %q)", name, app, name, "app:"+app))
 		}
 	}
 	return problems

@@ -25,6 +25,7 @@ type OfferedRead struct {
 	Fields           []OfferedField // the top-level values of a row, or of the one record, that an assistant may see
 	Next             string         // the output that holds the marker of the next page; "" when there is one page
 	After            string         // the input that takes that marker, and comes from Cursor
+	SaysCut          bool           // whether the first page also says that it is cut when there is a next one, for whoever asks for no other
 	ReadAgainSeconds int            // how soon a page reads again; 0 means 30
 }
 

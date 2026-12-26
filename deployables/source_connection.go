@@ -20,7 +20,7 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 	}
 	actor, err := auth.RequirePersonSession(ctx)
 	review, ok := r.trackingReview(ctx, destination, source)
-	if err != nil || !ok || !r.canRead {
+	if err != nil || !ok || !review.AddedBy(actor) || !r.canRead {
 		return nil, inventoryDenied
 	}
 	options, err := r.registrationConnections(ctx, actor)
@@ -31,7 +31,7 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 	if err != nil {
 		return nil, err
 	}
-	busy, err := review.ConnectionBusy(source, runs, actor)
+	busy, err := review.ConnectionBusy(ctx, source, runs, actor)
 	if err != nil {
 		return nil, err
 	}

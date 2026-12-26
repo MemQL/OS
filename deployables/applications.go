@@ -8,12 +8,15 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
-func (r inventoryReader) merchant(ctx context.Context, site map[string]any) bool {
+// merchant says that whoever calls decides on the wholesale applications of a website. account is
+// the one that it is in, which not everything that describes a website names.
+func (r inventoryReader) merchant(ctx context.Context, account string, site map[string]any) bool {
 	ac, _ := auth.AccessFromContext(ctx)
-	return r.wholesale && r.canCreate && ac != nil && !ac.Synthetic && !auth.IsClusterOperator(ac.Role) && r.can != nil && r.can(decisions.Part) && site["status"] != "archived"
+	return r.wholesale && r.canCreate && ac != nil && !ac.Synthetic && !discovery.HelpsRunInstance(ac.Role, account) && r.can != nil && r.can(decisions.Part) && site["status"] != "archived"
 }
 
 var merchantEvents = map[string]struct{ label, recorded, note string }{
@@ -32,7 +35,7 @@ var merchantEvents = map[string]struct{ label, recorded, note string }{
 // fields and their fingerprints are excluded even from that projection.
 func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage, account string, s map[string]any, selection, after string) ([]string, error) {
 	filtered := v.Section != "applications"
-	merchant := r.merchant(ctx, s)
+	merchant := r.merchant(ctx, account, s)
 	if filtered && !merchant {
 		return nil, inventoryDenied
 	}
