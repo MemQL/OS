@@ -537,7 +537,7 @@ function means(m) {
       return canChoose ? 'It is connected. Choose one of its models below and it can start.' : 'It is connected. Whoever manages the machines chooses which models are used.';
     default: {
       if (Date.now() - page.resumed.get(m.id) < 360e3) return 'It was resumed a moment ago. It can take some minutes until it takes work again.';
-      return 'It is not in touch. It may be switched off, asleep or without a network.';
+      return 'It is not in touch. It may be switched off, asleep, on battery or without a network, or its Ollama is closed.';
     }
   }
 }
@@ -798,7 +798,7 @@ function adding() {
 function checks(m) {
   const connected = m.state !== 'offline', enough = !m.memory || m.memory >= 16, model = ['ready', 'working', 'paused'].includes(m.state);
   return [
-    [connected, connected ? 'Connected' : 'Not in touch yet. Keep Cockpit running on it.'],
+    [connected, connected ? 'Connected' : 'Not in touch yet. It has to be plugged in, with Ollama open.'],
     m.memory && [enough, enough ? `Enough memory: ${Math.round(m.memory)} GB` : `It has ${Math.round(m.memory)} GB of memory and needs 16 GB. It stays without work.`],
     [model, model ? 'Its AI model is ready' : m.models?.length ? `It has an AI model. ${acts('fleet', 'fleetModelUse.use') ? 'Open it and choose what the model is used for.' : 'Whoever manages the machines chooses what it is used for.'}` : 'No AI model it can use yet. Install one in Ollama, the program that runs AI models on that machine.'],
   ].filter(Boolean).map(([good, text], i) => h('li', { key: i, 'data-good': String(good) }, icon(good ? 'ready' : 'alert'), text));

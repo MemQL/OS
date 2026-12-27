@@ -519,7 +519,7 @@ test('says for each state what it means', async t => {
   await unit(page, 'b').click();
   await sees(slab(page), /Needs a model.*no AI model it can use yet\. Install one in Ollama, the program that runs AI models on that machine/);
   await unit(page, 'c').click();
-  await sees(slab(page), /Offline It is not in touch.*Last in touch [A-Z][a-z]{2} \d+/);
+  await sees(slab(page), /Offline It is not in touch\. It may be switched off, asleep, on battery or without a network, or its Ollama is closed\..*Last in touch [A-Z][a-z]{2} \d+/);
 });
 
 // ── Whoever looks sees what they may ──
@@ -576,6 +576,18 @@ test('adds a machine: a name, one command, the arrival, the checks', async t => 
   assert.equal((await asked(page)).length, 1, 'it came with its name, so nothing is renamed');
   await button(slab(page), 'Open it').click();
   await sees(slab(page), /^Kitchen/);
+});
+
+// Cockpit keeps running by itself. What keeps a new one away is its battery, or Ollama.
+test('says what a new machine needs that is not in touch yet, and when it is', async t => {
+  const page = await open(t);
+  await button(page.locator('.strip'), 'Add machine').click();
+  await button(slab(page), 'Next').click();
+  await sees(slab(page), /Waiting for the machine/);
+  await page.evaluate(() => door.arrive({ online: false }));
+  await sees(slab(page), /Local worker is here Not in touch yet\. It has to be plugged in, with Ollama open\. Enough memory: 32 GB/);
+  await page.evaluate(() => { door.machines.at(-1).online = true; door.touched(); });
+  await sees(slab(page), /Local worker is here Connected Enough memory: 32 GB/);
 });
 
 test('marks the command when the frame does not let the page copy', async t => {
