@@ -37,3 +37,8 @@ CREATE TABLE IF NOT EXISTS fleet_expected (
  person text PRIMARY KEY, account text NOT NULL REFERENCES fleet_account,
  began timestamptz NOT NULL, expires timestamptz NOT NULL, name text NOT NULL
 );
+-- Whether there is a MemQL Cockpit to hand out: one row, which the sites node
+-- writes when it starts.
+CREATE TABLE IF NOT EXISTS fleet_cockpit (
+ one boolean PRIMARY KEY DEFAULT true CHECK (one), included boolean NOT NULL
+);

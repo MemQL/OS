@@ -51,10 +51,11 @@ type yardState struct {
 	last    []byte   // the last of them, as it is stored
 	keys    map[string]string
 	strikes map[string]int64
+	cockpit []bool // whether there is one to hand out, once the sites node has written it
 }
 
 func (s yardState) copy() yardState {
-	return yardState{maps.Clone(s.windows), slices.Clone(s.added), s.last, maps.Clone(s.keys), maps.Clone(s.strikes)}
+	return yardState{maps.Clone(s.windows), slices.Clone(s.added), s.last, maps.Clone(s.keys), maps.Clone(s.strikes), slices.Clone(s.cockpit)}
 }
 func (y *yard) Connect(context.Context) (driver.Conn, error) { return y, nil }
 func (y *yard) Prepare(query string) (driver.Stmt, error) {
@@ -107,6 +108,8 @@ func (q yardQuery) Exec(args []driver.Value) (driver.Result, error) {
 		s.added, s.last = append(s.added, args[0].(string)+" "+m.Name+" "+m.Owner.Person), []byte(args[2].(string))
 	case strings.HasPrefix(q.query, "INSERT INTO fleet_device("):
 		s.keys[args[2].(string)] = args[0].(string) + " " + args[3].(string)
+	case strings.HasPrefix(q.query, "INSERT INTO fleet_cockpit("):
+		s.cockpit = []bool{args[0].(bool)}
 	}
 	return driver.RowsAffected(1), nil
 }
@@ -121,6 +124,11 @@ func (q yardQuery) Query(args []driver.Value) (driver.Rows, error) {
 			return &storedRows{{w.account, w.began, w.expires, w.name}}, nil
 		}
 		return &storedRows{}, nil
+	case strings.HasPrefix(q.query, "SELECT included FROM fleet_cockpit"):
+		if len(s.cockpit) == 0 {
+			return &storedRows{}, nil
+		}
+		return &storedRows{{s.cockpit[0]}}, nil
 	case strings.HasPrefix(q.query, "INSERT INTO fleet_throttle"):
 		s.strikes[args[0].(string)]++
 		return &storedRows{{s.strikes[args[0].(string)]}}, nil
@@ -167,7 +175,7 @@ func (a *touches) TakeAnyone(_ context.Context, id, digest string) (app.Approval
 func (a *touches) touch(id, person string) { a.state[id], a.by[id] = app.ApprovalApproved, person }
 
 // withAYard is Fleet over that storage, in which u1 may have machines in a1 and
-// a2, and u3 nowhere.
+// a2, and u3 nowhere. There is no Cockpit to hand out, until handsOut says so.
 func withAYard(t *testing.T) (*provider, *yard, *touches) {
 	t.Helper()
 	p, one := withOneMachine(t)
@@ -182,13 +190,19 @@ func withAYard(t *testing.T) (*provider, *yard, *touches) {
 		}
 		return queue.Access{Role: "user"}, nil
 	}
-	p.noPage, p.lacks = func(context.Context) bool { return false }, noCockpit
+	p.noPage, p.command = func(context.Context) bool { return false }, theCommand
+	p.noProgram = func(context.Context) bool { return true }
 	p.names = func(_ context.Context, account, _ string) (string, string) {
 		return map[string]string{"a1": "Example Bakery", "a2": "Example Garden"}[account], "Jo Baker"
 	}
 	p.log = slog.New(slog.DiscardHandler)
 	return p, y, page
 }
+
+// theCommand is what a person types where the interface is os.example.test.
+const theCommand = "curl -fsSL https://os.example.test/fleet/cockpit | sh"
+
+func handsOut(p *provider) { p.noProgram = func(context.Context) bool { return false } }
 
 // aMac is one Mac that asks to be added.
 type aMac struct {

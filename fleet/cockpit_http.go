@@ -15,17 +15,34 @@ import (
 	"github.com/MemQL/OS/fleet/machine/contract"
 )
 
-// cockpitCommand is what a person types on the Mac they add, or what this
-// instance lacks for it. Every node says the same, as all are built from one
-// commit.
-func cockpitCommand(home *url.URL, included bool) (command, lacks string) {
+// cockpitCommand is what a person types on the Mac they add, or "" where the
+// interface has no https address.
+func cockpitCommand(home *url.URL) string {
 	if home == nil || home.Scheme != "https" || home.Host == "" {
-		return "", noHTTPS
+		return ""
 	}
-	if !included {
-		return "", noCockpit
-	}
-	return cockpit.Command("https://" + home.Host), ""
+	return cockpit.Command("https://" + home.Host)
+}
+
+// The sites node hands Cockpit out, so what counts is whether that one has it
+// inside. It writes it down when it starts, and the others go by that and not by
+// themselves: a company with an app of its own builds the API node apart from the
+// sites node, and Cockpit need not be in there.
+func (p *provider) writeCockpit(ctx context.Context, included bool) error {
+	_, err := p.db.ExecContext(ctx, `INSERT INTO fleet_cockpit(included) VALUES($1)
+ ON CONFLICT(one) DO UPDATE SET included=excluded.included`, included)
+	return err
+}
+
+// cockpitMissing is whether the sites node has written that it has none. While
+// nothing is written or can be read, it counts as there: the command itself says
+// why, should there be none.
+func (p *provider) cockpitMissing(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	included := true
+	_ = p.db.QueryRowContext(ctx, "SELECT included FROM fleet_cockpit").Scan(&included)
+	return !included
 }
 
 // serveCockpit hands Cockpit out beside the interface.

@@ -33,10 +33,8 @@ func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 		why     string
 	}{{program, true, notSwitchedOn}, {nil, false, noCockpit}} {
 		p, _, _ := withAYard(t)
-		p.command, p.noPage = cockpit.Command(origin), func(context.Context) bool { return c.noPage }
-		if c.program == nil {
-			p.command, p.lacks = "", noCockpit
-		}
+		p.noPage = func(context.Context) bool { return c.noPage }
+		p.noProgram = func(context.Context) bool { return c.program == nil }
 		w := get(p, c.program, cockpit.Path)
 		if w.Code != 200 || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal(w.Code, w.Header())
@@ -53,7 +51,7 @@ func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 		}
 	}
 	p, _, _ := withAYard(t)
-	p.command = cockpit.Command(origin)
+	handsOut(p)
 	if w := get(p, program, cockpit.Path); w.Code != 200 || !strings.Contains(w.Body.String(), "origin='"+origin+"'") {
 		t.Error("the script", w.Code)
 	}
@@ -67,7 +65,7 @@ func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 func TestTheProgramIsHandedOutWithALimit(t *testing.T) {
 	const origin = "https://os.example.test"
 	p, _, _ := withAYard(t)
-	p.command = cockpit.Command(origin)
+	handsOut(p)
 	handler, err := p.handOut(origin, []byte("a program"))
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +91,36 @@ func TestTheProgramIsHandedOutWithALimit(t *testing.T) {
 	if code := get(cockpit.Path, "203.0.113.7"); code != 200 {
 		t.Error("the script", code)
 	}
+}
+
+// Only the sites node hands Cockpit out, so the others go by what it has written.
+// The API node of a company with an app of its own is built apart from it, and then
+// it has no Cockpit inside, whatever the sites node has.
+func TestTheNodeThatHandsItOutDecides(t *testing.T) {
+	p, y, _ := withAYard(t)
+	p.noProgram = p.cockpitMissing // as every node but the sites node has it
+	expect := func(what string, command, why any) {
+		t.Helper()
+		if got := status(t, p); got["command"] != command || got["why"] != why {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	// Before the sites node has started, or while an older one is there. The script
+	// itself says why, should there be none.
+	expect("nothing is written yet", theCommand, nil)
+	for _, included := range []bool{false, true, false} {
+		if err := p.writeCockpit(t.Context(), included); err != nil {
+			t.Fatal(err)
+		}
+		if included {
+			expect("the sites node has one", theCommand, nil)
+		} else {
+			expect("the sites node has none", nil, noCockpit)
+		}
+	}
+	// A moment's silence switches nothing off.
+	y.fails = "SELECT included FROM fleet_cockpit"
+	expect("the storage is away", theCommand, nil)
 }
 
 // Only the sign-in node knows whether it has the page. A node that cannot ask it

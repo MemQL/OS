@@ -234,6 +234,20 @@ func TestFleetDatabaseLive(t *testing.T) {
 		}
 	})
 
+	// The node that hands MemQL Cockpit out has written whether it has it, and the
+	// others read it. Another start of it writes it anew.
+	for _, included := range []bool{false, true, true, false} {
+		if err := p.writeCockpit(ctx, included); err != nil {
+			t.Fatal("whether there is a Cockpit", err)
+		}
+		if replica.cockpitMissing(ctx) == included {
+			t.Error("the other node does not go by what was written:", included)
+		}
+	}
+	if _, err := p.db.ExecContext(ctx, "INSERT INTO fleet_cockpit(one,included) VALUES(false,true)"); err == nil {
+		t.Error("there can be two answers")
+	}
+
 	// Two machines of one person are approved and ask for their key at the same
 	// moment, at two nodes. The press adds one of them.
 	for _, node := range []*provider{p, replica} {

@@ -135,7 +135,7 @@ func wire(w *app.Wiring) error {
 	p.names, p.log = p.namesOf, w.Logger()
 	// Where nobody can be asked there is no command to type, and a sentence says
 	// why. A machine can still be paired with a code.
-	p.command, p.lacks = cockpitCommand(home, cockpit.Included())
+	p.command, p.noProgram = cockpitCommand(home), p.cockpitMissing
 	page := &approvalPage{signIn: os.Getenv("MEMQL_IDENTITY_VERIFIER_BASE_URL"), now: time.Now}
 	p.noPage = page.missing
 	if asks, none := w.Approvals(); none == nil {
@@ -155,6 +155,10 @@ func wire(w *app.Wiring) error {
 	p.events = newEvents(p, open())
 	if err = w.AddComponent(p.events); err != nil {
 		return err
+	}
+	p.noProgram = func(context.Context) bool { return !cockpit.Included() }
+	if err = p.writeCockpit(ctx, cockpit.Included()); err != nil {
+		return fmt.Errorf("fleet storage: %w", err)
 	}
 	if err = p.serveCockpit(w, home); err != nil {
 		return err

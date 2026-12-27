@@ -80,7 +80,7 @@ A press counts once, in the account and with the name of the last one. That is a
 
 The log of the sites node has one line for each machine that joined this way: "a machine was added after a touch", with the machine, the account and the person. After a wrong touch it names the machine to remove.
 
-The instance hands out the script and the program itself. The program is inside the node's own program, put there by `make cockpit` or `make images` on a Mac. Without it `command` is null, and `why` says so in a sentence for the person.
+The instance hands out the script and the program itself, from the sites node. The program is inside that node's own program, put there by `make cockpit` or `make images` on a Mac. Without it `command` is null, and `why` says so in a sentence for the person. The API node goes by what the sites node wrote into the database when it started. So an API node that you build with an app of your own needs no Cockpit inside.
 
 The page to approve on is there only while the instance takes assistants: the sign-in, API and sites nodes need `MEMQL_ASSISTANT_DOOR_URL`, and the sign-in node an entry in `MEMQL_ASSISTANT_CLIENTS`. The API and sites nodes ask the sign-in node whether it has the page, at most once a minute. Without the page `command` is null and `why` says that adding is not switched on. The address of the command prints the same sentence and installs nothing, and a machine that asks is refused with 501. It can then still be paired with a code.
 

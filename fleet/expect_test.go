@@ -130,18 +130,18 @@ func TestANameThatAMachineCannotHave(t *testing.T) {
 
 // Either there is a command, or a sentence says why there is none.
 func TestTheCommandOrWhyThereIsNone(t *testing.T) {
-	const command = "curl -fsSL https://os.example.test/fleet/cockpit | sh"
 	for what, c := range map[string]struct {
 		change       func(*provider)
 		command, why any
 	}{
-		"all is there":                 {func(p *provider) { p.command = command }, command, nil},
-		"no Cockpit was built in":      {func(p *provider) { p.lacks = noCockpit }, nil, noCockpit},
-		"nothing is encrypted":         {func(p *provider) { p.lacks = noHTTPS }, nil, noHTTPS},
-		"this node knows no page":      {func(p *provider) { p.command, p.approvals = command, nil }, nil, notSwitchedOn},
-		"the sign-in node has no page": {func(p *provider) { p.command, p.noPage = command, func(context.Context) bool { return true } }, nil, notSwitchedOn},
+		"all is there":                 {func(*provider) {}, theCommand, nil},
+		"no Cockpit is handed out":     {func(p *provider) { p.noProgram = func(context.Context) bool { return true } }, nil, noCockpit},
+		"nothing is encrypted":         {func(p *provider) { p.command = "" }, nil, noHTTPS},
+		"this node knows no page":      {func(p *provider) { p.approvals = nil }, nil, notSwitchedOn},
+		"the sign-in node has no page": {func(p *provider) { p.noPage = func(context.Context) bool { return true } }, nil, notSwitchedOn},
 	} {
 		p, _, _ := withAYard(t)
+		handsOut(p)
 		c.change(p)
 		if got := status(t, p); got["command"] != c.command || got["why"] != c.why {
 			t.Errorf("%s: %v", what, got)
@@ -155,24 +155,18 @@ func TestTheCommandOrWhyThereIsNone(t *testing.T) {
 }
 
 func TestTheCommandNamesTheInterface(t *testing.T) {
-	for _, c := range []struct {
-		home     string
-		included bool
-		want     string
-		lacks    string
-	}{
-		{"https://os.example.test/", true, "curl -fsSL https://os.example.test/fleet/cockpit | sh", ""},
-		{"https://os.example.test:8443/", true, "curl -fsSL https://os.example.test:8443/fleet/cockpit | sh", ""},
-		{"https://os.example.test/", false, "", noCockpit},
-		{"http://os.example.test/", true, "", noHTTPS},
-		{"", true, "", noHTTPS},
+	for address, want := range map[string]string{
+		"https://os.example.test/":      theCommand,
+		"https://os.example.test:8443/": "curl -fsSL https://os.example.test:8443/fleet/cockpit | sh",
+		"http://os.example.test/":       "",
+		"":                              "",
 	} {
-		home, err := url.Parse(c.home)
+		home, err := url.Parse(address)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, lacks := cockpitCommand(home, c.included); got != c.want || lacks != c.lacks {
-			t.Errorf("%+v: %q %q", c, got, lacks)
+		if got := cockpitCommand(home); got != want {
+			t.Errorf("%s: %q", address, got)
 		}
 	}
 }
@@ -224,7 +218,7 @@ func TestFleetOffersToAddAMachine(t *testing.T) {
 // The door's tests read this answer from a file, as they do the machines.
 func TestTheFileTheDoorsTestsReadIsHowItStands(t *testing.T) {
 	p, _, _ := withAYard(t)
-	p.command = "curl -fsSL https://os.example.test/fleet/cockpit | sh"
+	handsOut(p)
 	pressNamed(t, p, "u1", "a1", "Front desk")
 	file, err := os.ReadFile("testdata/assistant/fleetExpected.json")
 	var kept map[string]any

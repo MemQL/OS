@@ -56,8 +56,8 @@ type approvals interface {
 type adding struct {
 	approvals approvals                  // nil where this node knows no page to approve on
 	noPage    func(context.Context) bool // whether the sign-in node says that it has none
-	command   string                     // what a person types on the machine, or ""
-	lacks     string                     // why there is no command here, whatever the sign-in node has
+	noProgram func(context.Context) bool // whether the sites node says that it has no Cockpit
+	command   string                     // what a person types on the machine, or "" without an https address
 	names     func(ctx context.Context, account, person string) (company, owner string)
 	log       *slog.Logger // where a machine that was added is written down
 }
@@ -76,10 +76,14 @@ func (a adding) switchedOn(ctx context.Context) bool {
 
 // ready is the command, or else why there is none.
 func (a adding) ready(ctx context.Context) (command, why *string) {
-	says := a.lacks
-	if !a.switchedOn(ctx) {
-		says = notSwitchedOn
-	} else if a.command != "" {
+	says := notSwitchedOn
+	switch {
+	case !a.switchedOn(ctx):
+	case a.command == "":
+		says = noHTTPS
+	case a.noProgram(ctx):
+		says = noCockpit
+	default:
 		return &a.command, nil
 	}
 	return nil, &says
