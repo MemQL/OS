@@ -17,6 +17,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -62,7 +63,7 @@ var clientCalls = map[string]string{
 	"campaigns campaignSendingReadiness":          `@requiresCapability("read", "app:campaigns")`,
 	"campaigns campaignSetJourneyState":           `@requiresCapability("execute", "app:campaigns/manage")`,
 	"campaigns campaignSetLinkHost":               `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSubscribe":                 `its handler: only the owner of the site, as whom its form runs`,
+	"campaigns campaignSubscribe":                 `its handler: only a visitor who posts the form of a website, or whoever owns the website`,
 	"campaigns campaignTestEmail":                 `@requiresCapability("execute", "app:campaigns/manage")`,
 	"commerceapp commerceStatistics":              `@requiresCapability("execute", "app:deployables/sales")`,
 	"deployables customDomainAdd":                 `@requiresCapability("execute", "app:deployables/domains")`,
@@ -79,9 +80,9 @@ var clientCalls = map[string]string{
 	"deployables packagePublishSiteVersion":       `@requiresCapability("execute", "app:deployables/publish")`,
 	"deployables packageReconcileDeployedVersion": `its handler: only the server itself`,
 	"deployables packageSetAutoDeploy":            `@requiresCapability("execute", "app:pipelines/repositories")`,
-	"deployables publishedProductReviews":         `@requiresCapability("read", "app:deployables")`,
-	"deployables reviewsDraftFromLink":            `@requiresCapability("read", "app:deployables")`,
-	"deployables reviewsSubmitFromLink":           `@requiresCapability("read", "app:deployables")`,
+	"deployables publishedProductReviews":         `its handler: only a visitor of the store's website`,
+	"deployables reviewsDraftFromLink":            `its handler: only a visitor of the store's website who has a buyer's link`,
+	"deployables reviewsSubmitFromLink":           `its handler: only a visitor of the store's website who has a buyer's link`,
 	"deployables shopifySandboxStoreEnsure":       `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables shopifySandboxTokenSet":          `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables shopifyStorefrontStoreEnsure":    `@requiresCapability("execute", "app:deployables/store")`,
@@ -159,7 +160,7 @@ var clientCalls = map[string]string{
 	"wholesale wholesaleRevealApplicationField":   `@requiresCapability("execute", "app:wholesale/reveal")`,
 	"wholesale wholesaleSetSettings":              `@requiresCapability("execute", "app:wholesale/manage")`,
 	"wholesale wholesaleSetTeam":                  `@requiresCapability("execute", "app:wholesale/manage")`,
-	"wholesale wholesaleSubmitApplication":        `its handler: only the owner of the site, as whom its form runs`,
+	"wholesale wholesaleSubmitApplication":        `its handler: only a visitor who posts the form of a website, or whoever owns the website`,
 	"wholesale wholesaleUpdateProgram":            `@requiresCapability("execute", "app:deployables/wholesale")`,
 	"work workAccount":                            `@requiresCapability("read", "app:work")`,
 	"work workMine":                               `@requiresCapability("read", "app:work")`,
@@ -170,6 +171,26 @@ func TestEveryBuiltinAndLogicThatAClientMayCallIsListed(t *testing.T) {
 	functions := discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot()
 	for _, problem := range callsOtherwiseThanListed(clientCallsOf(functions, appsFromElsewhere(t, repository)), clientCalls) {
 		t.Error(problem)
+	}
+}
+
+// Whoever posts a form of a website or opens one of its pages has not signed in,
+// and what the form or the read runs is run as nobody. Nobody has a role or a
+// right, so a gate above it would close the form of every website.
+func TestWhatAWebsiteRunsForItsVisitorsStatesNoGate(t *testing.T) {
+	run := shopper.Constructs()
+	for _, f := range discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot() {
+		at := slices.Index(run, f.Name)
+		if at < 0 {
+			continue
+		}
+		run = slices.Delete(run, at, at+1)
+		if says := gates(f); len(says) > 0 || f.ServerOnly || !f.Enabled {
+			t.Errorf("%s is run for the visitors of a website, and nobody may call it: %s", f.Name, strings.Join(append(says, map[bool]string{true: "@serverOnly"}[f.ServerOnly]), " "))
+		}
+	}
+	if len(run) > 0 {
+		t.Errorf("no app declares %s, which a website runs for its visitors", strings.Join(run, ", "))
 	}
 }
 

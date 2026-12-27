@@ -203,7 +203,7 @@ func sameField(field *parser.ArgsField, loaded *memql.FunctionArgsField) bool {
 		return false
 	}
 	switch field.Name {
-	case "siteId", "accessCodeId", "accessGate", "accessCodeLabel", "accessSubject":
+	case "accountId", "siteId", "accessCodeId", "accessGate", "accessCodeLabel", "accessSubject":
 		if field.Type != "string" {
 			return false
 		}
@@ -223,7 +223,7 @@ func (p *Policy) statement(code Code, name string, args map[string]any) (string,
 	if !ok || c.Gate != code.Gate {
 		return "", false
 	}
-	trusted := map[string]any{"accessCodeId": code.ID, "siteId": p.Site, "accessGate": code.Gate, "accessGuest": code.Guest, "accessCodeLabel": code.Label, "accessSubject": code.Subject}
+	trusted := map[string]any{"accountId": p.Account, "accessCodeId": code.ID, "siteId": p.Site, "accessGate": code.Gate, "accessGuest": code.Guest, "accessCodeLabel": code.Label, "accessSubject": code.Subject}
 	values := map[string]any{}
 	for k, v := range args {
 		if _, reserved := trusted[k]; reserved {

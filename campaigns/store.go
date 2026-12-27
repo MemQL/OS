@@ -29,7 +29,8 @@ type Store struct{ engine Engine }
 // NewStore wraps an engine.
 func NewStore(e Engine) *Store { return &Store{engine: e} }
 
-// rows runs one query on a fresh read, as the caller.
+// rows runs one query on a fresh read, as the caller, and answers what the
+// caller is shown of it (shown).
 func (s *Store) rows(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 	res, err := s.query(memql.ContextWithFreshRead(ctx), op, args)
 	if err != nil {
@@ -37,7 +38,7 @@ func (s *Store) rows(ctx context.Context, op string, args map[string]any) ([]map
 		discovery.NoteReadFailure(ctx, err)
 		return nil, err
 	}
-	return memql.MaterializeRows(res), nil
+	return shown(ctx, memql.MaterializeRows(res)), nil
 }
 
 // serverRows runs one of the app's server-only queries on a fresh read, with
@@ -47,7 +48,28 @@ func (s *Store) serverRows(ctx context.Context, op string, args map[string]any) 
 	if err != nil {
 		return nil, err
 	}
-	return memql.MaterializeRows(res), nil
+	return shown(ctx, memql.MaterializeRows(res)), nil
+}
+
+// sendReceipt reads one send's receipt as a step's work, fresh, and nil when
+// there is none. Its id is made of the owner and the request, so a row under it
+// that names another owner, or another organization, than the work's is an error
+// and is never taken for none: with none, the email would go out again.
+func (s *Store) sendReceipt(ctx context.Context, receiptID string) (map[string]any, error) {
+	const read = "campaignSingleSendById"
+	res, err := s.query(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ctx)), read, map[string]any{"receiptId": receiptID})
+	if err != nil {
+		return nil, err
+	}
+	rows := memql.MaterializeRows(res)
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	w, _ := workOf(ctx)
+	if bare(str(rows[0], "ownerUserId")) != bare(w.owner) || !sameOrganization(str(rows[0], "accountId"), w.account) {
+		return nil, fmt.Errorf("campaigns: query %s: the receipt names another owner or organization than the send does", read)
+	}
+	return rows[0], nil
 }
 
 // serverPage runs one page of a server-only query, from cursor ("" for the
@@ -73,15 +95,15 @@ func (s *Store) serverPage(ctx context.Context, op string, args map[string]any, 
 		}
 		next = meta.Cursor
 	}
-	return memql.MaterializeRows(res), next, nil
+	return shown(ctx, memql.MaterializeRows(res)), next, nil
 }
 
-// query runs one query. One that a step or a page asks in an owner's name fails when
-// something that decides what the owner may see could not be read (discovery.Borrowed). A
-// recipient who was not shown would pass for one who left, and their run would end for
-// good. So the step is made again.
+// query runs one query. One of the app's own work fails when the engine noted that
+// something could not be read (discovery.Unattended). A recipient who was not shown
+// would pass for one who left, and their run would end for good. So the step is made
+// again.
 func (s *Store) query(ctx context.Context, op string, args map[string]any) (*memql.ExecuteResult, error) {
-	asked, unread := discovery.Borrowed(ctx)
+	asked, unread := discovery.Unattended(ctx)
 	res, err := s.execute(asked, "query "+op, args)
 	if missing := unread(); err == nil && missing != nil {
 		return nil, fmt.Errorf("campaigns: query %s: %w", op, missing)
@@ -93,9 +115,13 @@ func (s *Store) query(ctx context.Context, op string, args map[string]any) (*mem
 // and account, and with internal origin, both on the context of its one Execute
 // and on nothing else: a permit that flowed on would let a later write pass as
 // the app's. id and account may be bare or canonical. The actor is the
-// caller's, untouched.
+// caller's, untouched; the app's own work is held to what it writes (ofWork).
 func (s *Store) write(ctx context.Context, mutation, id, account string, args map[string]any) error {
-	_, err := s.execute(auth.ContextWithInternalOrigin(context.WithValue(ctx, permitKey{}, permit{mutation: mutation, id: bare(id), account: bare(account)})), "mutation "+mutation, args)
+	args, err := ofWork(ctx, mutation, account, args)
+	if err != nil {
+		return err
+	}
+	_, err = s.execute(auth.ContextWithInternalOrigin(context.WithValue(ctx, permitKey{}, permit{mutation: mutation, id: bare(id), account: bare(account)})), "mutation "+mutation, args)
 	return err
 }
 
@@ -115,8 +141,10 @@ func (s *Store) execute(ctx context.Context, construct string, args map[string]a
 
 // asInstance is the context of the instance's own work on one part of the app,
 // such as reading the suppression list, under the actor system:campaigns:<part>.
+// It is no one organization's, also when it is asked for within work that is
+// (forOrganization).
 func asInstance(ctx context.Context, part string) (context.Context, error) {
-	return memql.ContextAsInstance(ctx, "system:campaigns:"+part)
+	return memql.ContextAsInstance(context.WithValue(ctx, workKey{}, nil), "system:campaigns:"+part)
 }
 
 // secretRow is one of the instance's secret rows: its bare id, the value it
@@ -364,11 +392,11 @@ func (s *Store) RecipientsInAudienceByDigest(ctx context.Context, audienceID, di
 	return recipientsFromRows(rows), nil
 }
 
-// AddRecipient writes one address into an audience, as the caller, whose actor
-// stamps ownerUserId. The account is the audience's, which the caller holds,
-// since a mutation body cannot join; it is required, and a recipient without
-// one is refused before the engine. A status is sent only when one is given:
-// the mutation's default is subscribed.
+// AddRecipient writes one address into an audience, as the caller and on their
+// record, or, for the app's own work, on its owner's (ofWork). The account is the
+// audience's, which the caller holds, since a mutation body cannot join; it is
+// required, and a recipient without one is refused before the engine. A status is
+// sent only when one is given: the mutation's default is subscribed.
 //
 // fields carries every column of an import that was not the address or a
 // display name, verbatim. Its keys are quoted in the rendered call, because a
@@ -465,8 +493,8 @@ type ConsentRecord struct {
 }
 
 // RecordConsent appends one consent event of the given kind: grant, withdraw or
-// suppress. The writer is the caller, whose send or form the consent belongs
-// to.
+// suppress. It stays on the record of the caller, or, for the app's own work, of
+// the owner of the send or the form the consent belongs to (ofWork).
 //
 // One method over three mutations rather than three methods, because the
 // argument list is identical apart from reason and the kind is a value the

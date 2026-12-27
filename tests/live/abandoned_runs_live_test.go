@@ -217,6 +217,17 @@ func TestAbandonedRunsLive(t *testing.T) {
 				continue
 			}
 			t.Run(c.source, func(t *testing.T) { closed(t, after, c.stage) })
+			if c.owner == gone {
+				// Their connection ended with them, so whoever owns the instance connects the source
+				// with one of their own.
+				if next, err := deploy(c.source, nil); err == nil {
+					t.Errorf("%s: with the connection of somebody who is gone it is %v", c.source, next["status"])
+				}
+				own := rows(owner, "builtin sourceCredentialCreate", fm{"host": "github.com", "token": fixture.token, "label": "instead"})[0]["credentialId"]
+				if _, err := owner.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf(`insert("v1:deployables:package", id=%q, payload={"credentialId": %q})`, "v1:deployables:package:"+c.source, own)); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if next, err := deploy(c.source, nil); err != nil || next["status"] != "awaiting_confirm" {
 				t.Errorf("%s: the next run is %v: %v", c.source, next["status"], err)
 			}
@@ -369,7 +380,7 @@ func TestAbandonedRunsLive(t *testing.T) {
 		}
 	})
 
-	t.Run("automatic builds wait while whoever added the source may not deploy, and its page says so", func(t *testing.T) {
+	t.Run("an automatic build is nobody's, and none is begun with a connection that has ended", func(t *testing.T) {
 		person := enrolAs(t, ctx, signIn, owner, "developer-two", "developer")
 		person.connect(t, ctx, api)
 		source(person, "theirs")
@@ -377,11 +388,12 @@ func TestAbandonedRunsLive(t *testing.T) {
 			t.Fatalf("the first run is %v: %v", first["status"], err)
 		}
 		rows(person, "builtin packageSetAutoDeploy", fm{"packageId": "theirs", "autoDeploy": true})
+		// No other source builds by itself meanwhile.
+		rows(owner, "builtin packageSetAutoDeploy", fm{"packageId": "itself", "autoDeploy": false})
 		site := memql.BareShortId(fmt.Sprint(rows(owner, "query sitesForPackage", fm{"packageId": "theirs"})[0]["id"]))
-		waits := func() bool {
+		says := func() string {
 			t.Helper()
-			page := rows(owner, "builtin deployableSection", fm{"accountId": "self", "siteId": site, "section": "source"})[0]
-			return strings.Contains(fmt.Sprint(page["facts"]), "Automatic builds wait")
+			return fmt.Sprint(rows(owner, "builtin deployableSection", fm{"accountId": "self", "siteId": site, "section": "source"})[0]["facts"])
 		}
 		becomes := func(role string) {
 			t.Helper()
@@ -393,38 +405,31 @@ func TestAbandonedRunsLive(t *testing.T) {
 				t.Fatalf("the role %s: %v", role, err)
 			}
 		}
-		if waits() {
-			t.Error("the page says that the builds of a developer wait")
+		// built is whether there are so many runs, and the newest built this version by itself.
+		built := func(runs []client.Row, many int, c string) bool {
+			return len(runs) == many && runs[0]["status"] == "succeeded" && runs[0]["automatic"] == true && runs[0]["sourceVersion"] == version(c)
 		}
-		becomes("viewer")
+		// They lose their role during a build. It is the instance's own, and goes on to its end.
 		advance("c")
-		poll(worker)
-		if runs := runsOf("theirs"); len(runs) != 1 || !waits() {
-			t.Errorf("in the name of a viewer: %d runs, and the page says that builds wait: %v", len(runs), waits())
-		}
-		becomes("developer")
-		poll(worker)
-		if runs := runsOf("theirs"); len(runs) != 2 || runs[0]["status"] != "succeeded" || runs[0]["sourceVersion"] != version("c") || waits() {
-			t.Errorf("once they may again: %d runs, the newest %v of %v, and the page says that builds wait: %v", len(runs), runs[0]["status"], runs[0]["sourceVersion"], waits())
-		}
-		// They lose the role during a build: nothing is staged, and once they have it again the
-		// version is begun again. No other source builds by itself meanwhile.
-		rows(owner, "builtin packageSetAutoDeploy", fm{"packageId": "itself", "autoDeploy": false})
-		advance("d")
 		staged := candidates("theirs")
 		goOn, ended := begun(t, func() error { poll(worker); return nil })
 		becomes("viewer")
 		goOn()
 		<-ended
-		runs := runsOf("theirs")
-		why, _ := runs[0]["error"].(fm)
-		if len(runs) != 3 || runs[0]["sourceVersion"] != version("d") || runs[0]["status"] != "failed" || why["code"] != "deployment_interrupted" || !reflect.DeepEqual(candidates("theirs"), staged) {
-			t.Errorf("a role lost during the build: %d runs, the newest %v of %v because of %v, and the websites %v instead of %v", len(runs), runs[0]["status"], runs[0]["sourceVersion"], why, candidates("theirs"), staged)
+		if runs := runsOf("theirs"); !built(runs, 2, "c") || reflect.DeepEqual(candidates("theirs"), staged) || strings.Contains(says(), "Ended") {
+			t.Errorf("a role lost during the build: %d runs, the newest %v of %v because of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], runs[0]["error"], says())
+		}
+		// The next one would be read with their connection, which counts no more.
+		advance("d")
+		staged = candidates("theirs")
+		poll(worker)
+		if runs := runsOf("theirs"); !built(runs, 2, "c") || !reflect.DeepEqual(candidates("theirs"), staged) || !strings.Contains(says(), "Ended: whoever connected it no longer has a technical role") {
+			t.Errorf("without their role: %d runs, the newest %v of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], says())
 		}
 		becomes("developer")
 		poll(worker)
-		if runs := runsOf("theirs"); len(runs) != 4 || runs[0]["sourceVersion"] != version("d") || runs[0]["status"] != "succeeded" || reflect.DeepEqual(candidates("theirs"), staged) {
-			t.Errorf("once they have it again: %d runs, the newest %v of %v", len(runs), runs[0]["status"], runs[0]["sourceVersion"])
+		if runs := runsOf("theirs"); !built(runs, 3, "d") || reflect.DeepEqual(candidates("theirs"), staged) || strings.Contains(says(), "Ended") {
+			t.Errorf("once they have it again: %d runs, the newest %v of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], says())
 		}
 	})
 }

@@ -228,17 +228,14 @@ func TestConfirmPostConfirmsAndNudges(t *testing.T) {
 	if run := e.row("journeyEnrollment", pageRunID); !templateTime(run["nextAt"]).Equal(signupNow) || str(run, "status") != "waiting" {
 		t.Errorf("p1's run is %v, want waiting and due now", run)
 	}
-	// The page reads p1 as the owner its token names, and the nudge as the
-	// owner the run stores: both spelled as the rows spell owner-1, never
-	// re-spelled.
+	// The page and the nudge read p1 as the app's own work for the token's
+	// organization, whatever its owner may still do.
 	reads := e.statements("query recipientById")
 	if len(reads) != 4 {
 		t.Errorf("p1 was read %d times, want by the page and by the nudge on each POST", len(reads))
 	}
 	for _, read := range reads {
-		if read.user != stepOwner || read.account != "self" {
-			t.Errorf("p1 was read as %q in %q, want %q in self", read.user, read.account, stepOwner)
-		}
+		asTheAppsOwn(t, read, "links")
 	}
 }
 
@@ -338,8 +335,9 @@ func TestAForgedPreferencesLinkChangesNothing(t *testing.T) {
 
 // TestEmailPagesRefuseAChangedMailboxOrOrganization -- a person who has moved
 // to another mailbox or another account since the link was sent is not who
-// it was sent to: each page says the link is not valid, and writes nothing,
-// a POST that would confirm the person or bring them back included. A person
+// it was sent to: each page says the link is not valid, or the email not
+// available, and writes nothing, a POST that would confirm the person or bring
+// them back included. A person
 // moved to another account while a POST decides is refused by the write that
 // states the token's account: the page asks to be tried again, and the person
 // is left as they are in their new account.
@@ -350,8 +348,13 @@ func TestEmailPagesRefuseAChangedMailboxOrOrganization(t *testing.T) {
 			w, e, _, _ := pageWorker(t)
 			e.change("recipient", "p1", func(row map[string]any) { row[field] = value })
 			token := map[string]string{ConfirmPath: confirmLink(t, "p1"), PreferencesPath: preferencesLink(t, "p1"), ViewPath: viewLink(t, "p1")}[path]
-			if rr := askLink(t, w, http.MethodGet, path, token, ""); rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Link not valid", linkInvalidCopy) {
-				t.Errorf("%s with another %s: %d\n%s\nwant 400 and the invalid page", path, field, rr.Code, rr.Body)
+			status, page := http.StatusBadRequest, pageDocument("Link not valid", linkInvalidCopy)
+			if path == ViewPath && field == "accountId" {
+				// Another organization's people are not shown to the page at all.
+				status, page = http.StatusNotFound, pageDocument("Email unavailable", linkUnavailableCopy)
+			}
+			if rr := askLink(t, w, http.MethodGet, path, token, ""); rr.Code != status || rr.Body.String() != page {
+				t.Errorf("%s with another %s: %d\n%s\nwant %d and\n%s", path, field, rr.Code, rr.Body, status, page)
 			}
 			wroteNothing(t, e, path)
 		}

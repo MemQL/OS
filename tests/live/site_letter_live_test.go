@@ -5,7 +5,8 @@ package live
 // site_letter_live_test.go -- whoever came in by the link of an invitation makes no access
 // code of a website before they have signed in by a letter once, on running nodes. The link
 // can have reached somebody else, and a code opens the closed part of a website to anybody
-// who has it, long after the person with the address has signed in.
+// who has it, long after the person with the address has signed in. It opens nothing any more
+// once the organization of the website is closed.
 
 import (
 	"context"
@@ -75,10 +76,14 @@ func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
 		}
 		return reply.ProtocolCode
 	}
-	// opens gives the code in a browser that nobody is signed in on.
-	opens := func(code string) int {
+	// asks is a browser that nobody is signed in on, and opens gives the code there.
+	asks := func(path string, body fm, cookies ...*http.Cookie) shellAnswer {
 		t.Helper()
-		return pageRequest{method: http.MethodPost, address: sites, host: host, origin: "https://" + host, path: "/_memql/access", body: fm{"code": code}}.send(t, ctx).status
+		return pageRequest{method: http.MethodPost, address: sites, host: host, origin: "https://" + host, path: "/_memql/access" + path, body: body, cookies: cookies}.send(t, ctx)
+	}
+	opens := func(code string) shellAnswer {
+		t.Helper()
+		return asks("", fm{"code": code})
 	}
 	early, late, good := siteaccess.Digest("before the letter"), siteaccess.Digest("over the old stream"), siteaccess.Digest("after the letter")
 	for _, code := range []string{early, late, good} {
@@ -99,8 +104,21 @@ func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
 		t.Errorf("after the letter the person makes no access code: %q", refused)
 	}
 	for code, want := range map[string]int{early: http.StatusForbidden, late: http.StatusForbidden, good: http.StatusOK} {
-		if status := opens(code); status != want {
+		if status := opens(code).status; status != want {
 			t.Errorf("the website answers %d to the code of %q, want %d", status, map[string]string{early: "before", late: "the old stream", good: "after"}[code], want)
+		}
+	}
+	// Whoever has come in reads what is there, until the website's organization is closed.
+	inside := (&http.Response{Header: opens(good).header}).Cookies()
+	for _, one := range []struct {
+		status string
+		want   int
+	}{{"active", http.StatusOK}, {"archived", http.StatusForbidden}} {
+		if one.status == "archived" {
+			owner.mustRows(t, ctx, "archiveClientAccount", call(t, "mutation archiveClientAccount", fm{"accountId": "workshop"}))
+		}
+		if got := asks("/call", fm{"call": "reports", "args": fm{}}, inside...); got.status != one.want {
+			t.Errorf("while its organization is %s the closed part answers %d %s, want %d", one.status, got.status, got.body, one.want)
 		}
 	}
 }

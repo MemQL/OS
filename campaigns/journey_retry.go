@@ -3,10 +3,8 @@ package campaigns
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
-	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/email"
@@ -187,8 +185,8 @@ func retryEnrollmentIDs(raw any) (map[string]bool, error) {
 // says the run was started again; mayHaveGone that it was left failed because
 // its email may have gone.
 //
-// A run that names no owner is left as it is: its step's receipt is the
-// owner's, and borrowing nobody would read and write it as whoever called.
+// A run that names no owner is left as it is: its step's receipt is kept under a
+// key that the owner is part of.
 func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[string]any) (reset, mayHaveGone bool, err error) {
 	id := bare(str(scanned, "id"))
 	owner := bare(str(scanned, "ownerUserId"))
@@ -243,15 +241,9 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 }
 
 // retryReceipt asks the receipt of a failed run's step what became of its
-// email, as the owner the step sent it for, who alone reads and writes it,
-// marked for the automation's account, and says whether the run may start
-// again. It is read fresh, under the step's locks, which hold.
-//
-// The owner is borrowed exactly as the run, read again under the locks, stores
-// it: a step borrows that spelling, and a receipt is read by its writer's exact
-// id, so an owner spelled any other way would find no receipt and start again
-// a run whose email may have gone. The bare form serves the comparisons and the
-// receipt's id alone.
+// email, as the step's own work for the automation's organization, on the record
+// of the owner the step sent it for, and says whether the run may start again. It
+// is read fresh, under the step's locks, which hold.
 //
 //   - No receipt: the step sent nothing. A complete one: its email went, and
 //     the step replays it as sent; it is never touched. The run starts again.
@@ -263,16 +255,14 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 //   - Unknown, or no record to ask: the email may have gone, and nothing may
 //     send it again. The run is left failed, and the receipt as it is.
 func (w *Worker) retryReceipt(phase context.Context, j journeyRow, run map[string]any, receiptID string, hold gateHold) (bool, error) {
-	owner := strings.TrimSpace(str(run, "ownerUserId"))
-	ctx := auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ownerActorContext(phase, owner, j.AccountID)))
-	rows, err := w.store.serverRows(ctx, "campaignSingleSendById", map[string]any{"receiptId": receiptID})
+	ctx := memql.ContextWithFreshRead(forOrganization(phase, "journeys", str(run, "ownerUserId"), j.AccountID))
+	stored, err := w.store.sendReceipt(ctx, receiptID)
 	if err != nil {
 		return false, err
 	}
-	if len(rows) == 0 || str(rows[0], "status") == receiptComplete {
+	if stored == nil || str(stored, "status") == receiptComplete {
 		return true, nil
 	}
-	stored := rows[0]
 	receipt := &singleSendReceipt{
 		id: receiptID, fingerprint: str(stored, "fingerprint"), accountID: str(stored, "accountId"),
 		prior: templateTime(stored["createdAt"]), hold: hold,

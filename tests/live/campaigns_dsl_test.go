@@ -1,10 +1,9 @@
 package live
 
 // campaigns_dsl_test.go -- the access contract of the campaigns rows: only
-// server code writes one; the rows a sign-up reads and writes on a site's
-// borrowed authority belong to an organization and ask no rank of it; the
-// private receipt is its writer's; and only the instance reads the
-// suppression list.
+// server code writes one; the rows of an organization belong to it and ask no
+// rank; the private receipt is its owner's and the sending code's; and only
+// the instance reads the suppression list.
 
 import (
 	"os"
@@ -27,7 +26,7 @@ func TestCampaignsRowContract(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"singleSendReceipt": {"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId")`, "@serverWritten"},
+		"singleSendReceipt": {"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", gatedQueries)`, "@serverWritten"},
 		"suppression":       {"@belongsTo(account, shared, stated)", "@rowAuthz(clusterOwner)", "@serverWritten"},
 	} {
 		annotations, _ := appDecl(t, "campaigns", "concepts", "concept "+name)
@@ -182,9 +181,9 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 }
 
 // A person's sign-up is the site's form's: the sites node runs its builtin as
-// the site's owner, so it names no SDK and no capability, and its handler
-// refuses anyone but the site's owner. The two reads it adds are the
-// caller's.
+// nobody, so it names no SDK and no capability, and its handler takes the form's
+// post, and otherwise the site's owner's call alone. The two reads it adds are
+// the caller's.
 func TestCampaignsSignupContracts(t *testing.T) {
 	annotations, body := appDecl(t, "campaigns", "builtins", "builtin campaignSubscribe")
 	if want := []string{`@executor("integration.campaigns.subscribe")`}; !slices.Equal(annotations, want) {
@@ -220,6 +219,22 @@ func TestCampaignsMembershipScanContract(t *testing.T) {
 	want := `args { recipientId string! } filter row => actor.isClusterOwner == true && row.recipientId == args.recipientId sort "row.createdAt", "asc" paginate 100 shape journeyEnrollmentFull`
 	if got := strings.Join(body, " "); got != want {
 		t.Errorf("%s is %q, want %q", header, got, want)
+	}
+}
+
+// A receipt is found by its id alone, by server code: the sending code holds what
+// it finds to the send's owner and organization, so one that names another is an
+// error, and never a receipt that is not there.
+func TestCampaignsReceiptContract(t *testing.T) {
+	annotations, body := appDecl(t, "campaigns", "queries", "query singleSendReceipt campaignSingleSendById")
+	if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignSingleSendById is annotated %v, want %v", annotations, want)
+	}
+	if got, want := strings.Join(body, " "), "args { receiptId string! } filter row => row.id == args.receiptId shape campaignSingleSendFull"; got != want {
+		t.Errorf("campaignSingleSendById is %q, want %q", got, want)
+	}
+	if _, fields := appDecl(t, "campaigns", "shapes", "shape singleSendReceipt campaignSingleSendFull"); !slices.Contains(fields, "ownerUserId") || !slices.Contains(fields, "accountId") {
+		t.Errorf("campaignSingleSendFull shows %v, want the owner and the organization among them", fields)
 	}
 }
 

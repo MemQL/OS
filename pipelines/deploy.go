@@ -16,19 +16,31 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-// Run identifies the previously analyzed bytes that the caller confirmed.
+// Run identifies the previously analyzed bytes that the caller confirmed. Owner is whoever added
+// the source. An automatic run is the instance's own, in nobody's name.
 type Run struct {
-	PackageID, DeploymentID, AccountID string
-	Snapshot                           *Snapshot
-	Placements                         map[string]any
-	Automatic                          bool
-	open                               *openRun
-	source                             map[string]any // as it was right before the builds
+	PackageID, DeploymentID, AccountID, Owner string
+	Snapshot                                  *Snapshot
+	Placements                                map[string]any
+	Automatic                                 bool
+	open                                      *openRun
+	source                                    map[string]any // as it was right before the builds
 }
 type PublishFunc func(context.Context, Run) ([]map[string]any, error)
 
+// deployAccess is whether a source may be built now. Of a person their right in its organization is
+// asked. The instance builds for an organization that is active, and nobody's right is asked.
 func (s *Sources) deployAccess(ctx context.Context, row map[string]any) error {
-	if !s.mayDeploy(ctx, value(row, "accountId")) {
+	if unattended(ctx) {
+		if err := s.OrganizationActive(ctx, value(row, "accountId")); err != nil {
+			return err
+		}
+		if IsPlatformSource(row) { // GitHub is asked again below, however long the build took
+			if err := s.connectionStands(ctx, row); err != nil {
+				return err
+			}
+		}
+	} else if !s.mayDeploy(ctx, value(row, "accountId")) {
 		return fmt.Errorf("%w: package deployment requires access to the source account", memql.ErrCapabilityNotHeld)
 	}
 	return authorizePlatformSource(ctx, s.engine, s.client, row)
@@ -37,40 +49,28 @@ func (s *Sources) mayDeploy(ctx context.Context, account string) bool {
 	return account != "" && s.capable(ctx, account, "read", "data") && s.capable(ctx, account, "read", "app:deployables") && s.capable(ctx, account, "execute", "app:deployables/deploy")
 }
 
-// mayAutomate is whether automatic builds go on in somebody's name. They end in the sandboxes, so
-// their person has to be let in there too.
-func (s *Sources) mayAutomate(ctx context.Context, account string) bool {
-	return s.mayDeploy(ctx, account) && s.capable(ctx, account, "execute", "app:deployables/preview")
+// standing is what the Engine offers to ask what somebody may do who is not the one who calls.
+type standing interface {
+	ContextForPerson(ctx context.Context, person string, role auth.Role) context.Context
+	OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures)
 }
 
-// OwnerMayDeploy is whether whoever added a source may deploy it to its sandboxes now. Its
-// automatic builds run in their name, and wait while they may not. For a repository of the platform
-// the poll also asks GitHub, which is not asked here.
+// asPerson asks something in somebody's name, by their current identity and permissions and not by
+// those of whoever wants to know. Of somebody who is gone or not active the answer is no.
 //
 // An error means that this could not be read now, and says neither yes nor no.
-func (s *Sources) OwnerMayDeploy(ctx context.Context, source map[string]any) (bool, error) {
-	return s.asOwner(ctx, value(source, "ownerUserId"), func(ctx context.Context, _ *memql.MemQLEngine) (bool, error) {
-		return s.mayAutomate(ctx, value(source, "accountId")), nil
-	})
-}
-
-// asOwner asks something in the name of whoever added a source, by their current identity and
-// permissions and not by those of whoever wants to know. Of somebody who is gone or not active
-// the answer is no.
-//
-// An error means that this could not be read now, and says neither yes nor no.
-func (s *Sources) asOwner(ctx context.Context, owner string, ask func(context.Context, *memql.MemQLEngine) (bool, error)) (bool, error) {
-	e, ok := s.engine.(*memql.MemQLEngine)
+func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.Context) (bool, error)) (bool, error) {
+	e, ok := s.engine.(standing)
 	if !ok {
-		return false, errors.New("the owner of a source cannot be read here")
+		return false, errors.New("nobody's permissions can be read here")
 	}
-	role, err := s.roleOf(ctx, owner)
+	role, err := s.roleOf(ctx, person)
 	if err != nil || role == "" {
 		return false, err
 	}
-	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), owner)
-	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), owner, role))
-	allowed, err := ask(actor, e)
+	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), person)
+	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), person, role))
+	allowed, err := ask(actor)
 	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
 		allowed, err = false, nil
 	}
@@ -105,34 +105,17 @@ func (s *Sources) roleOf(ctx context.Context, person string) (auth.Role, error) 
 // lookAgain reads the source of a run once more, since much can happen while a run fetches or
 // builds. What was noted of the source meanwhile, such as a newer version, is no reason to end the
 // run. Another repository, branch, connection, owner or account is. Nobody waits for an automatic
-// run, so it goes on with what whoever added the source may do now.
-func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automatic bool) (context.Context, map[string]any, error) {
+// run, so it ends too when automatic builds were turned off. Whether its organization is still active
+// is asked right after this, of whatever is written then (deployAccess, and the publisher).
+func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automatic bool) (map[string]any, error) {
 	source, err := s.currentSource(ctx, source)
-	if err != nil {
-		return nil, nil, err
-	}
-	if automatic {
-		if source["autoDeploy"] != true {
-			return nil, nil, errors.New("automatic deployment was disabled")
-		}
-		if ctx, err = s.inTheirName(ctx, value(source, "ownerUserId")); err != nil {
-			return nil, nil, err
-		}
-	}
-	return ctx, source, nil
-}
-
-// inTheirName is the call in the name of whoever added a source, by the role that they have now.
-func (s *Sources) inTheirName(ctx context.Context, owner string) (context.Context, error) {
-	role, err := s.roleOf(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	if role == "" {
-		return nil, fmt.Errorf("%w: source owner is inactive", memql.ErrCapabilityNotHeld)
+	if automatic && source["autoDeploy"] != true {
+		return nil, errors.New("automatic deployment was disabled")
 	}
-	ctx = auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), owner)
-	return auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: owner, Role: role}), nil
+	return source, nil
 }
 func (s *Sources) gate(ctx context.Context, pid string) (func(), error) {
 	db, err := memql.ResolveWriteGatePool(s.gateDB, "repository deployment", "GateDB")
@@ -310,11 +293,15 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	var snapshot *Snapshot
 	var outcomes []map[string]any
 	if newRun {
-		ac, _ := auth.AccessFromContext(ctx)
-		if ac == nil || ac.UserId == "" {
+		open := map[string]any{"deploymentId": did, "packageId": pid, "automatic": isAuto, "accountId": value(row, "accountId"), "startedAt": now()}
+		if isAuto {
+			// Nobody asked for it. It is on the record of whoever added the source, as the source is.
+			open["ownerUserId"] = value(row, "ownerUserId")
+		} else if ac, _ := auth.AccessFromContext(ctx); ac != nil && ac.UserId != "" {
+			open["requestedBy"] = ac.UserId
+		} else {
 			return nil, errors.New("deployment requires a user")
 		}
-		open := map[string]any{"deploymentId": did, "packageId": pid, "requestedBy": ac.UserId, "automatic": isAuto, "accountId": value(row, "accountId"), "startedAt": now()}
 		// Of two nodes that begin the same version one opens the run.
 		absent := memql.ContextWithRowVersionFence(auth.ContextWithInternalOrigin(ctx), deploymentConcept, did, time.Time{})
 		if err = s.write(absent, "openPackageDeployment", open); err != nil {
@@ -421,14 +408,14 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if publish == nil {
 		return nil, errors.New("deployables publisher unavailable")
 	}
-	building, fresh, err := s.lookAgain(ctx, row, isAuto)
+	fresh, err := s.lookAgain(ctx, row, isAuto)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.deployAccess(building, fresh); err != nil {
+	if err = s.deployAccess(ctx, fresh); err != nil {
 		return nil, err
 	}
-	checked, err := sourceFence(building, fresh)
+	checked, err := sourceFence(ctx, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +424,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	}
 	packages.Note(ctx, "confirm")
 	phase = "publish"
-	outcomes, err = publish(building, Run{PackageID: pid, DeploymentID: did, AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto, open: run, source: fresh})
+	outcomes, err = publish(ctx, Run{PackageID: pid, DeploymentID: did, AccountID: value(row, "accountId"), Owner: value(row, "ownerUserId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto, open: run, source: fresh})
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +444,7 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	if !auth.OriginFromContext(ctx).IsInternal() || !ok || !ac.Synthetic {
 		return nil, fmt.Errorf("%w: source polling requires the schedule", memql.ErrCapabilityNotHeld)
 	}
-	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
+	instance, err := memql.ContextAsInstance(ctx, pollActor)
 	if err != nil {
 		return nil, err
 	}
@@ -470,23 +457,37 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	if err != nil {
 		return nil, err
 	}
-	changed, failed := 0, 0
+	changed, failed, ended := 0, 0, 0
+	// Every connection that this check finds ended has ended at the same moment, so that whoever can
+	// connect them again gets one letter about them all.
+	began := time.Now()
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		updated, err := s.pollOne(instance, value(row, "id"))
+		updated, err := s.pollOne(instance, value(row, "id"), began)
 		if updated {
 			changed++
 		}
+		over, isOver := errors.AsType[endedConnection](err)
+		if isOver {
+			ended++
+		}
 		if err != nil {
 			failed++
-			s.logger.Warn("source poll failed", "package", value(row, "id"), "error", err)
+			if !over.known {
+				s.logger.Warn("source poll failed", "package", value(row, "id"), "connection", over.why, "error", err)
+			}
+		}
+	}
+	if ended > 0 {
+		if err := s.tellOfEnded(instance); err != nil {
+			s.logger.Warn(EndedNotToldLine, "error", err)
 		}
 	}
 	return nodes(map[string]any{"checked": len(rows), "updated": changed, "failed": failed})
 }
-func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
+func (s *Sources) pollOne(instance context.Context, id string, began time.Time) (bool, error) {
 	unlock, err := s.gate(instance, id)
 	if err != nil {
 		return false, err
@@ -498,23 +499,26 @@ func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
 		return false, err
 	}
 	// Before anything can stop the poll: a run whose node is gone keeps the source from everybody,
-	// whether its owner is still there or not and whether GitHub answers or not. Beside a run that
-	// is alive nothing is begun.
+	// whether its connection works or not and whether GitHub answers or not. Beside a run that is
+	// alive nothing is begun.
 	if busy, err := s.closeAbandoned(instance, id); err != nil || busy {
 		return false, err
 	}
-	ownerCtx, err := s.inTheirName(instance, value(row, "ownerUserId"))
-	if err != nil {
+	// An organization that was closed is left alone: nothing is asked or noted for it.
+	if err := s.OrganizationActive(instance, value(row, "accountId")); errors.Is(err, errOrganizationClosed) {
+		return false, nil
+	} else if err != nil {
 		return false, err
 	}
-	upstream, err := s.inspectUpstream(ownerCtx, row, true)
+	upstream, err := s.inspectUpstream(instance, row, true)
 	if err != nil {
-		return false, err
+		return false, s.noteEnded(instance, row, err, began)
 	}
 	defer upstream.close()
 	version := upstream.version
 	available := version != value(row, "deployedVersion")
-	changed := version != value(row, "latestKnownVersion") || row["updateAvailable"] != available
+	// The write also says that the source can be read again.
+	changed := version != value(row, "latestKnownVersion") || row["updateAvailable"] != available || value(row, "connectionEnded") != ""
 	if changed {
 		at := packageVersion(row)
 		checked, err := sourceFence(auth.ContextWithInternalOrigin(instance), row)
@@ -535,16 +539,13 @@ func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
 		return changed, nil
 	}
 	defer s.building.Unlock()
-	row, err = s.currentSource(ownerCtx, row)
+	row, err = s.currentSource(instance, row)
 	if err != nil {
 		return changed, err
 	}
-	if err = s.deployAccess(ownerCtx, row); err != nil {
+	if err = s.deployAccess(instance, row); err != nil {
 		return changed, err
 	}
-	if !s.mayAutomate(ownerCtx, value(row, "accountId")) {
-		return changed, fmt.Errorf("%w: automatic builds require access to the sandboxes", memql.ErrCapabilityNotHeld)
-	}
-	outcome, err = s.run(ownerCtx, row, "", false, upstream, nil, s.publisher())
+	outcome, err = s.run(instance, row, "", false, upstream, nil, s.publisher())
 	return changed, err
 }

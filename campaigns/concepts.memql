@@ -25,10 +25,14 @@
 // names its account, keeps it, and is read and written there with the app's
 // read (app:campaigns). Creation stamps the writer as ownerUserId; shared edits
 // keep the original owner, except emailLinks, whose every save makes its writer
-// the owner (setEmailLinks). None of them asks a rank, so a site's newsletter
-// form reads and writes the ones it needs on the site owner's borrowed
-// authority. The receipt is its writer's alone, and the suppression list is the
-// instance's.
+// the owner (setEmailLinks). The suppression list is the instance's.
+//
+// WORK THAT NOBODY IS SIGNED IN FOR. A visitor's sign-up, an automation's or a
+// newsletter's emails and the pages behind their links are the app's own work
+// for one organization (campaigns/unattended.go). What they write stays on the
+// record of whoever set the site or the automation up, and goes on when that
+// person has left. A send's receipt is its owner's to read, and the app's
+// through the one query that asks for it.
 
 use accounts.concepts.{ account }
 use deployables.concepts.{ site }
@@ -59,7 +63,7 @@ concept audience {
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
 concept recipient {
-  ownerUserId         string!  @description("v1:identity:user.id of the writer that added the address.")
+  ownerUserId         string!  @description("v1:identity:user.id of the person who added the address, or whose site it signed up on.")
   accountId           string!  @description("The v1:accounts:account of the recipient's audience, copied from it when the row is written.")
   audienceId          string!  @description("v1:campaigns:audience.id this address belongs to. A person in two audiences is two rows.")
   email               string!  @pii  @description("The recipient's email address, as it was given: the delivery target.")
@@ -141,7 +145,7 @@ concept suppression {
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
 concept consentEvent {
-  ownerUserId  string!  @description("v1:identity:user.id of the writer whose send or form the consent belongs to.")
+  ownerUserId  string!  @description("v1:identity:user.id of the person whose send or form the consent belongs to.")
   accountId    string!  @description("The v1:accounts:account the event is for, copied from its recipient's audience.")
   emailDigest  string!  @description("SHA-256 of the normalized address: the subscriber key. The mailbox is never stored here.")
   kind         enum("grant", "withdraw", "bounce", "complaint", "suppress")!  @description("grant is an opt-in; withdraw an opt-out; bounce and complaint the provider's verdict; suppress an operator's or a policy's.")
@@ -159,10 +163,10 @@ concept consentEvent {
 /// another replica from sending the message again; 'failed' records an attempt the provider certainly
 /// did not accept, so the next attempt sends it again.
 @serverWritten
-@rowAuthz(owner="ownerUserId")
+@rowAuthz(owner="ownerUserId", gatedQueries)
 @belongsTo(account, stated)
 concept singleSendReceipt {
-  ownerUserId string! @serverSet
+  ownerUserId string!
   accountId string!
   fingerprint string!
   status enum("attempting", "complete", "failed")!
@@ -177,7 +181,7 @@ concept singleSendReceipt {
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
 concept delivery {
-  ownerUserId       string!  @description("v1:identity:user.id of the writer that sent the message, on whose authority the send was made.")
+  ownerUserId       string!  @description("v1:identity:user.id of the owner of the automation or newsletter the message is of.")
   accountId         string!  @description("The v1:accounts:account the message was sent for.")
   recipientId       string!  @description("v1:campaigns:recipient.id that was sent to.")
   email             string!  @pii  @description("The address the send targeted, captured at send time: a later change to the recipient does not rewrite what was mailed.")
@@ -239,7 +243,7 @@ concept newsletterBinding {
 }
 
 /// One opt-in on a site's newsletter form: who consented, to what, and when. Only the sign-up writes
-/// it, on the site owner's borrowed authority.
+/// it.
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -272,7 +276,7 @@ concept newsletterSignup {
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
 concept journey {
-  ownerUserId  string!  @description("The creator; the drain sends under this person's current authority.")
+  ownerUserId  string!  @description("The creator, on whose record what the automation sends stays. It goes on sending when they have left.")
   accountId    string!  @description("Immutable.")
   name         string!
   description  string

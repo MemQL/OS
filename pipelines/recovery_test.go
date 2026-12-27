@@ -180,11 +180,39 @@ func TestConnectionRecoveryOnlyPassesAParkedAnalysisByHand(t *testing.T) {
 		}
 		run[key] = prior
 	}
+	// The Instance Owner connects it too, and nobody else as long as the connection works. Once that
+	// has ended a parked analysis is no reason to keep it, even one that began by itself. A build is.
 	const boss = "v1:identity:user:boss"
 	owner := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: boss, Role: auth.RoleOwner})
-	if _, err := review.ConnectionBusy(owner, source, runs, boss); err != memql.ErrCapabilityNotHeld {
-		t.Fatal("the connection belongs to whoever added the repository", err)
+	developer := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: boss, Role: auth.RoleDeveloper})
+	if busy, err := review.ConnectionBusy(owner, source, runs, boss); busy || err != nil {
+		t.Fatal("the Instance Owner cannot connect what somebody else added", busy, err)
 	}
+	if _, err := review.ConnectionBusy(developer, source, runs, boss); err != memql.ErrCapabilityNotHeld {
+		t.Fatal("anybody connects what somebody else added", err)
+	}
+	source["autoDeploy"], run["automatic"], run["id"] = true, true, deploymentConcept+":auto-"+strings.Repeat("a", 64)
+	automatic, ok := ReviewSourceTracking(t.Context(), source, user)
+	if !ok {
+		t.Fatal("valid automatic source")
+	}
+	for _, ended := range []string{"", EndedPerson, EndedRevoked, EndedRefused} {
+		source["connectionEnded"] = ended
+		for who, ctx := range map[string]context.Context{user: t.Context(), boss: owner} {
+			if busy, err := automatic.ConnectionBusy(ctx, source, runs, who); busy != (ended == "") || err != nil {
+				t.Errorf("a parked automatic run once the connection has ended as %q keeps %s from connecting it: %v, %v", ended, who, busy, err)
+			}
+		}
+		if busy, err := automatic.ConnectionBusy(developer, source, runs, boss); ended != "" && (busy || err != nil) {
+			t.Errorf("a developer cannot connect what has ended as %q: %v, %v", ended, busy, err)
+		}
+		run["status"] = "building"
+		if busy, err := automatic.ConnectionBusy(owner, source, runs, boss); !busy || err != nil {
+			t.Errorf("connected beside a build, ended as %q: %v", ended, err)
+		}
+		run["status"] = "awaiting_confirm"
+	}
+	source["connectionEnded"], source["autoDeploy"], run["automatic"], run["id"] = "", false, false, deploymentConcept+":manual"
 	run["status"] = "running"
 	if _, err := review.ConnectionBusy(t.Context(), source, append(runs, map[string]any{"accountId": "other", "packageId": pkg, "status": "failed"}), user); err == nil {
 		t.Fatal("active attempt concealed unrelated account")

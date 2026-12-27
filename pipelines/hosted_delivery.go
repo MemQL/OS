@@ -140,7 +140,11 @@ func (s *Sources) noticeOwner(ctx context.Context, scope noticeScope) (bool, err
 	if !scope.valid() {
 		return false, nil
 	}
-	return s.asOwner(ctx, scope.Owner, func(ctx context.Context, e *memql.MemQLEngine) (bool, error) { return s.noticeAccess(ctx, e, scope) })
+	e, ok := s.engine.(*memql.MemQLEngine)
+	if !ok {
+		return false, errors.New("the owner of a source cannot be read here")
+	}
+	return s.asPerson(ctx, scope.Owner, func(ctx context.Context) (bool, error) { return s.noticeAccess(ctx, e, scope) })
 }
 
 // noticeAccess is whether the person that ctx is about still owns and may deploy the

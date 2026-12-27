@@ -191,7 +191,9 @@ var asked = map[string][]ask{
 		{what: "one: checkSource", args: placement("checkSource"), about: []string{theOrgOwners}, page: "deployablePlacement"},
 		{what: "one: cancelAnalysis", args: placement("cancelAnalysis"), about: []string{theOrgOwners}, page: "deployablePlacement"},
 		{what: "one: checkConnection", args: placement("checkConnection"), about: inEach, page: "deployablePlacement"},
-		{what: "one: setConnection", args: placement("setConnection.0"), about: inEach, page: "deployablePlacement"}},
+		{what: "one: setConnection", args: placement("setConnection.0"), about: inEach, page: "deployablePlacement"},
+		{what: "one whose connection has ended", args: with(placement(""), withoutConnection), about: inEach},
+		{what: "one whose connection has ended: setConnection", args: with(placement("setConnection.0"), withoutConnection), about: inEach, page: "deployablePlacement"}},
 	"deployableSection": pageOf(),
 	"deployableChange":  changesOf(),
 	"deployableSource":  {{args: fm{"accountId": "{account}"}, about: theAccounts}},
@@ -501,6 +503,9 @@ func access(what string, args fm) ask {
 func moves(kind, to string) fm {
 	return fm{"rows": []any{fm{"concept": kind, "id": "{" + kind + "}"}}, "toAccountId": to}
 }
+
+// withoutConnection is a source that can no longer be read with the connection it has.
+var withoutConnection = fm{"selection": "{source without a connection}"}
 
 // placement is a source that has no website yet, or something done with it.
 func placement(operation string) fm {

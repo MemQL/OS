@@ -248,12 +248,13 @@ query consentEvent consentStatus {
   shape     consentEventFull
 }
 
-/// The sending code's replay check: its own receipt, by id.
+/// The sending code's replay check: one receipt, by id. The caller holds the row to the owner and the
+/// organization of its send, and takes one that names another for an error, never for none.
 @actor
 @serverOnly
 query singleSendReceipt campaignSingleSendById {
   args { receiptId string! }
-  filter row => row.id == args.receiptId && row.ownerUserId == actor.userId
+  filter row => row.id == args.receiptId
   shape campaignSingleSendFull
 }
 

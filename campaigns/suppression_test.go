@@ -83,28 +83,27 @@ func TestBlockingSuppressionFindsAnOrganizationBounceBehindAClusterUnsubscribe(t
 	}
 }
 
-// TestSuppressionIsReadAndWrittenAsTheInstance: a site's form or link borrows
-// its owner's authority, at writer rank, from a client, in one account. Under
-// it, every statement the suppression methods send runs as the instance's own
-// system:campaigns:suppression, synthetic, with internal origin, reads fresh,
-// and the caller's context is left as it was.
+// TestSuppressionIsReadAndWrittenAsTheInstance: a site's form or link is the
+// app's own work for one organization, and the list every organization shares is
+// none's. So every statement the suppression methods send runs as the instance's
+// own system:campaigns:suppression, synthetic, with internal origin, reads
+// fresh, and the caller's context is left as it was.
 func TestSuppressionIsReadAndWrittenAsTheInstance(t *testing.T) {
-	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(context.Background()), "v1:identity:user:owner-1")
-	borrowed = auth.ContextWithUnattendedAccount(auth.ContextWithCallAccount(borrowed, "self"), "self")
+	link := forOrganization(auth.ContextWithClientOrigin(context.Background()), "links", stepOwner, "self")
 	digest := EmailDigest("reader@example.test")
 	engine := &fakeEngine{}
 	store := NewStore(engine)
 
-	if _, _, err := store.SuppressionByDigest(borrowed, digest); err != nil {
+	if _, _, err := store.SuppressionByDigest(link, digest); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.SuppressionForSend(borrowed, "self", digest); err != nil {
+	if _, _, err := store.SuppressionForSend(link, "self", digest); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.BlockingSuppression(borrowed, "self", digest); err != nil {
+	if _, _, err := store.BlockingSuppression(link, "self", digest); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordOrganizationSuppression(borrowed, "self", digest, "unsubscribed", "example.test", ""); err != nil {
+	if err := store.RecordOrganizationSuppression(link, "self", digest, "unsubscribed", "example.test", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +129,7 @@ func TestSuppressionIsReadAndWrittenAsTheInstance(t *testing.T) {
 	if p, ok := writes[0].ctx.Value(permitKey{}).(permit); !ok || p != want {
 		t.Errorf("the write carried the permit %+v (%v), want %+v", p, ok, want)
 	}
-	if ac, ok := auth.AccessFromContext(borrowed); !ok || ac.UserId != "v1:identity:user:owner-1" || ac.Synthetic || auth.OriginFromContext(borrowed).IsInternal() {
+	if ac, ok := auth.AccessFromContext(link); !ok || ac.UserId != "system:campaigns:links" || auth.OriginFromContext(link).IsInternal() {
 		t.Errorf("the caller's context changed: %+v", ac)
 	}
 }
@@ -434,8 +433,7 @@ func TestFailedUnsubscribeDoesNotClaimSuccess(t *testing.T) {
 // bounce, a complaint or an operator's block is never lifted from here, a
 // lifted opt-out is not lifted again, and with none there is nothing to lift.
 func TestLiftingTouchesOnlyTheAccountsOwnOptOut(t *testing.T) {
-	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(context.Background()), "v1:identity:user:owner-1")
-	borrowed = auth.ContextWithUnattendedAccount(auth.ContextWithCallAccount(borrowed, "self"), "self")
+	link := forOrganization(auth.ContextWithClientOrigin(context.Background()), "links", stepOwner, "self")
 	digest := EmailDigest("reader@example.test")
 	id := organizationSuppressionID("self", digest)
 	made := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -448,7 +446,7 @@ func TestLiftingTouchesOnlyTheAccountsOwnOptOut(t *testing.T) {
 	}
 
 	e := &fakeEngine{answers: map[string]fakeAnswer{organizationRead(t, "self", digest): {rows: []map[string]any{stored("unsubscribed", "")}}}}
-	if err := NewStore(e).LiftOrganizationSuppression(borrowed, "self", digest, at); err != nil {
+	if err := NewStore(e).LiftOrganizationSuppression(link, "self", digest, at); err != nil {
 		t.Fatal(err)
 	}
 	writes := callsWithPrefix(e, "mutation ")
@@ -481,7 +479,7 @@ func TestLiftingTouchesOnlyTheAccountsOwnOptOut(t *testing.T) {
 		"no opt-out":           nil,
 	} {
 		e := &fakeEngine{answers: map[string]fakeAnswer{organizationRead(t, "self", digest): {rows: rows}}}
-		if err := NewStore(e).LiftOrganizationSuppression(borrowed, "self", digest, at); err != nil {
+		if err := NewStore(e).LiftOrganizationSuppression(link, "self", digest, at); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if writes := callsWithPrefix(e, "mutation "); len(writes) != 0 {

@@ -14,15 +14,42 @@ import (
 // credentials never become operands that an Interface client may supply.
 type SourceTracking struct {
 	registration        registrationSource
-	adder               string
+	adder, reader       string // who added it, and whose connection it is read with
 	version             time.Time
 	archived, automatic bool
 }
 
 // ReviewSourceTracking answers for whoever looks after a repository: whoever added it, and
 // whoever owns the instance, for every one of its own organization. A repository of the platform
-// is only for whoever added it, since what may be done with it goes by their access at GitHub.
+// is only for whoever connected it, since what may be done with it goes by their access at GitHub.
 func ReviewSourceTracking(ctx context.Context, row map[string]any, caller string) (SourceTracking, bool) {
+	review, ok := reviewSource(row)
+	if !ok {
+		return SourceTracking{}, false
+	}
+	looksAfter := review.AddedBy(caller) || discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller)
+	if isPlatformRepository(review.registration.repo) {
+		looksAfter = review.ReadBy(caller)
+	}
+	if !looksAfter {
+		return SourceTracking{}, false
+	}
+	return review, true
+}
+
+// ReviewSourceConnection answers for whoever may connect a repository: whoever added it, whoever
+// owns the instance, for every one of its own organization, and whose connection it is read with
+// now. Once that has ended, it is everybody who may add repositories there, which is not asked here.
+// Each connects it with a connection of their own.
+func ReviewSourceConnection(ctx context.Context, row map[string]any, caller string) (SourceTracking, bool) {
+	review, ok := reviewSource(row)
+	if !ok || caller == "" || !review.AddedBy(caller) && !review.ReadBy(caller) && !discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller) && value(row, "connectionEnded") == "" {
+		return SourceTracking{}, false
+	}
+	return review, true
+}
+
+func reviewSource(row map[string]any) (SourceTracking, bool) {
 	source, err := readRegistrationSource(row, "id")
 	status := value(row, "status")
 	at := packageVersion(row)
@@ -31,16 +58,15 @@ func ReviewSourceTracking(ctx context.Context, row map[string]any, caller string
 		source.accountID != value(row, "accountId") || len(source.ref) > 200 || strings.ContainsAny(source.ref, "\r\n\x00") {
 		return SourceTracking{}, false
 	}
-	review := SourceTracking{registration: source, adder: sourceID("v1:identity:user", value(row, "ownerUserId")), version: at.UTC(), archived: status == "archived", automatic: row["autoDeploy"] == true}
-	if !review.AddedBy(caller) && (isPlatformRepository(source.repo) || !discovery.InstanceOwnerIn(ctx, source.accountID, caller)) {
-		return SourceTracking{}, false
-	}
-	return review, true
+	return SourceTracking{registration: source, adder: sourceID(userConcept, value(row, "ownerUserId")), reader: sourceID(userConcept, ReadBy(row)),
+		version: at.UTC(), archived: status == "archived", automatic: row["autoDeploy"] == true}, true
 }
 
-// AddedBy is whether this person added the repository. The token it is read with is theirs, and
-// so are its connection and the notices of its pipeline.
+// AddedBy is whether this person added the repository. The notices of its pipeline are theirs.
 func (r SourceTracking) AddedBy(person string) bool { return same(r.adder, person) }
+
+// ReadBy is whether the repository is read with this person's connection, or would be if it had one.
+func (r SourceTracking) ReadBy(person string) bool { return same(r.reader, person) }
 
 func (r SourceTracking) Repository() string {
 	return r.registration.repo.owner + "/" + r.registration.repo.name
@@ -129,13 +155,15 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 		}
 		return s.write(checked, "setTrackedSourceStatus", map[string]any{"packageId": pkg, "status": "archived"})
 	case "restoreSource":
-		if err = s.checkRegistration(ctx, review.registration, review.adder); err != nil {
+		d, err := s.inspectUpstream(ctx, row, false)
+		if err != nil {
 			return err
 		}
+		d.close()
 		if err = s.trackingAccess(ctx, row); err != nil {
 			return err
 		}
-		checked = withCheckedRegistration(checked, review.registration, caller)
+		checked = withCheckedRegistration(checked, review.registration, caller, review.reader)
 		return s.write(checked, "setTrackedSourceStatus", map[string]any{"packageId": pkg, "status": "active"})
 	case "checkSource":
 		d, err := s.inspectUpstream(ctx, row, false)

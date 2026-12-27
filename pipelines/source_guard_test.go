@@ -11,10 +11,10 @@ import (
 
 func TestCheckedRegistrationOnlyAppliesToTheSameWrite(t *testing.T) {
 	source := registrationSource{packageID: "v1:deployables:package:one", accountID: "v1:accounts:account:self", credentialID: "v1:pipelines:sourceCredential:one", repo: githubRepo{"example", "project"}, ref: "main"}
-	caller := "v1:identity:user:owner"
-	ctx := withCheckedRegistration(context.Background(), source, caller)
-	if !registrationWasChecked(ctx, source, caller) {
-		t.Fatal("lost the checked source before writing it")
+	caller, reader := "v1:identity:user:owner", "v1:identity:user:reader"
+	ctx := withCheckedRegistration(context.Background(), source, caller, reader)
+	if with, ok := registrationWasChecked(ctx, source, caller); !ok || with != reader {
+		t.Fatal("lost the checked source before writing it, or whose connection it was read with", with)
 	}
 	for _, change := range []func(*registrationSource){
 		func(s *registrationSource) { s.packageID += "-other" },
@@ -25,12 +25,39 @@ func TestCheckedRegistrationOnlyAppliesToTheSameWrite(t *testing.T) {
 	} {
 		changed := source
 		change(&changed)
-		if registrationWasChecked(ctx, changed, caller) {
+		if _, ok := registrationWasChecked(ctx, changed, caller); ok {
 			t.Fatal("a different source reused a registration check")
 		}
 	}
-	if registrationWasChecked(ctx, source, "another") || registrationWasChecked(context.Background(), source, caller) {
-		t.Fatal("a different caller or request reused a registration check")
+	for _, person := range []string{"another", reader, ""} {
+		if _, ok := registrationWasChecked(ctx, source, person); ok {
+			t.Fatal("a different caller reused a registration check", person)
+		}
+	}
+	if _, ok := registrationWasChecked(context.Background(), source, caller); ok {
+		t.Fatal("a different request reused a registration check")
+	}
+}
+
+// A source leaves a repository of the platform only while the connection that it has may write there.
+// Whoever owns the instance moves it on without that.
+func TestASourceLeavesAPlatformRepositoryWithItsGrantOrByTheInstanceOwner(t *testing.T) {
+	const person = "v1:identity:user:u1"
+	for role, leaves := range map[auth.Role]bool{auth.RoleDeveloper: false, auth.RoleOwner: true} {
+		e, _, _ := sourceOf(t)
+		old := maps.Clone(e.source)
+		old["repoUrl"], old["credentialId"] = "https://github.com/MemQL/OS", credentialConcept+":taken-back"
+		final := maps.Clone(old)
+		final["repoUrl"], final["credentialId"] = "https://github.com/example/project", ""
+		src, err := readRegistrationSource(final, "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := withCheckedRegistration(auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: person, Role: role}), src, person, person)
+		err = CheckSourceWrite(ctx, &memql.GuardedWrite{ID: value(old, "id"), Prior: old, Engine: e}, final)
+		if _, over := errors.AsType[endedConnection](err); (err == nil) != leaves || over == leaves {
+			t.Errorf("a %s moves it away: %v", role, err)
+		}
 	}
 }
 
@@ -44,7 +71,7 @@ func TestSourceWriteCanRepairOldURLButCannotReactivateIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &memql.GuardedWrite{ID: old["id"].(string), Prior: old}
-	if err := CheckSourceWrite(withCheckedRegistration(ctx, src, "owner"), w, final); err != nil {
+	if err := CheckSourceWrite(withCheckedRegistration(ctx, src, "owner", "owner"), w, final); err != nil {
 		t.Fatalf("could not replace the old unsupported address with a checked project: %v", err)
 	}
 	// A valid URL alone cannot reactivate an earlier registration. The

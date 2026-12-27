@@ -1,8 +1,8 @@
 package campaigns
 
 // newsletter_subscribe_test.go -- a person's sign-up through a site's form
-// (campaignSubscribe): what the form declares, whose authority it runs on,
-// what it writes and in what order, and what it refuses before any lock.
+// (campaignSubscribe): what the form declares, as whom it runs and on whose
+// record, what it writes and in what order, and what it refuses before any lock.
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
 )
@@ -89,17 +90,21 @@ func TestTheSignupFormIsTheStorefrontsForm(t *testing.T) {
 	}
 }
 
-func TestSignupRunsAsTheSiteOwner(t *testing.T) {
+// Nobody is signed in when a visitor signs up, and whoever set the site up may
+// have left. So what a post needs read and written is the app's own work for the
+// site's organization: nothing is asked in the name of the site's owner, whose
+// record the rows it makes stay on.
+func TestAVisitorsSignupIsTheAppsOwnWork(t *testing.T) {
 	// Each of these runs an accepted sign-up of a new address to an audience
 	// that asks no confirmation, so it reads and writes everything a sign-up
 	// does.
 	for _, tc := range []struct {
-		name, caller, account string
-		site                  map[string]any
+		name, owner, account string
+		site                 map[string]any
 	}{
 		{"as the sites node runs it", "v1:identity:user:owner-1", "self", nil},
-		{"a bare caller, the site's owner canonical", "owner-1", "self", nil},
-		{"a canonical caller, the site's owner bare", "v1:identity:user:owner-1", "self", map[string]any{"ownerUserId": "owner-1"}},
+		{"the owner named bare, the site's row canonical", "owner-1", "self", nil},
+		{"the owner named canonical, the site's row bare", "v1:identity:user:owner-1", "self", map[string]any{"ownerUserId": "owner-1"}},
 		{"the site's account stated canonical", "v1:identity:user:owner-1", "v1:accounts:account:self", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,28 +113,33 @@ func TestSignupRunsAsTheSiteOwner(t *testing.T) {
 			for k, v := range tc.site {
 				e.sites["s1"][k] = v
 			}
+			w := signupWorker(e, g)
+			// What the site's owner may do is never asked: they may be gone.
+			w.capable = func(context.Context, string, string, string) bool { return false }
 			_, args := storefrontPost("subscriber@example.test")
-			if _, err := signupWorker(e, g).handleSubscribe(signupContext(tc.caller, tc.account), args, 0); err != nil {
+			if _, err := w.handleSubscribe(signupContext(tc.owner, tc.account), args, 0); err != nil {
 				t.Fatalf("the sign-up: %v", err)
 			}
 			signup, consent, recipient := signupIDsOf("subscriber@example.test")
 			ids := map[string]string{"recordConsentGrant": consent, "addRecipient": recipient, "recordNewsletterSignup": signup}
-			all := e.statements("")
-			for _, s := range all {
-				// The two do-not-mail lists are read as the instance itself
-				// (SuppressionForSend): no organization's authority decides
-				// whether they apply to it. Everything else runs as the
-				// caller. Each runs in the account the call states, which
-				// the context holds bare in either spelling.
-				user := tc.caller
-				if s.name == "suppressionByDigest" || s.name == "suppressionForOrganization" {
+			for _, s := range e.statements("") {
+				// The two do-not-mail lists and the state of the organization
+				// are the instance's to read, and no organization's own.
+				user := "system:campaigns:signups"
+				switch s.name {
+				case "suppressionByDigest", "suppressionForOrganization":
 					user = "system:campaigns:suppression"
+				case "clientAccountById":
+					user = "system:campaigns:accounts"
 				}
-				if s.user != user || s.account != "self" {
-					t.Errorf("%s ran as %q in %q, want %q in self", s.statement, s.user, s.account, user)
+				if s.user != user || !s.synthetic || s.account != "self" {
+					t.Errorf("%s ran as %q (the instance: %v) in %q, want %q in self", s.statement, s.user, s.synthetic, s.account, user)
 				}
 				if s.kind != "mutation" {
 					continue
+				}
+				if s.args["ownerUserId"] != tc.owner {
+					t.Errorf("%s keeps its row on the record of %v, want the site's owner, %s", s.name, s.args["ownerUserId"], tc.owner)
 				}
 				p, permitted := s.ctx.Value(permitKey{}).(permit)
 				if !s.internal || !permitted || p != (permit{mutation: s.name, id: ids[s.name], account: "self"}) {
@@ -143,7 +153,7 @@ func TestSignupRunsAsTheSiteOwner(t *testing.T) {
 		})
 	}
 
-	t.Run("anyone else", func(t *testing.T) {
+	t.Run("a site that is somebody else's by now", func(t *testing.T) {
 		g := &fakeGate{}
 		e := newSignupEngine(g)
 		_, args := storefrontPost("subscriber@example.test")
@@ -153,7 +163,83 @@ func TestSignupRunsAsTheSiteOwner(t *testing.T) {
 	})
 }
 
+// The builtin can be called without the form. A person who calls it does so as
+// themself, on their own site and with their own right to send, and on their own
+// record. Nobody else's call is a visitor's post, whatever it says of itself.
+func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
+	const owner = "v1:identity:user:owner-1"
+	try := func(ctx context.Context, may bool) (*signupEngine, *fakeGate, error) {
+		g := &fakeGate{}
+		e := newSignupEngine(g)
+		w := signupWorker(e, g)
+		w.capable = func(context.Context, string, string, string) bool { return may }
+		_, args := storefrontPost("subscriber@example.test")
+		_, err := w.handleSubscribe(ctx, args, 0)
+		return e, g, err
+	}
+
+	e, _, err := try(calledBy(owner, "self"), true)
+	if err != nil {
+		t.Fatalf("the owner's own call: %v", err)
+	}
+	for _, s := range e.statements("") {
+		if instance := s.name == "suppressionByDigest" || s.name == "suppressionForOrganization"; s.synthetic != instance || !instance && s.user != owner {
+			t.Errorf("%s ran as %q (the instance: %v), want as whoever called", s.name, s.user, s.synthetic)
+		}
+		if _, named := s.args["ownerUserId"]; named {
+			t.Errorf("%s names an owner, want its row on the record of whoever called", s.name)
+		}
+	}
+	if writes := e.writes(); len(writes) != 3 {
+		t.Errorf("the owner's own call wrote %d times, want 3", len(writes))
+	}
+
+	e, g, err := try(calledBy(owner, "self"), false)
+	newsletterForbiddenAs(t, err, errNoSendAuthority.Error())
+	signupTookNothing(t, e, g)
+
+	nobody := auth.ContextWithCallAccount(auth.ContextWithAnonymousActor(auth.ContextWithClientOrigin(context.Background())), "self")
+	for who, ctx := range map[string]context.Context{"another person": calledBy("v1:identity:user:someone-else", "self"), "nobody": nobody} {
+		t.Run(who, func(t *testing.T) {
+			e, g, err := try(ctx, true)
+			refusedAs(t, err, "newsletter signups are unavailable for this deployable")
+			signupTookNothing(t, e, g)
+		})
+	}
+}
+
+// A person can be shown what more than one organization holds, and the app's own work is not. So the
+// post that the website's owner makes themself is held to the website's organization here: it takes no
+// newsletter of another one, and starts nobody's membership again who is in another one by now.
+func TestAPersonsOwnPostStaysInTheWebsitesOrganization(t *testing.T) {
+	const address, other = "again@example.test", "v1:accounts:account:client-b"
+	for name, tc := range map[string]struct {
+		set      func(e *signupEngine, fx expiredSignup)
+		sentence string
+		restarts int
+	}{
+		"nothing of another one":  {func(*signupEngine, expiredSignup) {}, "", 1},
+		"the newsletter's":        {func(e *signupEngine, _ expiredSignup) { e.bindings["s1"]["accountId"] = other }, errSignupUnavailable.Error(), 0},
+		"the person's, meanwhile": {func(_ *signupEngine, fx expiredSignup) { fx.person["accountId"] = other }, "", 0},
+	} {
+		g := &fakeGate{}
+		e := newSignupEngine(g)
+		tc.set(e, expiredSignupOf(e, address))
+		_, args := storefrontPost(address)
+		_, err := signupWorker(e, g).handleSubscribe(calledBy("v1:identity:user:owner-1", "self"), args, 0)
+		if tc.sentence != "" {
+			refusedAs(t, err, tc.sentence)
+		} else if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if restarts := e.statements("mutation restartRecipientMembership"); len(restarts) != tc.restarts || len(e.writes()) != tc.restarts {
+			t.Errorf("%s: %d writes, %d of them start the membership again, want %d", name, len(e.writes()), len(restarts), tc.restarts)
+		}
+	}
+}
+
 func TestASignupWritesConsentRecipientAndSignupInThatOrder(t *testing.T) {
+	const owner = "v1:identity:user:owner-1" // on whose record the site is
 	signup, consent, recipient := signupIDsOf("subscriber@example.test")
 	digest := EmailDigest("subscriber@example.test")
 	for _, tc := range []struct {
@@ -188,11 +274,11 @@ func TestASignupWritesConsentRecipientAndSignupInThatOrder(t *testing.T) {
 			// The grant names no recipient: it is written before the person,
 			// and the guard reads a recipient a grant names.
 			if want := map[string]any{"eventId": consent, "emailDigest": digest, "source": "signup", "occurredAt": "2026-12-15T10:00:00Z",
-				"accountId": "v1:accounts:account:self"}; !reflect.DeepEqual(writes[0].args, want) {
+				"accountId": "v1:accounts:account:self", "ownerUserId": owner}; !reflect.DeepEqual(writes[0].args, want) {
 				t.Errorf("the grant is %v, want %v", writes[0].args, want)
 			}
 			if want := map[string]any{"recipientId": recipient, "audienceId": "aud-1", "email": "subscriber@example.test", "accountId": "v1:accounts:account:self",
-				"subscriptionStatus": "subscribed", "displayName": "Sub Scriber", "source": "signup"}; !reflect.DeepEqual(writes[1].args, want) {
+				"subscriptionStatus": "subscribed", "displayName": "Sub Scriber", "source": "signup", "ownerUserId": owner}; !reflect.DeepEqual(writes[1].args, want) {
 				t.Errorf("the person is %v, want %v", writes[1].args, want)
 			}
 			want := map[string]any{
@@ -200,7 +286,7 @@ func TestASignupWritesConsentRecipientAndSignupInThatOrder(t *testing.T) {
 				"accountId": "v1:accounts:account:self", "audienceId": "aud-1", "recipientId": recipient,
 				"emailDigest": digest, "email": "subscriber@example.test", "displayName": "Sub Scriber",
 				"submissionId": args["submissionId"], "consentText": newsletterConsent,
-				"consentRevision": templateStored.Format(time.RFC3339Nano), "requestedAt": "2026-12-15T10:00:00Z",
+				"consentRevision": templateStored.Format(time.RFC3339Nano), "requestedAt": "2026-12-15T10:00:00Z", "ownerUserId": owner,
 			}
 			if !reflect.DeepEqual(writes[2].args, want) {
 				t.Errorf("the sign-up is %v, want %v", writes[2].args, want)
@@ -402,9 +488,8 @@ func signupBindingCases() []signupCase {
 		{"a site bound to another store than the binding's", site(map[string]any{"binding": map[string]any{"storeId": "store-2"}}), unavailable},
 		{"a form built from another revision", revision("2020-01-01T00:00:00Z"), "the signup form changed; refresh it before subscribing"},
 		{"an archived audience", archived, "choose an active audience in this organization"},
-		{"no right to send", func(_ *signupEngine, w *Worker, _ map[string]any) {
-			w.capable = func(context.Context, string, string, string) bool { return false }
-		}, errNoSendAuthority.Error()},
+		{"an organization that is not active", func(e *signupEngine, _ *Worker, _ map[string]any) { e.accounts["self"]["status"] = "archived" }, unavailable},
+		{"an organization that is not there", func(e *signupEngine, _ *Worker, _ map[string]any) { delete(e.accounts, "self") }, unavailable},
 		// A post on the sandbox host joins the testing list: with none, it
 		// lands where a post to a binding that is off lands, and the list is
 		// held to the audience's checks, refused in its own words.
@@ -462,29 +547,27 @@ func TestTheBindingDecidesWhetherASignupIsTaken(t *testing.T) {
 			ctx, args := storefrontPost("subscriber@example.test")
 			tc.set(e, w, args)
 			_, err := w.handleSubscribe(ctx, args, 0)
-			if tc.sentence == errNoSendAuthority.Error() {
-				newsletterForbiddenAs(t, err, tc.sentence)
-			} else {
-				refusedAs(t, err, tc.sentence)
-			}
+			refusedAs(t, err, tc.sentence)
 			signupTookNothing(t, e, g)
 		})
 	}
 }
 
-// The site's owner may lose the right to send while their post waits for its
-// locks. It is asked again under them, and the post writes nothing.
-func TestASignupWhoseOwnerMayNoLongerSendWritesNothing(t *testing.T) {
+// The organization may be closed while a post waits for its locks. It is asked
+// again under them, and the post writes nothing.
+func TestASignupWhoseOrganizationIsClosedMeanwhileWritesNothing(t *testing.T) {
 	g := &fakeGate{}
 	e := newSignupEngine(g)
 	w := signupWorker(e, g)
 	w.hold = func(ctx context.Context, keys ...string) (gateHold, error) {
-		w.capable = func(context.Context, string, string, string) bool { return false }
+		e.mu.Lock()
+		e.accounts["self"]["status"] = "archived"
+		e.mu.Unlock()
 		return g.hold(ctx, keys...)
 	}
 	ctx, args := storefrontPost("subscriber@example.test")
 	_, err := w.handleSubscribe(ctx, args, 0)
-	newsletterForbiddenAs(t, err, errNoSendAuthority.Error())
+	refusedAs(t, err, errSignupUnavailable.Error())
 	if writes := e.writes(); len(writes) != 0 {
 		t.Errorf("the post wrote %s, want nothing", writes[0].name)
 	}

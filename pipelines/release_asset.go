@@ -15,7 +15,7 @@ import (
 )
 
 // ReadReleaseAsset fetches an asset declared by a package from that same
-// repository, resolving the package's credential under its owner. The digest
+// repository, with the connection that the package is read with. The digest
 // and declared length must match before any bytes reach the publisher.
 func (s *Sources) ReadReleaseAsset(ctx context.Context, packageID string, asset packages.ManifestAsset) ([]byte, error) {
 	row, err := s.packageRow(ctx, packageID)
@@ -23,6 +23,9 @@ func (s *Sources) ReadReleaseAsset(ctx context.Context, packageID string, asset 
 		return nil, err
 	}
 	if err = s.deployAccess(ctx, row); err != nil {
+		return nil, err
+	}
+	if err = s.connectionStands(ctx, row); err != nil {
 		return nil, err
 	}
 	repo, err := githubRepository(value(row, "repoUrl"))

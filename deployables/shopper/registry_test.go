@@ -232,16 +232,21 @@ func TestAReadMustNameAKnownKind(t *testing.T) {
 	})
 }
 
-func TestAFormMustNameAKnownKind(t *testing.T) {
+// A visitor is nobody, whom the Engine refuses every mutation. So a form names a
+// builtin, and one that names a mutation is refused when it is declared, not
+// when the first visitor posts it.
+func TestAFormNamesABuiltin(t *testing.T) {
 	t.Cleanup(ResetForTest)
 	f := validForm()
-	f.Kind = KindQuery
-	expectPanic(t, "is neither", func() { RegisterForm(f) })
+	for _, kind := range []string{KindQuery, "mutation"} {
+		f.Kind = kind
+		expectPanic(t, "is not \"builtin\"", func() { RegisterForm(f) })
+	}
 	f.Kind = ""
 	RegisterForm(f)
 	got, _ := FormFor("reviews", "review")
-	if got.Kind != KindMutation {
-		t.Fatalf("a form with no Kind is a %q, want %q", got.Kind, KindMutation)
+	if got.Kind != KindBuiltin {
+		t.Fatalf("a form with no Kind is a %q, want %q", got.Kind, KindBuiltin)
 	}
 }
 
@@ -334,7 +339,7 @@ func TestClientAddressAndUserAgentAreReservedNames(t *testing.T) {
 
 func TestCallPrefixWritesEveryCallWithItsKeyword(t *testing.T) {
 	for kind, want := range map[string]string{
-		KindBuiltin: "builtin ", KindQuery: "query ", KindMutation: "mutation ",
+		KindBuiltin: "builtin ", KindQuery: "query ",
 	} {
 		if got := CallPrefix(kind); got != want {
 			t.Errorf("CallPrefix(%q) = %q, want %q", kind, got, want)

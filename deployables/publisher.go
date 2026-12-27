@@ -1,12 +1,14 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +20,9 @@ import (
 	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/build"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/deployables/storefront"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -34,6 +38,7 @@ type publisher struct {
 	names      memql.Hostnames
 	gateDB     func() *sql.DB
 	capable    func(context.Context, string, string, string) bool
+	active     func(context.Context, string) error // whether the instance may work for an account now
 }
 
 func init() {
@@ -67,7 +72,7 @@ func init() {
 			return err
 		}
 		p.readBundle = reader.ReadWithLimit
-		p.files, p.sources, p.names = files, s, w.Hostnames()
+		p.files, p.sources, p.names, p.active = files, s, w.Hostnames(), s.OrganizationActive
 		var taken func() bool
 		p.build, taken, err = build.BuilderFor(w)
 		if err != nil {
@@ -86,7 +91,7 @@ func (p *publisher) Capabilities() []memql.IntegrationCapability {
 	// A change can make an access code, which lets anybody who has it into a website's closed
 	// part for up to a year. So the engine first asks whether its person may leave something
 	// that lasts.
-	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: p.reviewLink(false)}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Outlasts: true, Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: shopper.AnswersVisitors(p.reviewLink(false))}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: shopper.AnswersVisitors(p.publishedReviews)}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Outlasts: true, Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)
@@ -109,6 +114,9 @@ func packageResult(data any) ([]memorynodes.MemoryNode, error) {
 	return []memorynodes.MemoryNode{{ID: "packages:" + id.NewShortId(), Concept: "integration:packages:result", Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: b}}, nil
 }
 func (p *publisher) write(ctx context.Context, name string, args map[string]any) error {
+	if err := pipelines.WritesUnattended(ctx, name); err != nil {
+		return err
+	}
 	q, err := parser.RenderCall("mutation "+name, args)
 	if err != nil {
 		return err
@@ -146,6 +154,8 @@ func (p *publisher) rows(ctx context.Context, name string, args map[string]any) 
 	}
 }
 
+// storeBinding is the store that a manifest names, for a site in this account. One of another account
+// is no store here, whoever can see it.
 func (p *publisher) storeBinding(ctx context.Context, account string, binding *packages.ManifestBinding) (map[string]any, string, error) {
 	if binding == nil || binding.Store == "" {
 		return nil, "", nil
@@ -154,6 +164,9 @@ func (p *publisher) storeBinding(ctx context.Context, account string, binding *p
 	if err != nil {
 		return nil, "", err
 	}
+	rows = slices.DeleteFunc(rows, func(store map[string]any) bool {
+		return !storefront.StoreInAccount(map[string]any{"accountId": account}, store)
+	})
 	if len(rows) != 1 || siteText(rows[0], "id") == "" || !p.capable(ctx, account, "execute", partPrefix+"store") {
 		return nil, "The named store could not be attached.", nil
 	}
@@ -169,9 +182,15 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 	if err != nil {
 		return nil, err
 	}
-	allow := func(account, part string) bool { return p.capable(ctx, account, "execute", partPrefix+part) }
-	stages, err := prepareStages(run.PackageID, run.AccountID, siteDomain(), run.Automatic, run.Snapshot.Report.Deployables, run.Placements, existing, allow)
-	if err != nil {
+	var closed error
+	stages, err := prepareStages(run.PackageID, run.AccountID, siteDomain(), run.Automatic, run.Snapshot.Report.Deployables, run.Placements, existing, func(account, part string) bool {
+		refused := p.mayStage(ctx, run, account, part)
+		if run.Automatic {
+			closed = refused
+		}
+		return refused == nil
+	})
+	if err = cmp.Or(closed, err); err != nil {
 		return nil, err
 	}
 	for i := range stages {
@@ -243,8 +262,26 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 	if ctx, err = run.Publishing(ctx); err != nil {
 		return nil, err
 	}
-	if !allow(run.AccountID, "deploy") {
-		return nil, fmt.Errorf("%w: deployment authority changed during build", memql.ErrCapabilityNotHeld)
+	return p.stageAll(ctx, run, stages)
+}
+
+// mayStage is whether a run may stage in an account. Of a person their right there is asked. A run
+// that began by itself is the instance's own. It stages wherever the source has a website, for as
+// long as that account is active.
+func (p *publisher) mayStage(ctx context.Context, run pipelines.Run, account, part string) error {
+	if run.Automatic {
+		return p.active(ctx, account)
+	}
+	if !p.capable(ctx, account, "execute", partPrefix+part) {
+		return memql.ErrCapabilityNotHeld
+	}
+	return nil
+}
+
+// stageAll stages what was built. Whether the run may is asked again, since the builds took a while.
+func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []siteStage) ([]map[string]any, error) {
+	if err := p.mayStage(ctx, run, run.AccountID, "deploy"); err != nil {
+		return nil, fmt.Errorf("deployment authority changed during build: %w", err)
 	}
 	out := make([]map[string]any, 0, len(stages))
 	for _, s := range stages {
@@ -254,10 +291,10 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 			out = append(out, result)
 			continue
 		}
-		if !allow(s.account, "deploy") || !allow(s.account, "preview") {
-			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("%w: site authority changed during deployment", memql.ErrCapabilityNotHeld)
+		if err := cmp.Or(p.mayStage(ctx, run, s.account, "deploy"), p.mayStage(ctx, run, s.account, "preview")); err != nil {
+			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("site authority changed during deployment: %w", err)
 		}
-		if err = p.stage(ctx, run.PackageID, s); err != nil {
+		if err := p.stage(ctx, run, s); err != nil {
 			return failedStages(out, stages, run.AccountID, false), err
 		}
 		packages.Note(ctx, "staged")
@@ -273,13 +310,17 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 	}
 	return out, nil
 }
-func (p *publisher) stage(ctx context.Context, pkg string, s siteStage) error {
+func (p *publisher) stage(ctx context.Context, run pipelines.Run, s siteStage) error {
 	args := map[string]any{"siteId": s.siteID, "candidateRef": s.ref}
 	name := "setSiteCandidate"
 	if s.prior == nil {
 		name = "stagePackageSite"
 		args["hostname"], args["accountId"], args["kind"] = s.hostname, s.account, s.plan.Kind
-		args["packageId"], args["packageDeployableName"] = pkg, s.plan.Name
+		args["packageId"], args["packageDeployableName"] = run.PackageID, s.plan.Name
+		if run.Automatic {
+			// Nobody made it. It is on the record of whoever added the source.
+			args["ownerUserId"] = run.Owner
+		}
 		if s.plan.ResolutionTail != "" {
 			args["resolutionTail"] = s.plan.ResolutionTail
 		}

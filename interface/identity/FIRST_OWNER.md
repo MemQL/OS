@@ -70,6 +70,17 @@ A developer or an admin of the instance has only what a role in the organization
 gives them. [People and roles](../../deployables/management.md#people-and-roles)
 has the commands for people.
 
+## What goes on without its person
+
+The forms of a website, a protected part of it, automations, newsletters and
+automatic builds are work of the organization or of the instance, in nobody's
+name. They go on when whoever set them up hands a role on, gets another one or
+leaves. The record still says who that was.
+
+A repository's GitHub connection stays its person's, and counts while they have
+a technical role. After that somebody else connects the repository with one of
+their own: [When a connection ends](../../deployables/management.md#when-a-connection-ends).
+
 ## When an invitation does not get through
 
 Accepting takes a passkey. A person who is new to the instance makes one on

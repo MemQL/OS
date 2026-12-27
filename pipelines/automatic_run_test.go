@@ -16,21 +16,37 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-// trackedSource is an engine that knows one source, whoever added it, and the source's runs, newest
-// first. It refuses a write that is made on the source as it was last read once somebody else has
-// written it.
+// trackedSource is an engine that knows one source and the organization it is in, whoever added it,
+// the GitHub connection that they stored, and the source's runs, newest first. It refuses a write
+// that is made on the source as it was last read once somebody else has written it.
 type trackedSource struct {
-	mu             sync.Mutex
-	source, person map[string]any
-	runs           []map[string]any
-	changed        bool
-	before         func(write string) error // hears of each write, and of the status that it sets
+	mu                         sync.Mutex
+	source, person, connection map[string]any
+	organization               map[string]any
+	runs                       []map[string]any
+	changed                    bool
+	before                     func(write string) error // hears of each write, and of the status that it sets
+	unread                     string                   // the query that is not answered now
+	partly                     string                   // the query that is answered with nothing now, which is said beside the answer
+	opened                     string                   // the call that opened the newest run
+	inTheNameOf                map[string]bool          // the people under whose name something was read or written
+	written                    map[string]int           // how often each write was made
+}
+
+// ContextForPerson and OrganizationReadContext are what the Engine offers to ask what somebody else
+// may do.
+func (*trackedSource) ContextForPerson(ctx context.Context, person string, role auth.Role) context.Context {
+	return auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: person, Role: role})
+}
+func (*trackedSource) OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures) {
+	return auth.ContextWithReadFailures(ctx)
 }
 
 var textArgument = regexp.MustCompile(`\b(\w+)"?: ?"([^"]*)"`)
@@ -41,6 +57,16 @@ func (e *trackedSource) Execute(ctx context.Context, call string) (*memql.Execut
 	asked, with := runCall.FindStringSubmatch(call), map[string]string{}
 	if asked == nil {
 		return nil, errors.New("not a call: " + call)
+	}
+	if ac, _ := auth.AccessFromContext(ctx); ac == nil || !ac.Synthetic {
+		e.inTheNameOf[ac.UserId] = true
+	}
+	if asked[2] == e.unread {
+		return nil, errors.New("the database does not answer")
+	}
+	if asked[2] == e.partly {
+		auth.NoteReadFailure(ctx, errors.New("the database does not answer"))
+		return memql.NewResultWithOutput([]map[string]any{}), nil
 	}
 	for _, argument := range textArgument.FindAllStringSubmatch(call, -1) {
 		with[argument[1]] = argument[2]
@@ -60,7 +86,17 @@ func (e *trackedSource) Execute(ctx context.Context, call string) (*memql.Execut
 		e.changed = false
 		return rows(e.source)
 	case "userByIdSystem":
+		if e.person["active"] == false {
+			return rows()
+		}
 		return rows(e.person)
+	case "clientAccountById":
+		return rows(e.organization)
+	case "sourceCredentialSealedById":
+		if e.connection == nil || !same(value(e.connection, "id"), with["credentialId"]) || !same(value(e.connection, "ownerUserId"), with["ownerUserId"]) {
+			return rows()
+		}
+		return rows(e.connection)
 	case "packageDeployments":
 		return rows(slices.Clone(e.runs)...)
 	case "packageDeploymentById":
@@ -71,11 +107,17 @@ func (e *trackedSource) Execute(ctx context.Context, call string) (*memql.Execut
 			return nil, err
 		}
 	}
-	if e.changed && memql.HasRowVersionFence(ctx, packageConcept, value(e.source, "id")) {
+	fenced := memql.HasRowVersionFence(ctx, packageConcept, value(e.source, "id"))
+	if e.changed && fenced {
 		return nil, memql.ErrRowVersionChanged
 	}
+	if (asked[2] == "recordPackageUpstreamVersion" || asked[2] == "recordSourceConnectionEnded") && !fenced {
+		return nil, errors.New("not written on the source as it was read: " + call)
+	}
+	e.written[asked[2]]++
 	switch asked[2] {
 	case "openPackageDeployment":
+		e.opened = call
 		run = map[string]any{"id": with["deploymentId"], "packageId": with["packageId"], "accountId": with["accountId"], "status": "analyzing", "automatic": strings.Contains(call, "automatic: true")}
 		e.runs = append([]map[string]any{run}, e.runs...)
 	case "recordPackageDeploymentReport":
@@ -84,6 +126,13 @@ func (e *trackedSource) Execute(ctx context.Context, call string) (*memql.Execut
 		run["status"], run["error"] = asked[3], map[string]any{"code": with["code"], "scope": with["scope"]}
 	case "recordPackageUpstreamVersion":
 		e.source["latestKnownVersion"], e.source["updateAvailable"] = with["latestKnownVersion"], strings.Contains(call, "updateAvailable: true")
+		delete(e.source, "connectionEnded")
+		delete(e.source, "connectionEndedAt")
+		delete(e.source, "connectionToldAt")
+	case "recordSourceConnectionEnded":
+		e.source["connectionEnded"], e.source["connectionEndedAt"] = with["connectionEnded"], with["connectionEndedAt"]
+	case "recordSourceConnectionTold":
+		e.source["connectionToldAt"] = with["connectionToldAt"]
 	}
 	run["createdAt"] = now()
 	return nil, nil
@@ -94,8 +143,9 @@ type keptNowhere struct{}
 
 func (keptNowhere) PutImmutable(context.Context, string, []byte) error { return nil }
 
-// sourceOf is one source of a developer that builds by itself. Its website was built from an
-// earlier version, and GitHub has the version now. asked counts what GitHub was asked for.
+// sourceOf is one public source, added by a developer, that builds by itself. Its website was built
+// from an earlier version, and GitHub has the version now. asked counts what GitHub was asked for.
+// The instance itself is let do nothing that goes by a person's right.
 func sourceOf(t *testing.T) (e *trackedSource, s *Sources, asked *int) {
 	t.Helper()
 	t.Setenv(hostedImage, "")
@@ -119,7 +169,9 @@ func sourceOf(t *testing.T) (e *trackedSource, s *Sources, asked *int) {
 	e = &trackedSource{
 		source: map[string]any{"id": pid, "accountId": account, "ownerUserId": "v1:identity:user:u1", "sourceKind": "repo", "status": "active", "autoDeploy": true,
 			"repoUrl": "https://github.com/example/sample", "repoRef": "main", "deployedVersion": versionBefore, "createdAt": "2026-01-02T03:04:05Z"},
-		person: map[string]any{"id": "v1:identity:user:u1", "role": "developer", "active": true},
+		person:       map[string]any{"id": "v1:identity:user:u1", "role": "developer", "active": true},
+		organization: map[string]any{"id": account, "status": "active"},
+		inTheNameOf:  map[string]bool{}, written: map[string]int{},
 		runs: []map[string]any{{"id": deploymentConcept + ":before", "packageId": pid, "accountId": account, "status": "succeeded", "sourceVersion": versionBefore,
 			"createdAt": "2026-01-02T03:04:05Z", "report": report, "deployables": []any{map[string]any{"name": "site"}}}},
 	}
@@ -155,6 +207,17 @@ const (
 	recorded = "closePackageDeployment succeeded"
 )
 
+// check is the schedule's look at the source.
+func (e *trackedSource) check(t *testing.T, s *Sources) error {
+	t.Helper()
+	instance, err := memql.ContextAsInstance(context.Background(), pollActor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.pollOne(instance, value(e.source, "id"), time.Now())
+	return err
+}
+
 // publishes stands in for the publisher of one website. The builds are not held to the source as it
 // was before them, and the website is written on the source as it is after them.
 func (e *trackedSource) publishes(t *testing.T, s *Sources, wrote *int) PublishFunc {
@@ -169,7 +232,11 @@ func (e *trackedSource) publishes(t *testing.T, s *Sources, wrote *int) PublishF
 		if err != nil {
 			return nil, err
 		}
-		if !s.mayDeploy(ctx, run.AccountID) {
+		if run.Automatic {
+			if err := s.OrganizationActive(ctx, run.AccountID); err != nil {
+				return nil, err
+			}
+		} else if !s.mayDeploy(ctx, run.AccountID) {
 			return nil, memql.ErrCapabilityNotHeld
 		}
 		if !memql.HasRowVersionFence(ctx, packageConcept, run.PackageID) || !memql.HasRowVersionFence(ctx, deploymentConcept, run.DeploymentID) {
@@ -183,49 +250,37 @@ func (e *trackedSource) publishes(t *testing.T, s *Sources, wrote *int) PublishF
 	}
 }
 
-// An automatic build that something else than its version ended is begun again by itself: a right
-// that was missing or could not be read, a change to the source, a build node that was not there.
-// Whoever added the source goes by the role that they have at that moment, also after the build
-// and before a website is written. While they may not deploy, nothing is begun.
+// An automatic build that something else than its version ended is begun again by itself: a change to
+// the source, a build node that was not there, an organization that could not be read. What stops it
+// is looked at again after the build and before a website is written. While its organization is closed
+// or automatic builds are off, nothing is begun.
 func TestAnAutomaticBuildThatWasInterruptedIsBegunAgain(t *testing.T) {
 	for what, c := range map[string]struct {
 		at, phase string
-		happens   func(e *trackedSource, s *Sources) error
-		over      func(e *trackedSource, s *Sources)
-		waits     bool // for the person, who may not deploy
+		happens   func(e *trackedSource) error
+		over      func(e *trackedSource)
+		waits     bool // for what stopped it
 	}{
-		"their rights cannot be read": {at: fetched, phase: "confirm", happens: func(_ *trackedSource, s *Sources) error {
-			s.capable = func(ctx context.Context, _, _, _ string) bool {
-				auth.NoteReadFailure(ctx, errors.New("the database does not answer"))
-				return false
-			}
-			return nil
-		}, over: func(_ *trackedSource, s *Sources) {
-			s.capable = func(context.Context, string, string, string) bool { return true }
-		}},
-		"they are a viewer once it is fetched": {at: fetched, phase: "confirm", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.person["role"] = "viewer"; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.person["role"] = "developer" }},
-		"they are gone once it is fetched": {at: fetched, phase: "confirm", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.person["active"] = false; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.person["active"] = true }},
-		"they are a viewer once it is built": {at: built, phase: "publish", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.person["role"] = "viewer"; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.person["role"] = "developer" }},
-		"they are gone once it is built": {at: built, phase: "publish", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.person["active"] = false; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.person["active"] = true }},
+		"the organization cannot be read": {at: fetched, phase: "confirm", waits: true,
+			happens: func(e *trackedSource) error { e.unread = "clientAccountById"; return nil },
+			over:    func(e *trackedSource) { e.unread = "" }},
+		"the organization is closed once it is fetched": {at: fetched, phase: "confirm", waits: true,
+			happens: func(e *trackedSource) error { e.organization["status"] = "archived"; return nil },
+			over:    func(e *trackedSource) { e.organization["status"] = "active" }},
+		"the organization is closed once it is built": {at: built, phase: "publish", waits: true,
+			happens: func(e *trackedSource) error { e.organization["status"] = "archived"; return nil },
+			over:    func(e *trackedSource) { e.organization["status"] = "active" }},
 		"automatic builds are off for a while": {at: fetched, phase: "confirm", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.source["autoDeploy"] = false; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.source["autoDeploy"] = true }},
+			happens: func(e *trackedSource) error { e.source["autoDeploy"] = false; return nil },
+			over:    func(e *trackedSource) { e.source["autoDeploy"] = true }},
 		"automatic builds are off for a while once it is built": {at: built, phase: "publish", waits: true,
-			happens: func(e *trackedSource, _ *Sources) error { e.source["autoDeploy"] = false; return nil },
-			over:    func(e *trackedSource, _ *Sources) { e.source["autoDeploy"] = true }},
+			happens: func(e *trackedSource) error { e.source["autoDeploy"] = false; return nil },
+			over:    func(e *trackedSource) { e.source["autoDeploy"] = true }},
 		"the source follows another branch once it is built": {at: built, phase: "publish",
-			happens: func(e *trackedSource, _ *Sources) error { e.source["repoRef"] = "other"; return nil }, over: func(*trackedSource, *Sources) {}},
+			happens: func(e *trackedSource) error { e.source["repoRef"] = "other"; return nil }, over: func(*trackedSource) {}},
 		"the source is written beside its website": {at: written, phase: "publish",
-			happens: func(e *trackedSource, _ *Sources) error { e.changed = true; return nil }, over: func(*trackedSource, *Sources) {}},
-		"nobody can build": {at: built, phase: "publish", happens: func(*trackedSource, *Sources) error { return errors.New("workbench is busy") }, over: func(*trackedSource, *Sources) {}},
+			happens: func(e *trackedSource) error { e.changed = true; return nil }, over: func(*trackedSource) {}},
+		"nobody can build": {at: built, phase: "publish", happens: func(*trackedSource) error { return errors.New("workbench is busy") }, over: func(*trackedSource) {}},
 	} {
 		e, s, _ := sourceOf(t)
 		interrupted, wrote := false, 0
@@ -234,16 +289,12 @@ func TestAnAutomaticBuildThatWasInterruptedIsBegunAgain(t *testing.T) {
 				return nil
 			}
 			interrupted = true
-			return c.happens(e, s)
+			return c.happens(e)
 		}
 		e.before = once
 		s.SetPublisher(e.publishes(t, s, &wrote))
 		poll := func() string {
-			instance, err := memql.ContextAsInstance(context.Background(), "system:pipelines:poll")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = s.pollOne(instance, value(e.source, "id"))
+			err := e.check(t, s)
 			failure, _ := e.runs[0]["error"].(map[string]any)
 			return fmt.Sprintf("%d runs, the newest %v %v in %v, wrote %d, %v", len(e.runs)-1, e.runs[0]["status"], failure["code"], failure["scope"], wrote, err != nil)
 		}
@@ -255,15 +306,51 @@ func TestAnAutomaticBuildThatWasInterruptedIsBegunAgain(t *testing.T) {
 		}
 		if c.waits {
 			if poll(); len(e.runs) != 2 || wrote != 0 {
-				t.Errorf("%s: it is begun again while they may not", what)
+				t.Errorf("%s: it is begun again meanwhile", what)
 			}
 		}
-		c.over(e, s)
+		c.over(e)
 		if got, want := poll(), "2 runs, the newest succeeded  in , wrote 1, false"; got != want {
 			t.Errorf("%s, and then no more: %s, want %s", what, got, want)
 		}
 		if poll(); len(e.runs) != 3 || wrote != 1 {
 			t.Errorf("%s: the version that was built is begun again", what)
+		}
+	}
+}
+
+// An automatic build is the instance's, in nobody's name. Whatever becomes of whoever added the
+// source, before the build or while it is made, their websites are built all the same, and nothing is
+// read or written in their name. That they added it stays on the record, and nobody is said to have
+// asked for the build.
+func TestAnAutomaticBuildGoesOnWithoutWhoeverAddedTheSource(t *testing.T) {
+	for what, leaves := range map[string]func(e *trackedSource){
+		"they only look":      func(e *trackedSource) { e.person["role"] = "viewer" },
+		"they are gone":       func(e *trackedSource) { e.person["active"] = false },
+		"they cannot be read": func(e *trackedSource) { e.unread = "userByIdSystem" },
+	} {
+		for _, at := range []string{"before it is begun", fetched, built, written} {
+			e, s, _ := sourceOf(t)
+			wrote := 0
+			s.SetPublisher(e.publishes(t, s, &wrote))
+			e.before = func(moment string) error {
+				if moment == at {
+					leaves(e)
+				}
+				return nil
+			}
+			if at == "before it is begun" {
+				leaves(e)
+			}
+			if err := e.check(t, s); err != nil || wrote != 1 || e.runs[0]["status"] != "succeeded" {
+				t.Errorf("%s, %s: %v, the build %v, wrote %d", what, at, err, e.runs[0]["status"], wrote)
+			}
+			if len(e.inTheNameOf) != 0 {
+				t.Errorf("%s, %s: it acts in the name of %v", what, at, e.inTheNameOf)
+			}
+			if !strings.Contains(e.opened, `ownerUserId: "v1:identity:user:u1"`) || strings.Contains(e.opened, "requestedBy") {
+				t.Errorf("%s, %s: the record says %s", what, at, e.opened)
+			}
 		}
 	}
 }
@@ -285,11 +372,7 @@ func TestWhatIsNotedOfASourceDoesNotEndItsBuild(t *testing.T) {
 			var err error
 			if automatic {
 				s.SetPublisher(e.publishes(t, s, &wrote))
-				instance, asInstance := memql.ContextAsInstance(context.Background(), "system:pipelines:poll")
-				if asInstance != nil {
-					t.Fatal(asInstance)
-				}
-				_, err = s.pollOne(instance, value(e.source, "id"))
+				err = e.check(t, s)
 			} else {
 				person := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "v1:identity:user:u1", Role: auth.RoleDeveloper})
 				_, err = s.run(person, e.source, "", true, nil, nil, e.publishes(t, s, &wrote))
@@ -324,12 +407,8 @@ func TestAnAutomaticBuildEnds(t *testing.T) {
 		s.SetPublisher(func(context.Context, Run) ([]map[string]any, error) {
 			return []map[string]any{{"name": "site"}}, e.before(built)
 		})
-		instance, err := memql.ContextAsInstance(context.Background(), "system:pipelines:poll")
-		if err != nil {
-			t.Fatal(err)
-		}
 		for range automaticAttempts + 2 {
-			_, _ = s.pollOne(instance, value(e.source, "id"))
+			_ = e.check(t, s)
 		}
 		failure, _ := e.runs[0]["error"].(map[string]any)
 		if len(e.runs)-1 != c.attempts || value(e.runs[0], "status") != "failed" || failure["code"] != c.code {
@@ -338,35 +417,36 @@ func TestAnAutomaticBuildEnds(t *testing.T) {
 	}
 }
 
-// Builds are made one at a time, and each ends in a sandbox. A check that finds another one at work,
-// here or for somebody who deploys by hand, notes the version and begins nothing, and neither does
-// one in the name of somebody who may not stage it. So a version loses no attempt while it waits,
-// however long that takes.
+// Builds are made one at a time. A check that finds another one at work, here or for somebody who
+// deploys by hand, notes the version and begins nothing. A source whose organization is closed is left
+// alone until it is open again: GitHub is not asked, and nothing is noted. So a version loses no attempt
+// while it waits, however long that takes.
 func TestAnAutomaticBuildWaitsUntilItCanBeMade(t *testing.T) {
-	for what, c := range map[string]struct{ waits, goesOn func(s *Sources) }{
-		"another check builds": {func(s *Sources) { s.building.Lock() }, func(s *Sources) { s.building.Unlock() }},
-		"somebody else builds": {func(s *Sources) { s.SetTaken(func() bool { return true }) }, func(s *Sources) { s.SetTaken(func() bool { return false }) }},
-		"they may not stage it": {func(s *Sources) {
-			s.capable = func(_ context.Context, _, _, part string) bool { return part != "app:deployables/preview" }
-		}, func(s *Sources) { s.capable = func(context.Context, string, string, string) bool { return true } }},
+	for what, c := range map[string]struct {
+		waits, goesOn func(e *trackedSource, s *Sources)
+		alone         bool // nothing is asked or noted meanwhile
+	}{
+		"another check builds": {func(_ *trackedSource, s *Sources) { s.building.Lock() }, func(_ *trackedSource, s *Sources) { s.building.Unlock() }, false},
+		"somebody else builds": {func(_ *trackedSource, s *Sources) { s.SetTaken(func() bool { return true }) },
+			func(_ *trackedSource, s *Sources) { s.SetTaken(func() bool { return false }) }, false},
+		"its organization is closed": {func(e *trackedSource, _ *Sources) { e.organization["status"] = "archived" },
+			func(e *trackedSource, _ *Sources) { e.organization["status"] = "active" }, true},
 	} {
-		e, s, _ := sourceOf(t)
+		e, s, asked := sourceOf(t)
 		e.before = func(string) error { return nil }
 		wrote := 0
 		s.SetPublisher(e.publishes(t, s, &wrote))
-		instance, err := memql.ContextAsInstance(context.Background(), "system:pipelines:poll")
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.waits(s)
+		c.waits(e, s)
 		for range automaticAttempts + 2 {
-			_, _ = s.pollOne(instance, value(e.source, "id"))
+			if err := e.check(t, s); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
 		}
-		if len(e.runs) != 1 || e.source["updateAvailable"] != true {
-			t.Errorf("%s: %d runs, and a new version is noted: %v", what, len(e.runs)-1, e.source["updateAvailable"])
+		if noted := e.source["updateAvailable"] == true; len(e.runs) != 1 || noted == c.alone || (*asked == 0) != c.alone {
+			t.Errorf("%s: %d runs, a new version is noted: %v, GitHub was asked %d times", what, len(e.runs)-1, noted, *asked)
 		}
-		c.goesOn(s)
-		if _, err := s.pollOne(instance, value(e.source, "id")); err != nil || len(e.runs) != 2 || value(e.runs[0], "status") != "succeeded" || wrote != 1 {
+		c.goesOn(e, s)
+		if err := e.check(t, s); err != nil || len(e.runs) != 2 || value(e.runs[0], "status") != "succeeded" || wrote != 1 {
 			t.Errorf("%s, and then no more: %d runs, the newest %v, %d websites written, %v", what, len(e.runs)-1, e.runs[0]["status"], wrote, err)
 		}
 	}

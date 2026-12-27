@@ -35,12 +35,12 @@ func ReviewStaleAnalysis(source, run map[string]any) (StaleAnalysis, bool) {
 }
 
 // ReviewManualAnalysis identifies a parked attempt that was begun by hand, for whoever looks after
-// the source, whoever began it. Automatic runs also name a person, so both manual flags must be
-// explicit. A matching observation after the attempt is required before offering cancellation.
+// the source, whoever began it. Automatic runs are on somebody's record too, so both manual flags must
+// be explicit. A matching observation after the attempt is required before offering cancellation.
 func ReviewManualAnalysis(ctx context.Context, source, run map[string]any, caller string) (AnalysisReview, bool) {
-	review, ok := pendingAnalysis(source, run)
-	requester := sourceID("v1:identity:user", caller)
-	if !ok || requester == "" || source["autoDeploy"] != false || run["automatic"] != false || strings.HasPrefix(review.DeploymentID, deploymentConcept+":auto-") {
+	review, ok := parkedByHand(source, run)
+	requester := sourceID(userConcept, caller)
+	if !ok || requester == "" {
 		return AnalysisReview{}, false
 	}
 	tracking, ok := ReviewSourceTracking(ctx, source, caller)
@@ -49,6 +49,12 @@ func ReviewManualAnalysis(ctx context.Context, source, run map[string]any, calle
 	}
 	review.requester, review.tracking = requester, tracking
 	return review, true
+}
+
+// parkedByHand is an analysis that somebody began and that waits for its confirmation.
+func parkedByHand(source, run map[string]any) (AnalysisReview, bool) {
+	review, ok := pendingAnalysis(source, run)
+	return review, ok && source["autoDeploy"] == false && run["automatic"] == false && !strings.HasPrefix(review.DeploymentID, deploymentConcept+":auto-")
 }
 
 func (review AnalysisReview) Current() bool {
@@ -92,7 +98,7 @@ func (review AnalysisReview) matches(ctx context.Context, source, run map[string
 func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) error {
 	caller, err := auth.RequirePersonSession(ctx)
 	if err != nil || review.PackageID == "" || !s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories") ||
-		(review.requester != "" && sourceID("v1:identity:user", caller) != review.requester) {
+		(review.requester != "" && sourceID(userConcept, caller) != review.requester) {
 		return memql.ErrCapabilityNotHeld
 	}
 	unlock, err := s.gate(ctx, review.PackageID)

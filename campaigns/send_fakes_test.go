@@ -54,6 +54,15 @@ type sendStatement struct {
 	held       []string // the keys the gate held as it ran, sorted
 }
 
+// asTheAppsOwn fails the test unless s ran as the app's own work of part, for
+// self.
+func asTheAppsOwn(t *testing.T, s sendStatement, part string) {
+	t.Helper()
+	if s.user != "system:campaigns:"+part || !s.synthetic || s.account != "self" {
+		t.Errorf("%s ran as %q (the instance: %v) in %q, want the app's own %s in self", s.name, s.user, s.synthetic, s.account, part)
+	}
+}
+
 // sees reports whether the actor the statement ran as reads row: the instance
 // reads every row, and a person the rows they own.
 func (s sendStatement) sees(row map[string]any) bool {
@@ -379,10 +388,9 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		}
 		return rows, nil
 	case "campaignSingleSendById":
-		// The filter is row.ownerUserId == actor.userId: the receipt's writer
-		// alone reads it, spelled as it wrote it.
-		row := get("singleSendReceipt", arg("receiptId"))
-		return one(row, row != nil && str(row, "ownerUserId") == s.user), nil
+		// The query is the server's alone, and the kind leaves its rows to it
+		// (gatedQueries): whoever the app acts as, it reads the receipt.
+		return one(get("singleSendReceipt", arg("receiptId")), true), nil
 	case "providerDeliveryById", "reportedDeliveryById":
 		return one(get("delivery", arg("deliveryId")), s.synthetic), nil
 	case "suppressionByDigest":
@@ -511,6 +519,19 @@ func (e *sendEngine) scan(s sendStatement, concept string, keep func(map[string]
 	return rows
 }
 
+// keptBy is on whose record a row stays that user made with args, as the
+// mutations stamp it: whom the app's own work names, and else its writer. The
+// engine keeps no actor of the instance's as an owner.
+func keptBy(args map[string]any, user string, synthetic bool) string {
+	switch owner := str(args, "ownerUserId"); {
+	case owner != "":
+		return owner
+	case synthetic:
+		return ""
+	}
+	return user
+}
+
 // keep checks one write and keeps it, as the engine would: its arguments
 // against the mutation's in mutations.memql, then the app's guard over the row
 // as it will be stored, with the stored one as its prior and the rows it names
@@ -542,7 +563,7 @@ func (e *sendEngine) keep(s sendStatement) error {
 	var row map[string]any
 	switch {
 	case write.insert:
-		row = map[string]any{"ownerUserId": s.user, "createdAt": time.Now().UTC().Format(time.RFC3339Nano)}
+		row = map[string]any{"ownerUserId": keptBy(s.args, s.user, s.synthetic), "createdAt": time.Now().UTC().Format(time.RFC3339Nano)}
 		if write.concept == "delivery" {
 			row["attempts"] = 0
 		}
@@ -984,7 +1005,7 @@ func sendWorker(t *testing.T, e *sendEngine, g *fakeGate, m *fakeMailer) *Worker
 const stepRequest = "journey-e1-hello"
 
 // stepOwner is owner-1 as the rows store it, canonical: the spelling a step
-// borrows, and so the one its receipt and its links keep.
+// takes from its run, and so the one its receipt and its links keep.
 const stepOwner = "v1:identity:user:owner-1"
 
 // stepArgs is a step's send of t1 to r1 as snd1, under request.
@@ -994,8 +1015,8 @@ func stepArgs(request string) map[string]any {
 
 // journeySendStep sends as a journey's step does: it builds the receipt for
 // owner-1, takes the receipt's lock (singleSendLock) through w.hold, and sends
-// under it on owner-1's authority, borrowed for self exactly as the rows spell
-// the owner (stepOwner).
+// under it as the app's own work for self, on the record of owner-1 exactly as
+// the rows spell the owner (stepOwner).
 func journeySendStep(t *testing.T, w *Worker, args map[string]any, opts singleSend) ([]memorynodes.MemoryNode, error) {
 	t.Helper()
 	receipt, err := singleSendReceiptFor("owner-1", args, opts)
@@ -1008,7 +1029,7 @@ func journeySendStep(t *testing.T, w *Worker, args map[string]any, opts singleSe
 	}
 	defer hold.Release()
 	receipt.hold = hold
-	return w.sendToRecipientHeld(ownerActorContext(context.Background(), stepOwner, "self"), args, receipt, opts)
+	return w.sendToRecipientHeld(forOrganization(context.Background(), "journeys", stepOwner, "self"), args, receipt, opts)
 }
 
 // sendWorld is a send's world: the engine, its gate, the mailer and the

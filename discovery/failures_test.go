@@ -127,3 +127,32 @@ func TestNobodyIsRefusedForWhatWasNotRead(t *testing.T) {
 		}
 	}
 }
+
+// Nobody is there to try again when the app's own work could not read what decides who
+// sees a row, so the work is told of it. A person's own call is not: the Engine tells them.
+// Whoever listens for the call hears of it either way.
+func TestTheAppsOwnWorkIsToldWhatWasNotRead(t *testing.T) {
+	down := errors.New("the permissions could not be read")
+	for name, c := range map[string]struct {
+		as   func(context.Context) context.Context
+		told error
+	}{
+		"the app itself": {func(ctx context.Context) context.Context { return auth.ContextWithSystemActor(ctx, "an-app:work") }, down},
+		"a person":       {func(ctx context.Context) context.Context { return auth.ContextWithUserActor(ctx, "somebody") }, nil},
+		"nobody":         {auth.ContextWithAnonymousActor, nil},
+		"no actor":       {func(ctx context.Context) context.Context { return ctx }, nil},
+	} {
+		call, heard := auth.ContextHearingReadFailures(context.Background())
+		asked, unread := Unattended(c.as(call))
+		if err := unread(); err != nil {
+			t.Errorf("%s: told of %v before anything was asked", name, err)
+		}
+		auth.NoteReadFailure(asked, down)
+		if err := unread(); !errors.Is(err, c.told) || c.told == nil && err != nil {
+			t.Errorf("%s: told of %v, want %v", name, err, c.told)
+		}
+		if !errors.Is(heard.Err(), down) {
+			t.Errorf("%s: whoever listens for the call hears %v", name, heard.Err())
+		}
+	}
+}

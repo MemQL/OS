@@ -45,8 +45,9 @@ const (
 	// holds.
 	ownerMade rowClass = iota
 	// visitorMade rows are written for the people who sign up, follow a link or
-	// are mailed, on the authority the work runs with: a write asks nothing more
-	// of its writer than the engine's own data and app checks.
+	// are mailed, by the app's own work (forOrganization) or by whoever adds a
+	// person by hand: a write asks nothing more of its writer than the engine's
+	// own data and app checks.
 	visitorMade
 	// instanceOnly rows are written by the instance alone.
 	instanceOnly
@@ -72,8 +73,8 @@ var rowClasses = map[string]rowClass{
 }
 
 // organizationOwned is the concepts whose rows belong to an organization, read
-// and written there with the app's read. A send receipt is its writer's alone,
-// and the suppression list is the instance's.
+// and written there with the app's read. A send receipt is not among them: only
+// its owner is shown it. The suppression list is the instance's.
 var organizationOwned = []string{
 	"v1:campaigns:audience",
 	"v1:campaigns:recipient",

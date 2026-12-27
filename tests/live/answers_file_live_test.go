@@ -346,8 +346,7 @@ const (
 	nothingIsPaused = "no machine is paused"
 	itsOwnCallsDo   = "the kind's guard keeps this for the apps' own calls"
 	onItsPage       = "the organization is handed on at the owners' page"
-	asItsOwner      = "a website's form does this as the website's owner"
-	itsRole         = "what a newsletter writes is its owner's, whose role writes none here"
+	onItsWebsite    = "a website's visitors do this, and by a call whoever owns the website"
 	needsAPass      = "it is for whoever has a pass"
 	itsOwnAlone     = "each does this for their own"
 	theirOwnRight   = "nobody gives themselves a right, or takes one from themselves"
@@ -392,12 +391,10 @@ var nobodyIsAnswered = map[string]string{
 	"campaignJourneyWait":                                     theServerAsks,
 	"campaignJourneysToRetire":                                theServerAsks,
 	"campaignRetireJourney":                                   theServerAsks,
-	"campaignMovePerson | a Member's":                         itsRole,
-	"campaignMovePerson | a client's person's":                itsRole,
 	"campaignRunJourney":                                      theServerAsks,
-	"campaignSubscribe | another Developer's":                 asItsOwner,
-	"campaignSubscribe | a Member's":                          asItsOwner,
-	"campaignSubscribe | a client's person's":                 asItsOwner,
+	"campaignSubscribe | another Developer's":                 onItsWebsite,
+	"campaignSubscribe | a Member's":                          onItsWebsite,
+	"campaignSubscribe | a client's person's":                 onItsWebsite,
 	"closedChunkCompaction":                                   "nothing here is old enough for it",
 	"configureSelfAccount":                                    theServerAsks,
 	"customDomainReconcile":                                   theServerAsks,
@@ -432,9 +429,9 @@ var nobodyIsAnswered = map[string]string{
 	"selfAccountAbsent":                                       theServerAsks,
 	"usersDueDeletionReminder":                                theServerAsks,
 	"wholesaleNotifyTeam":                                     theServerAsks,
-	"wholesaleSubmitApplication | another Developer's":        asItsOwner,
-	"wholesaleSubmitApplication | a Member's":                 asItsOwner,
-	"wholesaleSubmitApplication | a client's person's":        asItsOwner,
+	"wholesaleSubmitApplication | another Developer's":        onItsWebsite,
+	"wholesaleSubmitApplication | a Member's":                 onItsWebsite,
+	"wholesaleSubmitApplication | a client's person's":        onItsWebsite,
 	"asks for a person kept out | the Organization Owner's":   "nobody switches an owner off",
 	"asks for a person's role: a Developer | theirs":          "nobody changes their own role",
 	"asks for a person's role: an Owner":                      onItsPage,

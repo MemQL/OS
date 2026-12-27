@@ -484,7 +484,8 @@ func (w *answering) ofVisitors(t *testing.T) (out []question) {
 		}})
 	asks := func(what, method, address string, form url.Values) {
 		about := slices.DeleteFunc(w.aboutWhom(ask{args: fm{"form": form, "website": address}}), func(sort string) bool {
-			// What a website does for its visitors it does as its owner. Of those without one, nobody's is enough.
+			// What a website does for its visitors goes by no right of its owner's, so everybody's is asked about.
+			// Of those without an owner, nobody's is enough.
 			return sort == theirs || sort == theirsUnplaced || strings.Contains(address, "/_memql/") && slices.Contains([]string{theOrgs, aClients, aClosedClients}, sort)
 		})
 		out = append(out, question{text: "a website's visitor: " + what, about: about, asks: func(whose string) answered {

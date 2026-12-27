@@ -33,7 +33,6 @@ type inventoryReader struct {
 	sourceWriter   bool
 	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
-	ownerMayDeploy func(context.Context, map[string]any) (bool, error) // of a source; nil in a role test, which asks about nobody else
 	reviews        *sql.DB
 	moderator      string
 	recheckReview  func(context.Context, map[string]any, string, bool) error
@@ -409,11 +408,11 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
-			if review, ok := r.trackingReview(ctx, s, source[0]); ok {
+			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
 				sections = append(sections, "tracking")
-				if user, err := auth.RequirePersonSession(ctx); err == nil && review.AddedBy(user) && r.canRead {
-					sections = append(sections, "sourceConnection")
-				}
+			}
+			if _, ok := r.connectionReview(ctx, s, source[0]); ok {
+				sections = append(sections, "sourceConnection")
 			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
@@ -527,9 +526,6 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if p.sources != nil {
 		r.hosted = p.sources.ReviewHosted
 		r.notifications = p.sources.ReviewNotifications
-		if !auth.IsRoleTestContext(ctx) {
-			r.ownerMayDeploy = p.sources.OwnerMayDeploy
-		}
 	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()

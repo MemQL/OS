@@ -952,7 +952,9 @@ func TestALeaverBetweenEnrollmentAndStepIsNeverMailed(t *testing.T) {
 			st.e.setRow("suppression", map[string]any{"id": "v1:campaigns:suppression:" + organizationSuppressionID("self", digest),
 				"accountId": "v1:accounts:account:self", "reason": "unsubscribed", "suppressedAt": templateStored.Format(time.RFC3339Nano), "liftedAt": ""})
 		}},
-		{"no longer the owner's to read", "removed", person("ownerUserId", "v1:identity:user:owner-2")},
+		{"no longer there", "removed", func(st *stepWorld) {
+			st.e.answerPages(func(s sendStatement) bool { return s.name == "recipientById" }, fakeAnswer{})
+		}},
 		{"a member again", "membership renewed", person("joinedAt", stepJoined.Add(24*time.Hour).Format(time.RFC3339Nano))},
 		{"at another address", "address changed", func(st *stepWorld) {
 			person("email", "moved@example.test")(st)
@@ -999,11 +1001,20 @@ func TestALeaverBetweenEnrollmentAndStepIsNeverMailed(t *testing.T) {
 	})
 }
 
-// TestAStepWhoseOwnerCouldNotBeReadIsMadeAgain: while the engine cannot read what the
-// owner may see, it shows them no row and says so of the call alone. The step decides
-// nothing from that: the person has not left, the receipt is not missing and no attempt is
-// spent. The next pass sends the email, once.
-func TestAStepWhoseOwnerCouldNotBeReadIsMadeAgain(t *testing.T) {
+// TestAPersonAnotherOfTheOrganizationAddedIsMailed: the automation is the
+// organization's, and so are the people on its list, whoever put them there.
+func TestAPersonAnotherOfTheOrganizationAddedIsMailed(t *testing.T) {
+	st := newStepWorld(t)
+	st.e.change("recipient", "r1", func(row map[string]any) { row["ownerUserId"] = "v1:identity:user:owner-2" })
+	st.stepped()
+	st.sentAndMovedOn(1)
+}
+
+// TestAStepThatCouldNotReadEverythingIsMadeAgain: when the engine could not read
+// something it shows no row for, it says so of the call alone. The step decides nothing
+// from that: the person has not left, the receipt is not missing, the organization is not
+// closed and no attempt is spent. The next pass sends the email, once.
+func TestAStepThatCouldNotReadEverythingIsMadeAgain(t *testing.T) {
 	unread := errors.New("the permissions could not be read")
 	hidden := func(query string, times int) func(*stepWorld) {
 		return func(st *stepWorld) {
@@ -1020,26 +1031,14 @@ func TestAStepWhoseOwnerCouldNotBeReadIsMadeAgain(t *testing.T) {
 			}, fakeAnswer{})
 		}
 	}
-	refused := func(times int) func(*stepWorld) {
-		return func(st *stepWorld) {
-			may, asked := st.w.capable, 0
-			st.w.capable = func(ctx context.Context, account, verb, resource string) bool {
-				if asked++; asked != times {
-					return may(ctx, account, verb, resource)
-				}
-				auth.NoteReadFailure(ctx, unread)
-				return false
-			}
-		}
-	}
 	for name, lose := range map[string]func(*stepWorld){
-		"the person, as the step begins":   hidden("recipientById", 1),
-		"the person, as the email is made": hidden("recipientById", 2),
-		"the template":                     hidden("templateById", 1),
-		"the sender":                       hidden("senderIdentityById", 1),
-		"the receipt":                      hidden("campaignSingleSendById", 1),
-		"the right, as the step begins":    refused(1),
-		"the right, as the email is made":  refused(2),
+		"the person, as the step begins":         hidden("recipientById", 1),
+		"the person, as the email is made":       hidden("recipientById", 2),
+		"the template":                           hidden("templateById", 1),
+		"the sender":                             hidden("senderIdentityById", 1),
+		"the receipt":                            hidden("campaignSingleSendById", 1),
+		"the organization, as the step begins":   hidden("clientAccountById", 1),
+		"the organization, as the email is made": hidden("clientAccountById", 2),
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := newStepWorld(t)
@@ -1381,8 +1380,8 @@ func TestARunWriteThatFailsAfterAnAcceptedSendIsReplayedNotResent(t *testing.T) 
 
 // TestAStepsReceiptIsTheKeyItLocks: whichever way the run spells its owner, the
 // receipt a step writes is the one whose key it holds, and every call to the
-// sender carries that receipt's intent. The owner is borrowed as the run spells
-// it, which the receipt keeps.
+// sender carries that receipt's intent. The receipt keeps the owner as the run
+// spells it.
 func TestAStepsReceiptIsTheKeyItLocks(t *testing.T) {
 	for _, owner := range []string{"v1:identity:user:owner-1", "owner-1"} {
 		t.Run(owner, func(t *testing.T) {
@@ -1419,8 +1418,7 @@ func TestAStepsReceiptIsTheKeyItLocks(t *testing.T) {
 }
 
 // A run that names no owner is left as it is, and the node says so: its step's
-// receipt is the owner's, and borrowing nobody would read and write it as
-// whoever runs the step.
+// receipt is kept under a key the owner is part of.
 func TestAStepLeavesARunWithNoOwner(t *testing.T) {
 	st := newStepWorld(t)
 	var logged bytes.Buffer

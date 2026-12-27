@@ -8,9 +8,9 @@ package live
 // finds it takes the organization's account in either spelling. Nobody else
 // writes the app's rows or reads the list: not the owner, directly or through
 // the client, and not another app's code with internal origin. The owner saves
-// senders, audiences and templates through the app's builtins; a site's
-// borrowed authority reads and writes what a sign-up needs; a template's
-// revision is exact across nodes; a journey is saved through one node and
+// senders, audiences and templates through the app's builtins; a website's
+// visitor, who is nobody, reads and writes none of what a sign-up needs, which
+// the app does for them; a template's revision is exact across nodes; a journey is saved through one node and
 // turned on and paused through another; and a journey that names a
 // transactional template is refused. Then the owner's email files are applied
 // with os-deploy, as TestDeployCommandLive runs it: twice, the second run
@@ -283,43 +283,44 @@ func TestCampaignsLive(t *testing.T) {
 		t.Errorf("after the refused unsubscribe, live-one reads %+v %v %v", r, found, err)
 	}
 
-	// 6. A site's borrowed authority, as the shopper forms surface lends it:
-	// the owner's user id with client origin, the call stating self, and self
-	// as the unattended account. A sign-up's reads and writes succeed under it:
-	// a person joins step 5's audience with their consent, both read back with
-	// the audience, and step 2's opt-out is found through the Store. The list
-	// itself is not read on that authority, even with internal origin.
-	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), ownerID)
-	borrowed = auth.ContextWithCallAccount(borrowed, "self")
-	borrowed = auth.ContextWithUnattendedAccount(borrowed, "self")
+	// 6. A visitor, as the shopper forms surface runs a website's forms: nobody,
+	// with client origin, the call stating self. They read no person, audience,
+	// consent or opt-out, and write none, through the app's own Store. The list
+	// itself is not read for them even with internal origin. What a sign-up needs
+	// of these the app does itself (TestNewsletterSignupLive).
+	visitor := auth.ContextWithCallAccount(auth.ContextWithAnonymousActor(auth.ContextWithClientOrigin(ctx)), "self")
 	joined := campaigns.EmailDigest("four@example.test")
-	if err := front.AddRecipient(borrowed, "live-four", "live-letters", "four@example.test", "", "signup", "self", "pending", nil); err != nil {
-		t.Fatalf("a sign-up's recipient, on borrowed authority: %v", err)
+	if err := front.AddRecipient(visitor, "live-four", "live-letters", "four@example.test", "", "signup", "self", "pending", nil); err == nil {
+		t.Error("a visitor added a person")
 	}
-	if err := front.RecordConsent(borrowed, campaigns.ConsentGrant, campaigns.ConsentRecord{
+	if err := front.RecordConsent(visitor, campaigns.ConsentGrant, campaigns.ConsentRecord{
 		EventID: "live-four-grant", EmailDigest: joined, Source: "signup", RecipientID: "live-four", AccountID: "self", OccurredAt: time.Now(),
-	}); err != nil {
-		t.Fatalf("a sign-up's consent, on borrowed authority: %v", err)
+	}); err == nil {
+		t.Error("a visitor recorded a consent")
 	}
-	if r, found, err := front.RecipientByID(borrowed, "live-four"); err != nil || !found || r.AudienceID != "live-letters" || r.AccountID != "self" {
-		t.Errorf("on borrowed authority, the new recipient reads %+v %v %v", r, found, err)
+	if err := front.SetRecipientSubscription(visitor, "live-one", "unsubscribed", time.Now()); err == nil {
+		t.Error("a visitor unsubscribed a person")
 	}
-	if a, found, err := front.AudienceByID(borrowed, "live-letters"); err != nil || !found || a.Status != "active" {
-		t.Errorf("on borrowed authority, the audience reads %+v %v %v", a, found, err)
+	if _, found, err := front.RecipientByID(visitor, "live-one"); err == nil || found {
+		t.Errorf("a visitor reads a person: %v %v", found, err)
 	}
-	if res, err := bff.Engine().Execute(memql.ContextWithFreshRead(borrowed), call(t, "query consentEventsBySubscriber", map[string]any{"emailDigest": joined})); err != nil {
-		t.Errorf("on borrowed authority, consentEventsBySubscriber: %v", err)
-	} else if rows := memql.MaterializeRows(res); len(rows) != 1 || rows[0]["kind"] != "grant" {
-		t.Errorf("on borrowed authority, consentEventsBySubscriber read %v", rows)
+	if _, found, err := front.AudienceByID(visitor, "live-letters"); err == nil || found {
+		t.Errorf("a visitor reads an audience: %v %v", found, err)
 	}
-	if sup, found, err := front.SuppressionForSend(borrowed, "self", digest); err != nil || !found || sup.Reason != "unsubscribed" {
-		t.Errorf("on borrowed authority, the send read for self answered %+v %v %v", sup, found, err)
+	if res, err := bff.Engine().Execute(memql.ContextWithFreshRead(visitor), call(t, "query consentEventsBySubscriber", map[string]any{"emailDigest": joined})); err == nil {
+		t.Errorf("a visitor reads the consents: %v", memql.MaterializeRows(res))
 	}
-	if res, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(borrowed)),
-		call(t, "query suppressionByDigest", map[string]any{"emailDigest": digest})); err != nil {
-		t.Errorf("on borrowed authority with internal origin, suppressionByDigest: %v", err)
-	} else if rows := memql.MaterializeRows(res); len(rows) != 0 {
-		t.Errorf("on borrowed authority with internal origin, suppressionByDigest read %v", rows)
+	if res, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(visitor)),
+		call(t, "query suppressionByDigest", map[string]any{"emailDigest": digest})); err == nil {
+		t.Errorf("with internal origin, a visitor reads the opt-outs: %v", memql.MaterializeRows(res))
+	}
+	for _, id := range []string{"v1:campaigns:recipient:live-four", "v1:campaigns:consentEvent:live-four-grant"} {
+		if n := versions(id); n != 0 {
+			t.Errorf("a visitor's refused write is stored as %s: %d versions", id, n)
+		}
+	}
+	if n := versions(recipientRow); n != recipientVersions {
+		t.Errorf("live-one has %d versions after a visitor's refused write, want %d", n, recipientVersions)
 	}
 
 	// 7. A template saved through the API node is published through the
@@ -1006,8 +1007,8 @@ func TestCampaignsLive(t *testing.T) {
 		t.Errorf("back on the site's production hostname, email-status printed the readiness %v, want the links %v", readiness, back)
 	}
 
-	// 19. A step's delivery row, written as a send writes it: on step 6's
-	// borrowed authority, rec-1 joins step 5's audience, and a sent row is
+	// 19. A delivery row, written through the Store as a send writes it: the owner
+	// adds rec-1 to step 5's audience, and a sent row is
 	// recorded for the request newsletter-abcdefgh, rec-1, step 7's template
 	// and step 4's sender. The guard admits it only when the id the mutation's
 	// stamp derives from the request and the person is the one its permit
@@ -1015,19 +1016,19 @@ func TestCampaignsLive(t *testing.T) {
 	// The instance reads the row back by that id, with internal origin: in
 	// self, and the owner's.
 	const deliveryRequest, deliveryRowID = "newsletter-abcdefgh", "f050471c6208aae326b95e88789aaa908707842e0c548cab049d849479616bab"
-	if err := front.AddRecipient(borrowed, "rec-1", "live-letters", "rec-1@example.test", "", "manual", "self", "subscribed", nil); err != nil {
-		t.Fatalf("adding rec-1 on borrowed authority: %v", err)
+	if err := front.AddRecipient(ownerCtx, "rec-1", "live-letters", "rec-1@example.test", "", "manual", "self", "subscribed", nil); err != nil {
+		t.Fatalf("adding rec-1: %v", err)
 	}
 	sentTemplate, readable, err := worker.TemplateByID(ownerCtx, "live-welcome")
 	if err != nil || !readable {
 		t.Fatalf("step 7's template reads %+v %v %v", sentTemplate, readable, err)
 	}
-	if err := front.RecordDelivery(borrowed, campaigns.Delivery{
+	if err := front.RecordDelivery(ownerCtx, campaigns.Delivery{
 		RequestID: deliveryRequest, RecipientID: "rec-1", Email: "rec-1@example.test", AccountID: "self",
 		TemplateID: "live-welcome", TemplateRevision: sentTemplate.Revision, SenderIdentityID: "live-news",
 		Status: "sent", Attempts: 1, SentAt: time.Now(),
 	}); err != nil {
-		t.Fatalf("recording a step's delivery on borrowed authority: %v", err)
+		t.Fatalf("recording a delivery: %v", err)
 	}
 	deliveryReader, err := memql.ContextAsInstance(ctx, "system:campaigns:deliveries")
 	if err != nil {

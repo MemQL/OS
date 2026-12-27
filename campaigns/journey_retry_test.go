@@ -722,58 +722,49 @@ func TestRetryLeavesARunWhoseEmailMayHaveGone(t *testing.T) {
 	}
 }
 
-// The step borrows the run's owner exactly as the rows store it, and its
-// receipt keeps that spelling: only an actor spelled alike reads it. The retry
-// borrows the same spelling off the run, so it finds the receipt of a step
-// whose email may have gone and leaves the run failed; an owner spelled any
-// other way would find no receipt and start the run again.
+// A step's receipt is kept under its run's owner and its request. The retry finds the
+// receipt of a step whose email may have gone, whichever way the run has come to spell its
+// owner, and leaves the run failed: with no receipt found, it would start the run again.
 func TestTheRetryReadsTheReceiptTheStepWrote(t *testing.T) {
-	sw := sendRetryWorld(t)
-	stored := str(sw.e.row("journeyEnrollment", "e1"), "ownerUserId")
-	if stored != stepOwner {
-		t.Fatalf("the run's owner is stored as %q, want %q", stored, stepOwner)
-	}
-	// The step's send under the stored owner, its answer lost: the receipt
-	// says an attempt began.
-	sw.m.answer(postLost)
-	args := stepArgs(stepRequest)
-	receipt, err := singleSendReceiptFor(stored, args, singleSend{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hold, err := sw.w.hold(context.Background(), singleSendLock(receipt.id))
-	if err != nil {
-		t.Fatal(err)
-	}
-	receipt.hold = hold
-	_, err = sw.w.sendToRecipientHeld(ownerActorContext(context.Background(), stored, "self"), args, receipt, singleSend{})
-	hold.Release()
-	if err == nil {
-		t.Fatal("a send whose answer was lost reported success")
-	}
-	written := sw.stepReceipt(stepRequest)
-	if written["status"] != receiptAttempting || written["ownerUserId"] != stored {
-		t.Fatalf("the receipt is %v, want it attempting and kept by %s", written, stored)
-	}
-	run, reads := sw.e.row("journeyEnrollment", "e1"), len(sw.e.statements("query campaignSingleSendById"))
+	for _, spelled := range []string{stepOwner, "owner-1"} {
+		t.Run(spelled, func(t *testing.T) {
+			sw := sendRetryWorld(t)
+			stored := str(sw.e.row("journeyEnrollment", "e1"), "ownerUserId")
+			if stored != stepOwner {
+				t.Fatalf("the run's owner is stored as %q, want %q", stored, stepOwner)
+			}
+			// The step's send for the stored owner, its answer lost: the
+			// receipt says an attempt began.
+			sw.m.answer(postLost)
+			if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+				t.Fatal("a send whose answer was lost reported success")
+			}
+			written := sw.stepReceipt(stepRequest)
+			if written["status"] != receiptAttempting || written["ownerUserId"] != stored {
+				t.Fatalf("the receipt is %v, want it attempting, on the record of %s", written, stored)
+			}
+			sw.e.change("journeyEnrollment", "e1", func(row map[string]any) { row["ownerUserId"] = spelled })
+			run, reads := sw.e.row("journeyEnrollment", "e1"), len(sw.e.statements("query campaignSingleSendById"))
 
-	retried, unconfirmed, err := sw.retryJ1()
-	if err != nil || retried != 0 || unconfirmed != 1 {
-		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 0 and 1", retried, unconfirmed, err)
-	}
-	if asked := sw.e.statements("query campaignSingleSendById")[reads:]; len(asked) != 1 || asked[0].user != stored {
-		t.Errorf("the retry read the receipt %d times, want once, as %s", len(asked), stored)
-	} else if asked[0].synthetic || !asked[0].fresh || !asked[0].internal {
-		t.Errorf("the retry read the receipt as %+v, want the owner, fresh, with internal origin", asked[0])
-	}
-	if after := sw.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
-		t.Errorf("the run became %v, want it left failed", after)
-	}
-	if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, written) {
-		t.Errorf("the receipt became %v", after)
-	}
-	if sw.m.postCount() != 1 {
-		t.Errorf("%d POSTs, want the step's one", sw.m.postCount())
+			retried, unconfirmed, err := sw.retryJ1()
+			if err != nil || retried != 0 || unconfirmed != 1 {
+				t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 0 and 1", retried, unconfirmed, err)
+			}
+			if asked := sw.e.statements("query campaignSingleSendById")[reads:]; len(asked) != 1 {
+				t.Errorf("the retry read the receipt %d times, want once", len(asked))
+			} else if asTheAppsOwn(t, asked[0], "journeys"); !asked[0].fresh || !asked[0].internal {
+				t.Errorf("the retry read the receipt as %+v, want fresh, with internal origin", asked[0])
+			}
+			if after := sw.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
+				t.Errorf("the run became %v, want it left failed", after)
+			}
+			if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, written) {
+				t.Errorf("the receipt became %v", after)
+			}
+			if sw.m.postCount() != 1 {
+				t.Errorf("%d POSTs, want the step's one", sw.m.postCount())
+			}
+		})
 	}
 }
 
@@ -814,8 +805,8 @@ func TestTheRetryTakesTheStepsKeys(t *testing.T) {
 	}
 }
 
-// A failed run that names no owner is left as it is: borrowing nobody would
-// read and write the step's receipt as whoever called.
+// A failed run that names no owner is left as it is: the step's receipt is kept
+// under a key the owner is part of.
 func TestARetryLeavesARunWithNoOwner(t *testing.T) {
 	sw := sendRetryWorld(t)
 	var logged bytes.Buffer

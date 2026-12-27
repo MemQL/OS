@@ -357,7 +357,7 @@ func TestOnlyASignupsOwnWaitingPersonIsFinished(t *testing.T) {
 				once.Do(func() {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					e.signups[signup] = map[string]any{"id": "v1:campaigns:newsletterSignup:" + signup, "recipientId": recipient, "submissionId": "beside"}
+					e.signups[signup] = map[string]any{"id": "v1:campaigns:newsletterSignup:" + signup, "accountId": "v1:accounts:account:self", "recipientId": recipient, "submissionId": "beside"}
 				})
 			})
 			return ctx, args

@@ -114,10 +114,11 @@ shape senderIdentity senderIdentityFull {
   row.createdAt
 }
 
-/// Every field of a send receipt but its owner.
+/// Every field of a send receipt.
 @row
 shape singleSendReceipt campaignSingleSendFull {
   row.id
+  ownerUserId
   accountId
   fingerprint
   status

@@ -1,7 +1,9 @@
 package pipelines
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -28,7 +30,7 @@ func TestTrackingReviewsExactSource(t *testing.T) {
 		value any
 	}{
 		{"id", packageConcept + ":new"}, {"accountId", accountConcept + ":other"}, {"ownerUserId", "other"},
-		{"repoUrl", "https://github.com/other/project"}, {"repoRef", "release"}, {"credentialId", "different"},
+		{"repoUrl", "https://github.com/other/project"}, {"repoRef", "release"}, {"credentialId", "different"}, {"connectedBy", "different"},
 		{"autoDeploy", true}, {"createdAt", "2026-10-01T10:00:02Z"}, {"status", "archived"},
 	} {
 		old := source[c.key]
@@ -56,35 +58,57 @@ func TestTrackingReviewsExactSource(t *testing.T) {
 }
 
 // Whoever added a repository looks after it. So does whoever owns the instance, for every one of
-// its own organization. A repository of the platform is only for whoever added it: what may be done
-// with it goes by their access at GitHub.
+// its own organization. A repository of the platform is only for whoever connected it: what may be
+// done with it goes by their access at GitHub.
+//
+// The first two also connect it, whatever it is and whoever connected it before them, and so does
+// whoever connected it. Once its connection has ended, everybody else does who may add repositories
+// there. That is asked elsewhere.
 func TestWhoLooksAfterARepository(t *testing.T) {
 	const adder, boss = "v1:identity:user:adder", "v1:identity:user:boss"
 	for _, c := range []struct {
-		account, repository, person string
-		role                        auth.Role
-		looksAfter                  bool
+		account, repository, person, connectedBy string
+		role                                     auth.Role
+		looksAfter, connects                     bool
 	}{
-		{"self", "example/project", adder, auth.RoleWriter, true},
-		{"client", "example/project", adder, auth.RoleWriter, true},
-		{"self", "example/project", boss, auth.RoleOwner, true},
-		{"client", "example/project", boss, auth.RoleOwner, false},
-		{"self", "example/project", boss, auth.RoleAdmin, false},
-		{"self", "example/project", boss, auth.RoleDeveloper, false},
-		{"self", "MemQL/OS", adder, auth.RoleWriter, true},
-		{"self", "MemQL/OS", boss, auth.RoleOwner, false},
+		{"self", "example/project", adder, "", auth.RoleWriter, true, true},
+		{"client", "example/project", adder, "", auth.RoleWriter, true, true},
+		{"self", "example/project", adder, boss, auth.RoleWriter, true, true},
+		{"self", "example/project", boss, "", auth.RoleOwner, true, true},
+		{"client", "example/project", boss, "", auth.RoleOwner, false, false},
+		{"self", "example/project", boss, "", auth.RoleAdmin, false, false},
+		{"self", "example/project", boss, "", auth.RoleDeveloper, false, false},
+		{"self", "example/project", boss, boss, auth.RoleDeveloper, false, true},
+		{"self", "MemQL/OS", adder, "", auth.RoleWriter, true, true},
+		{"self", "MemQL/OS", adder, boss, auth.RoleWriter, false, true},
+		{"self", "MemQL/OS", boss, "", auth.RoleOwner, false, true},
+		{"self", "MemQL/OS", boss, boss, auth.RoleOwner, true, true},
+		{"self", "MemQL/OS", boss, boss, auth.RoleDeveloper, true, true},
 	} {
 		source := map[string]any{
-			"id": packageConcept + ":demo", "accountId": accountConcept + ":" + c.account, "ownerUserId": adder, "sourceKind": "repo",
+			"id": packageConcept + ":demo", "accountId": accountConcept + ":" + c.account, "ownerUserId": adder, "connectedBy": c.connectedBy, "sourceKind": "repo",
 			"status": "active", "repoUrl": "https://github.com/" + c.repository, "createdAt": "2026-10-01T10:00:00Z",
 		}
+		who := fmt.Sprintf("%s as %s and %s in %s, connected by %q", c.person, c.role, c.repository, c.account, c.connectedBy)
 		ctx := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: c.person, Role: c.role})
 		review, ok := ReviewSourceTracking(ctx, source, c.person)
-		if ok != c.looksAfter || review.AddedBy(c.person) != (c.person == adder) {
-			t.Errorf("%s as %s and %s in %s: looks after it %v, added it %v", c.person, c.role, c.repository, c.account, ok, review.AddedBy(c.person))
+		if ok != c.looksAfter || ok && (review.AddedBy(c.person) != (c.person == adder) || review.ReadBy(c.person) != (c.person == cmp.Or(c.connectedBy, adder))) {
+			t.Errorf("%s: looks after it %v, added it %v, reads it %v", who, ok, review.AddedBy(c.person), review.ReadBy(c.person))
 		}
-		if _, ok := ReviewSourceTracking(ctx, source, ""); ok {
-			t.Errorf("nobody looks after %s", c.repository)
+		if connection, ok := ReviewSourceConnection(ctx, source, c.person); ok != c.connects || ok && c.looksAfter && connection != review {
+			t.Errorf("%s: connects it %v", who, ok)
+		}
+		source["connectionEnded"] = EndedPerson
+		if _, ok := ReviewSourceConnection(ctx, source, c.person); !ok {
+			t.Errorf("%s: cannot connect it again", who)
+		}
+		if _, ok := ReviewSourceTracking(ctx, source, c.person); ok != c.looksAfter {
+			t.Errorf("%s: looks after it %v once its connection has ended", who, ok)
+		}
+		for _, review := range []func(context.Context, map[string]any, string) (SourceTracking, bool){ReviewSourceTracking, ReviewSourceConnection} {
+			if _, ok := review(ctx, source, ""); ok {
+				t.Errorf("nobody looks after %s, or connects it", c.repository)
+			}
 		}
 	}
 }

@@ -81,8 +81,9 @@ type platformCredentialQuery struct {
 }
 
 func (q *platformCredentialQuery) Execute(ctx context.Context, query string) (*memql.ExecuteResult, error) {
+	// The instance reads it, and asks for the credential of this one person.
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac.UserId != "account-member" || !auth.OriginFromContext(ctx).IsInternal() || !strings.Contains(query, "sourceCredentialSealedById(") {
+	if !ok || ac.UserId != runActor || !auth.OriginFromContext(ctx).IsInternal() || !strings.Contains(query, "sourceCredentialSealedById(") || !strings.Contains(query, `"v1:identity:user:account-member"`) {
 		return nil, fmt.Errorf("unexpected credential query")
 	}
 	q.calls++

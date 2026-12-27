@@ -15,9 +15,9 @@ package campaigns
 //
 // The token, and nothing else. It seals the owner, the person, the account and
 // the mailbox's digest, and the page opens it before it reads or writes
-// anything. It reads the person only as the owner the token names, to bring
-// that membership along and to record the consent; nothing the request says
-// decides whose row is read.
+// anything. It reads the person only in the token's account, to bring that
+// membership along and to record the consent, on the token's owner's record;
+// nothing the request says decides whose row is read.
 //
 // A valid token answers the same page whether the person is still there or
 // not. A write that fails answers 503, so neither a person nor a mail client
@@ -132,9 +132,9 @@ func (w *Worker) unsubscribeHeld(phase context.Context, p UnsubscribePayload) er
 // unsubscribeMailbox records the opt-out p seals, its account's of its
 // mailbox, then brings the person along: the source's, made to write once.
 //
-// The person is read as the token's owner, borrowed as the token carries it,
-// in the token's account (ownerActorContext), fresh, and matches when found
-// there at the token's mailbox. Unless an unlifted opt-out of the mailbox
+// The person is read as the app's own work for the token's account
+// (forOrganization), fresh, and matches when found there at the token's mailbox.
+// The token's owner may have left. Unless an unlifted opt-out of the mailbox
 // stands, whatever its reason, the account's opt-out is recorded, with the
 // person's domain when they match. It is the token's account and mailbox
 // whatever the person has become since the send: a person moved, readdressed
@@ -147,7 +147,7 @@ func (w *Worker) unsubscribeHeld(phase context.Context, p UnsubscribePayload) er
 // opt-out and the person's state are what stop the mail; then the person
 // unsubscribed, unless they already are.
 func (w *Worker) unsubscribeMailbox(ctx context.Context, s *Store, p UnsubscribePayload, source string) error {
-	owner := ownerActorContext(ctx, p.OwnerUserID, p.AccountID)
+	owner := forOrganization(ctx, "links", p.OwnerUserID, p.AccountID)
 	recipient, found, readErr := s.RecipientByID(owner, p.RecipientID)
 	matches := readErr == nil && found && sameOrganization(p.AccountID, recipient.AccountID) && EmailDigest(recipient.Email) == p.EmailDigest
 

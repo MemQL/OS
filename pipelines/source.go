@@ -80,7 +80,7 @@ func (r githubRepo) requestType(ctx context.Context, client *http.Client, suffix
 		if asksToWait(resp) {
 			return nil, noAnswer{failed}
 		}
-		return nil, failed
+		return nil, notServed{resp.StatusCode, failed}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -94,6 +94,12 @@ func (r githubRepo) requestType(ctx context.Context, client *http.Client, suffix
 
 // noAnswer is a request that GitHub did not answer. The same one can have an answer later.
 type noAnswer struct{ error }
+
+// notServed is an answer of GitHub that is not what was asked for.
+type notServed struct {
+	status int
+	error
+}
 
 // asksToWait is an answer that says nothing about what was asked: GitHub has a fault, or
 // has had enough requests for now, which it also says with a 403.

@@ -59,8 +59,9 @@ line ending in `cut` names what today's engine keeps and no app here takes,
 which cannot load once a capability row it requires has moved here: it is
 deleted from the copy too, and an app here declaring it fails. Its note naming
 the domains the linter's second tier left out is part of the result: those
-domains were checked by the first tier only. A `.memql` file never carries
-`@displayCard`; a test fails on it.
+domains were checked by the first tier only. It reads a copy of the apps' DSL
+without `gatedQueries` beside `owner=`, a key the new engine has and today's has
+not. A `.memql` file never carries `@displayCard`; a test fails on it.
 
 `make check-rules` runs every test in `tests/repo` and every test in a file
 named `*_gate_test.go`, in any package, with `scripts/check-rules.sh` of the

@@ -69,26 +69,34 @@ A new package starts with automatic builds off. Registration creates no website,
 
 ### Who looks after a repository
 
-Whoever added a repository looks after it: they check, archive and restore it, place its websites and run its hosted pipeline. The Instance Owner does the same with every repository of the instance's own organization.
+Whoever added a repository looks after it: they check, archive and restore it, place its websites, run its hosted pipeline and turn its automatic builds on and off. The Instance Owner does the same with every repository of the instance's own organization. The notices of its hosted pipeline go to whoever added it.
 
-Two things go by the GitHub access of whoever added it, and stay with that person: the repository's connection, and everything about a protected platform repository. Checks and builds read the repository with their token, whoever asks for them. The notices of its hosted pipeline go to that person too.
+A repository is read with one person's GitHub connection, whoever asks for the check or the build. Nothing else is read with it. It is the connection of whoever added the repository, until somebody connects the repository with one of their own. It counts while its person has a technical role. Everything about a protected platform repository goes by that person's access at GitHub, and stays with them.
 
 ### Create private placements
 
-Open **Repositories** and choose **Package placements**. This lists up to 100 active manual repositories in this account that you [look after](#who-looks-after-a-repository). Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
+Open **Repositories** and choose **Package placements**. This lists up to 100 active repositories in this account: those with automatic builds off that you [look after](#who-looks-after-a-repository) or whose connection you can change, and every one that you can [connect again](#when-a-connection-ends). Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
 
 Review the revision and hostnames for up to eight static sites, single-page apps or storefronts. A manifest slug selects the hostname under this instance. An app without a slug gets a generated hostname. Choose one missing destination or all missing destinations. Existing websites are skipped. A private draft does not serve the public, attach a store or activate a custom domain. Connect storefronts separately in **Store connections**. After a partial placement, analyze again for the remaining destinations. Check inventory after any failed build because a draft may already exist.
 
 ## Check or recover a repository connection
 
-Open **Repository connection** for a repository that you added. You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
+Open **Repository connection** for a repository that you added or that is read with your connection. The Instance Owner can open it for every repository of the instance's own organization, and everybody else with these grants once the connection [has ended](#when-a-connection-ends). You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
 
-1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. Reading the page alone makes no provider request.
+1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. It is offered to whoever connected the repository. Everybody else reads that the connection is somebody else's, and can choose one of their own. Reading the page alone makes no provider request.
 2. For a private repository, choose a saved connection. If a replacement is needed, use the existing private setup with `os-deploy credential --label NAME` as the same person on this instance. Supply secrets through the tool’s protected environment. Reopen the page and review the new choice. Never enter a token in a repository address or a label.
 3. For a public repository, you may choose **Use public access without a saved connection**. The system checks anonymous access before removing the package reference. Protected platform repositories require a saved connection with current provider write access.
 4. Confirm the change and reopen the page to check the current connection. A failed provider check leaves the prior connection in place. A changed choice or source requires a fresh review.
 
 The new connection applies to every website from this package. Verification leaves deployments and settings in place. Automatic builds retain their existing policy and may resume on the next scheduled check. Reconnecting an archived source leaves tracking paused. Finish active builds and hosted jobs before switching. You may recover a connection while an intact manual analysis awaits confirmation. Recovery leaves that analysis pending and keeps all saved credentials intact.
+
+### When a connection ends
+
+A connection ends when its person no longer has a technical role in the repository's organization, when they take it back, or when GitHub no longer accepts it or no longer shows the repository. The next scheduled check finds that out. The websites stay as they are. Changes to them are not built until somebody connects the repository again, and then automatic builds go on as they were set.
+
+**Source and automation** and **Repository connection** say that it has ended, why and since when. **Package placements** lists every repository that you can connect again, also one that has no website. The Instance Owner and Developers each get one email about all the repositories that one check found that way and that they can connect. A Developer is not shown what another Developer added, so they are not told of it. That ends once the other one no longer has the Developer role, which suspending or deleting them does not take away. The Instance Owner is told of every repository. For an organization in which they have no technical role, the email says how many of its repositories need a connection. Somebody who has a technical role there connects them.
+
+The workbench sends that email, from the address in `MEMQL_IDENTITY_BROWSER_FROM` when it is set there. Otherwise it takes the newest sender of the instance's own organization that is not turned off. While there is no sender or no email connection the email waits, and the workbench logs `pipelines: a source needs another GitHub connection, and not everybody was told of it`.
 
 ## Pipelines and repository tracking
 
@@ -120,7 +128,9 @@ A failed write can be unconfirmed even if the sandbox now matches. Check the aff
 
 ## When automatic builds wait
 
-Automatic builds run in the name of whoever added the repository. While that person lacks the deploy or the preview grant in the account, or is no longer active, no build starts by itself, and **Source and automation** says so under **Automatic builds wait**. They go on once the person has both again. Until then, anybody who may deploy can choose **Analyze latest source** there. Only whoever added a protected platform repository can do that, and GitHub is also asked before each build whether that person may write to it. The page does not show that answer.
+An automatic build is the instance's own work, in nobody's name. It goes on when whoever added the repository gets another role or leaves. It stages versions in the sandboxes and publishes none.
+
+No build starts by itself while the repository's connection [has ended](#when-a-connection-ends) or its organization is archived. Before each build of a protected platform repository, GitHub is also asked whether whoever connected it may write to it. Only that person can choose **Analyze latest source** for such a repository.
 
 An instance builds one website at a time. A new revision that is found during another build waits for a later scheduled check, and loses no attempt.
 

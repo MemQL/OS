@@ -12,9 +12,9 @@ package campaigns
 // unsubscribe pair, a sender the organization named, and an outcome on the
 // ledger.
 //
-// The person is read by id, as the owner the step sends for. One the owner
-// cannot read is not found, in the same words as one that does not exist: the
-// send never says which people exist.
+// The person is read by id, among those of the organization the step sends for.
+// One of another organization is not found, in the same words as one that does
+// not exist: the send never says which people exist.
 
 import (
 	"context"
@@ -37,8 +37,8 @@ var errCampaignRateLimited error = refusal("campaigns.sendToRecipient: the send-
 // errNoEmailSender is a send on a node that was given no email app.
 var errNoEmailSender = errors.New("campaigns.sendToRecipient: no email sender is registered on this node")
 
-// templateUnreadable is a send whose template its owner cannot read: there is
-// none, or it is not theirs. It is a refusal.
+// templateUnreadable is a send whose template is not among its organization's:
+// there is none, or it is another's. It is a refusal.
 type templateUnreadable struct{ id string }
 
 func (e templateUnreadable) Error() string {
@@ -187,8 +187,8 @@ func sendRequestSize(msg email.Message) (int, error) {
 
 // sendToRecipient sends one step's email under receipt, whose lock its caller
 // holds (sendToRecipientHeld). In order: the ids; the template, which must be
-// readable, for a list and published; the person, read by id; the right to
-// send in the person's organization, which the template and the sender must
+// readable, for a list and published; the person, read by id; whether a send may
+// be made in the person's organization, which the template and the sender must
 // be of too; the suppression lists and the person's subscription, which skip
 // the send and say so on the ledger; the links and the render, checked as the
 // sender checks a message; this node's pace; and the hand-over.
@@ -199,9 +199,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if templateID == "" || recipientID == "" {
 		return nil, refusal("campaigns.sendToRecipient: templateId and recipientId are both required")
 	}
-	owner := strings.TrimSpace(callerUserID(ctx))
+	owner := strings.TrimSpace(recordedOwner(ctx))
 	if owner == "" {
-		return nil, errors.New("campaigns.sendToRecipient: no caller identity; a send is always made by somebody")
+		return nil, errors.New("campaigns.sendToRecipient: a send needs its owner, on whose record it stays")
 	}
 	if w.mail == nil {
 		return nil, errNoEmailSender
@@ -236,10 +236,11 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
 	}
 	if !found {
-		// "No such person" and "not yours" are one answer, deliberately: the
-		// read decides it, and an error that said which would tell anybody who
-		// can send which people exist. Neither names the person: a step's
-		// error is logged, and a person's id may be a hash of their address.
+		// "No such person" and "not in this organization" are one answer,
+		// deliberately: the read decides it, and an error that said which would
+		// tell anybody who can send which people exist. Neither names the
+		// person: a step's error is logged, and a person's id may be a hash of
+		// their address.
 		return nil, refusal("campaigns.sendToRecipient: the recipient is not readable")
 	}
 	if opts.emailDigest != "" && EmailDigest(recipient.Email) != opts.emailDigest {
@@ -476,12 +477,12 @@ func (w *Worker) saveReceiptHeld(ctx context.Context, receipt *singleSendReceipt
 	})
 }
 
-// recordOutcome ledgers what became of a send, as the owner the step sends
-// for, whom the row keeps as its writer: only while the receipt's lock is
-// held, and on detachedWrite. It is best effort: the outcome is what happened
-// whatever becomes of its row, and a failed write must not turn a sent email
-// into an error the step sends again. It is logged instead, since a send that
-// is not on the ledger is seen nowhere else.
+// recordOutcome ledgers what became of a send, on the record of the owner the
+// step sends for: only while the receipt's lock is held, and on detachedWrite.
+// It is best effort: the outcome is what happened whatever becomes of its row,
+// and a failed write must not turn a sent email into an error the step sends
+// again. It is logged instead, since a send that is not on the ledger is seen
+// nowhere else.
 func (w *Worker) recordOutcome(ctx context.Context, receipt *singleSendReceipt, d Delivery) {
 	if receipt.hold != nil {
 		if err := receipt.hold.Verify(ctx); err != nil {

@@ -52,12 +52,23 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			if !ok || s["sourceKind"] != "repo" || s["status"] != "active" || s["accountId"] != account {
 				return nil, inventoryDenied
 			}
-			if _, theirs := pipelines.ReviewSourceTracking(ctx, s, actor); theirs && s["autoDeploy"] == false && inventoryID.MatchString(id) {
+			ended, manual := siteText(s, "connectionEnded") != "", s["autoDeploy"] == false
+			if !inventoryID.MatchString(id) || !manual && !ended {
+				continue
+			}
+			_, theirs := pipelines.ReviewSourceTracking(ctx, s, actor)
+			_, connects := r.connectionReview(ctx, nil, s)
+			switch {
+			case connects && ended:
+				v.Records = append(v.Records, inventoryRecord{id, id, "Connect this repository again"})
+			case theirs && manual:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review private sandbox placements"})
+			case connects:
+				v.Records = append(v.Records, inventoryRecord{id, id, "Review its connection"})
 			}
 		}
 		if len(v.Records) == 0 {
-			v.fact("Getting started", "Add a repository first. Only active repositories that you look after, with automatic builds off, appear here.")
+			v.fact("Getting started", "Add a repository first. Active repositories that you look after appear here while automatic builds are off, and those that you can connect again.")
 		}
 		if len(rows) == 100 {
 			v.fact("Scope", "Showing up to 100 recent repositories.")
@@ -71,23 +82,28 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		if err != nil {
 			return nil, err
 		}
-		if len(rows) != 1 || rows[0]["id"] != pkg || rows[0]["accountId"] != account || rows[0]["status"] != "active" || rows[0]["autoDeploy"] != false {
+		if len(rows) != 1 || rows[0]["id"] != pkg || rows[0]["accountId"] != account || rows[0]["status"] != "active" {
 			return nil, inventoryDenied
 		}
 		source := rows[0]
-		tracking, ok := pipelines.ReviewSourceTracking(ctx, source, actor)
-		if !ok {
+		tracking, places := pipelines.ReviewSourceTracking(ctx, source, actor)
+		places = places && source["autoDeploy"] == false // what builds by itself is not placed by hand
+		_, connects := r.connectionReview(ctx, nil, source)
+		if !places && !connects {
 			return nil, inventoryDenied
 		}
 		v.Host = key
 		rev = append(rev, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
 		// Connection reviews also contribute their version to this page.
-		if _, allowed := r.trackingReview(ctx, nil, source); allowed && tracking.AddedBy(actor) && r.canRead {
+		if connects {
 			connection, err := populateConnection(ctx, &r, v, source)
 			if err != nil {
 				return nil, err
 			}
 			rev = append(rev, connection)
+		}
+		if !places { // They connect it, and no more.
+			return v.reviewed(rev)
 		}
 		runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 		if err != nil {
@@ -102,7 +118,9 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			v.fact("Latest attempt", siteText(latest, "status"))
 			rev = append(rev, latest["id"], latest["status"], rowTime(latest, "createdAt").UTC().Format(time.RFC3339Nano))
 		}
-		if !busy {
+		if !busy && siteText(source, "connectionEnded") != "" {
+			v.fact("Placement", "Connect the repository again first.")
+		} else if !busy {
 			v.change(source, "analyze", "Analyze package", "Read the latest revision and prepare a placement review. No website is created or published.", "builtin packageDeploy", map[string]any{"packageId": pkg})
 		} else if runs[0]["status"] == "awaiting_confirm" {
 			other, err := tracking.Busy(runs[1:])
@@ -138,6 +156,11 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			v.fact("Placement", "Wait for the current package operation to finish, then refresh.")
 		}
 	}
+	return v.reviewed(rev)
+}
+
+// reviewed is the page with the revision of everything that it was made from.
+func (v *operationPage) reviewed(rev []any) (*operationPage, error) {
 	b, err := json.Marshal([]any{rev, v.Records})
 	if err != nil {
 		return nil, err

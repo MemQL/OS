@@ -282,9 +282,15 @@ func TestDeploymentRunsLive(t *testing.T) {
 		}
 		// No call brings an account back: that is a write of the cluster owner's own.
 		restore := func() {
-			if _, err := db.ExecContext(ctx, `UPDATE "MemoryNodes" SET payload = payload || '{"status": "active"}' WHERE id = $1 AND payload->>'status' = 'archived'`, "v1:accounts:account:"+account); err != nil {
+			if _, err := db.ExecContext(ctx, `UPDATE "MemoryNodes" SET payload = payload || '{"status": "active"}' WHERE payload->>'status' = 'archived'
+				AND (id = $1 OR concept = 'v1:identity:group' AND payload->>'accountId' IN ($1, $2))`, "v1:accounts:account:"+account, account); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// Whoever had a place there is given it again, as the source is read with their connection.
+		restoreWithItsPeople := func() {
+			restore()
+			giveRoleIn(t, ctx, owner, account, "wes-runs", "admin")
 		}
 		// Nothing is asked of anybody between the last stage of a run and its end. So the
 		// database archives the account there, with the write that gives the site its files.
@@ -312,9 +318,9 @@ func TestDeploymentRunsLive(t *testing.T) {
 			ends          string
 		}{
 			{"the app is taken while the source is fetched", false, func() { app("deny") }, func() { app("allow") }, "awaiting_confirm"},
-			{"the account is archived while the source is fetched", false, archive, restore, "failed"},
+			{"the account is archived while the source is fetched", false, archive, restoreWithItsPeople, "failed"},
 			{"the app is taken while it is built", true, func() { app("deny") }, func() { app("allow") }, "succeeded"},
-			{"the account is archived while it is built", true, archive, restore, "failed"},
+			{"the account is archived while it is built", true, archive, restoreWithItsPeople, "failed"},
 			{"the account is archived after its last stage", true, archiveOnceStaged, restoreForGood, "succeeded"},
 		} {
 			account = fmt.Sprintf("halfway-%d", i)

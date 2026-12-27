@@ -48,18 +48,18 @@ func PassOn(ctx context.Context, unread error) {
 	NoteReadFailure(ctx, unread)
 }
 
-// Borrowed is for what work asks the Engine in the name of somebody who is not there
-// (auth.ContextWithUnattendedAccount): a step of an email series, a visitor's form. While
-// the Engine cannot read what they may see, it shows them no row, and says of the call
-// alone that a read failed. A person who made the call is told so. Such work would take a
-// row that was not shown for one that is not there. It asks on the context returned here,
-// and unread says then what could not be read. For a person's own call unread is nil.
-func Borrowed(ctx context.Context) (asked context.Context, unread func() error) {
+// Unattended is for what an app asks the Engine as itself, for work that nobody is signed
+// in for: a step of an email series, a visitor's form. While the Engine cannot read what
+// decides who sees a row, it shows none, and says of the call alone that a read failed. A
+// person who made the call is told so. Such work would take a row that was not shown for
+// one that is not there. It asks on the context returned here, and unread says then what
+// could not be read. For a person's own call unread is nil.
+func Unattended(ctx context.Context) (asked context.Context, unread func() error) {
 	asked, failures := auth.ContextHearingReadFailures(ctx)
 	return asked, func() error {
 		err := failures.Err()
 		auth.NoteReadFailure(ctx, err)
-		if _, borrowed := auth.UnattendedAccountFromContext(ctx); !borrowed {
+		if ac, ok := auth.AccessFromContext(ctx); !ok || !ac.Synthetic {
 			return nil
 		}
 		return err

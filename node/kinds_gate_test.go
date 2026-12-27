@@ -52,7 +52,7 @@ var rowRules = map[string]string{
 	"v1:campaigns:newsletterSignup":      `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:recipient":             `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:senderIdentity":        `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
-	"v1:campaigns:singleSendReceipt":     `@serverWritten @rowAuthz(owner="ownerUserId") @belongsTo(account, stated)`,
+	"v1:campaigns:singleSendReceipt":     `@serverWritten @rowAuthz(owner="ownerUserId", gatedQueries) @belongsTo(account, stated)`,
 	"v1:campaigns:suppression":           `@serverWritten @rowAuthz(clusterOwner) @belongsTo(account, shared, stated)`,
 	"v1:campaigns:template":              `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:deployables:customDomain":        `@rowAuthz(clusterOwner) @belongsTo(account, via="siteId")`,

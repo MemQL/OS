@@ -388,9 +388,8 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 // enrollNewsletter gives each of people a run of the newsletter row, a draft,
 // due when it starts, and answers how many of them have one: fewer than all
 // when its time is up (newsletterEnrollFor). A run left by an earlier call for
-// somebody who is no longer among them ends here. The runs are the
-// newsletter's owner's, whoever finishes the start: a step sends as a run's
-// owner, who is the newsletter's.
+// somebody who is no longer among them ends here. The runs stay on the record of
+// the newsletter's owner, whoever finishes the start.
 func (w *Worker) enrollNewsletter(ctx context.Context, hold gateHold, row map[string]any, people []Recipient) (int, error) {
 	id, account, began := bare(str(row, "id")), bare(str(row, "accountId")), w.nowUTC()
 	instance, err := asInstance(ctx, "journeys")
@@ -421,7 +420,7 @@ func (w *Worker) enrollNewsletter(ctx context.Context, hold gateHold, row map[st
 			return 0, err
 		}
 	}
-	owner := ownerActorContext(ctx, strings.TrimSpace(str(row, "ownerUserId")), account)
+	owner := forOrganization(ctx, "journeys", str(row, "ownerUserId"), account)
 	done := 0
 	for _, person := range people {
 		enrollment := journeyEnrollmentID(id, person.ID, person.JoinedAt)

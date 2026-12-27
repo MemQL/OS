@@ -73,8 +73,9 @@ func (p *livePerson) changes(t *testing.T, ctx context.Context, read, write stri
 }
 
 // instanceOwnerLooksAfterASource has the owner of the instance look after a repository that the
-// developer added with their own token. Its connection stays the developer's, and an admin of the
-// instance does none of it.
+// developer added with their own token. Its connection stays the developer's: whoever owns the
+// instance may put one of their own in its place, and neither checks theirs nor reads what it is
+// called. An admin of the instance does none of it.
 func instanceOwnerLooksAfterASource(t *testing.T, ctx context.Context, owner, developer, admin *livePerson) {
 	t.Helper()
 	upstream := sourceFixture(t)
@@ -142,8 +143,14 @@ func instanceOwnerLooksAfterASource(t *testing.T, ctx context.Context, owner, de
 	}
 	connection := maps.Clone(tracking)
 	connection["section"] = "sourceConnection"
-	if reads(owner, "deployableSection", connection) != "" || !strings.Contains(reads(developer, "deployableSection", connection), "checkConnection") {
-		t.Error("the Instance Owner opens the connection of the developer, or the developer does not")
+	if theirs := reads(developer, "deployableSection", connection); !strings.Contains(theirs, "checkConnection") || !strings.Contains(theirs, "Guide") {
+		t.Errorf("the connection reads %s for the developer", theirs)
+	}
+	if page := reads(owner, "deployableSection", connection); !strings.Contains(page, "Somebody else's") || strings.Contains(page, "checkConnection") || strings.Contains(page, "Guide") || strings.Contains(page, developer.id) {
+		t.Errorf("the connection of the developer reads %s for the Instance Owner", page)
+	}
+	if page := reads(admin, "deployableSection", connection); page != "" {
+		t.Errorf("the connection of the developer reads %s for the admin", page)
 	}
 }
 

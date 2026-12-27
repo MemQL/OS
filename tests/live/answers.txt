@@ -309,17 +309,20 @@ change v1:deployables:package | theirs, another Developer's, a Member's, the Org
 change v1:deployables:package | theirs, the Instance Owner's | refused: person_session_required | a badge of the Owner
 change v1:deployables:package | any | refused: their role writes no records | Viewer, Client, Closed client
 change v1:deployables:package | theirs in no account | refused: organization_required | Owner, Developer, Admin, Member
-change v1:deployables:package | another Developer's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Owner, Developer[O], Admin[OAM], Member[OAM]
+change v1:deployables:package | another Developer's, a Member's, the organization's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner
+change v1:deployables:package | another Developer's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[O], Admin[OAM], Member[OAM]
 change v1:deployables:package | another Developer's | refused: it is not theirs to write | Developer[DAM], Admin[D], Member[D-]
-change v1:deployables:package | a Member's, the organization's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM]
+change v1:deployables:package | a Member's, the organization's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[ODAM], Admin[ODAM], Member[ODAM]
 change v1:deployables:package | the Organization Owner's | changes package: this one | Owner[O], Developer[O]
-change v1:deployables:package | the Organization Owner's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Owner[DAMV-], Developer[DAM], Admin[DAM], Member[DAM]
+change v1:deployables:package | the Organization Owner's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner[DAMV-]
+change v1:deployables:package | the Organization Owner's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[DAM], Admin[DAM], Member[DAM]
 change v1:deployables:package | the Organization Owner's | refused: capability_not_held (changing a source requires the repositories capability in its account) | Admin[O], Member[O]
 change v1:deployables:package | the Instance Owner's | changes package: this one | Owner
 change v1:deployables:package | the Instance Owner's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
 change v1:deployables:package | nobody's | refused: it is not theirs to write | Developer, Admin, Member
 change v1:deployables:package | nobody's | refused: organization_required | Owner
-change v1:deployables:package | a client's person's, a client's | refused: capability_not_held (changing a credential-backed repository requires its owner) | the Owner in Client[M], a Developer in Client
+change v1:deployables:package | a client's person's, a client's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | the Owner in Client[M]
+change v1:deployables:package | a client's person's, a client's | refused: capability_not_held (changing a credential-backed repository requires its owner) | a Developer in Client
 change v1:deployables:package | a client's person's, a client's, a closed client's person's, a closed client's | refused: it is not theirs to write | Member, but not a badge of the Owner
 change v1:deployables:package | a client's person's, a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, Admin, a badge of the Owner, but not the Owner in Client[M], a Developer in Client
 change v1:deployables:package | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, Admin, a badge of the Owner
@@ -1284,15 +1287,14 @@ campaignLinkKey |  | refused: capability_not_held (execute app:campaigns/link-ke
 campaignLinkKey |  | says link_key_exists | Owner
 campaignLinkKey, a new one |  | changes globalSecret: the organization's; makes globalSecret: the organization's | Owner
 campaignLinkKey, a new one |  | refused: capability_not_held (execute app:campaigns/link-key) | everybody but Owner
-campaignMovePerson | theirs, another Developer's | makes recipient: this one | Owner
+campaignMovePerson | theirs, another Developer's, a Member's | makes recipient: this one | Owner
 campaignMovePerson | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
 campaignMovePerson | any | refused: capability_not_held (moving people needs a signed-in instance owner) | a Member allowed Campaigns
-campaignMovePerson | a Member's | refused: campaigns: moving a person stopped at its recipient | Owner
 campaignMovePerson | the Organization Owner's | makes recipient: theirs | Owner[O]
-campaignMovePerson | the Organization Owner's | refused: campaigns: moving a person stopped at its recipient | Owner[DAMV-]
+campaignMovePerson | the Organization Owner's | makes recipient: this one | Owner[DAMV-]
 campaignMovePerson | the Instance Owner's | makes recipient: theirs | Owner
+campaignMovePerson | a client's person's | makes recipient: this one | the Owner in Client[M]
 campaignMovePerson | a client's person's | refused: This site has no newsletter | Owner, but not the Owner in Client[M]
-campaignMovePerson | a client's person's | refused: campaigns: moving a person stopped at its recipient | the Owner in Client[M]
 campaignMovePerson | a closed client's person's | refused: This site has no newsletter | Owner
 campaignPeople | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
 campaignPeople | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
@@ -1715,7 +1717,7 @@ deployableChange, domains: remove | a client's | refused: capability_not_held | 
 deployableChange, source: analyze | another Developer's | changes package: this one; makes packageDeployment: theirs | Owner, Developer[O], but not the Owner at Client[M]
 deployableChange, source: analyze | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, source: analyze | any | refused: person_session_required | a badge of the Owner
-deployableChange, source: analyze | a client's person's | changes package: this one; makes packageDeployment: theirs in a client | the Owner at Client[M], a Developer at Client[D]
+deployableChange, source: analyze | a client's person's | makes packageDeployment: theirs in a client; refused: credential_not_found | the Owner at Client[M], a Developer at Client[D]
 deployableChange, source: analyze | a client's person's | refused: capability_not_held | everybody but the Owner at Client[M], a Developer at Client[D], a badge of the Owner
 deployableChange, source: automation | another Developer's | changes package: this one | Owner, but not the Owner at Client[M]
 deployableChange, source: automation | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
@@ -1728,8 +1730,9 @@ deployableChange, history, one: restore | a Member's | refused: person_session_r
 deployableChange, history, one: recoverBuild | a Member's | changes instance_hostnames; changes site: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployableChange, history, one: recoverBuild | a Member's | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D], but not a badge of the Owner
 deployableChange, history, one: recoverBuild | a Member's | refused: person_session_required | a badge of the Owner
-deployableChange, history, one: cancelAnalysis | the Organization Owner's | changes packageDeployment: this one | Owner, Developer[O], but not the Owner at Client[M]
+deployableChange, history, one: cancelAnalysis | the Organization Owner's | changes packageDeployment: this one | Owner[O], Developer[O]
 deployableChange, history, one: cancelAnalysis | the Organization Owner's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
+deployableChange, history, one: cancelAnalysis | the Organization Owner's | refused: credential_not_found | Owner[DAMV-], but not the Owner at Client[M]
 deployableChange, history, one: cancelAnalysis | the Organization Owner's | refused: person_session_required | a badge of the Owner
 deployableChange, tracking: checkSource | another Developer's | changes package: this one | Owner, but not the Owner at Client[M]
 deployableChange, tracking: checkSource | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
@@ -1749,7 +1752,9 @@ deployableChange, sourceConnection: checkConnection | another Developer's, a cli
 deployableChange, sourceConnection: setConnection | theirs | changes package: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployableChange, sourceConnection: setConnection | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D], but not a badge of the Owner
 deployableChange, sourceConnection: setConnection | any | refused: person_session_required | a badge of the Owner
-deployableChange, sourceConnection: setConnection | another Developer's, a client's person's | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, sourceConnection: setConnection | another Developer's | changes package: this one | Owner, but not the Owner at Client[M]
+deployableChange, sourceConnection: setConnection | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
+deployableChange, sourceConnection: setConnection | a client's person's | refused: capability_not_held | everybody but a badge of the Owner
 deployableChange, reviews, one: removeReview | another Developer's | changes deployables_review_decisions; changes deployables_reviews | Owner, but not the Owner at Client[M]
 deployableChange, reviews, one: removeReview | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, reviews, one: removeReview | any | refused: person_session_required | a badge of the Owner
@@ -1864,16 +1869,14 @@ deployableDetails | theirs, a Member's, the Organization Owner's, the Instance O
 deployableDetails | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | shows site.reportPlacements: this one | Owner, a Developer on the list for the sales, but not the Owner at Client[M]
 deployableDetails | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | they historyAllowed | Owner, Developer[O], Admin[O], Member[O], Viewer[O], but not the Owner at Client[M]
 deployableDetails | theirs in no account, nobody's, a closed client's person's, a closed client's | refused: capability_not_held | everybody
-deployableDetails | another Developer's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, tracking, waitingReviews, wholesaleWork; shows site.reportPlacements: this one | Owner, but not the Owner at Client[M]
+deployableDetails | another Developer's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork; shows site.reportPlacements: this one | Owner, but not the Owner at Client[M]
 deployableDetails | another Developer's | offers applications, buildSettings, settings, stores, wholesale; they healthAllowed | Owner, Developer[O], but not the Owner at Client[M]
 deployableDetails | another Developer's | offers history, release, source; shows site: this one | Owner, Developer[O], Admin[OAMV], Member[OAMV], Viewer[OAMV], but not the Owner at Client[M], a badge of the Owner
 deployableDetails | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin[D-], Member[D-], Viewer[D-], Client, Closed client, the Owner at Client[M], a badge of the Owner
-deployableDetails | a Member's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, tracking, waitingReviews, wholesaleWork | Owner, but not the Owner at Client[M]
+deployableDetails | a Member's, the Instance Owner's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork | Owner, but not the Owner at Client[M]
 deployableDetails | a Member's, the Organization Owner's, the Instance Owner's, the organization's | offers buildSettings, settings, stores; they healthAllowed | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
-deployableDetails | the Organization Owner's | offers sourceConnection | Owner[O], Developer[O]
-deployableDetails | the Organization Owner's | offers tracking | Owner, Developer[O], but not the Owner at Client[M]
-deployableDetails | the Instance Owner's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork | Owner, but not the Owner at Client[M]
-deployableDetails | the organization's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, tracking, waitingReviews, wholesaleWork; shows customDomain: this one; shows site.domains: this one | Owner, but not the Owner at Client[M]
+deployableDetails | the Organization Owner's | offers sourceConnection, tracking | Owner, Developer[O], but not the Owner at Client[M]
+deployableDetails | the organization's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork; shows customDomain: this one; shows site.domains: this one | Owner, but not the Owner at Client[M]
 deployableDetails | a client's person's, a client's | offers applications, buildSettings, history, release, settings, source, stores, wholesale; shows site: this one; they healthAllowed | the Owner at Client[M], a Developer at Client[D]
 deployableDetails | a client's person's | offers declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviews, waitingReviews | the Owner at Client[M]
 deployableDetails | a client's person's, a client's | refused: capability_not_held | everybody but the Owner at Client[M], a Developer at Client[D]
@@ -1908,34 +1911,54 @@ deployableInventory | a client's | refused: capability_not_held | everybody but 
 deployableInventory | a client's | shows site: this one, a client's person's; they canRegister | the Owner at Client[M], a Developer at Client[D]
 deployableInventory | a closed client's | refused: capability_not_held | everybody
 deployablePlacement, all | the organization's | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
-deployablePlacement, all | the organization's | shows package: the Organization Owner's | Owner, Developer[O], but not the Owner at Client[M]
-deployablePlacement, all | the organization's | shows package: theirs | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
-deployablePlacement, all | the organization's | shows package: this one, another Developer's, a Member's | Owner, but not the Owner at Client[M]
-deployablePlacement, all | a client's | is answered | a Developer at Client[D]
+deployablePlacement, all | the organization's | shows package: another Developer's | Owner, Developer[O], but not the Owner at Client[M]
+deployablePlacement, all | the organization's | shows package: this one, theirs, a Member's, the Organization Owner's | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, all | a client's | refused: capability_not_held | everybody but a Developer at Client[D]
+deployablePlacement, all | a client's | shows package: this one, a client's person's | a Developer at Client[D]
 deployablePlacement, all | a closed client's | refused: capability_not_held | everybody
 deployablePlacement, one | theirs | offers analyze, checkConnection, setConnection; shows sourceCredential: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one | theirs | shows sourceCredential: the Instance Owner's | Owner, but not the Owner at Client[M]
 deployablePlacement, one | theirs | shows sourceCredential: the Organization Owner's | Owner[O], Developer[O]
-deployablePlacement, one | another Developer's | offers analyze | Owner, but not the Owner at Client[M]
+deployablePlacement, one | another Developer's | offers analyze, setConnection; shows sourceCredential: theirs, the Instance Owner's | Owner, but not the Owner at Client[M]
 deployablePlacement, one | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployablePlacement, one | another Developer's | shows sourceCredential: the Organization Owner's | Owner[O]
 deployablePlacement, one | a client's person's, a closed client's person's | refused: capability_not_held | everybody
 deployablePlacement, one: analyze | theirs | changes package: this one; makes packageDeployment: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one: analyze | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one: analyze | another Developer's | changes package: this one; makes packageDeployment: theirs | Owner, but not the Owner at Client[M]
 deployablePlacement, one: analyze | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
 deployablePlacement, one: analyze | a client's person's, a closed client's person's | refused: capability_not_held | everybody
-deployablePlacement, one: checkSource | the Organization Owner's | changes package: this one | Owner, Developer[O], but not the Owner at Client[M]
+deployablePlacement, one: checkSource | the Organization Owner's | changes package: this one | Owner[O], Developer[O]
 deployablePlacement, one: checkSource | the Organization Owner's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
-deployablePlacement, one: cancelAnalysis | the Organization Owner's | changes packageDeployment: this one | Owner, Developer[O], but not the Owner at Client[M]
+deployablePlacement, one: checkSource | the Organization Owner's | refused: credential_not_found | Owner[DAMV-], but not the Owner at Client[M]
+deployablePlacement, one: cancelAnalysis | the Organization Owner's | changes packageDeployment: this one | Owner[O], Developer[O]
 deployablePlacement, one: cancelAnalysis | the Organization Owner's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployablePlacement, one: cancelAnalysis | the Organization Owner's | refused: credential_not_found | Owner[DAMV-], but not the Owner at Client[M]
 deployablePlacement, one: checkConnection | theirs | changes package: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one: checkConnection | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one: checkConnection | another Developer's, a client's person's, a closed client's person's | refused: capability_not_held | everybody
 deployablePlacement, one: setConnection | theirs | changes package: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployablePlacement, one: setConnection | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
-deployablePlacement, one: setConnection | another Developer's, a client's person's, a closed client's person's | refused: capability_not_held | everybody
+deployablePlacement, one: setConnection | another Developer's | changes package: this one | Owner, but not the Owner at Client[M]
+deployablePlacement, one: setConnection | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployablePlacement, one: setConnection | a client's person's, a closed client's person's | refused: capability_not_held | everybody
+deployablePlacement, one whose connection has ended | theirs | offers checkConnection, setConnection; shows sourceCredential: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
+deployablePlacement, one whose connection has ended | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
+deployablePlacement, one whose connection has ended | theirs, another Developer's | shows sourceCredential: the Instance Owner's | Owner, but not the Owner at Client[M]
+deployablePlacement, one whose connection has ended | theirs, another Developer's | shows sourceCredential: the Organization Owner's | Owner[O], Developer[O]
+deployablePlacement, one whose connection has ended | another Developer's | offers setConnection; shows sourceCredential: theirs | Owner, Developer[O], but not the Owner at Client[M]
+deployablePlacement, one whose connection has ended | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployablePlacement, one whose connection has ended | a client's person's | offers setConnection; shows sourceCredential: theirs | a Developer at Client[D]
+deployablePlacement, one whose connection has ended | a client's person's | refused: capability_not_held | everybody but a Developer at Client[D]
+deployablePlacement, one whose connection has ended | a closed client's person's | refused: capability_not_held | everybody
+deployablePlacement, one whose connection has ended: setConnection | theirs | changes package: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
+deployablePlacement, one whose connection has ended: setConnection | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
+deployablePlacement, one whose connection has ended: setConnection | another Developer's | changes package: this one | Owner, Developer[O], but not the Owner at Client[M]
+deployablePlacement, one whose connection has ended: setConnection | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployablePlacement, one whose connection has ended: setConnection | a client's person's | changes package: this one | a Developer at Client[D]
+deployablePlacement, one whose connection has ended: setConnection | a client's person's | refused: capability_not_held | everybody but a Developer at Client[D]
+deployablePlacement, one whose connection has ended: setConnection | a closed client's person's | refused: capability_not_held | everybody
 deployableSection, release | theirs | offers pause, promote, recoverSandbox; shows site.records: this one; shows store: the organization's | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployableSection, release | theirs | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer[-], Client, Closed client, the Owner at Client[M], a Developer at Client[D], a badge of the Owner
 deployableSection, release | theirs | shows site: this one | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV], but not the Owner at Client[M], a Developer at Client[D], a badge of the Owner
@@ -2027,7 +2050,10 @@ deployableSection, sourceConnection | theirs | offers checkConnection, setConnec
 deployableSection, sourceConnection | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployableSection, sourceConnection | theirs | shows sourceCredential: the Instance Owner's | Owner, but not the Owner at Client[M]
 deployableSection, sourceConnection | theirs | shows sourceCredential: the Organization Owner's | Owner[O], Developer[O]
-deployableSection, sourceConnection | another Developer's, a client's person's, a closed client's person's | refused: capability_not_held | everybody
+deployableSection, sourceConnection | another Developer's | offers setConnection; shows site: this one; shows sourceCredential: theirs, the Instance Owner's | Owner, but not the Owner at Client[M]
+deployableSection, sourceConnection | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployableSection, sourceConnection | another Developer's | shows sourceCredential: the Organization Owner's | Owner[O]
+deployableSection, sourceConnection | a client's person's, a closed client's person's | refused: capability_not_held | everybody
 deployableSection, buildSettings | theirs | refused: capability_not_held | Developer[V-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployableSection, buildSettings | theirs | shows site: this one | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployableSection, buildSettings | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
@@ -2158,14 +2184,15 @@ packageDeploy | theirs, a Member's, the Organization Owner's, the Instance Owner
 packageDeploy | theirs in no account | refused: capability_not_held (package deployment requires access to the source account) | Owner, Developer
 packageDeploy | another Developer's | changes package: this one; makes packageDeployment: theirs | Owner, Developer[O]
 packageDeploy | another Developer's | refused: packageById: row unavailable | Developer[DAMV-]
-packageDeploy | a Member's, the Organization Owner's | changes package: this one; makes packageDeployment: theirs | Owner, Developer[ODAM]
+packageDeploy | a Member's, the organization's | makes packageDeployment: theirs; refused: credential_not_found | Owner, Developer[ODAM]
+packageDeploy | the Organization Owner's | changes package: this one | Owner[O], Developer[O]
+packageDeploy | the Organization Owner's | makes packageDeployment: theirs | Owner, Developer[ODAM]
+packageDeploy | the Organization Owner's | refused: credential_not_found | Owner[DAMV-], Developer[DAM]
 packageDeploy | the Instance Owner's | refused: source is not active | Owner, Developer[ODAMV]
-packageDeploy | the organization's | makes packageDeployment: theirs; refused: credential_not_found | Owner, Developer[ODAM]
 packageDeploy | nobody's | refused: capability_not_held (package deployment requires access to the source account) | Owner
 packageDeploy | nobody's | refused: packageById: row unavailable | Developer
-packageDeploy | a client's person's | changes package: this one; makes packageDeployment: theirs in a client | the Owner in Client[M], a Developer in Client
+packageDeploy | a client's person's, a client's | makes packageDeployment: theirs in a client; refused: credential_not_found | the Owner in Client[M], a Developer in Client
 packageDeploy | a client's person's, a client's | refused: packageById: row unavailable | Owner, Developer, but not the Owner in Client[M], a Developer in Client
-packageDeploy | a client's | makes packageDeployment: theirs in a client; refused: credential_not_found | the Owner in Client[M], a Developer in Client
 packageDeploy | a closed client's person's, a closed client's | refused: packageById: row unavailable | Owner, Developer
 packagePublishSiteVersion, promoted | theirs, the organization's | changes instance_hostnames; changes package: this one; changes site: this one | Owner, Developer[ODAM]
 packagePublishSiteVersion, promoted | any | refused: capability_not_held (execute app:deployables/publish) | everybody but Owner, Developer
@@ -4424,11 +4451,11 @@ a website's visitor: its first page when it is off | any | refused: 503 | everyb
 a website's visitor: its sandbox | any | refused: 401 | everybody
 a website's visitor: the reviews of a product | another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's, a closed client's person's | shows review published: this one | everybody
 a website's visitor: the reviews of a product | nobody's | refused: 404 | everybody
-a website's visitor: a newsletter | another Developer's, the Instance Owner's | is sent to /newsletter/thank-you; makes newsletterSignup: this one; makes recipient: this one | everybody
-a website's visitor: a newsletter | a Member's, the Organization Owner's, a client's person's, a closed client's person's | is sent to /newsletter/problem failed | everybody
-a website's visitor: wholesale prices | another Developer's, the Instance Owner's | is sent to /wholesale/thank-you; makes application: this one | everybody
-a website's visitor: wholesale prices | a Member's, the Organization Owner's, a client's person's, a closed client's person's | is sent to /wholesale/problem applications_closed | everybody
+a website's visitor: a newsletter | another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's | is sent to /newsletter/thank-you; makes newsletterSignup: this one; makes recipient: this one | everybody
+a website's visitor: a newsletter | a closed client's person's | is sent to /newsletter/problem failed | everybody
+a website's visitor: wholesale prices | another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's | is sent to /wholesale/thank-you; makes application: this one | everybody
 a website's visitor: wholesale prices | nobody's | refused: 404 | everybody
+a website's visitor: wholesale prices | a closed client's person's | is sent to /wholesale/problem applications_closed | everybody
 a website's visitor: a review of what they bought | another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's, a closed client's person's | changes deployables_review_requests; changes deployables_reviews; is sent to /reviews/thank-you | everybody
 a website's visitor: a review of what they bought | nobody's | refused: 404 | everybody
 a website's visitor: what they wrote about it | another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's, a closed client's person's | is answered | everybody

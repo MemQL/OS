@@ -3,9 +3,10 @@ use identity.concepts.{ user }
 /// A person's credential for reading a private source: one token on one host, sealed once on the
 /// server, and named by the packages that fetch under it.
 ///
-/// The credential belongs to the person, and a fetch resolves it under the package owner's actor, so
-/// a package naming somebody else's credential resolves no row and is refused by name before any
-/// request leaves the cluster.
+/// The credential belongs to the person. A package names whoever connected it, and a fetch takes that
+/// person's credential and no other, so a package naming somebody else's is refused by name before any
+/// request leaves the cluster. It serves every fetch of that package, whoever builds it, for as long as
+/// its person may add repositories in the package's organization.
 ///
 /// The composite tier, because a plain owner tier has no cluster-owner escape on the read path: a
 /// person reads their own credentials, and an operator reads every row's metadata. Nobody reads the

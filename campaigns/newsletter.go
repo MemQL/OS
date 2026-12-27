@@ -221,15 +221,18 @@ func newsletterReceipt(row map[string]any) ([]memorynodes.MemoryNode, error) {
 	})
 }
 
+// subscribeConstruct is the builtin that takes a sign-up.
+const subscribeConstruct = "campaignSubscribe"
+
 // The form a site's visitors post to sign up to its newsletter, as the
 // storefront posts it: an address, a name if they give one, the consent box,
 // and the revision of the binding the page was built from. The sites node
 // stamps the site, the store in force, a new submission and whether the post
-// came through the site's testing address, and runs the sign-up as the site's
-// owner in the site's organization.
+// came through the site's testing address, and runs the sign-up as nobody, in
+// the site's organization.
 func init() {
 	shopper.RegisterForm(shopper.Form{
-		App: "campaigns", Name: "subscribe", Construct: "campaignSubscribe", Kind: shopper.KindBuiltin,
+		App: "campaigns", Name: "subscribe", Construct: subscribeConstruct, Kind: shopper.KindBuiltin,
 		Description: "Sign up to the newsletter of the site's organization, with the person's consent.",
 		Fields: []shopper.Field{
 			{Name: "email", Required: true, MaxLength: 320, Description: "The address to sign up."},
@@ -317,15 +320,16 @@ func signupAudience(binding, args map[string]any) string {
 
 // subscribeBinding reads the site's binding and the site, and holds them to
 // the post: sign-ups on, an audience for the post to sign up to
-// (signupAudience), the site's switch on and the site not disabled, the caller
-// the site's owner, the binding in the site's organization, and the store the
-// post was stamped with the binding's and the site's own. Owners compare bare:
-// through the sites node the caller is the owner as the site row holds it.
-// Then the form must have been built from the binding's revision, and the
-// caller must be able to send in its organization. It answers the binding,
-// whose audience, or testing list, the sign-up is for. It runs before the
-// locks, to learn the audience, and again under them, where the binding must
-// still be the one the form was built from.
+// (signupAudience), the site's switch on and the site not disabled, the site
+// on the record of the post's owner (recordedOwner), the binding in the site's
+// organization, and the store the post was stamped with the binding's and the
+// site's own. Owners compare bare: the sites node names the owner as the site's
+// row holds it. Then the form must have been built from the binding's revision,
+// and its organization must be active; a person who calls for themself must be
+// able to send in it. It answers the binding, whose audience, or testing list,
+// the sign-up is for. It runs before the locks, to learn the audience, and
+// again under them, where the binding must still be the one the form was built
+// from.
 func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, siteID string) (map[string]any, error) {
 	row, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)
 	if err != nil {
@@ -335,9 +339,9 @@ func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, site
 	if err != nil {
 		return nil, err
 	}
-	store := bare(str(row, "storeId"))
+	store, owner := bare(str(row, "storeId")), bare(recordedOwner(ctx))
 	if row == nil || site == nil || !booleanOr(row, "enabled", false) || signupAudience(row, args) == "" || !booleanOr(site, "shopperForms", false) ||
-		str(site, "status") == "disabled" || bare(str(site, "ownerUserId")) != bare(callerUserID(ctx)) ||
+		str(site, "status") == "disabled" || owner == "" || bare(str(site, "ownerUserId")) != owner ||
 		!sameOrganization(str(row, "accountId"), str(site, "accountId")) ||
 		bare(argString(args, "storeId")) != store || bare(str(objectField(site, "binding"), "storeId")) != store {
 		return nil, errSignupUnavailable
@@ -345,7 +349,9 @@ func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, site
 	if !templateTime(row["createdAt"]).Equal(templateTime(args["consentRevision"])) {
 		return nil, errSignupChanged
 	}
-	if err := w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
+	if err := w.requireSendAuthority(ctx, str(row, "accountId")); errors.Is(err, memql.ErrInvalidArgument) {
+		return nil, errSignupUnavailable // the organization is not active
+	} else if err != nil {
 		return nil, err
 	}
 	return row, nil
@@ -377,9 +383,13 @@ func unfinishedSignup(members []Recipient, signupID string) bool {
 // person, by their own choice, to the audience the site's binding names, or,
 // posted on the site's testing address, to its testing list instead
 // (signupAudience). The sites node stamps the site, its store, the submission
-// and whether the post came through the testing address, and runs it as the
-// site's owner in the site's organization; what else the post says about where
-// it goes is never read.
+// and whether the post came through the testing address; what else the post says
+// about where it goes is never read.
+//
+// A visitor is nobody. What their post needs read and written is the app's own
+// work for the site's organization (forOrganization), and stays on the record of
+// the site's owner. Any other call of the builtin runs as whoever made it, who
+// must own the site.
 //
 // Its order is the design. A sign-up writes under two locks, the site's and
 // then the audience's, and everything slow happens before it takes them:
@@ -391,7 +401,7 @@ func unfinishedSignup(members []Recipient, signupID string) bool {
 //     its own); the rows the mailbox holds, where one that opted out or waits
 //     to confirm is thanked, unless all it holds is a sign-up cut short
 //     (unfinishedSignup); for a new mailbox, the audience's size against its
-//     ceiling; and the binding's audience and the caller's right to send;
+//     ceiling; and the binding's audience and organization;
 //  2. the locks, site then audience, the order every newsletter change takes
 //     them in;
 //  3. under them, for at most signupLockedPhase, only what must be exact when
@@ -412,6 +422,9 @@ func unfinishedSignup(members []Recipient, signupID string) bool {
 // starts no write after that.
 func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ctx = memql.ContextWithFreshRead(ctx)
+	if site, ok := shopper.FormSite(ctx, subscribeConstruct); ok {
+		ctx = forOrganization(ctx, "signups", site.OwnerUserID, site.AccountID)
+	}
 	// Where the post was made decides the list it joins, so a stamp that is
 	// not a bool is refused before anything is read, never taken for false.
 	// A post with none was not made on the testing address.

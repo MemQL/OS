@@ -19,8 +19,8 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 		destination = site[0]
 	}
 	actor, err := auth.RequirePersonSession(ctx)
-	review, ok := r.trackingReview(ctx, destination, source)
-	if err != nil || !ok || !review.AddedBy(actor) || !r.canRead {
+	review, ok := r.connectionReview(ctx, destination, source)
+	if err != nil || !ok {
 		return nil, inventoryDenied
 	}
 	options, err := r.registrationConnections(ctx, actor)
@@ -53,7 +53,11 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 	v.fact("Repository", review.Repository())
 	v.fact("Tracked revision", branch)
 	v.fact("Latest observed revision", siteText(source, "latestKnownVersion"))
+	v.endedConnection(source)
 	selected := "Unavailable. Choose another connection to restore access."
+	if siteText(source, "credentialId") != "" && !review.ReadBy(actor) {
+		selected = "Somebody else's. Choose one of yours to use that instead."
+	}
 	if destination == nil {
 		destination = source
 	}
@@ -98,7 +102,7 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 	if len(options) == 0 {
 		v.fact("Saved connections", "No active GitHub connections are available to this account holder.")
 	}
-	v.fact("Add a GitHub connection", "As the source owner, use os-deploy credential --label NAME with your approved private setup, then reopen this page. Keep access tokens out of the form.")
+	v.fact("Add a GitHub connection", "To save one of your own, use os-deploy credential --label NAME with your approved private setup, then reopen this page. Keep access tokens out of the form.")
 	return rev, nil
 }
 

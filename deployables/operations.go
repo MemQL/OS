@@ -538,11 +538,10 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			break
 		}
 		// What may be done with a repository of the platform goes by the access at GitHub of
-		// whoever added it. Nobody else analyzes it or changes its builds.
+		// whoever connected it. Nobody else analyzes it or changes its builds.
 		caller, _ := auth.AccessFromContext(ctx)
-		added := caller != nil && sameSourceOwner(caller.UserId, siteText(source, "ownerUserId"))
-		platform := pipelines.IsPlatformSource(source)
-		automates := (added || caller.IsClusterOwner() && !platform) && r.can != nil && r.can("app:pipelines/repositories")
+		analyzes := !pipelines.IsPlatformSource(source) || caller != nil && sameSourceOwner(caller.UserId, pipelines.ReadBy(source))
+		automates := analyzes && caller != nil && switchesAutomaticBuilds(caller, source) && r.can != nil && r.can("app:pipelines/repositories")
 		if section == "source" && source["status"] == "archived" {
 			v.fact("Source", "Archived. Restore the repository in Pipelines and repository tracking before starting a deployment.")
 			if source["autoDeploy"] == true && automates {
@@ -584,26 +583,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			auto := source["autoDeploy"] == true
 			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
-			if auto && !r.planning && r.ownerMayDeploy != nil {
-				may, err := r.ownerMayDeploy(ctx, source)
-				discovery.NoteReadFailure(ctx, err)
-				if err != nil {
-					return nil, err
-				}
-				if !may {
-					waits := "They run in the name of whoever added this repository, and that person may not deploy to its sandboxes now. They go on by themselves once the person may again."
-					if !platform {
-						waits += " Until then, anybody who may deploy can analyze the latest source here."
-					}
-					v.fact("Automatic builds wait", waits)
-				}
-			}
+			v.endedConnection(source)
 			if can("deploy") && status != "archived" {
 				runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 				if err != nil {
 					return nil, err
 				}
-				available := true
+				available := analyzes && siteText(source, "connectionEnded") == "" // nothing can be fetched before it is connected again
 				label, note := "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds."
 				if len(runs) > 0 {
 					if siteText(runs[0], "accountId") != account || siteText(runs[0], "packageId") != pkg {
@@ -622,7 +608,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 						available = false
 					}
 				}
-				if available && (added || !platform) {
+				if available {
 					v.change(source, "analyze", label, note, "builtin packageDeploy", map[string]any{"packageId": pkg})
 				}
 			}

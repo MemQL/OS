@@ -72,8 +72,8 @@ type identityRefusal struct {
 func (r identityRefusal) refused() bool { return r.Reason != "" }
 
 // resolveSendIdentityFor resolves the mailbox one organization's email is sent
-// as. ctx must carry the authority the send runs with: the identity is read as
-// that caller, and one they cannot read is one that does not exist.
+// as. ctx is the send's own: the identity is read as whoever sends, and one they
+// are not shown is one that does not exist.
 func (w *Worker) resolveSendIdentityFor(ctx context.Context, accountID, senderIdentityID string) (resolvedIdentity, identityRefusal) {
 	if strings.TrimSpace(senderIdentityID) == "" {
 		return resolvedIdentity{}, identityRefusal{Reason: "choose a sending identity belonging to this organization", Terminal: true}

@@ -33,9 +33,9 @@ var (
 const automaticAttempts = 3
 
 // What a failed run says of why it failed. An automatic run was interrupted when something else
-// than its version ended it before all of its websites were written: a right that was missing or could
-// not be read, a change to the source or a website, a build node that was busy although it was free at
-// the beginning.
+// than its version ended it before all of its websites were written: an organization that was closed or
+// could not be read, a connection that ended, a change to the source or a website, a build node that
+// was busy although it was free at the beginning.
 const (
 	deploymentFailed      = "deployment_failed"
 	deploymentInterrupted = "deployment_interrupted"
@@ -159,21 +159,13 @@ func (r *openRun) close(ctx context.Context, outcome map[string]any) error {
 	return r.write(server, "closePackageDeployment", outcome)
 }
 
-func asPipeline(ctx context.Context) (context.Context, error) {
-	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:run")
-	if err != nil {
-		return nil, err
-	}
-	return auth.ContextWithInternalOrigin(instance), nil
-}
-
 // Publishing looks at the source again after the builds, and marks the run as publishing. Its
 // websites are written with the context it returns. From here on the run gives no more signs of
 // life, so that its record stands still, and each of those writes is made on that record and on the
 // source as it is now: once the run is closed or the source is changed, none goes through.
 func (r Run) Publishing(ctx context.Context) (context.Context, error) {
 	r.open.silence()
-	ctx, source, err := r.open.s.lookAgain(ctx, r.source, r.Automatic)
+	source, err := r.open.s.lookAgain(ctx, r.source, r.Automatic)
 	if err != nil {
 		return nil, err
 	}

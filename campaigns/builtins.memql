@@ -184,8 +184,9 @@ builtin campaignConfigureNewsletter {
   testingAudienceId string
 }
 
-// Not one of the owner's builtins: a site's form runs it, as the site's owner
-// (deployables/shopper), and its handler refuses anyone but the site's owner.
+// Not one of the owner's builtins: a site's form runs it for a visitor, who is
+// nobody (deployables/shopper), and its handler takes the post as the app's own
+// work. Of any other call it takes the site's owner's alone.
 @executor("integration.campaigns.subscribe")
 @description("Accept an affirmative opt-in through the declared storefront form. Site, store, owner, submission and testing-address provenance come from the shopper forms surface; the audience comes only from the saved site binding: on the site's testing address its testing list, and with none the sign-up writes nothing. Answers {accepted}.")
 builtin campaignSubscribe {

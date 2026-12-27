@@ -22,6 +22,11 @@ func sourceField(row map[string]any, key string) string { v, _ := row[key].(stri
 func sameSourceOwner(a, b string) bool {
 	return a != "" && b != "" && memql.BareShortId(a) == memql.BareShortId(b)
 }
+
+// authorizeCredentialSource is who may add a repository, turn its automatic builds on or off, and
+// change what is read and with which connection. All of them also need the right to change
+// repositories in its organization, which guardPackage asks. That a connection is the caller's own is
+// asked where the repository is read with it (pipelines.CheckSourceWrite).
 func authorizeCredentialSource(ctx context.Context, prior, final map[string]any) error {
 	caller, ok := auth.AccessFromContext(ctx)
 	if prior == nil {
@@ -30,38 +35,53 @@ func authorizeCredentialSource(ctx context.Context, prior, final map[string]any)
 		}
 		return nil
 	}
-	if !reflect.DeepEqual(prior["autoDeploy"], final["autoDeploy"]) || !reflect.DeepEqual(prior["autoDeployChangedAt"], final["autoDeployChangedAt"]) {
-		if !ok || !caller.IsClusterOwner() && !sameSourceOwner(caller.UserId, sourceField(prior, "ownerUserId")) {
-			return fmt.Errorf("%w: changing the automatic deployment policy requires its owner or the cluster owner", memql.ErrCapabilityNotHeld)
-		}
+	if fieldsChanged(prior, final, "autoDeploy", "autoDeployChangedAt") && !(ok && switchesAutomaticBuilds(caller, prior)) {
+		return fmt.Errorf("%w: changing the automatic deployment policy requires its owner or the cluster owner", memql.ErrCapabilityNotHeld)
 	}
 	if sourceField(prior, "credentialId") == "" && sourceField(final, "credentialId") == "" {
 		return nil
 	}
-	for _, k := range []string{"repoUrl", "repoRef", "credentialId", "accountId"} {
-		if !reflect.DeepEqual(prior[k], final[k]) && (!ok || !sameSourceOwner(caller.UserId, sourceField(prior, "ownerUserId"))) {
-			return fmt.Errorf("%w: changing a credential-backed repository requires its owner", memql.ErrCapabilityNotHeld)
-		}
+	elsewhere, reconnected := fieldsChanged(prior, final, "repoUrl", "repoRef", "accountId"), fieldsChanged(prior, final, "credentialId")
+	if !elsewhere && !reconnected {
+		return nil
+	}
+	pointsIt := ok && (caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(prior, "ownerUserId")))
+	reads := ok && sameSourceOwner(caller.UserId, pipelines.ReadBy(prior))
+	// Whose connection it is may take another of theirs. Once it has ended, everybody may connect
+	// the repository who may change repositories there.
+	if !pointsIt && (elsewhere || !reads && sourceField(prior, "connectionEnded") == "") {
+		return fmt.Errorf("%w: changing a credential-backed repository requires its owner", memql.ErrCapabilityNotHeld)
+	}
+	if !reconnected && !reads {
+		return fmt.Errorf("%w: a repository that somebody else connected is changed with a connection of the caller's own", memql.ErrCapabilityNotHeld)
 	}
 	return nil
 }
 
-// A source that names a token, or deploys by itself, works in its owner's name when nobody
-// is there. So no badge at a shared terminal and no program that runs for a person sets one
-// up, brings one back from the archive, changes where it points or turns its automatic
-// deployment on. A token named before or after the change counts, automatic deployment when it
-// is on afterwards: a badge and a program still turn that off, and change a source that has
+// switchesAutomaticBuilds is who turns the automatic builds of a repository on and off: whoever
+// added it and the Instance Owner, and for one of the platform whoever connected it. Whether they
+// have the access at GitHub that the platform asks for is a question of its own.
+func switchesAutomaticBuilds(caller *auth.AccessContext, source map[string]any) bool {
+	return caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(source, "ownerUserId")) ||
+		pipelines.IsPlatformSource(source) && sameSourceOwner(caller.UserId, pipelines.ReadBy(source))
+}
+func fieldsChanged(prior, final map[string]any, fields ...string) bool {
+	return slices.ContainsFunc(fields, func(k string) bool { return !reflect.DeepEqual(prior[k], final[k]) })
+}
+
+// A source that names a token is read with it, and one that deploys by itself is built, when nobody
+// is there, for as long as it stays so. So no badge at a shared terminal and no program that runs
+// for a person sets one up, brings one back from the archive, changes where it points or turns its
+// automatic deployment on. A token named before or after the change counts, automatic deployment
+// when it is on afterwards: a badge and a program still turn that off, and change a source that has
 // neither.
 func authorizeUnattendedSource(ctx context.Context, prior, final map[string]any) error {
 	automatic := final["autoDeploy"] == true
 	if !automatic && sourceField(prior, "credentialId") == "" && sourceField(final, "credentialId") == "" {
 		return nil
 	}
-	changed := func(fields ...string) bool {
-		return slices.ContainsFunc(fields, func(k string) bool { return !reflect.DeepEqual(prior[k], final[k]) })
-	}
 	broughtBack := sourceField(prior, "status") != "active" && sourceField(final, "status") == "active"
-	if broughtBack || changed("repoUrl", "repoRef", "credentialId", "accountId") || automatic && changed("autoDeploy", "autoDeployChangedAt") {
+	if broughtBack || fieldsChanged(prior, final, "repoUrl", "repoRef", "credentialId", "accountId") || automatic && fieldsChanged(prior, final, "autoDeploy", "autoDeployChangedAt") {
 		return auth.MayChangeAuthority(ctx)
 	}
 	return nil
@@ -87,7 +107,7 @@ func guardPackage(ctx context.Context, w *memql.GuardedWrite) error {
 	if err := authorizeUnattendedSource(ctx, w.Prior, final); err != nil {
 		return err
 	}
-	for _, key := range []string{"deployedVersion", "latestKnownVersion", "updateAvailable", "declares", "name"} {
+	for _, key := range []string{"deployedVersion", "latestKnownVersion", "updateAvailable", "declares", "name", "connectedBy", "connectionEnded", "connectionEndedAt", "connectionToldAt"} {
 		if reflect.DeepEqual(w.Prior[key], final[key]) {
 			continue
 		}

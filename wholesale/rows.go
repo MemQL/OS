@@ -21,15 +21,15 @@ import (
 
 // rows reads one page of a query under ctx, fresh: its rows and the cursor of
 // the page after it, "" on the last. A page that says more rows follow and
-// names no cursor is refused: nothing could read past it. A visitor's post reads as the
-// site's owner, and a row that was not shown because what the owner may see could not be
-// read is no answer to it (discovery.Borrowed).
+// names no cursor is refused: nothing could read past it. For the app's own work,
+// as a visitor's post is, a row that was not shown because something could not be
+// read is no answer (discovery.Unattended).
 func (p *Provider) rows(ctx context.Context, query string, args map[string]any) ([]map[string]any, string, error) {
 	q, err := parser.RenderCall("query "+query, args)
 	if err != nil {
 		return nil, "", err
 	}
-	asked, unread := discovery.Borrowed(ctx)
+	asked, unread := discovery.Unattended(ctx)
 	result, err := p.engine.Execute(memql.ContextWithFreshRead(asked), q)
 	if missing := unread(); err == nil && missing != nil {
 		err = fmt.Errorf("wholesale: %s could not be read: %w", query, missing)

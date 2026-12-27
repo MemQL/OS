@@ -2,17 +2,15 @@ package campaigns
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
-	"github.com/MemQL/OS/discovery"
 )
 
 // organization.go -- the organization a change or a send is for: whether two
 // rows are in the same one, whether the caller may use it at all, whether the
-// caller may send in it and manage its email, and whether its automations'
-// sends are held there.
+// caller may send in it and manage its email, and whether it is active, which its
+// automations' sends wait for.
 
 // sameOrganization reports whether two account ids name one organization.
 // Authorization to read two organizations never authorizes mailing one with
@@ -58,19 +56,17 @@ var errOrganizationClosed = refusal("organization is not active or accessible")
 // even when it writes no row, so an organization's reader cannot mail simply
 // because the inputs were readable.
 //
-// While what somebody may do cannot be read, they hold no permission, and a call of their
-// own is told so by the engine. A step that sends in their name decides nothing then: it
-// spends no attempt, and is made again (Store.query).
+// The app's own work is in nobody's name and holds nobody's permission. What it
+// is there for was decided by whoever set it up, and what that person may do now
+// changes nothing in it: it asks that its organization is active (requireActive).
 func (w *Worker) requireSendAuthority(ctx context.Context, account string) error {
-	asked, unread := discovery.Borrowed(ctx)
-	held := w.capable != nil && w.capable(asked, bare(account), auth.VerbUpdate, auth.ResourceData)
-	switch missing := unread(); {
-	case held:
-		return nil
-	case missing != nil:
-		return undecided(fmt.Errorf("campaigns: the right to send could not be read: %w", missing))
+	if _, own := workOf(ctx); own {
+		return w.requireActive(ctx, account)
 	}
-	return errNoSendAuthority
+	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbUpdate, auth.ResourceData) {
+		return errNoSendAuthority
+	}
+	return nil
 }
 
 // requireManagePart asks the caller's manage part in the organization. Every
@@ -122,22 +118,29 @@ func (h sendHeld) Error() string { return h.reason }
 // Is makes a held send memql.ErrInvalidArgument to errors.Is.
 func (sendHeld) Is(target error) bool { return target == memql.ErrInvalidArgument }
 
-// requireJourneyOrganization asks the caller's right to send in the
+// requireJourneyOrganization asks a person's right to send in the
 // organization of an automation, and then whether the organization is
-// active.
+// active. The app's own work is asked the second alone.
 func (w *Worker) requireJourneyOrganization(ctx context.Context, account string) error {
-	if err := w.requireSendAuthority(ctx, account); err != nil {
-		return err
+	if _, own := workOf(ctx); !own {
+		if err := w.requireSendAuthority(ctx, account); err != nil {
+			return err
+		}
 	}
-	// Organization status is operational state. Read it as the instance only
-	// AFTER resolving the real owner's current scoped write authority.
+	return w.requireActive(ctx, account)
+}
+
+// requireActive asks whether the organization is active. That is the instance's to
+// say, so it is read as the instance: of a person, only once their right in the
+// organization was asked. A read that failed decides nothing about it (undecided).
+func (w *Worker) requireActive(ctx context.Context, account string) error {
 	instance, err := asInstance(ctx, "accounts")
 	if err != nil {
 		return err
 	}
 	rows, err := w.store.rows(instance, "clientAccountById", map[string]any{"accountId": accountRef(account)})
 	if err != nil {
-		return err
+		return undecided(err)
 	}
 	if len(rows) != 1 {
 		return errOrganizationClosed

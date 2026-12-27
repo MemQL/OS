@@ -17,10 +17,11 @@
 /// manifest's name through recordPackageName.
 ///
 /// `credentialId` names one of the caller's source credentials and is a plain string on purpose: no
-/// argument here carries a token value, and the fetcher resolves the name under this package's
-/// owner. Registration and subsequent fetches require that person's active credential. A badge at a
-/// shared terminal is refused with person_session_required for a source that names a credential or
-/// deploys by itself, and so is a program that runs for a person.
+/// argument here carries a token value, and no credential but the caller's own is found under the
+/// name. Registration and subsequent fetches require that person's active credential, until somebody
+/// connects the source with one of theirs. A badge at a shared terminal is refused with
+/// person_session_required for a source that names a credential or deploys by itself, and so is a
+/// program that runs for a person.
 @actor
 @requiresCapability("execute", "app:pipelines/repositories")
 mutation package createPackage {
@@ -88,15 +89,13 @@ mutation package recordPackageDeployables {
 
 /// Open a deployment run: a pipeline writer, and the first row of an append-only timeline.
 ///
-/// `ownerUserId` is stamped from actor.userId and is deliberately not an argument: a concept
-/// declaring an owner tier over a caller-supplied field records a guarantee nothing provides. The
-/// stamp works on a path with no person on it through borrowed authority: the pipeline runs this one
-/// write under the package owner's actor, a value read off a package row the starting caller had
-/// already resolved under their own actor, so it can never name a user the caller could not act as.
+/// A run is on the record of whoever begins it, which is stamped from actor.userId. One that begins by
+/// itself is made by the instance, with nobody behind it: `ownerUserId` puts it on the record of
+/// whoever added the package, read off the package row, and `requestedBy` stays empty.
 ///
-/// @serverOnly as well as the stamp: the later stages of this row are written where no person is in
-/// scope, and the claim worth refusing, that a deploy succeeded, is one a caller could make about
-/// their own package anyway.
+/// @serverOnly, so that neither is ever a caller's word: the later stages of this row are written where
+/// no person is in scope, and the claim worth refusing, that a deploy succeeded, is one a caller could
+/// make about their own package anyway.
 @serverOnly
 @actor
 mutation packageDeployment openPackageDeployment {
@@ -113,6 +112,8 @@ mutation packageDeployment openPackageDeployment {
     candidates     []string
     /// The package's account tie, copied by the pipeline off the package row.
     accountId      string
+    /// Whoever added the package, for a run that begins by itself.
+    ownerUserId    string
     startedAt      datetime!
   }
   insert {
@@ -120,7 +121,7 @@ mutation packageDeployment openPackageDeployment {
     stamp {
       id:           args.deploymentId
       packageId:    args.packageId
-      ownerUserId:  actor.userId
+      ownerUserId:  args.ownerUserId ?? actor.userId
       status:       "analyzing"
       automatic:    args.automatic ?? false
       startedAt:    args.startedAt
@@ -306,10 +307,11 @@ mutation package setPackageAutoDeploy {
   }
 }
 
-/// The poll's only write: exactly the two fields the update feeds own. A feed that could write
-/// anything else would be deciding to deploy. Not scoped to the actor: the poll runs on a schedule
-/// with no person attached. versionTime is required because updateAvailable is decided against
-/// deployedVersion: the poll holds the package's lock, reads the row fresh and stamps after it.
+/// What a read of the repository found: exactly the two fields the update feeds own. A feed that could
+/// write anything else would be deciding to deploy. Not scoped to the actor: the poll runs on a
+/// schedule with no person attached. versionTime is required because updateAvailable is decided against
+/// deployedVersion: the poll holds the package's lock, reads the row fresh and stamps after it. The
+/// repository was read, so nothing is said of an ended connection any more.
 @serverOnly
 mutation package recordPackageUpstreamVersion {
   args {
@@ -323,6 +325,44 @@ mutation package recordPackageUpstreamVersion {
     stamp {
       id:                  args.packageId
       createdAt:           args.versionTime
+      connectionEnded:     ""
+      connectionEndedAt:   ""
+      connectionToldAt:    ""
+    }
+  }
+}
+
+/// Say of a source that it can no longer be read with its connection, and why. The poll writes it the
+/// first time that it finds it so, and once more only after a read that succeeded or a new connection
+/// cleared it. No website changes.
+@serverOnly
+mutation package recordSourceConnectionEnded {
+  args {
+    packageId          string!
+    connectionEnded    enum("person", "revoked", "refused")!
+    /// When the poll began.
+    connectionEndedAt  datetime!
+  }
+  update {
+    accept { connectionEnded, connectionEndedAt }
+    stamp {
+      id:                args.packageId
+      connectionToldAt:  ""
+    }
+  }
+}
+
+/// Say of a source that everybody who can connect it again was told that its connection has ended.
+@serverOnly
+mutation package recordSourceConnectionTold {
+  args {
+    packageId         string!
+    connectionToldAt  datetime!
+  }
+  update {
+    accept { connectionToldAt }
+    stamp {
+      id: args.packageId
     }
   }
 }
@@ -845,8 +885,9 @@ mutation package setTrackedSourceStatus {
   }
 }
 
-/// Rebind the owner's verified connection and record the observed revision.
-/// The package and selected saved connection are fenced together.
+/// Connect a source with a connection of the caller's own that was just verified, and record the
+/// observed revision. The guard writes whose it is. The package and selected saved connection are
+/// fenced together.
 @serverOnly
 mutation package setSourceConnection {
   args {
