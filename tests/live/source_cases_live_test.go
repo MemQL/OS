@@ -17,8 +17,10 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,17 +114,33 @@ func (u *sourceUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	u.mu.Unlock()
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header), Request: r}, nil
 }
+
+// portsTaken counts those of LIVE_PORTS that sourceAddress has named or found taken.
+var portsTaken atomic.Int32
+
+// sourceAddress is an address of this machine at which nobody listens. One of several
+// processes that run beside each other is told in LIVE_PORTS from where on the ports are its
+// own: one that the system names may be another's again before the node is there.
 func sourceAddress(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	from, _ := strconv.Atoi(os.Getenv("LIVE_PORTS"))
+	for {
+		port := 0
+		if from != 0 {
+			port = from + int(portsTaken.Add(1))
+		}
+		l, err := net.Listen("tcp", fmt.Sprint("127.0.0.1:", port))
+		if err != nil && port != 0 && portsTaken.Load() < 100 {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return l.Addr().String()
 	}
-	addr := l.Addr().String()
-	if err = l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return addr
 }
 
 // nodeLogs are the log files of the nodes each test started, by test.

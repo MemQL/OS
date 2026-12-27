@@ -289,6 +289,21 @@ func TestOwnerRolesLive(t *testing.T) {
 // address.
 func separateOwnerRoles(t *testing.T, ctx context.Context, endpoint string) string {
 	t.Helper()
+	ownersApart(t, endpoint, func() error {
+		out, err := exec.CommandContext(ctx, "bin/os-identity", "owner-roles", "separate").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w\n%s", err, out)
+		}
+		return nil
+	})
+	_, hosted, _ := startSourceTestNode(t, ctx, "identity")
+	return hosted
+}
+
+// ownersApart has separate give the instance's owner both roles, and sets
+// what the sign-in node that is to take over reads when it starts.
+func ownersApart(t *testing.T, endpoint string, separate func() error) {
+	t.Helper()
 	for name, value := range map[string]string{
 		"MEMQL_NODE_TYPE":                            "identity",
 		"MEMQL_DEPLOY_PROVIDER":                      "kubernetes",
@@ -301,12 +316,10 @@ func separateOwnerRoles(t *testing.T, ctx context.Context, endpoint string) stri
 	} {
 		t.Setenv(name, value)
 	}
-	if out, err := exec.CommandContext(ctx, "bin/os-identity", "owner-roles", "separate").CombinedOutput(); err != nil {
-		t.Fatalf("owner-roles separate: %v\n%s", err, out)
+	if err := separate(); err != nil {
+		t.Fatalf("owner-roles separate: %v", err)
 	}
 	t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", "invitation")
-	_, hosted, _ := startSourceTestNode(t, ctx, "identity")
-	return hosted
 }
 
 // confirms takes one step of Settings · Ownership at the sign-in node at
