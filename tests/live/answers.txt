@@ -721,6 +721,10 @@ make or change v1:rbac:grant | the organization's | refused: their role writes n
 read v1:rbac:role |  | shows role: nobody's | everybody
 make or change v1:rbac:role | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
 make or change v1:rbac:role | the organization's | refused: their role writes no records | Viewer, Client, Closed client
+read v1:rbac:tick |  | gets nothing | Member, Viewer, Client, Closed client
+read v1:rbac:tick |  | shows tick: the organization's | Owner, Developer, Admin
+make or change v1:rbac:tick | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:rbac:tick | the organization's | refused: their role writes no records | Viewer, Client, Closed client
 read v1:wholesale:application |  | names site: a client's person's; names store: a client's; shows application: a client's person's | the Owner in Client[M], a Developer in Client
 read v1:wholesale:application |  | names site: another Developer's; shows application: another Developer's | Owner, Developer[O], Admin[OAMV]
 read v1:wholesale:application |  | names site: theirs in no account; names store: nobody's; shows application: theirs in no account | everybody
@@ -3840,6 +3844,23 @@ grantSet, a right denied | the Instance Owner's | says grant_subject_outranks_ca
 grantSet, a right denied | a client's person's | makes grant: the organization's | a Developer in Client[D]
 grantSet, a right denied | a client's person's | says grant_client_not_managed | Owner, Developer, but not a Developer in Client[D], a Developer denied Campaigns
 grantSet, a right denied | a closed client's person's | makes grant: the organization's | Owner, Developer, but not a Developer denied Campaigns
+myPermissions |  | refused: permissions_not_used | everybody
+permissionsOffered |  | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+permissionsOffered |  | refused: permissions_not_used | Owner, Developer, Admin
+personPermissions | theirs, another Developer's, a Member's | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+personPermissions | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personPermissions | the Organization Owner's | refused: capability_not_held (read principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personPermissions | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personPermissions | the Instance Owner's | refused: capability_not_held (read principal) | everybody but Developer, Admin
+personPermissions | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personPermissions | a client's person's, a closed client's person's | refused: capability_not_held (read principal) | everybody but Owner, Developer, Admin
+personPermissionsSet | theirs, another Developer's, a Member's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+personPermissionsSet | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personPermissionsSet | the Organization Owner's | refused: capability_not_held (update principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personPermissionsSet | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personPermissionsSet | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
+personPermissionsSet | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personPermissionsSet | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
 rbacCanCreatePrincipal |  | says yes | everybody
 rbacGovernPrincipal | any | says yes | everybody
 roleCreate |  | makes capability: the organization's; makes role: nobody's | Owner, Developer, Admin

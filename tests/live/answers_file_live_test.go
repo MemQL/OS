@@ -338,21 +338,22 @@ func isAnother(t *testing.T, was, is []string) {
 
 // Why nobody is answered.
 const (
-	theServerAsks   = "the server alone asks this, at its own times"
-	noLetterIsSent  = "an invitation goes out as a letter, which this instance does not send, and nobody's own session gets its link"
-	buyersAlone     = "a website's visitor is answered this, and nobody by a call"
-	nothingIsShown  = "nothing is shown of a website that is off"
-	noWayIn         = "whoever has a website open has not signed in to anything there"
-	nothingIsPaused = "no machine is paused"
-	itsOwnCallsDo   = "the kind's guard keeps this for the apps' own calls"
-	onItsPage       = "the organization is handed on at the owners' page"
-	onItsWebsite    = "a website's visitors do this, and by a call whoever owns the website"
-	needsAPass      = "it is for whoever has a pass"
-	itsOwnAlone     = "each does this for their own"
-	theirOwnRight   = "nobody gives themselves a right, or takes one from themselves"
-	theOwnersRight  = "nobody gives a right to whoever owns the instance, or takes one from them"
-	aViewerThere    = "whoever comes into a client is a Viewer of the instance"
-	oneRole         = "whoever comes into the organization has the same role on the instance"
+	theServerAsks       = "the server alone asks this, at its own times"
+	permissionsNotGiven = "permissions are given to people by themselves only where places decide (MEMQL_PLACES)"
+	noLetterIsSent      = "an invitation goes out as a letter, which this instance does not send, and nobody's own session gets its link"
+	buyersAlone         = "a website's visitor is answered this, and nobody by a call"
+	nothingIsShown      = "nothing is shown of a website that is off"
+	noWayIn             = "whoever has a website open has not signed in to anything there"
+	nothingIsPaused     = "no machine is paused"
+	itsOwnCallsDo       = "the kind's guard keeps this for the apps' own calls"
+	onItsPage           = "the organization is handed on at the owners' page"
+	onItsWebsite        = "a website's visitors do this, and by a call whoever owns the website"
+	needsAPass          = "it is for whoever has a pass"
+	itsOwnAlone         = "each does this for their own"
+	theirOwnRight       = "nobody gives themselves a right, or takes one from themselves"
+	theOwnersRight      = "nobody gives a right to whoever owns the instance, or takes one from them"
+	aViewerThere        = "whoever comes into a client is a Viewer of the instance"
+	oneRole             = "whoever comes into the organization has the same role on the instance"
 )
 
 // byWhoAsks are the refusals that go by who asks, so that somebody else could be answered. Whoever
@@ -409,6 +410,10 @@ var nobodyIsAnswered = map[string]string{
 	"grantSet, a right given | the Instance Owner's":          theOwnersRight,
 	"groupEnsureOperatorMembership":                           theServerAsks,
 	"magicLinkExpirySweep":                                    theServerAsks,
+	"myPermissions":                                           permissionsNotGiven,
+	"permissionsOffered":                                      permissionsNotGiven,
+	"personPermissions":                                       permissionsNotGiven,
+	"personPermissionsSet":                                    permissionsNotGiven,
 	"make v1:deployables:customDomain":                        itsOwnCallsDo,
 	"change v1:deployables:customDomain":                      itsOwnCallsDo,
 	"make v1:deployables:sitePreviewGrant":                    itsOwnCallsDo,
