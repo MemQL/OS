@@ -129,14 +129,9 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 	if confirmTag.MatchString(strings.Join([]string{tmpl.Subject, tmpl.Preheader, tmpl.TextBody, tmpl.HTMLBody}, "\n")) {
 		return plan, refusal(newsletterConfirms)
 	}
-	audience, found, err := w.store.AudienceByID(ctx, audienceID)
-	switch {
-	case err != nil:
+	audience, err := w.newsletterAudience(ctx, account, audienceID)
+	if err != nil {
 		return plan, err
-	case !found || !sameOrganization(account, audience.AccountID):
-		return plan, refusal("Choose an audience in this organization.")
-	case audience.Status == "archived":
-		return plan, refusal(fmt.Sprintf(newsletterArchived, audience.Name))
 	}
 	plan.audience = audience
 	identity, err := w.commandSender(ctx, account, senderID)
@@ -378,14 +373,87 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 	if done < len(plan.people) {
 		return reply, nil
 	}
+	// Preparing the people takes a while, and nobody who saves the email, the list
+	// or the sender waits for it. So they are looked at again, held until it is on.
+	held, err := w.holdConfirmed(ctx, hold, plan, senderID)
+	if err != nil {
+		return nil, err
+	}
+	defer held.Release()
+	if err := hold.Verify(ctx); err != nil {
+		return nil, err
+	}
 	now := w.nowUTC().Format(time.RFC3339Nano)
-	if err := w.journeyWrite(ctx, hold, "setJourneyStatus", account, map[string]any{
+	if err := w.journeyWrite(ctx, held, "setJourneyStatus", account, map[string]any{
 		"journeyId": id, "status": "active", "activatedAt": now, "lastError": "", "versionTime": w.revisionAfter(revision).Format(time.RFC3339Nano),
 	}); err != nil {
 		return nil, err
 	}
 	reply["status"], reply["started"] = "active", now
 	return reply, nil
+}
+
+// holdConfirmed takes the locks of the plan's email, list and sender, beside the
+// newsletter's own, which outer holds, and refuses when one of them is no longer
+// what the plan says. Its people are not chosen again: each is judged when their
+// email goes out.
+func (w *Worker) holdConfirmed(ctx context.Context, outer gateHold, plan newsletterPlan, senderID string) (gateHold, error) {
+	// The locks go into the transaction that holds the newsletter's, where the
+	// gate lends it: a second one could wait for a connection that nobody frees.
+	taking := context.WithoutCancel(ctx)
+	if lender, ok := outer.(interface {
+		Context(context.Context) context.Context
+	}); ok {
+		taking = lender.Context(taking)
+	}
+	series := journeyRow{Trigger: journeyTrigger{AudienceID: plan.audience.ID}, Steps: plan.steps()}
+	held, err := w.takeGates(taking, errJourneyLocked, series.switchLocks()...)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.stillConfirmed(ctx, plan, senderID); err != nil {
+		held.Release()
+		return nil, err
+	}
+	return held, nil
+}
+
+// stillConfirmed refuses when the plan's email, list or sender changed since it
+// was read.
+func (w *Worker) stillConfirmed(ctx context.Context, plan newsletterPlan, senderID string) error {
+	account := plan.template.AccountID
+	tmpl, found, err := w.store.TemplateByID(ctx, plan.template.ID)
+	if err != nil {
+		return err
+	}
+	if !found || !sameOrganization(account, tmpl.AccountID) || tmpl.Status != plan.template.Status || tmpl.Revision != plan.template.Revision {
+		return refusal(newsletterVoid)
+	}
+	if _, err := w.newsletterAudience(ctx, account, plan.audience.ID); err != nil {
+		return err
+	}
+	identity, err := w.commandSender(ctx, account, senderID)
+	if err != nil {
+		return err
+	}
+	if identity.sentAs() != plan.sentAs {
+		return refusal(newsletterVoid)
+	}
+	return nil
+}
+
+// newsletterAudience is a list of the organization that a newsletter can go to.
+func (w *Worker) newsletterAudience(ctx context.Context, account, audienceID string) (Audience, error) {
+	audience, found, err := w.store.AudienceByID(ctx, audienceID)
+	switch {
+	case err != nil:
+		return Audience{}, err
+	case !found || !sameOrganization(account, audience.AccountID):
+		return Audience{}, refusal("Choose an audience in this organization.")
+	case audience.Status == "archived":
+		return Audience{}, refusal(fmt.Sprintf(newsletterArchived, audience.Name))
+	}
+	return audience, nil
 }
 
 // enrollNewsletter gives each of people a run of the newsletter row, a draft,

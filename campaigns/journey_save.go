@@ -105,6 +105,12 @@ const selectAutomation = "select an automation while connected to the cluster"
 // going out.
 func journeyLock(journeyID string) string { return "campaign-journey:journey:" + bare(journeyID) }
 
+// The locks of a template, an audience and a sender, by bare id: a save of one
+// takes it, and so does turning on a series that uses it (switchLocks).
+func templateLock(id string) string { return "campaign-template:" + id }
+func audienceLock(id string) string { return "campaign-audience:" + id }
+func senderLock(id string) string   { return "campaign-sender:" + id }
+
 // decodeJourneyValue reads a trigger or steps into out, refusing a field out
 // does not have.
 func decodeJourneyValue(v any, out any) error {
@@ -452,7 +458,17 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if err = w.requirePart(ctx, str(row, "accountId"), sendPart); err != nil {
 		return nil, err
 	}
-	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
+	// Turning it on also holds what it sends, to whom and from whom, as the
+	// checks below read them. A pause waits for nobody who saves one of those.
+	var checked []string
+	if action == "activate" {
+		before, err := journeyFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		checked = before.switchLocks()
+	}
+	hold, err := w.takeGates(context.WithoutCancel(ctx), errJourneyLocked, append([]string{journeyLock(id)}, checked...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -487,6 +503,10 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only a draft or paused automation can be turned on.")
 		}
+		// It changed while it waited for the locks: they are not its own.
+		if !slices.Equal(checked, j.switchLocks()) {
+			return nil, errJourneyChanged
+		}
 		if issues, err = w.activationIssues(ctx, j); err != nil {
 			return nil, err
 		}
@@ -518,6 +538,29 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		return nil, err
 	}
 	return journeyReceipt(id, revision, target, true, issues)
+}
+
+// switchLocks are the locks of what a series is judged by when it is turned on,
+// taken after its own, in this order: its templates, its audience and its
+// senders, each once. Whoever saves one of them holds that one lock alone, and a
+// send, a move and a sign-up take none of them, so nobody waits in a circle.
+func (j journeyRow) switchLocks() []string {
+	var templates, senders []string
+	for _, step := range j.Steps {
+		if id := bare(step.TemplateID); id != "" {
+			templates = append(templates, templateLock(id))
+		}
+		if id := bare(step.SenderIdentityID); id != "" {
+			senders = append(senders, senderLock(id))
+		}
+	}
+	slices.Sort(templates)
+	slices.Sort(senders)
+	keys := slices.Compact(templates)
+	if id := bare(j.Trigger.AudienceID); id != "" {
+		keys = append(keys, audienceLock(id))
+	}
+	return append(keys, slices.Compact(senders)...)
 }
 
 // A journey write keeps the shared lock through its bounded durable append even

@@ -27,7 +27,7 @@ builtin campaignSaveTemplate {
 @sdk
 @executor("integration.campaigns.saveSender")
 @requiresCapability("execute", "app:campaigns/set-up")
-@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns set-up part in the organization. This never sends mail.")
+@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns set-up part in the organization, and the send part too when an automation that is on sends from the sender. This never sends mail.")
 builtin campaignSaveSender {
   senderIdentityId  string!
   accountId         string!

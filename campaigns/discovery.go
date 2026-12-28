@@ -173,7 +173,7 @@ func inspectCampaign(ctx context.Context, r discovery.Request) any {
 	case "sender":
 		row, found, err := w.store.SenderIdentityByID(ctx, id)
 		if err == nil && found && row.ID == id && sameOrganization(row.AccountID, account) {
-			return true
+			return row
 		}
 	case "journey":
 		row, err := w.journeyByID(ctx, id)
@@ -201,9 +201,23 @@ func senderSave(edit bool) discovery.Binding {
 		Inputs:  map[string]string{"accountId": discovery.Account, "senderIdentityId": id, "address": discovery.Person, "fromName": discovery.Person, "replyTo": discovery.Person, "status": discovery.Person, "notes": discovery.Person},
 		Outputs: []string{"senderIdentityId", "status", "saved"}, Affects: []string{"senderIdentitiesForAccount", "senderIdentityById", "campaignSendingReadiness"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
-			return (!edit || r.Facts != nil) && sendingSetup(ctx, r)
+			return sendingSetup(ctx, r) && (!edit || changeableSender(ctx, r))
 		}}
 }
+
+// changeableSender says whether the person may change the selected sender, which
+// one that a running series sends from is not by everybody who sets sending up.
+func changeableSender(ctx context.Context, r discovery.Request) bool {
+	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+	row, selected := r.Facts.(SenderIdentity)
+	if !ok || !selected {
+		return false
+	}
+	err := w.requireSenderChange(ctx, r.Session.Account.AccountID, row.ID)
+	discovery.NoteReadFailure(ctx, err)
+	return err == nil
+}
+
 func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Variant {
 	j, ok := r.Facts.(journeyRow)
 	if !ok || j.Revision.IsZero() || j.Status == "archived" {

@@ -261,7 +261,7 @@ func (w *Worker) saveUnderLock(ctx context.Context, req templateRequest, issues 
 // lockTemplate takes the template's lock. A wait for it that ended without the
 // lock is errTemplateLocked (see takeGate).
 func (w *Worker) lockTemplate(ctx context.Context, templateID string) (gateHold, error) {
-	return w.takeGate(ctx, "campaign-template:"+templateID, errTemplateLocked)
+	return w.takeGate(ctx, templateLock(templateID), errTemplateLocked)
 }
 
 // mayWriteTemplates is the check made before the lock, when it is not known
@@ -375,7 +375,8 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 // whether it does. A newsletter keeps the words it was confirmed with, and holds
 // its emails too while the template is archived or transactional.
 //
-// The template's lock does not cover the switch of a series.
+// A series is turned on under the template's lock too (switchLocks), so one that is
+// not on here is not turned on before the change is written.
 func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID string) error {
 	return w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
 		return slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID })
@@ -558,16 +559,21 @@ func templateReceipt(templateID string, revision time.Time, status string, issue
 // coordination configured, a transaction that cannot begin, a lost connection)
 // is not somebody else's save, and comes back as the engine reported it.
 func (w *Worker) takeGate(ctx context.Context, key string, busy error) (gateHold, error) {
+	return w.takeGates(ctx, busy, key)
+}
+
+// takeGates is takeGate for several keys, taken in the order given.
+func (w *Worker) takeGates(ctx context.Context, busy error, keys ...string) (gateHold, error) {
 	if w.hold == nil {
 		return nil, errors.New("campaigns: write coordination is unavailable")
 	}
-	hold, err := w.hold(ctx, key)
+	hold, err := w.hold(ctx, keys...)
 	if err != nil {
 		if !errors.Is(err, memql.ErrWriteGateBusy) {
 			return nil, err
 		}
 		if w.logger != nil {
-			w.logger.Warn("campaigns: a gate could not be taken", "gate", key, "error", errorClass(err))
+			w.logger.Warn("campaigns: a gate could not be taken", "gate", strings.Join(keys, " "), "error", errorClass(err))
 		}
 		return nil, busy
 	}
