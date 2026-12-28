@@ -15,7 +15,14 @@ is for, whether it is money and the rights it opens. Every right on an `app:`
 resource that the app asks for, or gives to a role, belongs to one permission.
 A node does not start where one is missing, or where a permission opens a
 right that nothing asks for or gives. This holds for an app of another
-repository too.
+repository too. A permission that is of no use without another of the same app
+names it in `Needs`, for whoever ticks them. No call is decided by it.
+
+A declaration gives nobody a right: the app's seeds do. A right belongs to one
+permission across all apps. One that only Go asks for is known by its seed row
+alone, so without a row the start does not miss it. A DSL folder mounted into a
+node brings no Go and cannot declare a permission, so its rights are left out of
+the check.
 
 The [OS node](node/main.go) includes ten MemQL Headless Apps.
 

@@ -1,4 +1,4 @@
-package store
+package reads
 
 import (
 	"slices"
@@ -6,7 +6,8 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 )
 
-// What the right to use the apps is called, and who it is for.
+// What the right to use the apps is called, and who it is for. It is said here,
+// where the right is given, so that a program without an interface has it too.
 func init() {
 	opens := func(verb, resource string) []auth.VerbResource {
 		return []auth.VerbResource{{Verb: verb, Resource: resource}}

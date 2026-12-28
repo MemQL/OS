@@ -13,13 +13,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
-	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -150,11 +148,6 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 // also when they were made a developer meanwhile, until the person has shown that the address is
 // theirs, and over a stream from before that. Nobody else is asked anything new.
 func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
-	// Two builtins of the app ask for a part of Deployables, which is not in this test. The
-	// engine does not start when no role has what a builtin asks for.
-	dsl.RegisterTree("parts", fstest.MapFS{"memql.toml": {Data: []byte("memql = \"1.0\"\nedition = \"2026\"\n")}, "seeds.memql": {Data: []byte(
-		`seed capability part-of-deployables { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/wholesale" }`)}})
-	t.Cleanup(func() { dsl.UnregisterTree("parts") })
 	ended := errors.New("the credential has ended")
 	byALink := map[string]any{"letInBy": "an-invitation"}
 	shown := map[string]any{"letInBy": "an-invitation", "addressShownAt": "2026-12-24T10:00:00Z"}
