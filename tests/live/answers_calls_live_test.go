@@ -401,7 +401,7 @@ var partsOfAPage = []part{
 	{section: "reviewFollowup"},
 	{section: "reviewFollowup", one: "{review declined}", does: []does{{"resolveFollowup", nil}}},
 	{section: "reviewSettings", does: []does{{"exportReviews", nil}, {"hideReviews", nil}}},
-	{section: "reviewPolicy", does: []does{{"showReviews", nil}, {"setApprover", fm{"entry": "somebody"}}, {"startInvitations", fm{"entry": "21 ask news"}}, {"stopInvitations", nil}}},
+	{section: "reviewPolicy", does: []does{{"setApprover", fm{"entry": "{owner}"}}, {"showReviews", nil}, {"startInvitations", fm{"entry": "21 ask news"}}, {"stopInvitations", nil}}},
 	{section: "applications"},
 	{section: "applications", one: "{v1:wholesale:application}", does: []does{{"approve", nil}, {"reject", nil}}},
 	{section: "applications", one: "{application that is approved}", does: []does{{"revoke", nil}, {"grantVerified", nil}, {"prepareGrant", nil}}},

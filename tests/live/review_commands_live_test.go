@@ -6,7 +6,7 @@ package live
 // Organization Owner, who does not run the instance, is given the two parts,
 // names themselves as the store's approver, reads a review, decides on it,
 // shows the reviews on the website, removes one, saves the record and erases a
-// writer's data, with nothing but os-deploy. Whoever runs the instance reads
+// writer's data, with nothing but os-deploy. A developer of the instance reads
 // and decides nothing.
 
 import (
@@ -137,12 +137,29 @@ func TestReviewCommandsLive(t *testing.T) {
 		return run(person, want, append([]string{"review-decide", "--site", site, "--id", "rev-1", "--revision", revision}, more...)...)
 	}
 
-	// Whoever runs the instance reads and is offered no decision and no change.
-	if seen := run(operator, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) != 0 {
-		t.Fatalf("the operator read %v", seen)
+	grant := func(person, part string) {
+		t.Helper()
+		if row := operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
+			"verb": "execute", "resourceType": "app:deployables/" + part, "effect": "allow"})); row[0]["ok"] != true {
+			t.Fatal("no grant of " + part)
+		}
 	}
-	decide(operator, "you can read this review but not decide on it", revision(operator), "--decision", "publish")
-	run(operator, "not open to you", "review-settings", "--site", site, "--approver", "me")
+
+	// Whoever owns the instance is offered the decisions. A developer, who only
+	// helps run it, sees no review, and with both parts reads and is offered no
+	// decision and no change.
+	if seen := run(operator, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) == 0 {
+		t.Fatalf("the Instance Owner read %v", seen)
+	}
+	developer := enrol(t, ctx, identity, operator, "developer")
+	run(developer, "the instance refused", "review", "--site", site, "--id", "rev-1")
+	grant("developer-one", "reviews")
+	grant("developer-one", "publish")
+	if seen := run(developer, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) != 0 {
+		t.Fatalf("the developer read %v", seen)
+	}
+	decide(developer, "you can read this review but not decide on it", revision(developer), "--decision", "publish")
+	run(developer, "not open to you", "review-settings", "--site", site, "--approver", "me")
 
 	hosted := separateOwnerRoles(t, ctx, endpoint)
 	head := &livePerson{passkey: newPasskey(t, liveOrigin)}
@@ -158,18 +175,7 @@ func TestReviewCommandsLive(t *testing.T) {
 	head.connect(t, ctx, api)
 	operator.signIn(t, ctx, hosted, "owners")
 	operator.connect(t, ctx, api)
-	idOf := func(p *livePerson) string {
-		t.Helper()
-		return strings.TrimPrefix(fmt.Sprint(p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
-	}
-	id := idOf(head)
-	grant := func(person, part string) {
-		t.Helper()
-		if row := operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
-			"verb": "execute", "resourceType": "app:deployables/" + part, "effect": "allow"})); row[0]["ok"] != true {
-			t.Fatal("no grant of " + part)
-		}
-	}
+	id := strings.TrimPrefix(fmt.Sprint(head.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
 
 	// The Organization Owner needs the parts first. With the reviews part alone
 	// they decide, and change no policy.
@@ -218,10 +224,10 @@ func TestReviewCommandsLive(t *testing.T) {
 	}
 
 	// The owner names the first approver: nobody outside the organization, no
-	// member without the parts, and nobody who runs the instance.
+	// member without the parts, and nobody who only helps run the instance.
 	grant(id, "publish")
 	enrol(t, ctx, hosted, operator, "user")
-	for _, person := range []string{"nobody", "user-one", idOf(operator)} {
+	for _, person := range []string{"nobody", "user-one", "developer-one"} {
 		run(head, "the approver was not named", "review-settings", "--site", site, "--approver", person)
 	}
 	run(head, "not open to you", "review-settings", "--site", site, "--display", "on")
@@ -271,6 +277,11 @@ func TestReviewCommandsLive(t *testing.T) {
 		changes != "setApprover:"+id+" showReviews: hideReviews: showReviews:" {
 		t.Fatalf("the policy's log holds %q, %v", changes, err)
 	}
+
+	// Whoever owns the instance names themselves too, and the organization's
+	// owner takes it back.
+	run(operator, "", "review-settings", "--site", site, "--approver", "me")
+	run(head, "", "review-settings", "--site", site, "--approver", "me")
 
 	checkReviewInvitations(t, ctx, db, key, public, site, host, id, head, operator, run)
 }

@@ -349,6 +349,7 @@ const (
 	onItsWebsite    = "a website's visitors do this, and by a call whoever owns the website"
 	needsAPass      = "it is for whoever has a pass"
 	itsOwnAlone     = "each does this for their own"
+	approversAlone  = "only the person whom the store names as its approver does this, and here that is nobody who asks"
 	theirOwnRight   = "nobody gives themselves a right, or takes one from themselves"
 	theOwnersRight  = "nobody gives a right to whoever owns the instance, or takes one from them"
 	aViewerThere    = "whoever comes into a client is a Viewer of the instance"
@@ -399,6 +400,9 @@ var nobodyIsAnswered = map[string]string{
 	"configureSelfAccount":                                    theServerAsks,
 	"customDomainReconcile":                                   theServerAsks,
 	"delete a record":                                         "no statement deletes a record",
+	"deployableChange, reviewPolicy: showReviews":             approversAlone,
+	"deployableChange, reviewPolicy: startInvitations":        approversAlone,
+	"deployableChange, reviewPolicy: stopInvitations":         approversAlone,
 	"emailOperationSweep":                                     theServerAsks,
 	"groupArchiveForAccount":                                  theServerAsks,
 	"groupEnsureForAccount":                                   theServerAsks,
@@ -425,6 +429,7 @@ var nobodyIsAnswered = map[string]string{
 	"personInviteCheck":                                       noLetterIsSent,
 	"publishedProductReviews":                                 buyersAlone,
 	"reviewsDraftFromLink":                                    buyersAlone,
+	"reviewsSendInvitations":                                  theServerAsks,
 	"reviewsSubmitFromLink":                                   buyersAlone,
 	"selfAccountAbsent":                                       theServerAsks,
 	"usersDueDeletionReminder":                                theServerAsks,

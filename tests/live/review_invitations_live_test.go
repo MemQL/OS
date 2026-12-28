@@ -152,8 +152,8 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	mailed("before anybody turned them on", buyer, 0)
 
 	// The approver alone turns them on, with a template that carries the link.
-	// Whoever runs the instance no longer sees the organization's website.
-	start(operator, "expected one visible result", "ask")
+	// Whoever owns the instance sees the settings, and turns none on.
+	start(operator, "not open to you", "ask")
 	start(head, "the invitations were not turned on", "plain")
 	if held := start(head, "", "ask"); !strings.Contains(fmt.Sprint(held["policy"]), "On, 21 days after the order") {
 		t.Fatalf("the settings show %v", held["policy"])

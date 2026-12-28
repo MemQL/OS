@@ -1795,6 +1795,16 @@ deployableChange, reviewSettings: hideReviews | another Developer's | changes de
 deployableChange, reviewSettings: hideReviews | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, reviewSettings: hideReviews | any | refused: person_session_required | a badge of the Owner
 deployableChange, reviewSettings: hideReviews | a client's person's | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, reviewPolicy: setApprover | another Developer's | changes deployables_review_policy; changes deployables_review_policy_changes | Owner, but not the Owner at Client[M]
+deployableChange, reviewPolicy: setApprover | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
+deployableChange, reviewPolicy: setApprover | any | refused: person_session_required | a badge of the Owner
+deployableChange, reviewPolicy: setApprover | a client's person's | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, reviewPolicy: showReviews | any | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, reviewPolicy: showReviews | any | refused: person_session_required | a badge of the Owner
+deployableChange, reviewPolicy: startInvitations | any | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, reviewPolicy: startInvitations | any | refused: person_session_required | a badge of the Owner
+deployableChange, reviewPolicy: stopInvitations | any | refused: capability_not_held | everybody but a badge of the Owner
+deployableChange, reviewPolicy: stopInvitations | any | refused: person_session_required | a badge of the Owner
 deployableChange, applications, one: approve | another Developer's | makes applicationDecision: this one | Owner, but not the Owner at Client[M]
 deployableChange, applications, one: approve | another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, applications, one: approve | any | refused: person_session_required | a badge of the Owner
@@ -2120,6 +2130,11 @@ deployableSection, reviewSettings | theirs, another Developer's | refused: capab
 deployableSection, reviewSettings | a client's person's | refused: capability_not_held | everybody but the Owner at Client[M]
 deployableSection, reviewSettings | a client's person's | shows site: this one | the Owner at Client[M]
 deployableSection, reviewSettings | a closed client's person's | refused: capability_not_held | everybody
+deployableSection, reviewPolicy | theirs, another Developer's | offers setApprover; shows site: this one | Owner, but not the Owner at Client[M]
+deployableSection, reviewPolicy | theirs, another Developer's | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+deployableSection, reviewPolicy | a client's person's | refused: capability_not_held | everybody but the Owner at Client[M]
+deployableSection, reviewPolicy | a client's person's | shows site: this one | the Owner at Client[M]
+deployableSection, reviewPolicy | a closed client's person's | refused: capability_not_held | everybody
 deployableSection, applications | theirs | refused: capability_not_held | Developer[-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], a Developer at Client[D]
 deployableSection, applications | theirs | shows application: this one; shows site: this one | Owner, Developer[ODAMV], but not the Owner at Client[M], a Developer at Client[D]
 deployableSection, applications | theirs, another Developer's | shows site.stage: this one | Owner, but not the Owner at Client[M]
@@ -2239,6 +2254,7 @@ packageSetAutoDeploy | a client's person's, a client's | refused: organization_f
 packageSetAutoDeploy | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer
 publishedProductReviews | any | refused: capability_not_held | everybody
 reviewsDraftFromLink | any | refused: capability_not_held | everybody
+reviewsSendInvitations |  | refused: capability_not_held (inviting buyers to review requires the schedule) | everybody
 reviewsSubmitFromLink | any | refused: capability_not_held | everybody
 shopifySandboxStoreEnsure | theirs, another Developer's | names store: the organization's | Owner
 shopifySandboxStoreEnsure | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer

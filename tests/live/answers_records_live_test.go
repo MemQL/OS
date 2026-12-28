@@ -477,6 +477,8 @@ func (w *answering) fills(value any, one *held) any {
 					return p.id
 				}
 				return w.owner.id
+			case "owner": // of the instance
+				return w.owner.id
 			case "role": // the one that this person has on the instance
 				var role string
 				if err := w.db.QueryRowContext(w.ctx, `SELECT payload->>'role' FROM "`+theRecords+`" WHERE concept = $1 AND id IN ($2, $3) ORDER BY "createdAt" DESC LIMIT 1`,
