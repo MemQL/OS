@@ -151,7 +151,10 @@ func asInstance(ctx context.Context, part string) (context.Context, error) {
 // and a row's own rule keeps for the Instance Owner or for whoever sees another app.
 // Whoever uses it has asked that permission. Elsewhere the caller goes on as they are.
 func asInstanceByPlace(ctx context.Context, part string) (acting context.Context, err error) {
-	discovery.ByPlace(func() bool { acting = ctx; return true }, func() bool { acting, err = asInstance(ctx, part); return err == nil })
+	discovery.ByPlace(func() bool { acting = ctx; return true }, func() bool {
+		acting, err = discovery.InstanceFor(context.WithValue(ctx, workKey{}, nil), "system:campaigns:"+part)
+		return err == nil
+	})
 	return acting, err
 }
 

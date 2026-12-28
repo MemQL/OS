@@ -90,6 +90,19 @@ func NotRead(err error) error {
 	return &verifier.StandingUnavailableError{Err: ofTheRead{err}}
 }
 
+// Reads runs what a call reads before it changes anything. When some of that could not be
+// read, the call has no answer yet, whatever read made of it: whoever asked is told to try
+// again.
+func Reads(ctx context.Context, read func(context.Context) error) error {
+	asked, failures := auth.ContextHearingReadFailures(ctx)
+	err := read(asked)
+	if unread := Unread(asked, failures); unread != nil {
+		PassOn(ctx, unread)
+		return NotRead(unread)
+	}
+	return err
+}
+
 // ofTheRead keeps a refusal of the Engine's (memql.BuiltinRefusal) and the mark of a
 // call that the handler made (memql.OwnError) from errors.As and errors.Unwrap.
 type ofTheRead struct{ error }

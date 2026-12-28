@@ -56,6 +56,13 @@ func TestTheConnectionGoesByItsPermission(t *testing.T) {
 			}
 			return find(ctx, name)
 		}
+		call := f.service.call
+		f.service.call = func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if by := auth.ActorFromContext(ctx); by != "manager-1" {
+				t.Errorf("%s: %s is on record for %q", capability, op, by)
+			}
+			return call(ctx, op, args)
+		}
 		reply, err := f.runReceiver(t, signedIn("manager-1", auth.RoleManager, "", nil), capability, args)
 		if err != nil || reply["reason"] != "ok" || len(f.written) == 0 {
 			t.Fatalf("%s by a Manager answered %v, %v after %d writes", capability, reply, err, len(f.written))

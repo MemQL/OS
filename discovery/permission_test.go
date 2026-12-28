@@ -254,3 +254,24 @@ func TestTheReportOfGapsIsTheOwnersAndTheManagers(t *testing.T) {
 		}
 	}
 }
+
+// What the instance writes for somebody has its rights and their name.
+func TestTheInstanceWritesInSomebodysName(t *testing.T) {
+	asked := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), map[string]any{"sub": "member-1", "email": "member@example.test", "role": "viewer"}), &auth.AccessContext{UserId: "member-1", Role: auth.RoleMember})
+	for what, c := range map[string]struct {
+		ctx context.Context
+		by  string
+	}{"a person": {asked, "member@example.test"}, "nobody": {context.Background(), "system:test"}} {
+		ctx, err := InstanceFor(c.ctx, "system:test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ac, _ := auth.AccessFromContext(ctx)
+		if ac == nil || !ac.Synthetic || !ac.Unranked || ac.UserId != "system:test" || ac.Role != auth.RoleOwner || auth.ActorFromContext(ctx) != c.by {
+			t.Errorf("for %s: the rights of %+v, on record for %q", what, ac, auth.ActorFromContext(ctx))
+		}
+	}
+	if _, err := InstanceFor(asked, "member-2"); err == nil {
+		t.Error("the instance goes by a person's name")
+	}
+}

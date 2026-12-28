@@ -606,6 +606,7 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 		changes = w.written(t, at)
 	}
 	is := got{facts: w.comesTo(t, answer, slices.DeleteFunc(slices.Clone(changes), func(c change) bool { return c.what == "session_account" })), all: map[string]bool{}}
+	w.saysWho(t, one, at)
 	w.putBack(t, at, changes)
 	for i, f := range is.facts {
 		if other := w.people[f.Whose]; f.Whose == p.id || other == p && one.whose == theirs {
@@ -647,6 +648,25 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 		is.no += ", and it was written"
 	}
 	return is
+}
+
+// saysWho looks at who is on record for a website, its addresses, a store and a secret: whoever
+// asked, also where the instance wrote it for them.
+func (w *ticking) saysWho(t *testing.T, one use, after int64) {
+	t.Helper()
+	rows, err := w.db.QueryContext(w.ctx, `SELECT now->>'concept', now->>'createdBy' FROM written WHERE seq > $1 AND now->>'createdBy' LIKE 'system:%'
+		AND now->>'concept' IN ('v1:deployables:site', 'v1:deployables:customDomain', 'v1:deployables:store', 'v1:platform:globalSecret')`, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, by string
+		if err := rows.Scan(&kind, &by); err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("%s: a %s is on record for %s", one.text, kind, by)
+	}
 }
 
 // versionsNoted is how many changes of a website the automation notePackageVersionOnSiteChange has

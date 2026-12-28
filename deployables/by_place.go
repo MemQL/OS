@@ -17,7 +17,7 @@ import (
 // for that permission. Elsewhere the caller goes on as they are.
 func asInstanceByPlace(ctx context.Context, part string) (acting context.Context, err error) {
 	discovery.ByPlace(func() bool { acting = ctx; return true }, func() bool {
-		acting, err = memql.ContextAsInstance(ctx, "system:deployables:"+part)
+		acting, err = discovery.InstanceFor(ctx, "system:deployables:"+part)
 		return err == nil
 	})
 	return acting, err

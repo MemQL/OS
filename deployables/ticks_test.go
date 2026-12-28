@@ -121,8 +121,8 @@ func TestThePageAsksBeforeTheInstanceWrites(t *testing.T) {
 		if err != nil || asked != 1 {
 			t.Fatalf("%s with %s: %v after %d questions", name, permission, err, asked)
 		}
-		if ac, _ := auth.AccessFromContext(ctx); ac == nil || !ac.Synthetic {
-			t.Errorf("%s is not the instance's write", name)
+		if ac, _ := auth.AccessFromContext(ctx); ac == nil || !ac.Synthetic || auth.ActorFromContext(ctx) != "member-1" {
+			t.Errorf("%s: the instance's %v, on record for %q", name, whose(ctx), auth.ActorFromContext(ctx))
 		}
 		if _, err := page.writer(member(nil), counting(ticked(allBut(permission)...)), name); !errors.Is(err, inventoryDenied) {
 			t.Errorf("%s with all but %s: %v", name, permission, err)
@@ -142,6 +142,7 @@ type askedOf struct {
 	op        string
 	args      map[string]any
 	synthetic bool
+	by        string // who is on record for it
 }
 
 func whose(ctx context.Context) bool {
@@ -158,7 +159,7 @@ func TestDomainsTakeTheirPermission(t *testing.T) {
 		c := newTestDomains(f)
 		c.asker = may
 		c.call = func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-			*calls = append(*calls, askedOf{op, args, whose(ctx)})
+			*calls = append(*calls, askedOf{op, args, whose(ctx), auth.ActorFromContext(ctx)})
 			return f.call(ctx, op, args)
 		}
 		return c, calls
@@ -172,6 +173,9 @@ func TestDomainsTakeTheirPermission(t *testing.T) {
 	for _, call := range *calls {
 		if call.synthetic == (call.op == "query siteById") {
 			t.Errorf("%s: the instance's %v", call.op, call.synthetic)
+		}
+		if call.by != "member-1" {
+			t.Errorf("%s is on record for %q", call.op, call.by)
 		}
 	}
 	if _, err := c.guidance(member(nil), guide, 0); err != nil {
@@ -190,9 +194,24 @@ func TestDomainsTakeTheirPermission(t *testing.T) {
 	if _, err := c.guidance(member(nil), guide, 0); !discoverytest.TriesAgain(err) {
 		t.Errorf("a right that could not be read: %v", err)
 	}
-	ctx, failures := auth.ContextHearingReadFailures(member(nil))
-	if _, err := c.add(ctx, add, 0); err == nil || failures.Err() == nil {
-		t.Errorf("adding when the right could not be read: %v, and nobody is told", err)
+	for what, op := range map[string]string{"the right": "", "the website": "query siteById", "its addresses": "query customDomainsForSite"} {
+		may := ticked("domains")
+		if op == "" {
+			may = unreadRight
+		}
+		c, calls := world(may)
+		read := c.call
+		c.call = func(ctx context.Context, asked string, args map[string]any) ([]map[string]any, error) {
+			if asked == op {
+				auth.NoteReadFailure(ctx, errors.New("the database is unreachable"))
+				return nil, nil
+			}
+			return read(ctx, asked, args)
+		}
+		ctx, heard := auth.ContextWithReadFailures(member(nil))
+		if _, err := c.add(ctx, add, 0); !discoverytest.TriesAgain(err) || heard.Err() == nil || slices.ContainsFunc(*calls, func(c askedOf) bool { return strings.HasPrefix(c.op, "mutation") }) {
+			t.Errorf("adding when %s could not be read: %v, %v", what, err, *calls)
+		}
 	}
 }
 
@@ -329,7 +348,7 @@ func (w *archiveWorld) Execute(ctx context.Context, statement string) (*memql.Ex
 		return nil, err
 	}
 	call := node.(*parser.FunctionCallExpr)
-	w.calls = append(w.calls, askedOf{call.Name, call.Args, whose(ctx)})
+	w.calls = append(w.calls, askedOf{call.Name, call.Args, whose(ctx), auth.ActorFromContext(ctx)})
 	if kind == "query" {
 		if w.fail != nil {
 			auth.NoteReadFailure(ctx, w.fail)

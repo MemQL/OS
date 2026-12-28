@@ -67,7 +67,7 @@ func (s *Service) connectionOwner(ctx context.Context) (person string, writer co
 	}
 	err = nil
 	discovery.ByPlace(func() bool { writer = ctx; return true }, func() bool {
-		writer, err = memql.ContextAsInstance(ctx, "system:email:connection")
+		writer, err = discovery.InstanceFor(ctx, "system:email:connection")
 		return err == nil
 	})
 	return ac.UserId, writer, err

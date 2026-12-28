@@ -106,19 +106,29 @@ func (c *customDomains) add(ctx context.Context, args map[string]any, _ int) ([]
 	if err := validateCustomHost(host, siteDomain()); err != nil {
 		return nil, fmt.Errorf("%w: %v", memql.ErrInvalidArgument, err)
 	}
-	sites, err := c.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+	var site string
+	var bound []map[string]any
+	reads := func(ctx context.Context) error {
+		sites, err := c.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+		if err != nil {
+			return err
+		}
+		if len(sites) != 1 || siteText(sites[0], "id") == "" {
+			return fmt.Errorf("%w: no site %q that you can read", memql.ErrInvalidArgument, siteID)
+		}
+		site = siteText(sites[0], "id")
+		reader, err := c.writer(ctx, siteText(sites[0], "accountId"))
+		if err != nil {
+			return err
+		}
+		bound, err = c.call(reader, "query customDomainsForSite", map[string]any{"siteId": site})
+		return err
+	}
+	discovery.ByPlace(func() bool { err = reads(ctx); return err == nil }, func() bool { err = discovery.Reads(ctx, reads); return err == nil })
 	if err != nil {
 		return nil, err
 	}
-	if len(sites) != 1 || siteText(sites[0], "id") == "" {
-		return nil, fmt.Errorf("%w: no site %q that you can read", memql.ErrInvalidArgument, siteID)
-	}
-	site := siteText(sites[0], "id")
-	writer, err := c.writer(ctx, siteText(sites[0], "accountId"))
-	if err != nil {
-		return nil, err
-	}
-	bound, err := c.call(writer, "query customDomainsForSite", map[string]any{"siteId": site})
+	writer, err := asInstanceByPlace(ctx, "domains") // c.writer has asked
 	if err != nil {
 		return nil, err
 	}

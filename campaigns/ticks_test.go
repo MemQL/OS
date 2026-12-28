@@ -271,6 +271,9 @@ func TestTheLinkKeyGoesByItsPermission(t *testing.T) {
 		if ac, _ := auth.AccessFromContext(call.ctx); ac == nil || !ac.Synthetic || ac.UserId != "system:campaigns:link-key" {
 			t.Errorf("%.40s ran as %+v, want the instance", call.statement, ac)
 		}
+		if by := auth.ActorFromContext(call.ctx); strings.HasPrefix(call.statement, "mutation ") && by != "manager-1" {
+			t.Errorf("%.40s is on record for %q", call.statement, by)
+		}
 	}
 	for _, write := range table.writes() {
 		if write["addedBy"] != "manager-1" {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // Asker answers whether whoever acts holds a right in an account. The Engine does
@@ -52,4 +53,16 @@ func ByPlace(old, now func() bool) bool {
 // person that right for as long as it runs.
 func NeedsDataRight() bool {
 	return ByPlace(func() bool { return true }, func() bool { return false })
+}
+
+// InstanceFor is the instance's own context for a change that somebody may make by a
+// permission, where the record's rule keeps it for the Instance Owner. Whoever uses it has
+// asked for that permission. The rights are the instance's. The record says who made the
+// change, which is whoever asked.
+func InstanceFor(ctx context.Context, actor string) (context.Context, error) {
+	instance, err := memql.ContextAsInstance(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	return auth.ContextWithToken(instance, auth.TokenInfoFromContext(ctx)), nil
 }

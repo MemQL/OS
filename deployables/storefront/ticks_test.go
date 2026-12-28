@@ -13,6 +13,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 type holds func(ctx context.Context, account, resource string) bool
@@ -33,7 +34,18 @@ type storeWorld struct {
 	setter       tokenSetter
 	site, store  map[string]any
 	secret       map[string]any
+	bound        []map[string]any
 	calls, wrote int
+	unread       func(op string) bool // which reads fail
+}
+
+// fails says whether this read does, as the Engine does: it shows nothing, and notes why.
+func (w *storeWorld) fails(ctx context.Context, op string) bool {
+	if w.unread == nil || !w.unread(op) {
+		return false
+	}
+	auth.NoteReadFailure(ctx, errors.New("the database is unreachable"))
+	return true
 }
 
 func newStoreWorld(t *testing.T, may holds) *storeWorld {
@@ -51,11 +63,15 @@ func newStoreWorld(t *testing.T, may holds) *storeWorld {
 	}
 	w.setter.find = func(ctx context.Context, name string) ([]string, error) {
 		instance(ctx, "the search for the token", true)
+		w.fails(ctx, "find")
 		return nil, nil
 	}
 	w.setter.call = func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 		w.calls++
 		instance(ctx, op, op != "query siteById" && op != "query packageDeployments")
+		if w.fails(ctx, op) {
+			return nil, nil
+		}
 		switch op {
 		case "query siteById":
 			return []map[string]any{w.site}, nil
@@ -67,9 +83,11 @@ func newStoreWorld(t *testing.T, may holds) *storeWorld {
 			}
 			return []map[string]any{w.store}, nil
 		case "query sitesBoundToStore":
-			return nil, nil
+			return w.bound, nil
 		}
-		w.wrote++
+		if w.wrote++; auth.ActorFromContext(ctx) != "member-1" {
+			t.Errorf("%s is on record for %q", op, auth.ActorFromContext(ctx))
+		}
 		switch op {
 		case "mutation createStore":
 			account, _ := auth.CallAccountFromContext(ctx)
@@ -113,10 +131,6 @@ func TestAStoreTakesItsPermission(t *testing.T) {
 		t.Errorf("clearing it: %v, %v", r, err)
 	}
 
-	unread := holds(func(ctx context.Context, _, _ string) bool {
-		auth.NoteReadFailure(ctx, errors.New("the database is unreachable"))
-		return false
-	})
 	instance, err := memql.ContextAsInstance(context.Background(), "system:test")
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +142,6 @@ func TestAStoreTakesItsPermission(t *testing.T) {
 		session bool
 	}{
 		"somebody with all the others": {person(nil), holding(append(otherParts, "app:deployables")...), false},
-		"rights not read":              {person(nil), unread, false},
 		"nobody":                       {context.Background(), all, false},
 		"the instance":                 {instance, all, false},
 		"an access token":              {person(map[string]any{"pat_id": "pat-1"}), all, true},
@@ -165,6 +178,68 @@ func TestAStoreOfAnotherAccountStaysClosed(t *testing.T) {
 	}
 	if r, err := w.setter.set(person(nil), "s", "private-fixture"); err != nil || r["reason"] != "site_not_writable" || w.wrote != 0 {
 		t.Errorf("a website that moved: %v, %v, %d writes", r, err, w.wrote)
+	}
+}
+
+// What could not be read is no answer about the website or its store: whoever asks is told to
+// try again, and nothing was changed.
+func TestAStoreThatCannotBeReadIsAskedForAgain(t *testing.T) {
+	const raw = "private-fixture"
+	all := holding("store", "app:deployables")
+	noRight := holds(func(ctx context.Context, _, _ string) bool {
+		auth.NoteReadFailure(ctx, errors.New("the database is unreachable"))
+		return false
+	})
+	token := func(token string) func(*tokenSetter, context.Context) (map[string]any, error) {
+		return func(s *tokenSetter, ctx context.Context) (map[string]any, error) { return s.set(ctx, "s", token) }
+	}
+	ensure := func(s *tokenSetter, ctx context.Context) (map[string]any, error) {
+		return s.ensureStore(ctx, "s", "demo.myshopify.com", "")
+	}
+	for what, c := range map[string]struct {
+		may   holds
+		op    string
+		after int // so many reads of it go well first
+		ask   func(*tokenSetter, context.Context) (map[string]any, error)
+	}{
+		"the right, for a token":            {noRight, "", 0, token(raw)},
+		"the right, for a store":            {noRight, "", 0, ensure},
+		"the website, for a token":          {all, "query siteById", 0, token(raw)},
+		"the website, for a store":          {all, "query siteById", 0, ensure},
+		"the website, looked at again":      {all, "query siteById", 1, token(raw)},
+		"the website, a store":              {all, "query siteById", 1, ensure},
+		"what was built":                    {all, "query packageDeployments", 0, token(raw)},
+		"the store":                         {all, "query storeById", 0, token(raw)},
+		"whether the token is there":        {all, "find", 0, token(raw)},
+		"which websites the store is of":    {all, "query sitesBoundToStore", 0, token("")},
+		"the website, after a slow answer":  {all, "query siteById", 3, token(raw)},
+		"the store, when a new one is made": {all, "query storeById", 0, ensure},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Cleanup(auth.SetPlacesDecide(true))
+			w, seen := newStoreWorld(t, c.may), 0
+			w.unread = func(op string) bool {
+				if op != c.op {
+					return false
+				}
+				seen++
+				return seen > c.after
+			}
+			ctx, heard := auth.ContextWithReadFailures(person(nil))
+			if r, err := c.ask(&w.setter, ctx); !discoverytest.TriesAgain(err) || r["reason"] != nil && r["reason"] != "" || w.wrote != 0 {
+				t.Errorf("%v, %v after %d writes", r, err, w.wrote)
+			}
+			if heard.Err() == nil {
+				t.Error("whoever called hears of no failed read")
+			}
+		})
+	}
+	// Once the token is kept, the call has failed halfway.
+	t.Cleanup(auth.SetPlacesDecide(true))
+	w := newStoreWorld(t, all)
+	w.unread = func(op string) bool { return op == "query siteById" && w.wrote > 0 }
+	if r, err := w.setter.set(person(nil), "s", raw); err == nil || discoverytest.TriesAgain(err) || errors.Is(err, memql.ErrCapabilityNotHeld) || w.wrote != 1 {
+		t.Errorf("halfway: %v, %v after %d writes", r, err, w.wrote)
 	}
 }
 

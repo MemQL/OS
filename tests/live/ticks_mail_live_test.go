@@ -74,6 +74,10 @@ func TestAManagerSetsMailUpLive(t *testing.T) {
 				added = append(added, memql.BareShortId(fmt.Sprint(payload["addedBy"])))
 			}
 		}
+		var by string
+		if err := w.db.QueryRowContext(ctx, `SELECT "createdBy" FROM "MemoryNodes" WHERE concept = 'v1:platform:globalSecret' AND payload->>'name' = $1 ORDER BY "createdAt" DESC LIMIT 1`, name).Scan(&by); err != nil || by != invited {
+			t.Errorf("%s is on record for %q, %v", name, by, err)
+		}
 		if !slices.Equal(added, []string{manager.id}) {
 			t.Errorf("%s was added by %v, want one row, by the Manager %s", name, added, manager.id)
 		}

@@ -33,8 +33,8 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		return nil, err
 	}
 	defer hold.Release()
-	lookup := func() (tokenTarget, string, error) {
-		target, reason, err := s.target(ctx, by, siteID, candidate)
+	lookup := func(begun bool) (tokenTarget, string, error) {
+		target, reason, err := s.target(ctx, by, siteID, candidate, begun)
 		if err == nil && reason == "" {
 			switch {
 			case target.domain != domain:
@@ -45,7 +45,7 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		}
 		return target, reason, err
 	}
-	target, reason, err := lookup()
+	target, reason, err := lookup(false)
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
 	}
@@ -60,7 +60,7 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		if _, err := s.call(context.WithValue(by.stores(ctx), registerOnly{}, true), "mutation createStore", args); err != nil {
 			return nil, err
 		}
-		target, reason, err = lookup()
+		target, reason, err = lookup(true)
 		if err != nil || reason != "" {
 			return tokenReply(reason, "", ""), err
 		}
