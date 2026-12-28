@@ -3,12 +3,15 @@ package campaigns
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -2115,4 +2118,70 @@ func TestATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
 			t.Errorf("error = %v, %d writes, want the read's failure and none", err, len(sw.engine.writes()))
 		}
 	})
+}
+
+// inviteStore is the review policy's table: template t1 of organization self is
+// the one invitations send while on, and failed is what reading it answers.
+type inviteStore struct {
+	on     bool
+	failed error
+}
+
+func (s inviteStore) Connect(context.Context) (driver.Conn, error) { return s, nil }
+func (s inviteStore) Driver() driver.Driver                        { return nil }
+func (s inviteStore) Prepare(string) (driver.Stmt, error)          { return nil, driver.ErrSkip }
+func (s inviteStore) Close() error                                 { return nil }
+func (s inviteStore) Begin() (driver.Tx, error)                    { return nil, driver.ErrSkip }
+
+func (s inviteStore) QueryContext(_ context.Context, _ string, args []driver.NamedValue) (driver.Rows, error) {
+	found := s.on && args[0].Value == "v1:accounts:account:self" && args[1].Value == "t1"
+	return &inviteRows{found: found}, s.failed
+}
+
+type inviteRows struct{ found, read bool }
+
+func (*inviteRows) Columns() []string { return []string{"exists"} }
+func (*inviteRows) Close() error      { return nil }
+func (r *inviteRows) Next(row []driver.Value) error {
+	if r.read {
+		return io.EOF
+	}
+	row[0], r.read = r.found, true
+	return nil
+}
+
+// TestATemplateThatInvitationsSendIsItsSendersToChange: a store's review
+// invitations send their template as it is now, so while they are on only
+// somebody who may send changes it.
+func TestATemplateThatInvitationsSendIsItsSendersToChange(t *testing.T) {
+	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	broken := errors.New("the database is unreachable")
+	for _, tc := range []struct {
+		name    string
+		store   inviteStore
+		sending bool // the writer may send too
+		want    error
+	}{
+		{"invitations on", inviteStore{on: true}, false, errTemplateInviting},
+		{"invitations on, and they may send", inviteStore{on: true}, true, nil},
+		{"invitations off", inviteStore{}, false, nil},
+		{"invitations that cannot be read", inviteStore{failed: broken}, false, broken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := newSaveWorld(t)
+			sw.engine.setRow(storedTemplateRow("t1", "ready", nil))
+			db := sql.OpenDB(tc.store)
+			defer db.Close()
+			sw.w.reviewDB = func() *sql.DB { return db }
+			sw.capable = func(_, _, resource string) bool { return tc.sending || resource != sendPart }
+			_, err := sw.save(saveTemplateArgs(readyContent(), revised(templateStored.Format(time.RFC3339Nano), "save")))
+			writes := 0
+			if tc.want == nil {
+				writes = 1
+			}
+			if !errors.Is(err, tc.want) || len(sw.engine.writes()) != writes {
+				t.Errorf("error = %v, %d writes, want %v and %d", err, len(sw.engine.writes()), tc.want, writes)
+			}
+		})
+	}
 }

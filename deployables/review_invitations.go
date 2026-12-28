@@ -136,6 +136,17 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 	return nil
 }
 
+// InvitationsSend says whether review invitations of the organization that are
+// on send the template. With the reviews off, or no database, none does.
+func InvitationsSend(ctx context.Context, db *sql.DB, account, templateID string) (bool, error) {
+	if os.Getenv("MEMQL_PRODUCT_REVIEWS") != "on" || db == nil {
+		return false, nil
+	}
+	var on bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM deployables_review_policy WHERE account_id=$1 AND invite_template=$2 AND invite)", account, templateID).Scan(&on)
+	return on, err
+}
+
 // paidOrders is what an invitation needs of commerce.PaidOrders.
 type paidOrders interface {
 	Window(ctx context.Context, from, to time.Time) ([]commerce.PaidOrder, int, error)

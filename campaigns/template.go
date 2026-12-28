@@ -14,6 +14,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables"
 )
 
 // template.go -- saving, publishing, archiving and restoring an organization's
@@ -86,6 +87,10 @@ var (
 	// errTemplateRunning refuses a change of what a running series sends to
 	// whoever may write and not send.
 	errTemplateRunning = forbidden("a series that is on sends this template, so changing it also needs the campaign send permission in this organization")
+
+	// errTemplateInviting is the same refusal for the template a store's review
+	// invitations send.
+	errTemplateInviting = forbidden("a store's review invitations send this template, so changing it also needs the campaign send permission in this organization")
 
 	// errTransactionalTemplate refuses a template about one person's own request
 	// wherever a send could reach more than that one person: a journey step
@@ -373,13 +378,23 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 // template. Such a series sends the template as it is now, and holds its emails
 // while the template is not published, so each action changes what goes out or
 // whether it does. A newsletter keeps the words it was confirmed with, and holds
-// its emails too while the template is archived or transactional.
+// its emails too while the template is archived or transactional. A store's
+// review invitations that are on send it as it is now too.
 //
-// The template's lock does not cover the switch of a series.
+// The template's lock does not cover the switch of a series or of a store's
+// invitations.
 func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID string) error {
-	return w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
+	err := w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
 		return slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID })
 	})
+	if err != nil || w.reviewDB == nil || w.requirePart(ctx, account, sendPart) == nil {
+		return err
+	}
+	inviting, err := deployables.InvitationsSend(ctx, w.reviewDB(), accountRef(account), templateID)
+	if err == nil && inviting {
+		return errTemplateInviting
+	}
+	return err
 }
 
 // requireRunningChange answers refused when a series of the organization that is

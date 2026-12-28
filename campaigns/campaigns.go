@@ -7,6 +7,7 @@ package campaigns
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,9 @@ type Worker struct {
 	hold   func(ctx context.Context, keys ...string) (gateHold, error)
 	logger *slog.Logger
 	now    func() time.Time
+	// reviewDB is the database that holds the stores' review invitations
+	// (deployables.InvitationsSend), nil where there is none.
+	reviewDB func() *sql.DB
 	// secret reads an instance secret's value as the instance: the wiring's
 	// Secrets.Resolve, for the link key's names. Nil until the node is wired.
 	secret func(ctx context.Context, name string) (string, error)
@@ -178,6 +182,12 @@ func init() {
 			},
 			logger: p.Logger,
 			now:    time.Now,
+			reviewDB: func() *sql.DB {
+				if p.BunDB == nil || p.BunDB() == nil {
+					return nil
+				}
+				return p.BunDB().DB
+			},
 			holder: engine.Hostnames().Holder,
 
 			maxAudience:    maxAudienceFromEnv(),

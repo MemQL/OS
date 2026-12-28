@@ -176,6 +176,25 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 		t.Fatalf("the email says %q", mail.Text)
 	}
 
+	// While they are on, their email is changed only by somebody who may send.
+	maySend := func(effect string) {
+		t.Helper()
+		operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
+			"verb": "execute", "resourceType": "app:campaigns/send", "effect": effect}))
+	}
+	ask := filepath.Join(program, "templates", "ask.txt")
+	words, err := os.ReadFile(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ask, append([]byte("Hello. "), words...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	maySend("deny")
+	run(head, "the instance refused", "email-apply", "--account", "self", "--dir", program)
+	maySend("allow")
+	run(head, "", "email-apply", "--account", "self", "--dir", program)
+
 	// Through its link the buyer writes, and the approver reads a verified
 	// buyer's review that waits.
 	form := url.Values{"requestToken": {opened.Query().Get("t")}, "productHandle": {"sample-item"}, "body": {"It works."}, "title": {"Good"}, "rating": {"2"}, "authorName": {"B."}}
