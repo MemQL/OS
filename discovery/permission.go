@@ -1,0 +1,55 @@
+package discovery
+
+import (
+	"context"
+
+	"github.com/MemQL/Engine/component/auth"
+)
+
+// Asker answers whether whoever acts holds a right in an account. The Engine does
+// (memql.MemQLEngine.OrganizationCapable).
+type Asker interface {
+	OrganizationCapable(ctx context.Context, account, verb, resource string) bool
+}
+
+// Permitted says whether whoever acts has a permission in this account, by its name:
+// "campaigns/send" is the permission send of the app campaigns. They have it when they hold
+// every right that it opens. Nobody has one that no app declares.
+//
+// A right that could not be read isn't held. Whoever listens hears that (NoteReadFailure),
+// and tells the person to try again.
+func Permitted(ctx context.Context, e Asker, account, permission string) bool {
+	if e == nil {
+		return false
+	}
+	for _, app := range auth.Permissions() {
+		for _, p := range app.Permissions {
+			if app.App+"/"+p.ID != permission {
+				continue
+			}
+			for _, right := range p.Opens {
+				if !e.OrganizationCapable(ctx, account, right.Verb, right.Resource) {
+					return false
+				}
+			}
+			return len(p.Opens) > 0
+		}
+	}
+	return false
+}
+
+// ByPlace answers with now where a person's place and what is ticked for them decide, and with
+// old elsewhere. The other of the two isn't asked. No other code of the apps reads which it is.
+func ByPlace(old, now func() bool) bool {
+	if auth.PlacesDecide() {
+		return now()
+	}
+	return old()
+}
+
+// NeedsDataRight says whether an app asks for the right to create or update data beside its
+// own permission. Where places decide it doesn't: the action has said who may, and lends its
+// person that right for as long as it runs.
+func NeedsDataRight() bool {
+	return ByPlace(func() bool { return true }, func() bool { return false })
+}

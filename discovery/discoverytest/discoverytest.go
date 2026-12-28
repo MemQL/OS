@@ -9,6 +9,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -58,7 +59,8 @@ func (f WhenRead) MarshalJSON() ([]byte, error) {
 
 // onePerson is a database of the instance's account, one client account and one
 // person who is in both. The engine asks for rows by their kind, by their id or
-// by both, and of the rest of its conditions nothing is judged here. When it asks
+// by both, or by the person that they name, and of the rest of its conditions
+// nothing is judged here. When it asks
 // whose an address is, it gets everybody's and compares them itself.
 type onePerson struct {
 	rows []Row
@@ -86,6 +88,7 @@ type rowQuery struct {
 var (
 	columnAsked = regexp.MustCompile(`"mn"\."(\w+)"`)
 	kindAsked   = regexp.MustCompile(`concept"? (?:=|IN) \(?'([^']+)'`)
+	personAsked = regexp.MustCompile(`payload->>'userId' IN \(([^)]*)\)`)
 	idsAsked    = regexp.MustCompile(`\b(?:id IN|id = ANY|memql_latest_node)\s*\(([^)]*)\)`)
 )
 
@@ -128,18 +131,29 @@ func (q rowQuery) Query([]driver.Value) (driver.Rows, error) {
 	if rows.columns == nil {
 		rows.columns = []string{"id", "createdAt", "createdBy", "concept", "type", "schema", "payload", "metadata", "provenance"}
 	}
-	kind, ids := kindAsked.FindStringSubmatch(q.query), idsAsked.FindStringSubmatch(q.query)
+	for _, part := range strings.Split(q.query, ") UNION ALL (") {
+		if err := q.find(part, rows); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
+// find adds what one part of a query asks for.
+func (q rowQuery) find(part string, rows *fakeRows) error {
+	kind, ids, person := kindAsked.FindStringSubmatch(part), idsAsked.FindStringSubmatch(part), personAsked.FindStringSubmatch(part)
 	if kind == nil && ids == nil {
-		return rows, nil
+		return nil
 	}
 	for _, row := range q.rows {
 		id := row.Kind + ":" + row.ID
-		if kind != nil && kind[1] != row.Kind || ids != nil && !strings.Contains(strings.ReplaceAll(ids[1], `"`, "'"), "'"+id+"'") {
+		if kind != nil && kind[1] != row.Kind || ids != nil && !strings.Contains(strings.ReplaceAll(ids[1], `"`, "'"), "'"+id+"'") ||
+			person != nil && !strings.Contains(person[1], fmt.Sprintf("'%s'", row.Fields["userId"])) {
 			continue
 		}
 		payload, err := json.Marshal(row.Fields)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		all := map[string]driver.Value{"id": id, "createdAt": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "createdBy": "test", "concept": row.Kind, "type": "object",
 			"schema": []byte("{}"), "payload": payload, "metadata": []byte("{}"), "provenance": []byte(`{"kind":"system","name":"test"}`)}
@@ -149,7 +163,7 @@ func (q rowQuery) Query([]driver.Value) (driver.Rows, error) {
 		}
 		rows.left = append(rows.left, values)
 	}
-	return rows, nil
+	return nil
 }
 
 type fakeRows struct {
@@ -234,7 +248,7 @@ func Instance(t *testing.T, role auth.Role, split bool, ownership string, more .
 		t.Fatal(err)
 	}
 	// What a node does as it starts: it reads what each role may do.
-	grants, members := auth.InstalledGrantSource(), auth.InstalledMembershipSource()
+	grants, members, standings := auth.InstalledGrantSource(), auth.InstalledMembershipSource(), auth.InstalledStandingSource()
 	if err := e.ReloadCapabilityCatalog(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -243,6 +257,7 @@ func Instance(t *testing.T, role auth.Role, split bool, ownership string, more .
 		auth.SetCapabilityCatalog(nil)
 		auth.SetGrantSource(grants)
 		auth.SetMembershipSource(members)
+		auth.SetStandingSource(standings)
 	})
 	return e
 }
@@ -380,7 +395,11 @@ func LosingRead(call context.Context, number int64) (ctx context.Context, lost f
 // CallIn is the person's own call in an account, and AssistantIn the call of
 // their assistant connected to it.
 func CallIn(role auth.Role, account string, claims map[string]any) context.Context {
-	const user = Person
+	return CallOf(Person, role, account, claims)
+}
+
+// CallOf is CallIn of somebody else, whose record is among the further ones of the instance.
+func CallOf(user string, role auth.Role, account string, claims map[string]any) context.Context {
 	all := map[string]any{"sub": user, "sid": "s1"}
 	for name, value := range claims {
 		all[name] = value

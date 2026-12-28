@@ -393,7 +393,9 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	answer := Answer{Version: 1}
 	switch op {
 	case "appDiscoveryGaps":
-		if !s.Account.Primary || (s.Role != auth.RoleDeveloper && s.Role != auth.RoleOwner) || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
+		// Where places decide the right is the Owner's alone.
+		technical := ByPlace(func() bool { return s.Role == auth.RoleDeveloper || s.Role == auth.RoleOwner }, func() bool { return true })
+		if !s.Account.Primary || !technical || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
 			return denied, memql.ErrCapabilityNotHeld
 		}
 		answer.Gaps, answer.Reviewed = report(e)
@@ -512,6 +514,8 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	if err := ctx.Err(); err != nil {
 		return denied, err
 	}
+	// The Engine's revision covers every right that the person holds, and so what is ticked
+	// for them.
 	claims, _ := auth.ClaimsFromContext(ctx)
 	identity, err := json.Marshal([]any{"navigation-v1", s.Person, s.Account.AccountID, s.Account.Role, s.Role, s.Revision, claims["iss"], claims["sid"]})
 	if err != nil {
