@@ -188,3 +188,31 @@ func TestTheCatalogueOffersNoChangeOfWhatARunningSeriesSends(t *testing.T) {
 		}
 	}
 }
+
+// The same for a list that a running series is on: whoever may write and not
+// send is offered its name and description, and neither its confirmation nor
+// its status.
+func TestTheCatalogueOffersNoChangeOfWhomARunningSeriesWritesTo(t *testing.T) {
+	for _, tc := range []struct {
+		status string // the series'
+		sends  bool   // the person may send too
+		kept   []string
+	}{{"active", false, []string{"confirmation", "status"}}, {"active", true, nil}, {"paused", false, nil}} {
+		sw := newSaveWorld(t)
+		sw.engine.setRow(storedJourneyRow("j1", "self", tc.status, nil))
+		sw.capable = func(_, _, resource string) bool { return tc.sends || resource != sendPart }
+		engine, err := memql.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.RegisterIntegration(sw.w); err != nil {
+			t.Fatal(err)
+		}
+		offered := audienceSave(true).Variants(ownerCall(), discovery.Request{Engine: engine, Facts: Audience{ID: "letters", AccountID: "self", Name: "Letters"},
+			Session: memql.DiscoverySession{Account: memql.PersonAccount{AccountID: "self"}},
+			Target:  discovery.Target{ID: "letters", Kind: "audience"}})
+		if len(offered) != 1 || !slices.Equal(offered[0].Omit, tc.kept) || offered[0].Fixed["expectedVersion"] == nil {
+			t.Errorf("a series that is %s, sends %v: offered %+v, want one edit without %v", tc.status, tc.sends, offered, tc.kept)
+		}
+	}
+}

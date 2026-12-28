@@ -5,17 +5,19 @@ package live
 // campaigns_rights_live_test.go -- in Campaigns, writing, sending and setting up are three
 // rights. A Viewer of the organization is given them by name, one at a time, and does what
 // each opens and nothing else. Whoever writes and doesn't send leaves alone a template that a
-// running series sends.
+// running series sends, and whom the series writes to.
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery"
 )
 
 func TestCampaignRightsLive(t *testing.T) {
@@ -72,7 +74,7 @@ func TestCampaignRightsLive(t *testing.T) {
 		return fmt.Sprint(does(owner, "campaignSaveTemplate", template(name, "publish", fmt.Sprint(saved["revision"]), "Hello."))["revision"])
 	}
 	series := func(name, sends, revision string) fm {
-		args := fm{"journeyId": name, "accountId": "self", "name": name, "trigger": fm{"kind": "joined", "audienceId": list},
+		args := fm{"journeyId": name, "accountId": "self", "name": name, "trigger": fm{"kind": "confirmed", "audienceId": list},
 			"steps": []any{fm{"id": "hello", "kind": "send", "templateId": sends, "senderIdentityId": sender}}}
 		if revision != "" {
 			args["expectedRevision"] = revision
@@ -85,7 +87,8 @@ func TestCampaignRightsLive(t *testing.T) {
 
 	// The owner sets up a list, a sender, a series that runs and one that is a draft.
 	does(owner, "campaignSaveSender", fm{"senderIdentityId": sender, "accountId": "self", "address": "news@example.test", "fromName": "News"})
-	does(owner, "campaignSaveAudience", fm{"audienceId": list, "accountId": "self", "name": "Letters"})
+	does(owner, "campaignSaveAudience", fm{"audienceId": list, "accountId": "self", "name": "Letters", "confirmation": "required"})
+	does(owner, "campaignSaveAudience", fm{"audienceId": "rights-quiet-list", "accountId": "self", "name": "Quiet", "confirmation": "required"})
 	running := published("rights-running-email")
 	published("rights-draft-email")
 	on := does(owner, "campaignSetJourneyState", turned("rights-running", "activate", does(owner, "campaignSaveJourney", series("rights-running", "rights-running-email", ""))["revision"]))
@@ -116,13 +119,43 @@ func TestCampaignRightsLive(t *testing.T) {
 	refused("saving a template that a running series sends", "campaignSaveTemplate", template("rights-running-email", "save", running, "Other words."))
 	refused("archiving a template that a running series sends", "campaignSaveTemplate", template("rights-running-email", "archive", running, "Hello."))
 
+	unconfirmed := fm{"audienceId": list, "accountId": "self", "name": "Letters", "confirmation": "none"}
+	refused("asking no confirmation of a list with a running series", "campaignSaveAudience", unconfirmed)
+	refused("archiving a list with a running series", "campaignSaveAudience", fm{"audienceId": list, "accountId": "self", "name": "Letters", "status": "archived"})
+	// What they are offered for that list is what they may do.
+	offered := func() (fields []string) {
+		t.Helper()
+		for _, in := range discovered(t, ctx, writer, fm{"app": "campaigns", "recordType": "audience", "recordId": list})["campaignSaveAudience.edit"].Inputs {
+			if in.Source == discovery.Person {
+				fields = append(fields, in.Name)
+			}
+		}
+		slices.Sort(fields)
+		return fields
+	}
+	if got := offered(); !slices.Equal(got, []string{"description", "name"}) {
+		t.Errorf("for a list with a running series they are offered %v", got)
+	}
+	if saved := does(writer, "campaignSaveAudience", fm{"audienceId": list, "accountId": "self", "name": "Letters", "description": "Monthly."}); saved["saved"] != true {
+		t.Errorf("describing a list with a running series answered %v", saved)
+	}
+	if saved := does(writer, "campaignSaveAudience", fm{"audienceId": "rights-quiet-list", "accountId": "self", "name": "Quiet", "confirmation": "none"}); saved["saved"] != true {
+		t.Errorf("asking no confirmation of a list with no series answered %v", saved)
+	}
+
 	// Writing and sending.
 	grant("execute", "app:campaigns/send")
 	if saved := does(writer, "campaignSaveTemplate", template("rights-running-email", "save", running, "Other words.")); saved["status"] != "draft" {
 		t.Errorf("saving a template that a running series sends answered %v", saved)
 	}
+	if got := offered(); !slices.Equal(got, []string{"confirmation", "description", "name", "status"}) {
+		t.Errorf("whoever may send too is offered %v", got)
+	}
 	if draft = does(writer, "campaignSetJourneyState", turned("rights-draft", "activate", draft["revision"])); draft["status"] != "active" {
 		t.Errorf("switching a series on answered %v", draft)
+	}
+	if saved := does(writer, "campaignSaveAudience", unconfirmed); saved["saved"] != true {
+		t.Errorf("asking no confirmation of a list with a running series answered %v", saved)
 	}
 
 	// Sending alone switches series off, and writes nothing.

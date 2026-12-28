@@ -1,6 +1,7 @@
 package campaigns
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,7 +23,8 @@ import (
 // them; a new audience asks no confirmation and is active. Only what differs
 // from the stored audience is written, each through its own mutation, so the
 // same save again writes nothing. Saving needs the right to send in the
-// organization, since an audience decides who is mailed.
+// organization, since an audience decides who is mailed. While a series is on
+// for the audience, its confirmation and its status also ask for sendPart.
 
 const (
 	maxAudienceNameChars        = 200
@@ -36,6 +38,7 @@ var (
 	errAudienceConfirmation = refusal("choose the audience's confirmation: none or required")
 	errAudienceStatus       = refusal("choose the audience's status: active or archived")
 	errAudienceOrgMoved     = refusal("an audience cannot move between organizations; create another instead")
+	errAudienceRunning      = forbidden("a series that is on writes to this list, so changing its confirmation or its status also needs the campaign send permission in this organization")
 	errAudienceLocked       = refusal("Someone else is saving this audience. Try again in a moment.")
 )
 
@@ -122,6 +125,17 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 	if !sameOrganization(account, stored.AccountID) {
 		return nil, errAudienceOrgMoved
 	}
+	// An audience with no confirmation stored asks none, and one with no status
+	// is active.
+	storedConfirmation, target := cmp.Or(stored.Confirmation, "none"), cmp.Or(stored.Status, "active")
+	confirms := confirmation != "" && confirmation != storedConfirmation
+	moves := status != "" && status != target
+	// Asked before the first write, so a refused save changes nothing.
+	if confirms || moves {
+		if err := w.requireAudienceChange(ctx, account, id); err != nil {
+			return nil, err
+		}
+	}
 	saved := false
 	if stored.Name != name || stored.Description != description {
 		if err := write("updateAudience", map[string]any{"audienceId": id, "name": name, "description": description}); err != nil {
@@ -129,22 +143,13 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 		}
 		saved = true
 	}
-	// An audience with no confirmation stored asks none.
-	storedConfirmation := stored.Confirmation
-	if storedConfirmation == "" {
-		storedConfirmation = "none"
-	}
-	if confirmation != "" && confirmation != storedConfirmation {
+	if confirms {
 		if err := write("setAudienceConfirmation", map[string]any{"audienceId": id, "confirmation": confirmation}); err != nil {
 			return nil, err
 		}
 		saved = true
 	}
-	target := stored.Status
-	if target == "" {
-		target = "active"
-	}
-	if status != "" && status != target {
+	if moves {
 		mutation := map[string]string{"archived": "archiveAudience", "active": "restoreAudience"}[status]
 		if err := write(mutation, map[string]any{"audienceId": id}); err != nil {
 			return nil, err
@@ -152,6 +157,16 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 		target, saved = status, true
 	}
 	return audienceReceipt(id, target, saved)
+}
+
+// requireAudienceChange asks for sendPart too when a series that is on writes to
+// the people of the audience, a newsletter that is still going out included.
+// Whether the audience asks for confirmation decides whom such a series writes
+// to next, and archiving or restoring it whether anyone can join.
+func (w *Worker) requireAudienceChange(ctx context.Context, account, audienceID string) error {
+	return w.requireRunningChange(ctx, account, errAudienceRunning, func(j journeyRow) bool {
+		return bare(j.Trigger.AudienceID) == audienceID
+	})
 }
 
 // audienceReceipt is the answer to an audience's save: the audience, its

@@ -9,34 +9,6 @@ import (
 )
 
 func init() {
-	save := discovery.Binding{
-		Channel: "builtin", Operation: "campaignSaveAudience",
-		Form:    &discovery.Form{Method: "saveAudience", Resource: writePart, Concept: "v1:campaigns:audience"},
-		Subject: "audience", Intent: "create",
-		Effect: "Create an audience in the current organization.", Shape: "one",
-		Outputs: []string{"audienceId", "status", "saved"},
-		Affects: []string{"audiences", "audienceById"},
-		Inputs:  audienceInputs(discovery.Generated),
-		Check:   audienceWrite, Confirm: true,
-		Variants: func(context.Context, discovery.Request) []discovery.Variant {
-			return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": "new"}}}
-		},
-	}
-	edit := save
-	edit.Intent = "edit"
-	edit.Variants = func(_ context.Context, r discovery.Request) []discovery.Variant {
-		row, ok := r.Facts.(Audience)
-		if !ok {
-			return nil
-		}
-		return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": audienceVersion(row)}}}
-	}
-	edit.Effect = "Update the selected audience. Archiving keeps its history."
-	edit.RequiresRecord = true
-	edit.Inputs = audienceInputs(discovery.Record)
-	edit.Check = func(ctx context.Context, r discovery.Request) bool {
-		return audienceWrite(ctx, r) && selectedAudience(ctx, r)
-	}
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
 		{ID: "linkKeys", Title: "Manage email link keys", Operations: "campaignLinkKey", Check: linkAdministration},
 		{ID: "journeyEditor", Title: "Edit automation triggers and steps", Operations: "campaignSaveJourney", Check: editAutomation},
@@ -75,7 +47,7 @@ func init() {
 				Inputs:  map[string]string{"audienceId": discovery.Record},
 				Outputs: []string{"id", "name", "description", "status", "confirmation"},
 			},
-			save, edit,
+			audienceSave(false), audienceSave(true),
 			{Operation: "audienceRosterSize", Channel: "query", Subject: "audience", Intent: "size", Effect: "Count all people in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "audienceSubscriberCount", Channel: "query", Subject: "audience", Intent: "subscribers", Effect: "Count subscribers in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSendingReadiness", Channel: "builtin", Subject: "delivery", Intent: "check", Effect: "Check whether this organization can send mail.", Shape: "one",
@@ -108,6 +80,52 @@ func init() {
 			},
 		}})
 }
+
+// audienceSave is the offer to create an audience, or to edit the selected one.
+// Whoever may not change whom a running series writes to is offered the
+// audience's name and description alone.
+func audienceSave(edit bool) discovery.Binding {
+	save := discovery.Binding{
+		Channel: "builtin", Operation: "campaignSaveAudience",
+		Form:    &discovery.Form{Method: "saveAudience", Resource: writePart, Concept: "v1:campaigns:audience"},
+		Subject: "audience", Intent: "create",
+		Effect: "Create an audience in the current organization.", Shape: "one",
+		Outputs: []string{"audienceId", "status", "saved"},
+		Affects: []string{"audiences", "audienceById"},
+		Inputs:  audienceInputs(discovery.Generated),
+		Check:   audienceWrite, Confirm: true,
+		Variants: func(context.Context, discovery.Request) []discovery.Variant {
+			return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": "new"}}}
+		},
+	}
+	if !edit {
+		return save
+	}
+	save.Intent = "edit"
+	save.Effect = "Update the selected audience. Archiving keeps its history."
+	save.RequiresRecord = true
+	save.Inputs = audienceInputs(discovery.Record)
+	save.Check = func(ctx context.Context, r discovery.Request) bool {
+		return audienceWrite(ctx, r) && selectedAudience(ctx, r)
+	}
+	save.Variants = func(ctx context.Context, r discovery.Request) []discovery.Variant {
+		row, ok := r.Facts.(Audience)
+		if !ok {
+			return nil
+		}
+		v := discovery.Variant{Fixed: map[string]any{"expectedVersion": audienceVersion(row)}}
+		if w, ok := r.Engine.IntegrationByName("campaigns").(*Worker); !ok {
+			return nil
+		} else if err := w.requireAudienceChange(ctx, r.Session.Account.AccountID, row.ID); err != nil {
+			// A read that failed keeps both back too, as the save would.
+			discovery.NoteReadFailure(ctx, err)
+			v.Omit = []string{"confirmation", "status"}
+		}
+		return []discovery.Variant{v}
+	}
+	return save
+}
+
 func audienceInputs(id string) map[string]string {
 	return map[string]string{"expectedVersion": discovery.Fixed, "accountId": discovery.Account, "audienceId": id, "name": discovery.Person, "description": discovery.Person, "confirmation": discovery.Person, "status": discovery.Person}
 }

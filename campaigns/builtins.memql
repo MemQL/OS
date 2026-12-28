@@ -41,7 +41,7 @@ builtin campaignSaveSender {
 @sdk
 @executor("integration.campaigns.saveAudience")
 @requiresCapability("execute", "app:campaigns/write")
-@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send and the campaigns write part in the organization.")
+@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send and the campaigns write part in the organization, and the send part too to change the confirmation or the status while an automation on the audience is on.")
 builtin campaignSaveAudience {
   audienceId    string!
   accountId     string!

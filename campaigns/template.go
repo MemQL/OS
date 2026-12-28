@@ -370,13 +370,22 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 // template. Such a series sends the template as it is now, and holds its emails
 // while the template is not published, so each action changes what goes out or
 // whether it does. A newsletter keeps the words it was confirmed with, and holds
-// its emails too while the template is archived or transactional. The series are
-// read as the instance: one that the caller cannot see counts.
+// its emails too while the template is archived or transactional.
 //
 // The template's lock does not keep a series from being turned on meanwhile. A
 // save that crosses one leaves the template a draft or archived, so the series
 // waits, and publishing it again is asked here.
 func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID string) error {
+	return w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
+		return slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID })
+	})
+}
+
+// requireRunningChange answers refused when a series of the organization that is
+// on uses what is about to change, unless the caller holds sendPart. The series
+// are read as the instance, every page of them: one that the caller cannot see
+// counts, and one that cannot be read refuses the change with the read's failure.
+func (w *Worker) requireRunningChange(ctx context.Context, account string, refused error, uses func(journeyRow) bool) error {
 	if w.requirePart(ctx, account, sendPart) == nil {
 		return nil
 	}
@@ -392,8 +401,8 @@ func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID 
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID }) {
-			return errTemplateRunning
+		if uses(j) {
+			return refused
 		}
 		return nil
 	})
