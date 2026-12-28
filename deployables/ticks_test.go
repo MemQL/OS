@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -539,4 +540,127 @@ func TestAnArchivedWebsiteHasNoSandbox(t *testing.T) {
 
 func accessPublisher(may asks) *publisher {
 	return &publisher{capable: may, reviewDB: func() *sql.DB { return new(sql.DB) }}
+}
+
+// storeRows answers for one website and its store as the records do: a store is shown to the
+// instance alone.
+type storeRows struct {
+	memql.IntegrationEngineAccess
+	site, store map[string]any
+}
+
+func (s storeRows) Execute(ctx context.Context, call string) (*memql.ExecuteResult, error) {
+	switch {
+	case strings.HasPrefix(call, "query siteById"):
+		return memql.NewResultWithOutput([]map[string]any{s.site}), nil
+	case strings.HasPrefix(call, "query storeByDomain") && whose(ctx) && strings.Contains(call, siteText(s.store, "domain")):
+		return memql.NewResultWithOutput([]map[string]any{s.store}), nil
+	}
+	return memql.NewResultWithOutput([]map[string]any{}), nil
+}
+
+// A build tries a website with the store that it has already. So that takes no permission for
+// stores, and another store does.
+func TestABuildKeepsTheTestingStore(t *testing.T) {
+	const domain = "demo.myshopify.com"
+	testing := &packages.ManifestTesting{Binding: &packages.ManifestBinding{Store: domain}}
+	build, both := ticked("build"), ticked("build", "store")
+	for what, c := range map[string]struct {
+		may              asks
+		has, account     string // the store the sandbox has, and whose the named one is
+		reviewed, places bool
+		refused, noted   bool
+		sets             string
+	}{
+		"confirmed, with build alone":              {build, "demo", self, true, true, false, false, ""},
+		"confirmed, and another store is named":    {both, "other", self, true, true, true, false, ""},
+		"confirmed, and it is another account's":   {both, "demo", "v1:accounts:account:other", true, true, true, false, ""},
+		"by a command, with build alone":           {build, "demo", self, false, true, false, false, ""},
+		"by a command, another one, with build":    {build, "other", self, false, true, false, true, ""},
+		"by a command, another one, with both":     {both, "other", self, false, true, false, false, "demo"},
+		"by a command, a first one, with build":    {build, "", self, false, true, false, true, ""},
+		"confirmed, where places don't decide":     {build, "demo", self, true, false, true, false, ""},
+		"by a command, where places don't decide":  {build, "demo", self, false, false, false, true, ""},
+		"by a command, a stranger's, with it all":  {both, "other", "v1:accounts:account:other", false, true, false, true, ""},
+		"by a command, the same one, a stranger's": {both, "demo", "v1:accounts:account:other", false, true, false, true, ""},
+	} {
+		undo := auth.SetPlacesDecide(c.places)
+		store := map[string]any{"id": "v1:deployables:store:demo", "accountId": c.account, "domain": domain}
+		s := &siteStage{account: self, reviewed: c.reviewed, prior: map[string]any{"previewBinding": map[string]any{"storeId": c.has}}, plan: packages.DeployableReport{Name: "web", Kind: packages.KindStorefront, Testing: testing}}
+		p := &publisher{engine: storeRows{store: store}, capable: c.may}
+		err := p.bindStores(member(nil), s)
+		if (err != nil) != c.refused || (s.note != "") != c.noted || err == nil && siteText(s.previewBinding, "storeId") != c.sets {
+			t.Errorf("%s: %v, noted %q, sets %v", what, err, s.note, s.previewBinding)
+		}
+		if strings.Contains(s.note, "demo") || err != nil && strings.Contains(err.Error(), "demo") {
+			t.Errorf("%s names the store: %q, %v", what, s.note, err)
+		}
+		undo()
+	}
+	// A website that starts with a store gets it from whoever may connect one.
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for permission, want := range map[string]string{"build": "", "store": "demo"} {
+		s := &siteStage{account: self, placeServingStore: true, plan: packages.DeployableReport{Name: "web", Kind: packages.KindStorefront, Binding: testing.Binding}}
+		p := &publisher{engine: storeRows{store: map[string]any{"id": "v1:deployables:store:demo", "accountId": self, "domain": domain}}, capable: ticked(permission)}
+		if err := p.bindStores(member(nil), s); err != nil || siteText(s.binding, "storeId") != want || (s.note == "") != (want != "") {
+			t.Errorf("a new website with %s: %v, %v, %q", permission, err, s.binding, s.note)
+		}
+	}
+	// What an earlier build could not say of its store is settled by the store it has now.
+	outcome := map[string]any{"name": "web", "hostname": "web.example.test", "siteId": "s", "candidateRef": "x", "refusal": map[string]any{"code": "deployable_store_unknown", "scope": "web"}}
+	site := map[string]any{"id": "s", "accountId": self, "packageId": "p", "hostname": "web.example.test", "packageDeployableName": "web", "candidateRef": "x", "kind": packages.KindStorefront, "previewBinding": map[string]any{"storeId": "demo"}, "status": "draft"}
+	for account, want := range map[string]bool{self: true, "v1:accounts:account:other": false} {
+		p := &publisher{capable: build, engine: storeRows{site: site, store: map[string]any{"id": "demo", "accountId": account, "domain": domain, "storefrontTokenRef": "SHOPIFY_DEMO_STOREFRONT_TOKEN"}}}
+		if p.resolvedStore(member(nil), "p", self, packages.DeployableReport{Name: "web", Kind: packages.KindStorefront, Testing: testing}, outcome) != want {
+			t.Errorf("with a store of %s it is settled: %v", account, !want)
+		}
+	}
+}
+
+// The page offers the build with the store that the sandbox has, and names it to nobody who may
+// not connect one.
+func TestThePageOffersABuildWithATestingStore(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_DOMAIN", "apps.example")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	const pkg, when = "v1:deployables:package:sample", "2026-12-26T16:00:00Z"
+	for what, c := range map[string]struct {
+		permission, account, named string
+		offered                    bool
+	}{
+		"with build":                  {"build", self, "demo.myshopify.com", true},
+		"without it":                  {"store", self, "demo.myshopify.com", false},
+		"with a stranger's store":     {"build", "v1:accounts:account:other", "demo.myshopify.com", false},
+		"when another store is named": {"build", self, "new.myshopify.com", false},
+	} {
+		site := map[string]any{"id": "v1:deployables:site:shop", "packageId": pkg, "accountId": self, "kind": "shopify_storefront", "packageDeployableName": "shop", "createdAt": when, "hostname": "shop.apps.example", "status": "live", "previewBinding": map[string]any{"storeId": "demo"}}
+		item := map[string]any{"name": "shop", "kind": "shopify_storefront", "testing": map[string]any{"binding": map[string]any{"store": c.named}}}
+		r := inventoryReader{canRead: true, can: func(part string) bool {
+			return ticked(c.permission)(context.Background(), self, auth.VerbExecute, part)
+		}, read: func(ctx context.Context, name string, _ map[string]any) ([]map[string]any, error) {
+			switch name {
+			case "siteById":
+				return []map[string]any{site}, nil
+			case "packageById":
+				return []map[string]any{{"id": pkg, "accountId": self, "createdAt": when}}, nil
+			case "packageDeploymentById":
+				return []map[string]any{{"id": "v1:deployables:packageDeployment:next", "accountId": self, "packageId": pkg, "createdAt": when, "status": "awaiting_confirm", "sourceVersion": "abc", "report": map[string]any{"ok": true, "deployables": []any{item}}}}, nil
+			case "storeById":
+				if whose(ctx) {
+					return []map[string]any{{"id": "v1:deployables:store:demo", "accountId": c.account, "domain": "demo.myshopify.com"}}, nil
+				}
+			}
+			return nil, nil
+		}}
+		v, err := r.section(member(nil), self, map[string]any{"siteId": "shop", "section": "history", "selection": "next"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := v.changes["build"]; ok != c.offered {
+			t.Errorf("%s the build is offered: %v", what, ok)
+		}
+		if said, _ := json.Marshal(v); strings.Contains(string(said), "myshopify.com") {
+			t.Errorf("%s the page names a store: %s", what, said)
+		}
+	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Review the complete set before exposing even one destination. The app
@@ -66,7 +67,9 @@ func (r inventoryReader) samePreviewStore(ctx context.Context, account string, s
 	if domain == "" {
 		return binding["store"] == nil || binding["store"] == ""
 	}
-	if !r.can(partPrefix + "store") {
+	// The store stays as it is, so where places decide it takes no permission of its own. It is
+	// compared all the same, and the page names it to nobody.
+	if discovery.NeedsDataRight() && !r.can(partPrefix+"store") {
 		return false
 	}
 	current, _ := site["previewBinding"].(map[string]any)
@@ -74,7 +77,11 @@ func (r inventoryReader) samePreviewStore(ctx context.Context, account string, s
 	if !inventoryID.MatchString(id) {
 		return false
 	}
-	rows, err := r.read(ctx, "storeById", map[string]any{"storeId": id})
+	stores, err := asInstanceByPlace(ctx, "store")
+	if err != nil {
+		return false
+	}
+	rows, err := r.read(stores, "storeById", map[string]any{"storeId": id})
 	if err != nil || len(rows) != 1 {
 		return false
 	}

@@ -26,10 +26,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -39,6 +41,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 	"github.com/uptrace/bun/driver/pgdriver"
@@ -533,6 +536,8 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 		"deployables": []any{fm{"siteId": siteKind + ":" + site.id, "name": name, "bundleRef": site.fields["bundleRef"], "candidateRef": site.fields["candidateRef"]}},
 		"report": fm{"sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
 			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
+	tried, code, analysis := w.waitsWithAStore(t)
+	own, sources = append(own, tried, analysis), append(sources, code)
 	// Two websites in the archive, one of which was live.
 	for name, was := range map[string]string{putAway: "disabled", putAwayLive: "live"} {
 		shelved := w.holds(aDevelopers, siteKind, name)
@@ -567,6 +572,36 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 	}
 	w.findsItsOwn(t)
 	w.writesDown(t)
+}
+
+// waitsWithAStore is a website with a store to try it with, its source, whose manifest names that
+// store, and an analysis of that which waits to be confirmed.
+func (w *ticking) waitsWithAStore(t *testing.T) (site, source, run *held) {
+	t.Helper()
+	site, source, run = w.holds(aDevelopers, siteKind, triedInAStore), w.holds(aDevelopers, packageKind, "source of the "+triedInAStore), w.holds(aDevelopers, deploymentKind, "analysis of the "+triedInAStore)
+	w.filled(site)
+	w.filled(run)
+	files := map[string]string{"web/dist/index.html": "To try", "memql-package.yaml": fmt.Sprintf("formatVersion: 1\nname: sample\ndeployables: [{name: shop, path: web, kind: shopify_storefront, testing: {binding: {store: %v}}}]",
+		w.filled(w.of("store for trying", aDevelopers)).fields["domain"])}
+	from, tree := &sourceUpstream{commits: map[string][]byte{}}, fstest.MapFS{}
+	from.advance(t, aCommit, files)
+	for name, content := range files {
+		tree[name] = &fstest.MapFile{Data: []byte(content)}
+	}
+	report, err := packages.Analyze(tree, packages.Options{SourceVersion: aCommit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := "packages/snapshots/" + packageKind + ":" + source.id + "/" + aCommit + ".tar.gz"
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(w.files, snapshot)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.files, snapshot), from.commits[aCommit], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(site.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "shop"})
+	maps.Copy(run.fields, fm{"packageId": packageKind + ":" + source.id, "status": "awaiting_confirm", "finishedAt": nil, "deployables": []any{}, "snapshotArtifactId": "blob://" + snapshot, "report": report})
+	return site, source, run
 }
 
 // got is what somebody gets who asks: what the answer comes to, all that it tells, and whether

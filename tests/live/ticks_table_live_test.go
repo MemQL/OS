@@ -14,6 +14,7 @@ const (
 	packageKind    = "v1:deployables:package"
 	deploymentKind = "v1:deployables:packageDeployment"
 	waiting        = "source with an analysis that waits"
+	triedInAStore  = "website that is tried in a store"
 	storeless      = "website whose stores are not connected"
 	newStore       = "notconnected.myshopify.com"
 	newTestStore   = "notconnected-trying.myshopify.com"
@@ -53,7 +54,8 @@ var enough = map[string][]use{
 			"deployableSection, release", "deployableSection, release when it is off", "deployableSection, source", "deployableSection, history", "deployableSection, history, one",
 			"packageById", "packageDeployments", "packageDeploymentById", "packagesTrackingRepos", "siteById", "siteByHostname", "sitesForPackage", "sitesBoundToStore")...),
 	"deployables/build": slices.Concat(about(aDevelopers, "deployableSection, buildSettings", "packageDeploy", "sitePreviewOpen", "siteSandboxAuthorizeBrowser", "setSiteCandidate", "updateSiteSandboxSettings", "revokeSitePreviewGrant",
-		"deployableChange, release: recoverSandbox", "deployableChange, settings: configureTest", "deployableChange, source: analyze"),
+		"deployableChange, release: recoverSandbox", "deployableChange, settings: configureTest", "deployableChange, source: analyze",
+		"deployableChange, history, one with a testing store: build"),
 		about(aMembers, "deployableChange, history, one: recoverBuild"), about(theOrgOwners, "deployableChange, history, one: cancelAnalysis")),
 	"deployables/publish": append(about(aDevelopers, "packagePublishSiteVersion, promoted", "packagePublishSiteVersion, live", "promoteSiteCandidate", "updateSiteStatus, off", "updateSiteStatus, on",
 		"deployableChange, release: pause", "deployableChange, release: promote", "deployableChange, release when it is off: resume",
@@ -121,13 +123,14 @@ var askedHere = map[string]ask{
 	"campaignSendNewsletter, confirmed": {args: with(asked["campaignSendNewsletter"][0].args, fm{"confirm": "what it is"})},
 	"packagePublishSiteVersion, live": {args: fm{"packageId": "{website that is off.packageId}", "deployable": "{website that is off.packageDeployableName}", "siteId": "{website that is off}", "action": "activate",
 		"candidateRef": "{website that is off.bundleRef}"}},
-	"siteRestore":                                         {args: fm{"siteId": "{" + putAway + "}"}},
-	"siteRestore, one that was live":                      {args: fm{"siteId": "{" + putAwayLive + "}"}},
-	"deployableChange, release: archive":                  {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "release", "operation": "archive", "revision": "{revision}"}, page: "deployableSection"},
-	"deployableChange, release in the archive: bringBack": {args: fm{"accountId": "{account}", "siteId": "{" + putAway + "}", "section": "release", "operation": "bringBack", "revision": "{revision}"}, page: "deployableSection"},
-	"fleetSettings, changing them":                        {args: fm{"limits": fm{"perPerson": 7}}},
-	"deployablePlacement, one: checkSource":               {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
-	"deployablePlacement, one: cancelAnalysis":            {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"siteRestore":                                                {args: fm{"siteId": "{" + putAway + "}"}},
+	"siteRestore, one that was live":                             {args: fm{"siteId": "{" + putAwayLive + "}"}},
+	"deployableChange, release: archive":                         {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "release", "operation": "archive", "revision": "{revision}"}, page: "deployableSection"},
+	"deployableChange, release in the archive: bringBack":        {args: fm{"accountId": "{account}", "siteId": "{" + putAway + "}", "section": "release", "operation": "bringBack", "revision": "{revision}"}, page: "deployableSection"},
+	"deployableChange, history, one with a testing store: build": {args: fm{"accountId": "{account}", "siteId": "{" + triedInAStore + "}", "section": "history", "selection": "{analysis of the " + triedInAStore + "}", "operation": "build", "revision": "{revision}"}, page: "deployableSection"},
+	"fleetSettings, changing them":                               {args: fm{"limits": fm{"perPerson": 7}}},
+	"deployablePlacement, one: checkSource":                      {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"deployablePlacement, one: cancelAnalysis":                   {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
 }
 
 // readers are the builtins that only read. What is done on a page of theirs changes something.
