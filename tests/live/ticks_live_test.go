@@ -108,9 +108,12 @@ func TestATickIsEnoughLive(t *testing.T) {
 				t.Errorf("%s: %s tells the Owner no %s: %v", name, one.text, part, is.facts)
 			}
 			for who, p := range map[string]*livePerson{"member": members[name], "Manager": manager} {
-				w.money = money && who == "member"
+				w.money, w.counts = money && who == "member", who == "member"
 				got := w.gets(t, p, one, &is)
-				w.money = false
+				w.money, w.counts = false, false
+				if own := theirOwn[one.text]; own != "" && !got.all[own] {
+					t.Errorf("%s: %s, asked by the %s with it, has no %q: %v", name, one.text, who, own, got.facts)
+				}
 				if part != "" && got.tells(part) && (who == "Manager" || !money) {
 					t.Errorf("%s: %s tells the %s %s, which is money", name, one.text, who, part)
 				}
@@ -155,10 +158,11 @@ func TestATickIsEnoughLive(t *testing.T) {
 	if asked == 0 {
 		t.Errorf("no permission here is called %q", some)
 	}
-	for i, one := range allowed {
-		answers := slices.ContainsFunc(one.calls, func(text string) bool { return w.answersThem[text] })
-		if !w.used[i] && answers && some.String() == "" {
-			t.Errorf("nobody lacks %q of %q any more: take it out of allowed", one.what, one.calls)
+	for _, one := range allowed {
+		for _, part := range one.parts {
+			if w.answersThem[one.call] && !w.used[one.call+": "+part] && some.String() == "" {
+				t.Errorf("no member lacks %q of %s any more: take it out of allowed", part, one.call)
+			}
 		}
 	}
 	t.Logf("%d calls. Refused by: %q", asked, inOrder(reasons))
@@ -255,13 +259,21 @@ func TestEveryUseHasItsPermission(t *testing.T) {
 	for text := range partly {
 		known("partly", text)
 	}
+	once := map[string]bool{}
 	for _, one := range allowed {
-		if one.why == "" || len(one.calls) == 0 {
-			t.Errorf("allowed has %q without a reason or a call", one.what)
+		known("allowed", one.call)
+		if one.why == "" || len(one.parts) == 0 {
+			t.Errorf("allowed has %s without a reason, or nothing of it", one.call)
 		}
-		for _, text := range one.calls {
-			known("allowed", text)
+		for _, part := range one.parts {
+			if once[one.call+": "+part] {
+				t.Errorf("allowed has %q of %s twice", part, one.call)
+			}
+			once[one.call+": "+part] = true
 		}
+	}
+	for text := range theirOwn {
+		known("theirOwn", text)
 	}
 	seen := map[string]bool{}
 	for name, later := range notYet {
@@ -324,13 +336,14 @@ func everyTick(t *testing.T, calls map[string][]use) (all []string) {
 // ticking is an instance where places decide. hosted is its sign-in node that sends letters,
 // confirms what the Owner was last told to confirm a newsletter with, used which of the
 // allowed differences there were, and answersThem which calls answer some member. money says that
-// the money in a call counts for whoever is asked.
+// the money in a call counts for whoever is asked, and counts that it is the member with the
+// permission, for whom both are noted.
 type ticking struct {
 	*answering
 	hosted, confirms string
-	money            bool
+	money, counts    bool
 	manager          *livePerson
-	used             map[int]bool
+	used             map[string]bool
 	answersThem      map[string]bool
 }
 
@@ -339,7 +352,7 @@ type ticking struct {
 // and client companies.
 func newTicking(t *testing.T, ctx context.Context) *ticking {
 	t.Helper()
-	w := &ticking{used: map[int]bool{}, answersThem: map[string]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
+	w := &ticking{used: map[string]bool{}, answersThem: map[string]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
 		why: &reasons{t: t, by: map[string]string{}, read: map[string]int64{}}}}
 	// The setting is read once in a process, and other tests here have nodes without places.
 	t.Setenv(auth.PlacesEnv, "on")
@@ -660,15 +673,17 @@ func (w *ticking) waitsForVersions(t *testing.T, one use, noted int, changes []c
 // lacks is in what an answer is otherwise than the Owner's, but for what is allowed.
 func (w *ticking) lacks(p *livePerson, one use, is, owners got) []string {
 	var out, tells []string
-	if p != w.manager && p != w.owner {
+	if w.counts {
 		w.answersThem[one.text] = true
 	}
 	found := func(what string) {
-		at := slices.IndexFunc(allowed, func(may allowance) bool {
-			return slices.Contains(may.calls, one.text) && may.what.MatchString(what) && !(may.memberOnly && (p == w.manager || p == w.owner))
+		may := slices.ContainsFunc(allowed, func(may allowance) bool {
+			return may.call == one.text && slices.Contains(may.parts, what) && !(may.memberOnly && (p == w.manager || p == w.owner))
 		})
-		if part := moneyIn[one.text]; at >= 0 && !(w.money && strings.Contains(what, part)) {
-			w.used[at] = true
+		if part := moneyIn[one.text]; may && !(w.money && strings.Contains(what, part)) {
+			if w.counts {
+				w.used[one.text+": "+what] = true
+			}
 		} else if strings.Contains(what, "tells ") {
 			tells = append(tells, what)
 		} else {

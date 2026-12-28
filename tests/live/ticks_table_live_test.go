@@ -150,40 +150,82 @@ var partly = map[string]map[string]string{
 	"deployableDetails":                          {"commerce/sales": "whoever sees a website sees the rest of the page"},
 }
 
-// allowance is something that the Owner is told or offered, and whoever has the permission is
-// not.
+// allowance is what the Owner is told or offered by a call, and whoever has the permission is not.
 type allowance struct {
-	calls []string
-	what  *regexp.Regexp
-	why   string
+	call, why string
+	parts     []string
 	// memberOnly says that the Manager has to get it, as they have every permission but for money.
 	memberOnly bool
 }
 
-func aMemberMay(what, why string, calls ...string) allowance {
-	return allowance{calls: calls, what: regexp.MustCompile("^(" + what + ")$"), why: why, memberOnly: true}
+func aMemberMay(call, why string, parts ...string) allowance {
+	return allowance{call: call, why: why, parts: parts, memberOnly: true}
 }
 
-// doable are the parts of a page where it says what can be done there.
-const doable = `|shows site .*: records|tells .*\.records\[\]\..*`
+// tellsIn begins what is told of a page.
+const tellsIn = "tells data[].….payload."
+
+// doing are the parts of a page that say what can be done there, by the names of that. Of a name
+// that is not one plain word it says only that there is one.
+func doing(names ...string) []string {
+	out := []string{"shows site another Developer's: records", tellsIn + "records[].label a text", tellsIn + "records[].note a text"}
+	for _, name := range names {
+		out = append(out, tellsIn+"records[].id "+name)
+	}
+	return out
+}
+
+const (
+	aRelease = "deployableSection, release"
+	anOffOne = "deployableSection, release when it is off"
+	ofABuild = "deployableSection, history, one"
+	aStore   = "shows store the organization's"
+
+	byBuild  = "the sandbox and a build take deployables/build"
+	byStore  = "the store of a website takes deployables/store"
+	byLive   = "what is live takes deployables/publish"
+	byDecide = "a decision takes wholesale/decide"
+	byPages  = "each of these pages goes by the permission for what is on it"
+	byAction = "each action goes by the permission for it"
+)
 
 var allowed = []allowance{
-	{calls: []string{"deployableDetails"}, what: regexp.MustCompile(`^(shows site .*: reportPlacements|tells .*\.reportPlacements.*)$`), why: "it is about sales, which take commerce/sales"},
-	aMemberMay(`they canRegister|tells .*\.canRegister true`, "a repository is connected with pipelines/connect", "deployableInventory"),
-	aMemberMay(`offers (settings|buildSettings|domains|siteAccess|stores|tracking|sourceConnection|\w*[rR]eview\w*|applications|wholesale|wholesaleWork|accessPending|accessFailed)|tells .*\.sections\[\] .*`,
-		"each of these pages goes by the permission for what is on it", "deployableDetails"),
-	aMemberMay(`offers (pause|resume|promote|recoverSandbox)`+doable, "the sandbox takes deployables/build, and what is live deployables/publish", "deployableSection, release", "deployableSection, release when it is off"),
-	aMemberMay(`tells .*\.links\[\]\.id sandbox`, "the sandbox takes deployables/build", "deployableSection, release", "deployableSection, release when it is off"),
-	aMemberMay(`shows site .*: links|tells .*\.links\[\]\.(label|note) a text`, "the sandbox takes deployables/build, and a website that is off has no other link", "deployableSection, release when it is off"),
-	aMemberMay(`shows store .*`, "the store of a website takes deployables/store", "deployableSection, release", "deployableSection, release when it is off", "deployableSection, history, one"),
-	aMemberMay(`offers (analyze|automation)`+doable, "a build takes deployables/build, and the source pipelines/connect", "deployableSection, source"),
-	aMemberMay(`offers (recoverBuild|cancelAnalysis|restore)`+doable, "a build takes deployables/build, and going back to one deployables/publish", "deployableSection, history, one"),
-	aMemberMay(`offers (exportReviews|eraseReviewer)`, "only the Owner and the Manager do that", "deployableSection, reviewSettings", "deployableSection, reviews, one"),
-	aMemberMay(`shows site .*: stage|tells .*\.stage \w+`, "the stages are for whoever decides, with wholesale/decide", "deployableSection, applications"),
-	aMemberMay(`offers (approve|reject|revoke|grantVerified|prepareGrant|grantFailed)`+doable, "a decision takes wholesale/decide", "deployableSection, applications, one", "deployableSection, applications, one approved"),
-	aMemberMay(`offers (enableFollowUp|publish\w+)|tells .*\.records\[\]\.id a text`, "a change of the program takes wholesale/decide", "deployableSection, wholesale"),
-	aMemberMay(`names machine .*|tells .*\.machines\[\]\.(name studio|owner somemember|models none)`, "somebody else's computer takes fleet/manage, unless it is lent to them", "fleetMachines"),
+	{call: "deployableDetails", why: "it is about sales, which take commerce/sales", parts: []string{"shows site another Developer's: reportPlacements", tellsIn + "reportPlacements[] production", tellsIn + "reportPlacements[] sandbox"}},
+	aMemberMay("deployableDetails", byPages, "offers settings", "offers buildSettings", "offers domains", "offers siteAccess", "offers stores", "offers tracking", "offers sourceConnection",
+		"offers reviews", "offers reviewWork", "offers reviewFollowup", "offers waitingReviews", "offers publishedReviews", "offers declinedReviews", "offers removedReviews", "offers reviewLog", "offers reviewSettings",
+		"offers applications", "offers wholesale", "offers wholesaleWork", "offers accessPending", "offers accessFailed",
+		tellsIn+"sections[] settings", tellsIn+"sections[] domains", tellsIn+"sections[] stores", tellsIn+"sections[] tracking", tellsIn+"sections[] reviews", tellsIn+"sections[] applications", tellsIn+"sections[] wholesale", tellsIn+"sections[] a text"),
+	aMemberMay("deployableInventory", "a repository is connected with pipelines/connect", "they canRegister", tellsIn+"canRegister true"),
+
+	aMemberMay(aRelease, byLive, "offers pause", "offers promote"),
+	aMemberMay(aRelease, byBuild, "offers recoverSandbox", tellsIn+"links[].id sandbox"),
+	aMemberMay(aRelease, byStore, aStore),
+	aMemberMay(aRelease, byAction, doing("a text", "pause", "promote")...),
+	aMemberMay(anOffOne, byLive, "offers resume", "offers promote"),
+	aMemberMay(anOffOne, byBuild+", and a website that is off has no other link", "offers recoverSandbox", "shows site another Developer's: links", tellsIn+"links[].id sandbox", tellsIn+"links[].label a text", tellsIn+"links[].note a text"),
+	aMemberMay(anOffOne, byStore, aStore),
+	aMemberMay(anOffOne, byAction, doing("a text", "resume", "promote")...),
+	aMemberMay("deployableSection, source", byBuild, "offers analyze"),
+	aMemberMay("deployableSection, source", "the source takes pipelines/connect", "offers automation"),
+	aMemberMay("deployableSection, source", byAction, doing("analyze", "automation")...),
+	aMemberMay(ofABuild, byBuild, "offers recoverBuild"),
+	aMemberMay(ofABuild, byStore, aStore),
+	aMemberMay(ofABuild, byAction, doing("a text")...),
+
+	aMemberMay("deployableSection, reviewSettings", "only the Owner and the Manager do that", "offers exportReviews"),
+	aMemberMay("deployableSection, reviews, one", "only the Owner and the Manager do that", "offers eraseReviewer"),
+	aMemberMay("deployableSection, applications", byDecide, "shows site another Developer's: stage", tellsIn+"stage all"),
+	aMemberMay("deployableSection, applications, one", byDecide, append(doing("approve", "reject"), "offers approve", "offers reject")...),
+	aMemberMay("deployableSection, applications, one approved", byDecide, append(doing("a text", "revoke"), "offers revoke", "offers grantVerified", "offers prepareGrant", "offers grantFailed")...),
+	aMemberMay("deployableSection, wholesale", byDecide, "offers enableFollowUp", "offers publishMapPolicy", "offers publishPriceSheet", "offers publishTerms", tellsIn+"records[].id a text"),
+
+	aMemberMay("fleetMachines", "somebody else's computer takes fleet/manage, unless it is lent to them", "names machine a Member's", "names machine another Developer's",
+		"names machine the Instance Owner's", "names machine the Organization Owner's", tellsIn+"machines[].name studio", tellsIn+"machines[].owner somemember", tellsIn+"machines[].models none"),
 }
+
+// theirOwn is what somebody with the permission has to get of their own. The Owner is told of the
+// Owner's, so that there is nothing to compare it with.
+var theirOwn = map[string]string{"fleetMachines": "names machine theirs"}
 
 // refusesThem are the rules by which somebody is refused for who they are. Any other reason is
 // about what was asked, or about the instance, and proves nothing. A list of which the Owner
