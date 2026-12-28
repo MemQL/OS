@@ -25,6 +25,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	account  string // that the page's website is in
 	access   func(context.Context, string, map[string]any) error
 	Stage    string            `json:"stage,omitempty"`
 	Related  *inventoryRecord  `json:"related,omitempty"`
@@ -188,13 +189,22 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	} else if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
 		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
 	}
-	result, err := p.engine.Execute(ctx, q)
+	writer, err := v.writer(ctx, p, cmd.name)
+	if err != nil {
+		return nil, err
+	}
+	result, err := p.engine.Execute(writer, q)
 	if err != nil {
 		return nil, err
 	}
 	if cmd.name == "builtin shopifySandboxStoreEnsure" {
 		if result == nil || !registeredSandboxStore(cmd.fields, memql.MaterializeRows(result.OutputPayload())) {
 			return nil, inventoryDenied
+		}
+	}
+	if cmd.name == "builtin siteRestore" && result != nil {
+		if rows := memql.MaterializeRows(result.OutputPayload()); len(rows) == 1 && siteText(rows[0], "message") != "" {
+			return map[string]any{"id": v.ID, "applied": op, "message": rows[0]["message"]}, nil
 		}
 	}
 	if cmd.name == "builtin packageDeploy" {
@@ -224,7 +234,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		return nil, err
 	}
 	full, host := siteText(s, "id"), siteText(s, "hostname")
-	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
+	v := &operationPage{account: account, ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
 	if stage, present := args["stage"]; present {
 		v.Stage, _ = stage.(string)
 		if section != "applications" || selection != "" || !r.merchant(ctx, account, s) || decisionStages[v.Stage] == "" {
@@ -287,6 +297,18 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, "pause", "Take offline", "Visitors will lose access to this website.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "disabled"})
 			} else if current != "" && (status == "disabled" || status == "draft") {
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
+			}
+		}
+		// Where places don't decide the calls are there, and the page is as it was.
+		if can("retire") && !discovery.NeedsDataRight() {
+			if status != "archived" {
+				v.change(s, "archive", "Archive website", "Visitors will no longer find this website. Its versions, settings, stores and domains are kept, and it can be brought back.", "builtin siteArchive", map[string]any{"siteId": full})
+			} else {
+				note := "Bring this website back as it was before it was archived."
+				if !can("publish") {
+					note = "Bring this website back. If it was live, it comes back off, and somebody who may put websites live turns it on."
+				}
+				v.change(s, "bringBack", "Bring website back", note, "builtin siteRestore", map[string]any{"siteId": full})
 			}
 		}
 		revision = append(revision, r.recoverCandidate(ctx, v, s, nil, nil, siteText(s, "bundleRef"))...)
@@ -399,6 +421,10 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if !can("store") {
 			return nil, inventoryDenied
 		}
+		stores, err := asInstanceByPlace(ctx, "store")
+		if err != nil {
+			return nil, err
+		}
 		if os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && status != "archived" && siteText(s, "kind") == "shopify_storefront" {
 			// Store filters accept the short account key. Recheck the full
 			// account on every returned row before offering it.
@@ -406,7 +432,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if err != nil {
 				return nil, inventoryDenied
 			}
-			rows, err := r.read(ctx, "storeChoices", map[string]any{"accountId": key})
+			rows, err := r.read(stores, "storeChoices", map[string]any{"accountId": key})
 			if err != nil {
 				return nil, err
 			}
@@ -456,7 +482,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				}
 				continue
 			}
-			rows, err := r.read(ctx, "storeById", map[string]any{"storeId": store})
+			rows, err := r.read(stores, "storeById", map[string]any{"storeId": store})
 			if err != nil {
 				return nil, err
 			}
@@ -480,7 +506,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if manage {
 			v.change(s, "addDomain", "Add domain", "Reserve a new hostname for this website. DNS verification remains required.", "builtin customDomainAdd", map[string]any{"siteId": full})
 		}
-		rows, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
+		rows, err := r.domainsOf(ctx, full)
 		if err != nil {
 			return nil, err
 		}

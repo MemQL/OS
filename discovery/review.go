@@ -58,6 +58,7 @@ var routes = func() map[string]route {
 	project("deployables", "store manager", "bound stores with matching account", "deployableSection", "storeById")
 	project("deployables", "domain manager", "domains: add or remove the selected binding", "deployableChange", "customDomainAdd removeCustomDomain")
 	project("deployables", "release manager", "release: promote, pause or resume", "deployableChange", "packagePublishSiteVersion updateSiteStatus")
+	project("deployables", "release manager", "release: archive a website and bring it back", "deployableChange", "siteArchive siteRestore")
 	project("deployables", "release manager", "source analysis, build confirmation and version restoration", "deployableChange", "packageDeploy updateSiteBundle")
 	project("deployables", "source owner", "source automation with repository permission", "deployableChange", "packageSetAutoDeploy")
 	project("deployables", "settings manager", "settings with separate production and sandbox checks", "deployableChange", "updateSiteSandboxSettings updateSiteSettings updateSiteShopperForms")

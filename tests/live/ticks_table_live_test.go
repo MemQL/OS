@@ -19,8 +19,8 @@ const (
 	newTestStore   = "notconnected-trying.myshopify.com"
 	unsent         = "email that no series sends"
 	lentTo         = "somemember" // whom the questions about machines lend one to
-
-	archives = "a website is archived" // by a statement: no call does that, and the right is asked where the record is written
+	putAway        = "website in the archive"
+	putAwayLive    = "website in the archive that was live"
 )
 
 // enough are the calls that each permission is enough for. Where two stand together, the call
@@ -66,7 +66,7 @@ var enough = map[string][]use{
 	"deployables/store": append(about(theOrgs, "storeById", "storeByDomain", "storeChoices", "shopifyStorefrontTokenSet",
 		"bindSiteStoreIfUnbound", "bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest"),
 		about(aDevelopers, "deployableSection, stores", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
-	"deployables/archive": about(aDevelopers, archives),
+	"deployables/archive": about(aDevelopers, "siteArchive", "siteRestore", "siteRestore, one that was live", "deployableChange, release: archive", "deployableChange, release in the archive: bringBack"),
 
 	// What is there to place, and placing it.
 	"deployables/build + pipelines/connect": slices.Concat(about(theOrgs, "deployableSource", "deployablePlacement, all"),
@@ -121,9 +121,13 @@ var askedHere = map[string]ask{
 	"campaignSendNewsletter, confirmed": {args: with(asked["campaignSendNewsletter"][0].args, fm{"confirm": "what it is"})},
 	"packagePublishSiteVersion, live": {args: fm{"packageId": "{website that is off.packageId}", "deployable": "{website that is off.packageDeployableName}", "siteId": "{website that is off}", "action": "activate",
 		"candidateRef": "{website that is off.bundleRef}"}},
-	"fleetSettings, changing them":             {args: fm{"limits": fm{"perPerson": 7}}},
-	"deployablePlacement, one: checkSource":    {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
-	"deployablePlacement, one: cancelAnalysis": {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"siteRestore":                                         {args: fm{"siteId": "{" + putAway + "}"}},
+	"siteRestore, one that was live":                      {args: fm{"siteId": "{" + putAwayLive + "}"}},
+	"deployableChange, release: archive":                  {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "release", "operation": "archive", "revision": "{revision}"}, page: "deployableSection"},
+	"deployableChange, release in the archive: bringBack": {args: fm{"accountId": "{account}", "siteId": "{" + putAway + "}", "section": "release", "operation": "bringBack", "revision": "{revision}"}, page: "deployableSection"},
+	"fleetSettings, changing them":                        {args: fm{"limits": fm{"perPerson": 7}}},
+	"deployablePlacement, one: checkSource":               {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"deployablePlacement, one: cancelAnalysis":            {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
 }
 
 // readers are the builtins that only read. What is done on a page of theirs changes something.
@@ -186,6 +190,7 @@ const (
 	byBuild  = "the sandbox and a build take deployables/build"
 	byStore  = "the store of a website takes deployables/store"
 	byLive   = "what is live takes deployables/publish"
+	byShelf  = "archiving takes deployables/archive"
 	byDecide = "a decision takes wholesale/decide"
 	byPages  = "each of these pages goes by the permission for what is on it"
 	byAction = "each action goes by the permission for it"
@@ -202,11 +207,14 @@ var allowed = []allowance{
 	aMemberMay(aRelease, byLive, "offers pause", "offers promote"),
 	aMemberMay(aRelease, byBuild, "offers recoverSandbox", tellsIn+"links[].id sandbox"),
 	aMemberMay(aRelease, byStore, aStore),
-	aMemberMay(aRelease, byAction, doing("a text", "pause", "promote")...),
+	aMemberMay(aRelease, byShelf, "offers archive"),
+	aMemberMay(aRelease, byAction, doing("a text", "pause", "promote", "archive")...),
 	aMemberMay(anOffOne, byLive, "offers resume", "offers promote"),
 	aMemberMay(anOffOne, byBuild+", and a website that is off has no other link", "offers recoverSandbox", "shows site another Developer's: links", tellsIn+"links[].id sandbox", tellsIn+"links[].label a text", tellsIn+"links[].note a text"),
 	aMemberMay(anOffOne, byStore, aStore),
-	aMemberMay(anOffOne, byAction, doing("a text", "resume", "promote")...),
+	aMemberMay(anOffOne, byShelf, "offers archive"),
+	aMemberMay(anOffOne, byAction, doing("a text", "resume", "promote", "archive")...),
+	aMemberMay("siteRestore, one that was live", byLive+", so without it the website comes back off, and the answer says so", tellsIn+"status live", "it has "+tellsIn+"status disabled", "it has "+tellsIn+"message a text"),
 	aMemberMay("deployableSection, source", byBuild, "offers analyze"),
 	aMemberMay("deployableSection, source", "the source takes pipelines/connect", "offers automation"),
 	aMemberMay("deployableSection, source", byAction, doing("analyze", "automation")...),
@@ -267,88 +275,51 @@ var notYet = map[string][]waits{
 			calls: []string{"commerceStatistics"}},
 	},
 	"commerce/sales + deployables/see": {
-		{member: "less than the Owner: shows site another Developer's: reportPlacements; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.reportPlacements[] production; tells data[].….payload.reportPlacements[] sandbox", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.sections[] tracking",
-			calls: []string{"deployableDetails"},
-			later: "the visits that were imported go by who owns the account, and not by a permission"},
-	},
-	"deployables/access": {
-		{both: "less than the Owner: offers issueAccess; offers issueGuest; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
-			calls: []string{"deployableSection, siteAccess, one closed part"}},
-		{both: "less than the Owner: offers accessExpiry; offers revokeAccess; offers rotateAccess; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
-			calls: []string{"deployableSection, siteAccess, one pass"}},
-		{both: "capability_not_held",
-			calls: []string{"deployableChange, siteAccess: issueAccess", "deployableChange, siteAccess: issueGuest", "deployableChange, siteAccess: accessExpiry",
-				"deployableChange, siteAccess: rotateAccess", "deployableChange, siteAccess: revokeAccess"}},
-	},
-	"deployables/archive": {
-		{both: "their role writes no records",
-			calls: []string{"a website is archived"}},
+		{member: "less than the Owner: shows site another Developer's: reportPlacements; tells data[].….payload.reportPlacements[] production; tells data[].….payload.reportPlacements[] sandbox", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; tells data[].….payload.sections[] tracking",
+			calls: []string{"deployableDetails"}},
 	},
 	"deployables/build": {
-		{both: "capability_not_held (sandbox authorization required)",
-			calls: []string{"sitePreviewOpen", "siteSandboxAuthorizeBrowser"}},
 		{both: "it is not theirs to write",
-			calls: []string{"revokeSitePreviewGrant"}},
+			calls: []string{"revokeSitePreviewGrant"},
+			later: "somebody else's pass to a sandbox is ended by whoever has it"},
 		{both: "capability_not_held",
-			calls: []string{"deployableChange, release: recoverSandbox", "deployableChange, history, one: recoverBuild", "deployableChange, history, one: cancelAnalysis"}},
+			calls: []string{"deployableChange, history, one: cancelAnalysis"},
+			later: "an analysis is part of a repository, which pipelines/connect is for"},
 	},
 	"deployables/build + pipelines/connect": {
 		{both: "capability_not_held",
-			calls: []string{"deployableSource", "deployablePlacement, all", "deployablePlacement, one", "deployablePlacement, one: checkConnection",
-				"deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis", "deployablePlacement, one: analyze",
-				"deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended",
-				"deployablePlacement, one whose connection has ended: setConnection"}},
+			calls: []string{"deployableSource", "deployablePlacement, one: analyze", "deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended: setConnection"}},
+		{both: "less than the Owner: shows package somebody else's; shows package somebody else's: id; shows package somebody else's: label; shows package somebody else's: note",
+			calls: []string{"deployablePlacement, all"},
+			later: "a repository is still shown by who connected it"},
+		{both: "less than the Owner: offers setConnection",
+			calls: []string{"deployablePlacement, one"},
+			later: "which connection reads a repository still goes by who added it"},
+		{both: "organization_forbidden (you cannot change data in the existing organization)",
+			calls: []string{"deployablePlacement, one: checkConnection", "deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis"}},
+		{both: "less than the Owner: offers setConnection; shows sourceCredential the Instance Owner's; shows sourceCredential theirs; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
+			calls: []string{"deployablePlacement, one whose connection has ended"}},
 	},
 	"deployables/domains": {
-		{both: "less than the Owner: offers remove; shows customDomain the organization's; shows site the organization's: facts; tells data[].….payload.facts[].id a text; tells data[].….payload.facts[].label a text; tells data[].….payload.facts[].note a text; tells data[].….payload.facts[].note live",
-			calls: []string{"deployableSection, domains"}},
-		{both: "no custom domain … that you can read",
-			calls: []string{"customDomainDNSGuidance"}},
 		{both: "the Instance Owner alone writes it",
-			calls: []string{"removeCustomDomain"}},
+			calls: []string{"removeCustomDomain"},
+			later: "it states no right of its own. Whoever has the permission removes one on the website's page"},
 		{both: "gets nothing",
 			calls: []string{"customDomainsForSite", "customDomainById"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-		{both: "capability_not_held",
-			calls: []string{"deployableChange, domains: remove"}},
-	},
-	"deployables/publish": {
-		{both: "it is not theirs to write",
-			calls: []string{"deployableChange, settings: configure", "deployableChange, settings: close", "deployableChange, settings when it is off: open",
-				"deployableChange, history, one: restore"}},
 	},
 	"deployables/see": {
 		{manager: "less than the Owner: they canRegister; tells data[].….payload.canRegister true",
 			calls: []string{"deployableInventory"}},
-		{member: "less than the Owner: they historyAllowed; tells data[].….payload.historyAllowed true", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.sections[] tracking",
-			calls: []string{"deployableDetails"},
-			later: "the visits that were imported go by who owns the account, and not by a permission"},
-		{both: "less than the Owner: they historyAllowed; tells data[].….payload.historyAllowed true",
-			calls: []string{"deployableHealth, requests", "deployableHealth, visitors"},
-			later: "the visits that were imported go by who owns the account, and not by a permission"},
-		{both: "capability_not_held",
-			calls: []string{"deployableHealth, history-visitors"}},
-		{manager: "less than the Owner: offers recoverSandbox; tells data[].….payload.links[].id sandbox; tells data[].….payload.records[].id a text",
-			calls: []string{"deployableSection, release"}},
-		{manager: "less than the Owner: offers recoverSandbox; shows site another Developer's: links; tells data[].….payload.links[].id sandbox; tells data[].….payload.links[].label a text; tells data[].….payload.links[].note a text; tells data[].….payload.records[].id a text",
-			calls: []string{"deployableSection, release when it is off"}},
+		{manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; tells data[].….payload.sections[] tracking",
+			calls: []string{"deployableDetails"}},
 		{manager: "less than the Owner: offers automation; tells data[].….payload.records[].id automation",
 			calls: []string{"deployableSection, source"}},
-		{manager: "less than the Owner: offers recoverBuild; shows site another Developer's: records; shows store the organization's; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
-			calls: []string{"deployableSection, history, one"}},
 	},
 	"deployables/store": {
 		{member: "gets nothing",
 			calls: []string{"storeById", "storeByDomain", "storeChoices"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-		{both: "capability_not_held (storefront credentials require a signed-in instance owner)",
-			calls: []string{"shopifyStorefrontTokenSet", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet"}},
-		{member: "capability_not_held (binding must name a readable store in the site's account)",
-			calls: []string{"bindSiteStoreIfUnbound"}},
-		{member: "capability_not_held (previewBinding must name a readable store in the site's account)",
-			calls: []string{"bindSitePreviewStoreIfUnbound", "updateSitePreviewBinding"}},
-		{member: "capability_not_held",
-			calls: []string{"deployableChange, stores: bind", "deployableChange, stores: bindTest", "deployableSection, stores"}},
 	},
 	"fleet/lend": {
 		{member: "less than the Owner: names a Member; names another Developer; names somebody else's; names the Organization Owner; tells data[].….payload.recipients[].detail a text; tells data[].….payload.recipients[].id a text; tells data[].….payload.recipients[].kind group; tells data[].….payload.recipients[].kind person; tells data[].….payload.recipients[].name a text; tells data[].….payload.recipients[].name somemember",

@@ -75,6 +75,13 @@ shape site siteFull {
   row.createdAt
 }
 
+/// What an archived site was before.
+@row
+shape site siteBeforeArchive {
+  row.id
+  archivedFrom
+}
+
 /// Every field of a store a reader may see: the secret's name, never the secret.
 @row
 shape store storeFull {

@@ -113,6 +113,9 @@ func (g sandboxGate) serve(w http.ResponseWriter, r *http.Request, row app.Row) 
 	if token := sandboxCookie(r, sessionCookie); ready && nonce != "" && token != "" {
 		if expires, err := g.admit(r.Context(), t, t.browserChallenge(nonce), token, ""); err == nil && time.Now().Before(expires) {
 			return true
+		} else if tryAgain(err) {
+			sites.Unavailable(w, r, "sandbox standing")
+			return false
 		}
 	}
 	if form {
@@ -165,6 +168,10 @@ func (g sandboxGate) enter(w http.ResponseWriter, r *http.Request, t sandboxTarg
 	}
 	replacement := sandboxSecret()
 	expires, err := g.admit(r.Context(), t, challenge, request.Ticket, replacement)
+	if tryAgain(err) {
+		sites.Unavailable(w, r, "sandbox standing")
+		return
+	}
 	if err != nil || !time.Now().Before(expires) {
 		sandboxFailure(w, r, err)
 		return

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -12,19 +13,43 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
-func (r inventoryReader) canPlace() bool {
-	return r.canRegister() && r.preview && r.can(partPrefix+"deploy") && r.can(partPrefix+"preview")
+func (r inventoryReader) canPlace() bool { return r.placing() == nil }
+
+// placing is nil for whoever may place a repository as a website. Where places decide that
+// takes two permissions, and the refusal names the one that is missing.
+func (r inventoryReader) placing() (err error) {
+	discovery.ByPlace(func() bool {
+		if !r.canRegister() || !r.preview || !r.can(partPrefix+"deploy") || !r.can(partPrefix+"preview") {
+			err = inventoryDenied
+		}
+		return err == nil
+	}, func() bool {
+		switch {
+		case os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || r.can == nil:
+			err = inventoryDenied
+		case !r.preview:
+			err = missing("deployables", "build")
+		case !r.pipelineReader || !r.can("app:pipelines/repositories"):
+			err = missing("pipelines", "connect")
+		}
+		return err == nil
+	})
+	return err
 }
 
 // A package can precede every website in the account. Keep this review
 // separate from website reads and derive every destination on the server.
 func (r inventoryReader) placement(ctx context.Context, account string, args map[string]any) (*operationPage, error) {
 	actor, err := auth.RequirePersonSession(ctx)
-	if err != nil || !r.canPlace() {
+	if err != nil {
 		return nil, inventoryDenied
+	}
+	if err := r.placing(); err != nil {
+		return nil, err
 	}
 	for k, x := range args {
 		switch k {

@@ -5,6 +5,7 @@ package deployables
 // the walk from pending_dns to removed.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/deployables/storefront"
 )
 
 // CustomDomainConcept is the concept of a custom-domain binding.
@@ -38,9 +40,13 @@ var domainFields = []string{"siteId", "hostname", "token", "status", "failureRea
 
 // guardCustomDomain runs on every write to a binding, a direct one as well as
 // a named mutation. A create claims its hostname in the instance's register,
-// which refuses one that a site or another binding already holds.
+// which refuses one that a site or another binding already holds. Where places decide
+// it first of all asks for the permission to change domains in the website's account.
 func guardCustomDomain(ctx context.Context, w *memql.GuardedWrite) error {
 	row := w.Row()
+	if !storefront.Unasked(ctx) && !holdsFor(ctx, w)(cmp.Or(siteText(w.Prior, "accountId"), siteText(row, "accountId"), "self"), partPrefix+"domains") {
+		return missing("deployables", "domains")
+	}
 	if err := checkCustomDomainWrite(w.Prior, row, auth.OriginFromContext(ctx).IsInternal(), siteDomain()); err != nil {
 		return err
 	}

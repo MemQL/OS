@@ -182,7 +182,7 @@ func waitsFor(name, text, who string) string {
 // onlyReads says whether a call is one that changes nothing for anybody.
 func (w *ticking) onlyReads(one use) bool {
 	name, _, _ := strings.Cut(one.text, ", ")
-	return one.text != archives && w.callNamed(name).FunctionKind == "query" || slices.Contains(readers, name) && !strings.Contains(one.text, ": ")
+	return w.callNamed(name).FunctionKind == "query" || slices.Contains(readers, name) && !strings.Contains(one.text, ": ")
 }
 
 // Every use that a client can make of a call of the apps stands in the table, or in one of the
@@ -190,7 +190,7 @@ func (w *ticking) onlyReads(one use) bool {
 func TestEveryUseHasItsPermission(t *testing.T) {
 	functions := discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot()
 	everyTick(t, enough)
-	stands, uses := map[string]bool{}, map[string]bool{archives: true}
+	stands, uses := map[string]bool{}, map[string]bool{}
 	for name, all := range enough {
 		for _, permission := range strings.Split(name, " + ") {
 			registered(t, permission)
@@ -533,6 +533,16 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 		"deployables": []any{fm{"siteId": siteKind + ":" + site.id, "name": name, "bundleRef": site.fields["bundleRef"], "candidateRef": site.fields["candidateRef"]}},
 		"report": fm{"sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
 			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
+	// Two websites in the archive, one of which was live.
+	for name, was := range map[string]string{putAway: "disabled", putAwayLive: "live"} {
+		shelved := w.holds(aDevelopers, siteKind, name)
+		w.filled(shelved)
+		for _, field := range []string{"binding", "previewBinding", "packageId", "packageDeployableName"} {
+			delete(shelved.fields, field)
+		}
+		maps.Copy(shelved.fields, fm{"status": "archived", "archivedFrom": was})
+		own = append(own, shelved)
+	}
 	email := w.holds(aDevelopers, "v1:campaigns:template", unsent)
 	w.filled(email)
 	email.fields["status"] = "draft"
@@ -651,13 +661,12 @@ func (w *ticking) versionsNoted(t *testing.T) (count int) {
 
 // waitsForVersions waits until that automation has taken up each of these changes of a website that
 // has a source, and says whether there were any. It hears of them a moment after they are written,
-// and what it writes would otherwise come in the middle of the next question. A statement that
-// inserts a record isn't a change to it.
+// and what it writes would otherwise come in the middle of the next question.
 func (w *ticking) waitsForVersions(t *testing.T, one use, noted int, changes []change) bool {
 	t.Helper()
 	of := 0
 	for _, c := range changes {
-		if source, _ := c.is["packageId"].(string); c.what == siteKind && source != "" && one.text != archives {
+		if source, _ := c.is["packageId"].(string); c.what == siteKind && source != "" {
 			of++
 		}
 	}
@@ -748,10 +757,6 @@ func tellsOf(at string, value any, is map[string]bool) {
 // answers has somebody ask it.
 func (w *ticking) answers(t *testing.T, p *livePerson, one use) answered {
 	t.Helper()
-	if one.text == archives {
-		payload, _ := json.Marshal(fm{"status": "archived"})
-		return w.asks(p, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString(siteKind), parser.QuoteString(w.of(siteKind, one.whose).id), payload))
-	}
 	name, what, _ := strings.Cut(one.text, ", ")
 	fn := w.callNamed(name)
 	if own, here := askedHere[one.text]; here {

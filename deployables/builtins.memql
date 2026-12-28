@@ -43,7 +43,7 @@ builtin packageReconcileDeployedVersion {
 @sdk
 @executor("integration.shopify.storefrontTokenSet")
 @requiresCapability("execute", "app:deployables/store")
-@description("Cluster owners only. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
+@description("For cluster owners, or where places decide for whoever has the permission to connect a store. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
 builtin shopifyStorefrontTokenSet {
   siteId  string!  @description("The storefront deployable whose store the token is for.")
   token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
@@ -53,7 +53,7 @@ builtin shopifyStorefrontTokenSet {
 @sdk
 @executor("integration.shopify.storefrontStoreEnsure")
 @requiresCapability("execute", "app:deployables/store")
-@description("Register the store a published storefront declares. The signed-in owner supplies the expected canonical shop domain. An existing store keeps its settings and credential.")
+@description("Register the store a published storefront declares. The signed-in caller supplies the expected canonical shop domain. An existing store keeps its settings and credential.")
 builtin shopifyStorefrontStoreEnsure {
   siteId string!
   domain string!
@@ -70,7 +70,8 @@ builtin sitePreviewOpen {
 }
 
 /// The handler verifies the browser challenge and checks that the signed-in person
-/// is the owner or a developer of the site's account.
+/// is the owner or a developer of the site's account, or where places decide has the permission to
+/// build and try.
 @sdk
 @executor("integration.sitePreview.authorizeBrowser")
 @args(profile="object")
@@ -94,6 +95,26 @@ builtin packagePublishSiteVersion {
   action        enum("promote","activate")!
 }
 
+/// Archive a website: it is no longer served, and all of it is kept.
+@sdk
+@executor("integration.packages.archive")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/retire")
+@description("Archive a website. Its address, its custom domains and its sandbox stop answering, and nothing of it is deleted. siteRestore brings it back. Returns {siteId, status}.")
+builtin siteArchive {
+  siteId  string!  @description("The website to archive.")
+}
+
+/// Bring an archived website back.
+@sdk
+@executor("integration.packages.restore")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/retire")
+@description("Bring an archived website back as it was. One that was live goes live again only for whoever may put websites live, and for anybody else it stays off and the answer says so. Returns {siteId, status, message}.")
+builtin siteRestore {
+  siteId  string!  @description("The archived website to bring back.")
+}
+
 /// Register only the store named for testing by the staged storefront.
 @sdk
 @executor("integration.shopify.sandboxStoreEnsure")
@@ -105,9 +126,10 @@ builtin shopifySandboxStoreEnsure {
   apiVersion   string
 }
 
-/// Check and seal a credential before binding the staged sandbox, without publishing it. Cluster
-/// owners only. A badge at a shared terminal is refused with person_session_required, and so is a
-/// program that runs for a person.
+/// Check and seal a credential before binding the staged sandbox, without publishing it. For
+/// cluster owners, or where places decide for whoever has the permission to connect a store. A badge
+/// at a shared terminal is refused with person_session_required, and so is a program that runs for a
+/// person.
 @sdk
 @executor("integration.shopify.sandboxTokenSet")
 @requiresCapability("execute", "app:deployables/store")

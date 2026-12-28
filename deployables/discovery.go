@@ -219,7 +219,8 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 					continue
 				}
 			}
-			if !allowed {
+			// The page has asked for the permission of what the instance writes for it.
+			if !allowed && (ownersWrites[cmd.name] == "" || discovery.NeedsDataRight()) {
 				continue
 			}
 		}
@@ -385,6 +386,7 @@ var changeEffects = map[string]string{
 	"pause":               "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
 	"configure": "Change a public production setting.", "configureTest": "Change a public sandbox setting.",
 	"open": "Enable intake for this section.", "close": "Disable intake for this section.",
+	"archive": "Take this website off the internet and keep all of it.", "bringBack": "Bring this archived website back. It goes live only if it was live and its person may put websites live.",
 	"addDomain": "Reserve a domain for this website.", "removeDomain": "Stop serving the selected domain.",
 	"bind": "Change the production store.", "bindTest": "Change the sandbox store.",
 	"automation": "Toggle automatic builds.", "analyze": "Fetch and analyze the latest source.", "build": "Build and stage the selected version.", "restore": "Replace production with this version.",
@@ -413,7 +415,9 @@ func storeOverridesAllowed(ctx context.Context, r discovery.Request) bool {
 func storeSetupAllowed(ctx context.Context, r discovery.Request) bool {
 	ac, ok := auth.AccessFromContext(ctx)
 	f, selected := r.Facts.(websiteFacts)
-	return ok && ac != nil && !ac.Synthetic && ac.IsClusterOwner() && selected && f.storefront && slices.Contains(f.sections, "stores")
+	return ok && ac != nil && !ac.Synthetic && discovery.ByPlace(ac.IsClusterOwner, func() bool {
+		return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, "deployables/store")
+	}) && selected && f.storefront && slices.Contains(f.sections, "stores")
 }
 func domainGuidanceAllowed(_ context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(websiteFacts)

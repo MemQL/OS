@@ -71,7 +71,7 @@ func sandboxDomain(site map[string]any, runs []map[string]any, siteID, candidate
 	return ""
 }
 
-func (s *tokenSetter) sandboxTarget(ctx context.Context, site map[string]any, store tokenTarget) (tokenTarget, string, error) {
+func (s *tokenSetter) sandboxTarget(ctx context.Context, by storeWriter, site map[string]any, store tokenTarget) (tokenTarget, string, error) {
 	when, ok := site["createdAt"].(time.Time)
 	if !ok {
 		when, _ = time.Parse(time.RFC3339Nano, field(site, "createdAt"))
@@ -94,7 +94,7 @@ func (s *tokenSetter) sandboxTarget(ctx context.Context, site map[string]any, st
 	}
 	// A store has one credential. A sandbox-only operation must not rotate
 	// the token of a store already serving live traffic.
-	rows, err := s.call(ctx, "query sitesBoundToStore", map[string]any{"storeIds": []string{store.id, storeConcept + ":" + store.id}})
+	rows, err := s.call(by.stores(ctx), "query sitesBoundToStore", map[string]any{"storeIds": []string{store.id, storeConcept + ":" + store.id}})
 	if err != nil {
 		return tokenTarget{}, "", err
 	}

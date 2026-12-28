@@ -2269,11 +2269,22 @@ shopifyStorefrontTokenSet | nobody's | changes store: this one; makes globalSecr
 shopifyStorefrontTokenSet | a client's | changes store: this one; makes globalSecret: the organization's; names store: this one | the Owner in Client[M]
 shopifyStorefrontTokenSet | a client's | says site_not_writable | Owner, but not the Owner in Client[M]
 shopifyStorefrontTokenSet | a closed client's | says site_not_writable | Owner
+siteArchive | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner
+siteArchive | any | refused: capability_not_held (execute app:deployables/retire) | everybody but Owner
+siteArchive | theirs in no account, nobody's | refused: organization_required | Owner
+siteArchive | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M]
+siteArchive | a client's person's, a client's | refused: capability_not_held (site unavailable) | Owner, but not the Owner in Client[M]
+siteArchive | a closed client's person's, a closed client's | refused: capability_not_held (site unavailable) | Owner
 sitePreviewOpen | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | is answered | Owner, Developer
 sitePreviewOpen | any | refused: capability_not_held (execute app:deployables/preview) | everybody but Owner, Developer
 sitePreviewOpen | theirs in no account, nobody's, a closed client's person's, a closed client's | refused: capability_not_held (sandbox authorization required) | Owner, Developer
 sitePreviewOpen | a client's person's, a client's | is answered | a Developer in Client[D]
 sitePreviewOpen | a client's person's, a client's | refused: capability_not_held (sandbox authorization required) | Owner, Developer, but not a Developer in Client[D]
+siteRestore | theirs, theirs in no account, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's, nobody's | is answered | Owner
+siteRestore | any | refused: capability_not_held (execute app:deployables/retire) | everybody but Owner
+siteRestore | a client's person's, a client's | is answered | the Owner in Client[M]
+siteRestore | a client's person's, a client's | refused: capability_not_held (site unavailable) | Owner, but not the Owner in Client[M]
+siteRestore | a closed client's person's, a closed client's | refused: capability_not_held (site unavailable) | Owner
 siteSandboxAuthorizeBrowser | theirs | makes sitePreviewGrant: this one | Owner, Developer[ODAM], Client[OD]
 siteSandboxAuthorizeBrowser | theirs | refused: capability_not_held (sandbox authorization required) | everybody but Owner, Developer, Client[OD]
 siteSandboxAuthorizeBrowser | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (this client account has not added you, so you cannot put data in it) | Developer[-]

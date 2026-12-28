@@ -65,6 +65,18 @@ query site siteById {
   shape   siteFull
 }
 
+/// What an archived site was before, for siteRestore.
+@serverOnly
+@unbounded("site by id -- bounded to a single row (id is the row's own primary key)")
+@cache(0)
+query site siteArchivedFrom {
+  args {
+    siteId  string!
+  }
+  filter  row => row.id == args.siteId && isNotDeleted(row)
+  shape   siteBeforeArchive
+}
+
 /// The site that answers on a host.
 @cache(30)
 @unbounded("site by hostname -- bounded to a single row (hostname is cluster-unique)")

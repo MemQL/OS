@@ -11,14 +11,16 @@ import (
 	"github.com/MemQL/OS/discovery"
 )
 
-// Registration is metadata only. It uses the existing owner-only builtin
+// Registration is metadata only. It uses the existing builtin
 // and accepts no store ID, domain, credential or version from the browser.
 func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, site map[string]any, ids, domains map[string]bool) []string {
-	if !r.owner || !r.canPlace() || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
+	// Where places decide the permission for stores is enough, whoever added the repository.
+	byPlace := !discovery.NeedsDataRight()
+	if !byPlace && (!r.owner || !r.canPlace()) || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
 		return nil
 	}
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic {
+	if !ok || ac == nil || !byPlace && !ac.IsClusterOwner() || ac.Synthetic {
 		return nil
 	}
 	actor, err := auth.RequirePersonSession(ctx)
@@ -51,7 +53,9 @@ func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, 
 	}
 	source := sources[0]
 	// Whoever owns the instance looks after every repository of its own organization.
-	theirs := func(person any) bool { return person == actor || discovery.InstanceOwnerIn(ctx, account, actor) }
+	theirs := func(person any) bool {
+		return byPlace || person == actor || discovery.InstanceOwnerIn(ctx, account, actor)
+	}
 	if source["id"] != pkg || source["accountId"] != account || !theirs(source["ownerUserId"]) || source["status"] != "active" || source["autoDeploy"] != false || rowTime(source, "createdAt").IsZero() {
 		return nil
 	}
@@ -86,7 +90,11 @@ func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, 
 	if domain == "" || domains[domain] || ids[key] {
 		return nil
 	}
-	existing, err := r.read(ctx, "storeById", map[string]any{"storeId": key})
+	stores, err := asInstanceByPlace(ctx, "store")
+	if err != nil {
+		return nil
+	}
+	existing, err := r.read(stores, "storeById", map[string]any{"storeId": key})
 	if err != nil || len(existing) > 0 {
 		return nil
 	}

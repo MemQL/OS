@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MemQL/Engine/app"
@@ -21,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 )
 
 const (
@@ -42,7 +44,22 @@ type sitePreview struct {
 		Holder(ctx context.Context, hostname string) (string, bool, error)
 	}
 	identity *identity.Store
+	// standing is a person's place and ticks, the engine's when nil. kept has for a moment
+	// what it came to.
+	standing func(ctx context.Context, person string) (auth.Standing, error)
+	mu       sync.Mutex
+	kept     map[string]keptAnswer
 }
+
+// keptAnswer is whether somebody may build, and until when that is not asked again.
+type keptAnswer struct {
+	builds bool
+	until  time.Time
+}
+
+// A page asks for many files at once. One answer about its person does for them, and a
+// permission that is taken away closes the sandbox after this.
+const keepsStanding, keepsPeople = 2 * time.Second, 1000
 
 func init() {
 	memql.RegisterPlugin("sitePreview", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
@@ -153,12 +170,15 @@ func sandboxMember(accounts []memql.PersonAccount, account string) bool {
 	return false
 }
 
-// A grant carries no role. Ask identity and the authoritative account rows on
+// A grant carries neither a role nor a permission. Ask identity and the authoritative account rows on
 // the issuing node, the exchange, and every request for a file or settings.
 func (p *sitePreview) check(ctx context.Context, person verifier.SessionCredential, t sandboxTarget) error {
 	standing := verifier.SessionStanding{Source: sandboxStanding{Store: p.identity, owner: person.UserId}}
 	if err := standing.Check(ctx, person); err != nil {
 		return err
+	}
+	if !discovery.NeedsDataRight() {
+		return p.checkBuilds(ctx, person.UserId, t.account)
 	}
 	accounts, err := p.engine.PersonAccounts(ctx, person.UserId)
 	if err != nil {
@@ -168,6 +188,49 @@ func (p *sitePreview) check(ctx context.Context, person verifier.SessionCredenti
 		return sandboxDenied
 	}
 	return nil
+}
+
+// checkBuilds is check's question where places decide: whether the person has the permission to
+// build and try, asked in their name, since a request for a file carries nobody. A place is one
+// in the instance's own organization and in no other account. What could not be read is
+// neither yes nor no, and is not kept.
+func (p *sitePreview) checkBuilds(ctx context.Context, person, account string) error {
+	if account != "self" {
+		return sandboxDenied
+	}
+	person = memql.BareShortId(person)
+	asked := time.Now()
+	p.mu.Lock()
+	is, known := p.kept[person]
+	p.mu.Unlock()
+	if !known || !asked.Before(is.until) {
+		read := p.standing
+		if read == nil {
+			read = p.engine.StandingOf
+		}
+		standing, err := read(ctx, person)
+		if err != nil {
+			return discovery.NotRead(err)
+		}
+		is = keptAnswer{standing.HoldsPermission("deployables", "build"), asked.Add(keepsStanding)}
+		p.mu.Lock()
+		if p.kept == nil || len(p.kept) >= keepsPeople {
+			p.kept = map[string]keptAnswer{}
+		}
+		p.kept[person] = is
+		p.mu.Unlock()
+	}
+	if !is.builds {
+		return sandboxDenied
+	}
+	return nil
+}
+
+// tryAgain says whether a refusal is only that something about the person could not be read
+// where places decide.
+func tryAgain(err error) bool {
+	var unread *verifier.StandingUnavailableError
+	return errors.As(err, &unread) && !discovery.NeedsDataRight()
 }
 
 func (p *sitePreview) target(ctx context.Context, args map[string]any, challenge string) (sandboxTarget, verifier.SessionCredential, error) {

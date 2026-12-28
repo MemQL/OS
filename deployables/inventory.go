@@ -267,6 +267,24 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 	return out, nil
 }
 
+// seesHistory says who sees the visits that were imported: whoever owns the account, and where
+// places decide whoever sees the website's health.
+func (r inventoryReader) seesHistory() bool {
+	return discovery.ByPlace(func() bool { return r.owner }, func() bool { return r.can != nil && r.can(partPrefix+"health") })
+}
+
+// domainsOf reads a website's custom domains, where places decide as the instance for whoever
+// has the permission for them.
+func (r inventoryReader) domainsOf(ctx context.Context, site string) ([]map[string]any, error) {
+	if r.can != nil && r.can(partPrefix+"domains") {
+		var err error
+		if ctx, err = asInstanceByPlace(ctx, "domains"); err != nil {
+			return nil, err
+		}
+	}
+	return r.read(ctx, "customDomainsForSite", map[string]any{"siteId": site})
+}
+
 // inventoryMember is how the person belongs to the account: as a member of it, and
 // as its owner. The Instance Owner is one too while somebody else owns it.
 func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner bool) {
@@ -299,10 +317,10 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	full := siteText(s, "id")
 	operator := r.can != nil && r.can(partPrefix+"health")
-	out := map[string]any{"id": id, "hostname": siteText(s, "hostname"), "healthAllowed": operator, "historyAllowed": r.owner}
+	out := map[string]any{"id": id, "hostname": siteText(s, "hostname"), "healthAllowed": operator, "historyAllowed": r.seesHistory()}
 	if metric != "" {
 		key, archived := strings.CutPrefix(metric, "history-")
-		if archived && !r.owner {
+		if archived && !r.seesHistory() {
 			return nil, inventoryDenied
 		}
 		if !health.AudienceMetric(key) {
@@ -386,7 +404,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			out[k] = "Unavailable"
 		}
 	}
-	domains, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
+	domains, err := r.domainsOf(ctx, full)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +525,9 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, memberships []memql.PersonAccount) inventoryReader {
 	_, owner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
-	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: discovery.ByPlace(func() bool { return sandboxMember(memberships, account) }, func() bool {
+		return discovery.Permitted(ctx, asks(p.capable), account, "deployables/build")
+	}), can: func(resource string) bool {
 		if resource == partPrefix+"sales" && !business.Allows(ctx, account, user) {
 			return false
 		}
