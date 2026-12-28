@@ -59,7 +59,10 @@ type App struct {
 	Placements                                    []string
 	Dedicated                                     bool
 	// Apps with only a dedicated handler can use its actual authorization verb.
-	Verb     string
+	Verb string
+	// Opens says, where places decide, who is offered an app whose Resource belongs to another
+	// one, or that is more than one permission's.
+	Opens    Check
 	Excluded map[string]string
 	Check    Check
 	Tasks    []Binding
@@ -416,7 +419,8 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if verb == "" {
 				verb = auth.VerbRead
 			}
-			if !e.OrganizationCapable(ctx, account, verb, a.Resource) {
+			byResource := func() bool { return e.OrganizationCapable(ctx, account, verb, a.Resource) }
+			if !ByPlace(byResource, func() bool { return a.Opens == nil && byResource() || a.Opens != nil && a.Opens(ctx, r) }) {
 				continue
 			}
 			if a.Check != nil && !a.Check(ctx, r) {

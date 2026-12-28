@@ -528,7 +528,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: discovery.ByPlace(func() bool { return sandboxMember(memberships, account) }, func() bool {
 		return discovery.Permitted(ctx, asks(p.capable), account, "deployables/build")
 	}), can: func(resource string) bool {
-		if resource == partPrefix+"sales" && !business.Allows(ctx, account, user) {
+		if resource == partPrefix+"sales" && !business.Sees(ctx, asks(p.capable), account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
@@ -536,7 +536,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if e, ok := p.engine.(*memql.MemQLEngine); ok {
 		r.access = r.accessControls(ctx, p, e, account, user)
 	}
-	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(ctx, account, user) {
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Sees(ctx, asks(p.capable), account, user) {
 		if reports, ok := e.IntegrationByName("commerce").(interface {
 			CanReport(context.Context, string, string, string) bool
 		}); ok {

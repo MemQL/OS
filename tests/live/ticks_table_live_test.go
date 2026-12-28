@@ -247,9 +247,8 @@ var refusesThem = regexp.MustCompile(`^(capability_not_held( \(.*\))?|organizati
 
 // alsoThem are further reasons with which a call waits, and what about the person each means.
 var alsoThem = map[string]string{
-	"no custom domain … that you can read":                                       "an address of the organization is not shown to them",
-	"whom they lend it to is not shown to them":                                  "who is on the team is not shown to them",
-	"wholesale: a store's wholesale settings are set by the cluster's operators": "a member is none of these",
+	"no custom domain … that you can read":      "an address of the organization is not shown to them",
+	"whom they lend it to is not shown to them": "who is on the team is not shown to them",
 }
 
 // waits are calls that a permission is not yet enough for, and the reason with which the member
@@ -273,12 +272,8 @@ var notYet = map[string][]waits{
 		{both: "capability_not_held (no access to brand kits in this account)",
 			calls: []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead"}},
 	},
-	"commerce/sales": {
-		{member: "capability_not_held",
-			calls: []string{"commerceStatistics"}},
-	},
 	"commerce/sales + deployables/see": {
-		{member: "less than the Owner: shows site another Developer's: reportPlacements; tells data[].….payload.reportPlacements[] production; tells data[].….payload.reportPlacements[] sandbox", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; tells data[].….payload.sections[] tracking",
+		{manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; tells data[].….payload.sections[] tracking",
 			calls: []string{"deployableDetails"}},
 	},
 	"deployables/build": {
@@ -368,8 +363,6 @@ var notYet = map[string][]waits{
 				"deployableChange, applications, one approved: grantVerified", "deployableChange, applications, one approved: prepareGrant",
 				"deployableChange, wholesale: enableFollowUp", "deployableChange, wholesale: publishTerms", "deployableChange, wholesale: publishMapPolicy",
 				"deployableChange, wholesale: publishPriceSheet"}},
-		{member: "capability_not_held (wholesale rows are written by the wholesale builtins alone)",
-			calls: []string{"wholesaleRecordDecision, yes", "wholesaleRecordDecision, no", "wholesaleUpdateProgram"}},
 	},
 	"wholesale/see": {
 		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: shows site another Developer's: stage; tells data[].….payload.stage all",
@@ -382,8 +375,6 @@ var notYet = map[string][]waits{
 			calls: []string{"deployableSection, wholesale"}},
 	},
 	"wholesale/set-up": {
-		{member: "wholesale: a store's wholesale settings are set by the cluster's operators",
-			calls: []string{"wholesaleSetSettings", "wholesaleSetTeam"}},
 		{member: "capability_not_held (read app:deployables)",
 			calls: []string{"deployableChange, wholesale: close"}},
 	},

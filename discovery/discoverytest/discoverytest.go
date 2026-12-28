@@ -410,6 +410,17 @@ func CallOf(user string, role auth.Role, account string, claims map[string]any) 
 	return auth.ContextWithSessionAccount(ctx, user, auth.SessionAccount{Account: account, SetBy: auth.SessionAccountConnection})
 }
 
+// OnTheTeam are the records of somebody on the team where places decide, by their id: at a
+// place, with these permissions ticked.
+func OnTheTeam(id string, place auth.Place, permissions ...string) []Row {
+	rows := []Row{{Kind: "v1:identity:user", ID: id, Fields: map[string]any{"role": "viewer", "place": string(place), "active": true, "displayName": id, "primaryEmail": id + "@example.test"}},
+		{Kind: "v1:identity:groupMembership", ID: "acct-self-" + id, Fields: map[string]any{"groupId": "acct-self", "userId": "v1:identity:user:" + id, "status": "active", "accountId": "self"}}}
+	for _, permission := range permissions {
+		rows = append(rows, Row{Kind: "v1:rbac:tick", ID: id + "-" + strings.ReplaceAll(permission, "/", "-"), Fields: map[string]any{"userId": id, "permission": permission, "active": true}})
+	}
+	return rows
+}
+
 func AssistantIn(role auth.Role, account string) context.Context {
 	return auth.ContextWithAssistantSession(CallIn(role, account, map[string]any{"class": "assistant"}),
 		auth.AssistantCaller{UserID: Person, SessionID: "s1", Label: "helper", Account: account})

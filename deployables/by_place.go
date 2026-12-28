@@ -24,11 +24,7 @@ func asInstanceByPlace(ctx context.Context, part string) (acting context.Context
 }
 
 // asks is the Engine's answer about one right, as discovery.Permitted asks for it.
-type asks func(ctx context.Context, account, verb, resource string) bool
-
-func (a asks) OrganizationCapable(ctx context.Context, account, verb, resource string) bool {
-	return a != nil && a(ctx, account, verb, resource)
-}
+type asks = discovery.Asks
 
 // ownersWrites are the mutations that state no right, or write a record whose rule keeps it
 // for the Instance Owner, each with the permission of the page's action that makes them. Where

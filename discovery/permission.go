@@ -13,6 +13,14 @@ type Asker interface {
 	OrganizationCapable(ctx context.Context, account, verb, resource string) bool
 }
 
+// Asks is the Engine's answer about one right as an Asker, for an app that keeps no more of
+// the Engine than that.
+type Asks func(ctx context.Context, account, verb, resource string) bool
+
+func (a Asks) OrganizationCapable(ctx context.Context, account, verb, resource string) bool {
+	return a != nil && a(ctx, account, verb, resource)
+}
+
 // Permitted says whether whoever acts has a permission in this account, by its name:
 // "campaigns/send" is the permission send of the app campaigns. They have it when they hold
 // every right that it opens. Nobody has one that no app declares.
