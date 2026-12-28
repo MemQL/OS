@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,16 +27,19 @@ const Recommended = "qwen3.5:4b-q4_K_M"
 const DefaultRuntime = "http://127.0.0.1:11434"
 
 var (
-	ErrRefused  = errors.New("instance refused access (check pause, grants and revocation)")
-	ErrOffline  = errors.New("instance unreachable")
+	ErrRefused = errors.New("instance refused access (check pause, grants and revocation)")
+	ErrOffline = errors.New("instance unreachable")
+	ErrNotHere = errors.New("no machine can be added there") // nobody can approve one
+	// ErrBusy is also ErrOffline: a machine that is asking already goes on.
+	ErrBusy     = fmt.Errorf("%w: too many requests", ErrOffline)
 	errStale    = errors.New("call no longer assigned")
 	errProtocol = errors.New("unexpected instance reply")
 	errRuntime  = errors.New("local runtime unavailable")
 	errModels   = errors.New("choose installed local GGUF models by exact tag")
 	errPower    = errors.New("waiting for external power")
-	errMemory   = errors.New("waiting for available memory")
+	ErrMemory   = errors.New("waiting for available memory")
 	errPlatform = errors.New("requires Apple Silicon, macOS 13 or later and at least 16 GiB")
-	errTest     = errors.New("local model failed its structured self-test")
+	ErrTest     = errors.New("local model failed its structured self-test")
 	errUpgrade  = errors.New("instance requires a newer Fleet client")
 	validKey    = regexp.MustCompile(`^flm_[A-Za-z0-9_-]{43}$`)
 	validID     = regexp.MustCompile(`^[A-Za-z0-9_-]{24}$`)
@@ -47,6 +51,9 @@ type Settings struct {
 	ID           string  `json:"id"`
 	Models       []Model `json:"models"`
 	AllowBattery bool    `json:"allowBattery"`
+	// AnyModel lets the machine offer every eligible model of its runtime,
+	// those that come later too. Models are then the ones that passed the test.
+	AnyModel bool `json:"anyModel,omitempty"`
 }
 type Model struct {
 	Name   string  `json:"name"`
@@ -58,6 +65,10 @@ type Client struct {
 	origin, runtime string
 	remote, local   *http.Client
 	inspect         func() (host.Info, error)
+	// Keep is told the tested models of a machine that offers any, whenever they
+	// change.
+	Keep   func([]Model)
+	failed map[string]bool // digests of models that failed the test since the start
 }
 
 func direct(roots *x509.CertPool) *http.Client {
@@ -81,7 +92,7 @@ func New(instance, runtime string, roots *x509.CertPool, inspect func() (host.In
 	if inspect == nil {
 		inspect = host.Inspect
 	}
-	return &Client{"https://" + u.Host, runtime, direct(roots), direct(nil), inspect}, nil
+	return &Client{origin: "https://" + u.Host, runtime: runtime, remote: direct(roots), local: direct(nil), inspect: inspect}, nil
 }
 
 func (c *Client) Close() {
@@ -101,8 +112,13 @@ func decode(r io.Reader, limit int64, out any, strict bool) bool {
 }
 func (c *Client) post(ctx context.Context, path, key string, data, out any) error {
 	timeout := 8 * time.Second
-	if path == "work" {
+	switch path {
+	case "work":
 		timeout = 35 * time.Second
+	case "joined":
+		// Longer than the instance takes at most: its answer may hold the key, and
+		// is given once.
+		timeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -116,7 +132,8 @@ func (c *Client) post(ctx context.Context, path, key string, data, out any) erro
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", "memql-fleet/"+Version)
-	if path != "pair" {
+	// A machine without a key is one that asks to be added.
+	if path != "pair" && path != "join" && path != "joined" {
 		if !validKey.MatchString(key) {
 			return ErrRefused
 		}
@@ -134,11 +151,16 @@ func (c *Client) post(ctx context.Context, path, key string, data, out any) erro
 		return errStale
 	case 426:
 		return errUpgrade
+	case 501:
+		return ErrNotHere
 	case 200:
 		if decode(res.Body, 64<<10, out, true) {
 			return nil
 		}
 	default:
+		if res.StatusCode == 429 && (path == "join" || path == "joined") {
+			return ErrBusy
+		}
 		if res.StatusCode >= 500 || res.StatusCode == 429 {
 			return ErrOffline
 		}

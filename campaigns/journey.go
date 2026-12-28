@@ -146,10 +146,10 @@ func backoffFor(attempt int) time.Duration {
 // run and the automation again, fresh, as the instance: a run that is not
 // active or waiting, or not due, and an automation that is not on, are left
 // alone; a run that another automation, owner or organization holds is
-// refused. The person and the send are read and made as the run's owner,
-// borrowed exactly as the run stores it, after the owner's right to send in
-// the automation's organization and the organization's state are asked again
-// (an organization that is not active leaves the step where it is).
+// refused. The person is read and the send made as the app's own work for the
+// automation's organization (forOrganization), whatever the owner may do now,
+// after the organization's state is asked again (one that is not active leaves
+// the step where it is).
 //
 // The automation's template campaignJourneyStepWorkflow then chooses what the
 // step does, from the run's facts, through six operations bound for this run
@@ -159,8 +159,7 @@ func backoffFor(attempt int) time.Duration {
 // made while the hold says its keys are held.
 //
 // A run that names no owner is left as it is, and the node says so: its step's
-// receipt is the owner's, and borrowing nobody would read and write it as
-// whoever runs the step.
+// receipt is kept under a key that the owner is part of.
 func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanned map[string]any) error {
 	id, journeyID := bare(str(scanned, "id")), bare(journeyID)
 	owner := bare(strings.TrimSpace(str(scanned, "ownerUserId")))
@@ -212,11 +211,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		!sameOrganization(str(row, "accountId"), j.AccountID) {
 		return errors.New("campaigns: automation enrollment scope changed")
 	}
-	// The owner is borrowed exactly as the run stores it: a receipt is read by
-	// its writer's exact id, and the owner's retry borrows the same spelling
-	// (retryReceipt). The bare form serves the comparisons and the receipt's id
-	// alone.
-	actor := memql.ContextWithFreshRead(ownerActorContext(phase, strings.TrimSpace(str(row, "ownerUserId")), j.AccountID))
+	actor := memql.ContextWithFreshRead(forOrganization(phase, "journeys", str(row, "ownerUserId"), j.AccountID))
 	if err = w.requireJourneyOrganization(actor, j.AccountID); err != nil {
 		var held sendHeld
 		if errors.As(err, &held) {
@@ -248,6 +243,8 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		exitReason = "address changed"
 	case recipient.SubscriptionStatus == "unsubscribed" || recipient.SubscriptionStatus == "bounced" || recipient.SubscriptionStatus == "complained":
 		exitReason = recipient.SubscriptionStatus
+	case j.newsletter() && recipient.ConfirmedAt.IsZero():
+		exitReason = "not confirmed"
 	}
 	if exitReason == "" {
 		_, suppressed, err := w.store.SuppressionForSend(system, j.AccountID, str(row, "emailDigest"))
@@ -345,13 +342,14 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		if errors.Is(sendErr, errCampaignRateLimited) || memql.IsWriteGateBusy(sendErr) || phase.Err() != nil {
 			return sendErr
 		}
+		// A provider that has enough mail says nothing about this person: the
+		// step waits as asked and spends no attempt, and so do all newsletters,
+		// whichever email it was.
+		if wait, throttled := email.IsThrottled(sendErr); throttled {
+			return holdStep(w.restNewsletters(wait), throttledSendReason)
+		}
 		if isUndecided(sendErr) {
-			// Nothing was attempted. When the provider asked this delivery to
-			// wait, the step waits as asked and spends nothing; anything else is
-			// tried again on the next pass.
-			if wait, throttled := email.IsThrottled(sendErr); throttled {
-				return holdStep(max(wait, time.Second), throttledSendReason)
-			}
+			// Nothing was attempted, so it is tried again on the next pass.
 			return sendErr
 		}
 		// Configuration an owner can fix holds the step without spending an
@@ -369,15 +367,12 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		}
 		attempts := integer(row, "attempts") + 1
 		status := "active"
-		if attempts >= w.maxAttempts {
+		// The same message again gets the same refusal: a newsletter does not
+		// spend its pace on it.
+		if attempts >= w.maxAttempts || j.newsletter() && email.IsPermanent(sendErr) {
 			status = "failed"
 		}
-		// A throttle is an attempt, retried no sooner than the provider asked.
-		delay := backoffFor(attempts)
-		if wait, throttled := email.IsThrottled(sendErr); throttled && wait > delay {
-			delay = wait
-		}
-		if err := write(map[string]any{"status": status, "attempts": attempts, "lastError": sendErr.Error(), "nextAt": w.nowUTC().Add(delay).Format(time.RFC3339Nano)}); err != nil {
+		if err := write(map[string]any{"status": status, "attempts": attempts, "lastError": sendErr.Error(), "nextAt": w.nowUTC().Add(backoffFor(attempts)).Format(time.RFC3339Nano)}); err != nil {
 			return err
 		}
 		if status == "failed" {
@@ -400,6 +395,9 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			}
 			return nil
 		}}
+		if j.newsletter() {
+			opts.newsletter, opts.revision, opts.sentAs, opts.tracked, opts.pace = j.ID, step.TemplateRevision, step.SentAs, step.Tracked, w.newsletterPace
+		}
 		// The receipt is the one whose key the step holds: the same bare owner
 		// and, the run being at the scanned step, the same request.
 		receipt, err := singleSendReceiptFor(owner, args, opts)
@@ -517,16 +515,22 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 	scanned := map[string]map[string]any{}
 	read := func(op string, count *int) workflowhost.Operation {
 		return func(ctx context.Context, _ map[string]any) (any, error) {
-			ids := []string{}
+			// Newsletters last: an automation's email never waits behind one.
+			ids, newsletters := []string{}, []string{}
 			err := w.scanPages(ctx, op, nil, journeyDuePages, func(row map[string]any) error {
 				key := op + ":" + bare(str(row, "id"))
 				scanned[key] = row
-				ids = append(ids, key)
+				if isNewsletter(row) {
+					newsletters = append(newsletters, key)
+				} else {
+					ids = append(ids, key)
+				}
 				return nil
 			})
 			if err != nil {
 				return nil, err
 			}
+			ids = append(ids, newsletters...)
 			*count = len(ids)
 			return ids, nil
 		}
@@ -593,6 +597,11 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 	if err != nil || !on {
 		return err
 	}
+	if isNewsletter(scanned) {
+		if ended, err := w.finishNewsletter(ctx, id); err != nil || ended {
+			return err
+		}
+	}
 	err = w.scanPages(ctx, "dueEnrollmentsForJourney", map[string]any{"journeyId": id, "dueAt": w.nowUTC().Format(time.RFC3339Nano)}, journeyDuePages, func(row map[string]any) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -625,12 +634,12 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 // which hold holds, and reports whether the automation is on, so its due runs
 // are to be stepped. It reads the automation again under the key, fresh: one
 // no longer on, or with no steps, no owner or no time it was turned on, is
-// left alone. The organization's state is asked as the automation's owner;
-// while it is not active nobody is enrolled or mailed, and the automation says
-// why, once. The people are scanned to the end, from the newest enrollment's
-// trigger less journeyEnrollLag and never before the automation was turned on,
-// and each one not enrolled yet is enrolled at the first step, due now, as the
-// owner: a run's id comes from the automation, the person and when their
+// left alone. The organization's state is asked; while it is not active nobody
+// is enrolled or mailed, and the automation says why, once. The people are
+// scanned to the end, from the newest enrollment's trigger less
+// journeyEnrollLag and never before the automation was turned on, and each one
+// not enrolled yet is enrolled at the first step, due now, on the owner's
+// record: a run's id comes from the automation, the person and when their
 // membership began, so a person read twice, or by two nodes, is enrolled once.
 // The scan stops at its first failed write, and the next pass looks back only
 // as far as the newest enrollment's trigger less journeyEnrollLag. The scan
@@ -649,14 +658,12 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 	if err != nil {
 		return false, err
 	}
-	// An automation with no owner is never run: its runs are written as its
-	// owner, and borrowing nobody would write them as the instance.
+	// An automation with no owner is never run: its runs, and the receipts of
+	// their sends, name the owner.
 	if j.Status != "active" || len(j.Steps) == 0 || j.OwnerUserID == "" || j.ActivatedAt.IsZero() {
 		return false, nil
 	}
-	// The owner is borrowed exactly as the automation stores it: the runs keep
-	// that writer, and each step borrows a run's owner as the run spells it.
-	actor := memql.ContextWithFreshRead(ownerActorContext(ctx, strings.TrimSpace(str(row, "ownerUserId")), j.AccountID))
+	actor := memql.ContextWithFreshRead(forOrganization(ctx, "journeys", str(row, "ownerUserId"), j.AccountID))
 	if err := w.requireJourneyOrganization(actor, j.AccountID); err != nil {
 		var held sendHeld
 		if !errors.As(err, &held) {
@@ -670,6 +677,10 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 		return false, w.journeyWrite(ctx, hold, "recordJourneyDrain", j.AccountID, map[string]any{
 			"journeyId": id, "lastError": held.reason, "versionTime": memql.VersionTimeAfter(j.Revision, w.nowUTC()).Format(time.RFC3339Nano),
 		})
+	}
+	// A newsletter's people were enrolled when it was confirmed.
+	if j.newsletter() {
+		return true, nil
 	}
 	since, err := w.enrollSince(ctx, j)
 	if err != nil {

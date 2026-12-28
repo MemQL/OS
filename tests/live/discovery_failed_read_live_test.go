@@ -38,7 +38,7 @@ func init() {
 }
 
 // A read that fails behind a check or an inspection reaches the caller as a
-// failure: never a shorter list, and never "not held".
+// failure, with which they can ask again: never a shorter list, and never "not held".
 func TestDiscoveryFailedReadLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -86,6 +86,8 @@ func TestDiscoveryFailedReadLive(t *testing.T) {
 			t.Errorf("%s %v answered without %s: %v", name, args, table, result.Rows())
 		case strings.Contains(err.Error(), memql.CodeCapabilityNotHeld):
 			t.Errorf("%s %v without %s was refused: %v", name, args, table, err)
+		case !strings.Contains(err.Error(), "Unavailable"):
+			t.Errorf("%s %v without %s is not told to try again: %v", name, args, table, err)
 		default:
 			t.Logf("%s %v without %s: %v", name, args, table, err)
 		}

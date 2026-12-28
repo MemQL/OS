@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -81,6 +82,10 @@ var (
 	errTemplateOrgMoved   = refusal("a template cannot move between organizations; create a copy instead")
 	errTemplateNoRevision = errors.New("template has no readable revision")
 	errTemplatePurpose    = refusal("choose the template's purpose: marketing or transactional")
+
+	// errTemplateRunning refuses a change of what a running series sends to
+	// whoever may write and not send.
+	errTemplateRunning = forbidden("a series that is on sends this template, so changing it also needs the campaign send permission in this organization")
 
 	// errTransactionalTemplate refuses a template about one person's own request
 	// wherever a send could reach more than that one person: a journey step
@@ -168,10 +173,10 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 	}
 
 	// Before any lock, the caller must be able to save in the organization and
-	// hold the manage part there, for every action, so that somebody who may
-	// not costs no lock. The engine asks the manage part of the caller's session
-	// role alone, so a person who manages their own organization passes it for
-	// another's. Archive and restore have no content to judge.
+	// hold the write part there, for every action, so that somebody who may
+	// not costs no lock. The engine asks that part of the caller's session
+	// role alone, so a person who holds it in their own organization passes it
+	// for another's. Archive and restore have no content to judge.
 	var issues []Issue
 	if writing || classifying {
 		if err := w.requireOrganization(ctx, req.accountID); err != nil {
@@ -181,7 +186,7 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 			return nil, errTemplateNeedsWrite
 		}
 	}
-	if err := w.requireManagePart(ctx, req.accountID); err != nil {
+	if err := w.requirePart(ctx, req.accountID, writePart); err != nil {
 		return nil, err
 	}
 	if writing || classifying {
@@ -273,6 +278,9 @@ func (w *Worker) createTemplate(ctx context.Context, hold gateHold, req template
 	if req.expected != "" || req.action != "save" {
 		return nil, errTemplateNotFound
 	}
+	if err := w.requireNew(ctx, req.accountID, "templateById", "templateId", req.templateID); err != nil {
+		return nil, err
+	}
 	revision := w.revisionAfter(time.Time{})
 	values := templateFields{name: req.name, content: req.content, purpose: req.purpose}.values(req.templateID, revision)
 	values["accountId"] = accountRef(req.accountID)
@@ -349,6 +357,9 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 	if req.action == "publish" && !same {
 		return nil, errUnsavedTemplate
 	}
+	if err := w.requireTemplateChange(ctx, req.accountID, req.templateID); err != nil {
+		return nil, err
+	}
 	revision := w.revisionAfter(prior)
 	values := fields.values(req.templateID, revision)
 	values["status"] = target
@@ -356,6 +367,46 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 		return nil, err
 	}
 	return templateReceipt(req.templateID, revision, target, issues)
+}
+
+// requireTemplateChange asks for sendPart too when a series that is on sends the
+// template. Such a series sends the template as it is now, and holds its emails
+// while the template is not published, so each action changes what goes out or
+// whether it does. A newsletter keeps the words it was confirmed with, and holds
+// its emails too while the template is archived or transactional.
+//
+// The template's lock does not cover the switch of a series.
+func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID string) error {
+	return w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
+		return slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID })
+	})
+}
+
+// requireRunningChange answers refused when a series of the organization that is
+// on uses what is about to change, unless the caller holds sendPart. The series
+// are read as the instance, every page of them: one that the caller cannot see
+// counts, and one that cannot be read refuses the change with the read's failure.
+func (w *Worker) requireRunningChange(ctx context.Context, account string, refused error, uses func(journeyRow) bool) error {
+	if w.requirePart(ctx, account, sendPart) == nil {
+		return nil
+	}
+	instance, err := asInstance(ctx, "journeys")
+	if err != nil {
+		return err
+	}
+	return w.scanPages(instance, "activeJourneys", nil, 0, func(row map[string]any) error {
+		if !sameOrganization(account, str(row, "accountId")) {
+			return nil
+		}
+		j, err := journeyFromRow(row)
+		if err != nil {
+			return err
+		}
+		if uses(j) {
+			return refused
+		}
+		return nil
+	})
 }
 
 // storedFields are the fields of a stored version, to write back as they are.

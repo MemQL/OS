@@ -23,11 +23,14 @@ project template does.
 | Command | What it does |
 | --- | --- |
 | `check` | Signs in and says so. |
-| `deploy OS-DEPLOY-COMMAND ...` | Runs `os-deploy` as the signed-in owner. `bin/os-deploy --help` lists its commands. |
+| `deploy OS-DEPLOY-COMMAND ...` | Runs `os-deploy` as the person who signs in, owner or not, and says who that is first. `bin/os-deploy --help` lists its commands. |
 | `ticket -site ID -host HOST -challenge HEX` | Prints a ticket that lets one browser into a site's sandbox. |
 | `signout` | Ends every session of the owner, on every device. Browsers let in with a ticket are locked out too. |
 | `recovery-key` | Replaces the owner's recovery key and prints the new one, once. Put it straight into your password manager. |
 | `passkey-link [-open]` | Prints a link that adds a passkey for the owner in a browser. It works once, for 15 minutes, for anyone who has it. With `-open` it opens in the default browser and is not printed. |
+
+`deploy` works for anybody with a sign-in on the instance, which decides what
+each person may do. The other commands are for an owner alone.
 
 Each command signs in anew, and ends its session when it is done, when it fails
 and when you stop it. Only `ticket` leaves its session open, because the ticket
@@ -43,6 +46,11 @@ leave its session too, and says nothing.
 `recovery-key` turns off every older key of the owner. After two runs at the
 same moment, or one that ends with an error, two keys can be valid. Run it once
 more then, and only the key that it prints is.
+
+The key is for an owner who has lost their passkeys. It adds a new one at
+`https://identity.DOMAIN/recover`, once, and
+[can take a day](../../interface/identity/FIRST_OWNER.md#when-a-new-owner-cannot-sign-in).
+Run the command again after a key was used.
 
 ## Signing in
 

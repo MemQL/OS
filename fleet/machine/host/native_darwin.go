@@ -37,20 +37,27 @@ static int batteryStatus(void) {
 
 // The default macOS login Keychain is local. Do not request synchronized
 // items, shared access groups or a command-line helper.
-static OSStatus keyItem(int action, const char *id, const void *secret,
+static OSStatus keyItem(const char *name, int action, const char *id, const void *secret,
                         int length, void *out, int capacity, int *used) {
     CFStringRef account = CFStringCreateWithCString(NULL, id, kCFStringEncodingUTF8);
-    if (!account) return errSecParam;
+    CFStringRef service = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+    if (!account || !service) {
+        if (account) CFRelease(account);
+        if (service) CFRelease(service);
+        return errSecParam;
+    }
     CFMutableDictionaryRef query = CFDictionaryCreateMutable(NULL, 0,
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     if (!query) {
         CFRelease(account);
+        CFRelease(service);
         return errSecAllocate;
     }
     CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
-    CFDictionarySetValue(query, kSecAttrService, CFSTR("io.memql.fleet"));
+    CFDictionarySetValue(query, kSecAttrService, service);
     CFDictionarySetValue(query, kSecAttrAccount, account);
     CFRelease(account);
+    CFRelease(service);
     OSStatus status = errSecParam;
     if (action == 1 && secret && length > 0) {
         CFDataRef data = CFDataCreate(NULL, secret, length);
@@ -147,7 +154,9 @@ func diskSpace() (uint64, error) {
 	return size * stats.Bavail, nil
 }
 
-func platformKey(op keyAction, id string, data []byte) ([]byte, error) {
+func platformKey(service string, op keyAction, id string, data []byte) ([]byte, error) {
+	name := C.CString(service)
+	defer C.free(unsafe.Pointer(name))
 	account := C.CString(id)
 	defer C.free(unsafe.Pointer(account))
 	var used C.int
@@ -155,7 +164,7 @@ func platformKey(op keyAction, id string, data []byte) ([]byte, error) {
 	if op == get {
 		out = make([]byte, maxSecret)
 	}
-	status := C.keyItem(C.int(op), account, unsafe.Pointer(unsafe.SliceData(data)), C.int(len(data)), unsafe.Pointer(unsafe.SliceData(out)), C.int(len(out)), &used)
+	status := C.keyItem(name, C.int(op), account, unsafe.Pointer(unsafe.SliceData(data)), C.int(len(data)), unsafe.Pointer(unsafe.SliceData(out)), C.int(len(out)), &used)
 	switch status {
 	case C.errSecSuccess:
 		return out[:int(used)], nil
@@ -172,7 +181,7 @@ func platformKey(op keyAction, id string, data []byte) ([]byte, error) {
 func platformAgent() (agent, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return agent{}, errLogin
+		return agent{}, ErrLogin
 	}
 	return agent{home: home, uid: os.Getuid(), run: launchctl}, nil
 }

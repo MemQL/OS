@@ -1,4 +1,5 @@
-/// Create a new package site and its first candidate in one write.
+/// Create a new package site and its first candidate in one write. It is on the record of whoever
+/// stages it, and of whoever added the package when an automatic run does.
 @actor
 @serverOnly
 mutation site stagePackageSite {
@@ -13,12 +14,13 @@ mutation site stagePackageSite {
     candidateRef           string!
     binding                object
     previewBinding         object
+    ownerUserId            string
   }
   insert {
     accept { packageId, packageDeployableName, accountId, hostname, kind, resolutionTail, candidateRef, binding, previewBinding }
     stamp {
       id: args.siteId
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       bundleRef: ""
       status: "draft"
     }

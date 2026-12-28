@@ -18,6 +18,8 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 
+	// The right on app:interface, which the store asks for, is given and declared there.
+	_ "github.com/MemQL/OS/discovery/reads"
 	"github.com/MemQL/OS/interface/catalogue"
 )
 

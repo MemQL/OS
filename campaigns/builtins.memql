@@ -3,17 +3,17 @@
 //
 // Each save, change and retry runs in the plug-in (campaigns/template.go,
 // sender.go, audience.go, journey_save.go, journey_retry.go) for a caller who
-// holds the campaigns manage part, and writes only through the app's own
-// mutations. Readiness (readiness.go) is for whoever may read the app, and
-// writes nothing. None of them sends mail: in this file only a step of an
+// holds its part of campaigns (write, send or set-up), and writes only through
+// the app's own mutations. Readiness (readiness.go) is for whoever may read the
+// app, and writes nothing. None of them sends mail: in this file only a step of an
 // automation's run sends, through the step's operations below, which only the
 // step binds (journey.go, workflow.go); the schedule's sweep, last, runs the
 // steps.
 
 @sdk
 @executor("integration.campaigns.saveTemplate")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Save an organization's email template with an exact revision precondition, publish, archive or restore it, or change its purpose. content is the email: {subject, preheader, textBody, htmlBody}. Answers {templateId, revision, status, saved, issues}; issues are what keeps the email from being sent as it is: a picture a send cannot embed, an email too large to send, and in a transactional template a list link. Saving works with issues and returns the template to draft. Publishing needs the exact saved revision and the exact saved content, and is refused while any issue remains, for a recipient link where a send would not put it, and for a merge tag no send fills in. Archive and restore need only the exact revision; restore returns a template to draft. classify changes the purpose, marketing or transactional, and nothing else. An empty expectedRevision creates a draft. Needs the right to save and the campaigns manage part in the organization. This never sends mail.")
+@requiresCapability("execute", "app:campaigns/write")
+@description("Save an organization's email template with an exact revision precondition, publish, archive or restore it, or change its purpose. content is the email: {subject, preheader, textBody, htmlBody}. Answers {templateId, revision, status, saved, issues}; issues are what keeps the email from being sent as it is: a picture a send cannot embed, an email too large to send, and in a transactional template a list link. Saving works with issues and returns the template to draft. Publishing needs the exact saved revision and the exact saved content, and is refused while any issue remains, for a recipient link where a send would not put it, and for a merge tag no send fills in. Archive and restore need only the exact revision; restore returns a template to draft. classify changes the purpose, marketing or transactional, and nothing else. An empty expectedRevision creates a draft. Needs the right to save and the campaigns write part in the organization, and the send part too when an automation that is on sends the template. This never sends mail.")
 builtin campaignSaveTemplate {
   templateId        string!
   accountId         string!
@@ -26,8 +26,8 @@ builtin campaignSaveTemplate {
 
 @sdk
 @executor("integration.campaigns.saveSender")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns manage part in the organization. This never sends mail.")
+@requiresCapability("execute", "app:campaigns/set-up")
+@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns set-up part in the organization. This never sends mail.")
 builtin campaignSaveSender {
   senderIdentityId  string!
   accountId         string!
@@ -40,8 +40,8 @@ builtin campaignSaveSender {
 
 @sdk
 @executor("integration.campaigns.saveAudience")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send and the campaigns manage part in the organization.")
+@requiresCapability("execute", "app:campaigns/write")
+@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send and the campaigns write part in the organization, and the send part too to change the confirmation or the status while an automation on the audience is on.")
 builtin campaignSaveAudience {
   audienceId    string!
   accountId     string!
@@ -55,8 +55,8 @@ builtin campaignSaveAudience {
 
 @sdk
 @executor("integration.campaigns.saveJourney")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's email automations with an exact revision precondition. journeyId is a stable id the caller makes; reuse it after a create whose answer was lost. accountId is the organization that owns it, which never changes. trigger is {kind: joined or confirmed, audienceId}. steps are 1 to 20 in order, each {id, kind: send, confirm or wait}: an email names templateId and senderIdentityId, a wait lasts days, hours and minutes, and a confirmation waits timeoutDays, 7 when left out. Omit expectedRevision to create a draft; give the exact revision from journeyById to change one. Only a draft or paused automation is edited, and the same automation again writes nothing. Answers {journeyId, revision, status, saved, issues}; issues are what still blocks turning it on. A step naming a transactional template is refused. Needs the right to send and the campaigns manage part in the organization. This never sends mail.")
+@requiresCapability("execute", "app:campaigns/write")
+@description("Save one of an organization's email automations with an exact revision precondition. journeyId is a stable id the caller makes; reuse it after a create whose answer was lost. accountId is the organization that owns it, which never changes. trigger is {kind: joined or confirmed, audienceId}. steps are 1 to 20 in order, each {id, kind: send, confirm or wait}: an email names templateId and senderIdentityId, a wait lasts days, hours and minutes, and a confirmation waits timeoutDays, 7 when left out. Omit expectedRevision to create a draft; give the exact revision from journeyById to change one. Only a draft or paused automation is edited, and the same automation again writes nothing. Answers {journeyId, revision, status, saved, issues}; issues are what still blocks turning it on. A step naming a transactional template is refused. Needs the right to send and the campaigns write part in the organization. This never sends mail.")
 builtin campaignSaveJourney {
   journeyId         string!
   accountId         string!
@@ -69,8 +69,8 @@ builtin campaignSaveJourney {
 
 @sdk
 @executor("integration.campaigns.setJourneyState")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Turn one of an organization's email automations on, pause it, or archive it, with the exact revision from journeyById. Only a draft or paused automation is turned on, and only once its audience, templates and senders are ready: what blocks it refuses the call. Only an active automation is paused. Archiving is permanent and exits everyone still in it. Answers {journeyId, revision, status, saved, issues}. Needs the right to send and the campaigns manage part in the organization.")
+@requiresCapability("execute", "app:campaigns/send")
+@description("Turn one of an organization's email automations on, pause it, or archive it, with the exact revision from journeyById. Only a draft or paused automation is turned on, and only once its audience, templates and senders are ready: what blocks it refuses the call. Only an active automation is paused. Archiving is permanent and exits everyone still in it. Answers {journeyId, revision, status, saved, issues}. Needs the right to send and the campaigns send part in the organization.")
 builtin campaignSetJourneyState {
   journeyId         string!
   action            enum("activate", "pause", "archive")!
@@ -79,8 +79,8 @@ builtin campaignSetJourneyState {
 
 @sdk
 @executor("integration.campaigns.retryEnrollments")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone, and so is a failed run whose email may have gone: its step's attempt is in doubt, and nothing sends it again. Answers {retried, unconfirmed}: the runs started again, and the failed runs left because their email may have gone. Needs the right to send and the campaigns manage part in the organization.")
+@requiresCapability("execute", "app:campaigns/send")
+@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone, and so is a failed run whose email may have gone: its step's attempt is in doubt, and nothing sends it again. Answers {retried, unconfirmed}: the runs started again, and the failed runs left because their email may have gone. Needs the right to send and the campaigns send part in the organization.")
 builtin campaignRetryEnrollments {
   journeyId      string!
   enrollmentIds  []string
@@ -93,6 +93,54 @@ builtin campaignRetryEnrollments {
 builtin campaignSendingReadiness {
   accountId         string!
   senderIdentityId  string
+}
+
+// The commands of an organization's newsletters. Each answers {reason: "ok"}
+// with what it did, or {reason: "refused", message} with the sentence that
+// says why it did nothing, since os-deploy prints an error as a reference and
+// nothing else. None of them logs an address.
+
+@sdk
+@executor("integration.campaigns.testEmail")
+@requiresCapability("execute", "app:campaigns/send")
+@description("Send one of an organization's emails once, to the one address named, as a test. It is the email a list would get, a draft's too, with [Test] before its subject, a made-up name, and links that open nobody's subscription. A tag only a person's own data fills stays as it is written, and unfilled names it. No person, consent or delivery is written, and the address is logged nowhere. An address that bounced, complained or was blocked is refused; one that only unsubscribed is not. It goes at the pace of the instance's other emails. Needs the right to send and the campaigns send part in the template's organization. Answers {reason, templateId, revision, templateStatus, subject, sender, unfilled}, or {reason, message}.")
+builtin campaignTestEmail {
+  templateId        string!
+  senderIdentityId  string!
+  to                string!
+}
+
+@sdk
+@executor("integration.campaigns.sendNewsletter")
+@requiresCapability("execute", "app:campaigns/send")
+@description("Send one published email once to the people of an audience who confirmed, are still subscribed and are on no opt-out list. Without confirm it writes nothing and answers what would go: people, how many of the list are left out by where they stand, the email's exact revision, the sender, the pace, and confirm, a value for exactly that. Given that value it reads all of it again and starts, or refuses when the list, the email or the sender is no longer what the value names. An email is a newsletter once: asked again, one that started is answered as it is and nothing more is sent, whoever asks. preparing means that the same call must be made again to finish enrolling the people; until then nothing is sent. Each person is judged again when their email goes, which is one time under its receipt, with the unsubscribe link and header, after the automations' email and at a pace of its own. track asks the provider to record how many messages are opened and how many have a link followed; without it nothing is, and it is part of what confirm names. campaignSetJourneyState pauses it, turns it on again or ends it. Needs the right to send and the campaigns send part in the email's organization. Answers {reason, journeyId, status, people, leftOut, audienceId, audience, templateId, revision, name, subject, sender, tracked, perHour, hours, confirm}, {reason, journeyId, status, people, enrolled, started, again}, or {reason, message}.")
+builtin campaignSendNewsletter {
+  templateId        string!
+  audienceId        string!
+  senderIdentityId  string!
+  confirm           string
+  track             bool
+}
+
+@sdk
+@executor("integration.campaigns.people")
+@requiresCapability("read", "app:campaigns")
+@description("List the people of one audience the caller may read, oldest first and a page of up to 500 at a time, and where each stands: confirmed, unconfirmed (subscribed to a list that asked for no confirmation), pending, unsubscribed, bounced, complained, or blocked, when an opt-out list still names the address, with its reason as why. Only the confirmed get a newsletter. stands keeps one of these; after is the next of the answer before, and an empty next is the end. countOnly answers {reason, audienceId, name, total, counts} for the whole audience and names nobody. It holds personal data and logs nothing. Answers {reason, audienceId, name, people: [{recipientId, email, displayName, stands, why, source, joinedAt, confirmedAt, unsubscribedAt}], next}, or {reason, message}.")
+builtin campaignPeople {
+  audienceId  string!
+  stands      string
+  after       string
+  countOnly   bool
+}
+
+@sdk
+@executor("integration.campaigns.addPerson")
+@requiresCapability("execute", "app:campaigns/write")
+@description("Add one person to one of an organization's audiences by hand, waiting to confirm: the list's automation emails them, and only their own confirmation subscribes them and records their consent. The audience must ask for confirmation, and an automation that asks for it must be on. An address that opted out, bounced or complained is refused. One that is on the list already is left as it is. Answers {audienceId, recipientId, added, stands}, or {reason: refused, message}. Needs the right to send and the campaigns write part in the organization.")
+builtin campaignAddPerson {
+  audienceId   string!
+  email        string!
+  displayName  string
 }
 
 // The instance's link key (linkkey.go), which the links of its emails are
@@ -115,8 +163,8 @@ builtin campaignLinkKey {
 
 @sdk
 @executor("integration.campaigns.setLinkHost")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Set the host an organization's email links open on: the production hostname of one of its live sites, siteId, or one of that site's live custom domains, never a site's test-- sandbox host. The host is stored in lower case, with no final dot. Needs the right to send and the campaigns manage part in the organization. Answers {reason, accountId, siteId, hostname, saved} when the host is taken: reason is ok, the ids are bare, hostname is the host as stored, and saved is whether anything was written, false when the organization already had that site and host. Answers {reason, message} when it is refused: not_a_hostname, the host is not a hostname; sandbox_host, it is a site's sandbox host; site_unavailable, the organization has no such site; site_not_live, the site is not live; host_not_serving, the host does not serve the site.")
+@requiresCapability("execute", "app:campaigns/set-up")
+@description("Set the host an organization's email links open on: the production hostname of one of its live sites, siteId, or one of that site's live custom domains, never a site's test-- sandbox host. The host is stored in lower case, with no final dot. Needs the right to send and the campaigns set-up part in the organization. Answers {reason, accountId, siteId, hostname, saved} when the host is taken: reason is ok, the ids are bare, hostname is the host as stored, and saved is whether anything was written, false when the organization already had that site and host. Answers {reason, message} when it is refused: not_a_hostname, the host is not a hostname; sandbox_host, it is a site's sandbox host; site_unavailable, the organization has no such site; site_not_live, the site is not live; host_not_serving, the host does not serve the site.")
 builtin campaignSetLinkHost {
   accountId  string!
   siteId     string!
@@ -125,8 +173,8 @@ builtin campaignSetLinkHost {
 
 @sdk
 @executor("integration.campaigns.configureNewsletter")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Bind a site's newsletter form to an active audience of the site's organization, with the consent sentence the form shows word for word (10 to 1000 bytes), and turn its sign-ups on or off. testingAudienceId names another active audience of the organization, which sign-ups on the site's testing address join instead; left out, the binding has none, and such a sign-up writes nothing. A changed binding needs expectedRevision, the createdAt newsletterForSite answers; the same binding again writes nothing and keeps its revision. Answers {saved, newsletterId, revision, enabled, testingAudienceId}: revision is what the form sends as consentRevision, and any change gives a new one. This leaves the site's forms switch alone: whether the site answers its forms at all is updateSiteShopperForms. Needs the right to send, the deployables read and the campaigns manage part in the site's organization.")
+@requiresCapability("execute", "app:campaigns/set-up")
+@description("Bind a site's newsletter form to an active audience of the site's organization, with the consent sentence the form shows word for word (10 to 1000 bytes), and turn its sign-ups on or off. testingAudienceId names another active audience of the organization, which sign-ups on the site's testing address join instead; left out, the binding has none, and such a sign-up writes nothing. A changed binding needs expectedRevision, the createdAt newsletterForSite answers; the same binding again writes nothing and keeps its revision. Answers {saved, newsletterId, revision, enabled, testingAudienceId}: revision is what the form sends as consentRevision, and any change gives a new one. This leaves the site's forms switch alone: whether the site answers its forms at all is updateSiteShopperForms. Needs the right to send, the deployables read and the campaigns set-up part in the site's organization.")
 builtin campaignConfigureNewsletter {
   siteId            string!
   audienceId        string!
@@ -136,8 +184,9 @@ builtin campaignConfigureNewsletter {
   testingAudienceId string
 }
 
-// Not one of the owner's builtins: a site's form runs it, as the site's owner
-// (deployables/shopper), and its handler refuses anyone but the site's owner.
+// Not one of the owner's builtins: a site's form runs it for a visitor, who is
+// nobody (deployables/shopper), and its handler takes the post as the app's own
+// work. Of any other call it takes the site's owner's alone.
 @executor("integration.campaigns.subscribe")
 @description("Accept an affirmative opt-in through the declared storefront form. Site, store, owner, submission and testing-address provenance come from the shopper forms surface; the audience comes only from the saved site binding: on the site's testing address its testing list, and with none the sign-up writes nothing. Answers {accepted}.")
 builtin campaignSubscribe {
@@ -228,8 +277,8 @@ builtin campaignJourneySweep {
 // address or an id.
 @sdk
 @executor("integration.campaigns.movePerson")
-@requiresCapability("execute", "app:campaigns/manage")
-@description("Cluster owners only. Move one person of another instance's newsletter into the newsletter of the site siteId, as that instance held them: the membership with its status and times, the sign-up with the consent sentence and revision they agreed to, their consent events, an opt-out, and their runs of the newsletter's automations at the steps and due times they had. It also starts, for a person who confirmed there whom this instance's scan can no longer reach, the automations a confirmation starts, counted in runs and open. Nothing is written for a mailbox the newsletter already holds, except an opt-out made there after its membership began; moving a person again writes only what is missing. dryRun answers the same and writes nothing. Answers {outcome, recipients, signups, consents, suppressions, runs, open, inDoubt, optOuts, differs}, never an address or an id. Needs the right to send and the campaigns manage part in the organization.")
+@requiresCapability("execute", "app:campaigns/set-up")
+@description("Cluster owners only. Move one person of another instance's newsletter into the newsletter of the site siteId, as that instance held them: the membership with its status and times, the sign-up with the consent sentence and revision they agreed to, their consent events, an opt-out, and their runs of the newsletter's automations at the steps and due times they had. It also starts, for a person who confirmed there whom this instance's scan can no longer reach, the automations a confirmation starts, counted in runs and open. Nothing is written for a mailbox the newsletter already holds, except an opt-out made there after its membership began; moving a person again writes only what is missing. dryRun answers the same and writes nothing. Answers {outcome, recipients, signups, consents, suppressions, runs, open, inDoubt, optOuts, differs}, never an address or an id. Needs the right to send and the campaigns set-up part in the organization.")
 builtin campaignMovePerson {
   siteId  string!
   person  object!

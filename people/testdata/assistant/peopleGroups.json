@@ -1,0 +1,1 @@
+{"groups":[{"id":"design","name":"Design","kind":"custom","people":["ada","mo"],"holdsBack":"","may":["add","takeOut","rename","archive"]},{"id":"empty","name":"Empty","kind":"custom","people":[],"holdsBack":"","may":["add","rename","archive"]},{"id":"acct-self","name":"self","kind":"company","people":["u1","ada","dora","lee","mo","tim","una","vi"],"holdsBack":"","may":[]}]}

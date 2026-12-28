@@ -25,20 +25,33 @@ import (
 
 // recordingExecutor records every statement and the context it ran under, so
 // "nothing ran" is an assertion rather than an inference.
+//
+// A builtin is answered as the Engine answers nobody: its handler runs and finds
+// nodes, and none of them are in the result.
 type recordingExecutor struct {
 	calls  []string
 	ctxs   []context.Context
 	err    error
 	result *memql.ExecuteResult
+	nodes  []memorynodes.MemoryNode
+	// forPeople is a builtin whose handler no app wrote for visitors.
+	forPeople bool
 }
 
 func (e *recordingExecutor) Execute(ctx context.Context, query string) (*memql.ExecuteResult, error) {
 	e.calls = append(e.calls, query)
 	e.ctxs = append(e.ctxs, ctx)
-	if e.err != nil {
-		return nil, e.err
+	if !strings.HasPrefix(query, "builtin ") {
+		return e.result, e.err
 	}
-	return e.result, nil
+	handler := func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error) { return e.nodes, e.err }
+	if !e.forPeople {
+		handler = AnswersVisitors(handler)
+	}
+	if _, err := handler(ctx, nil, 0); err != nil {
+		return nil, err
+	}
+	return memql.NewResultWithOutput(map[string]memorynodes.MemoryNode{}), nil
 }
 
 func (e *recordingExecutor) assertNothingRan(t *testing.T) {
@@ -263,8 +276,8 @@ func TestTheSurfaceIsOffUnlessTheSiteTurnsItOn(t *testing.T) {
 	exec.assertNothingRan(t)
 }
 
-// A site with no owner has no authority to lend, so the surface is refused
-// rather than run under some other actor.
+// A site with no owner has nobody on whose record what its forms make would
+// stay, so the surface is refused.
 func TestUnownedSiteAnswers404(t *testing.T) {
 	for _, owner := range []string{"", "  "} {
 		h, exec := fixture(t)
@@ -520,9 +533,9 @@ func TestAFormTakesItsFieldsFromTheBodyOnly(t *testing.T) {
 		"/reviews/problem", "invalid")
 }
 
-// The construct runs with the site owner's authority, so what reaches it is
-// exactly what the declaration allows: an undeclared field never does, and a
-// posted value under a stamped name never replaces the stamp.
+// What reaches a construct is exactly what the declaration allows: an
+// undeclared field never does, and a posted value under a stamped name never
+// replaces the stamp.
 func TestUndeclaredFieldsNeverReachTheConstruct(t *testing.T) {
 	t.Cleanup(ResetForTest)
 	ResetForTest()
@@ -645,13 +658,13 @@ func TestADeclaredFieldThatFailsItsRuleIsRefused(t *testing.T) {
 
 // A good post: the declared fields reach the construct, the stamps are added,
 // and the call is written with its keyword.
-func TestAGoodPostWritesUnderTheSiteOwner(t *testing.T) {
+func TestAGoodPostReachesItsConstruct(t *testing.T) {
 	h, exec := fixture(t)
 	rec := post(h, readySite(), reviewForm, "productHandle=boot&body=Great+boots&rating=5&authorName=Sam")
 	assertRedirect(t, rec, "/reviews/thanks", "")
 	call := exec.only(t)
-	if !strings.HasPrefix(call, "mutation submitReview(") {
-		t.Fatalf("call %q is not the declared mutation", call)
+	if !strings.HasPrefix(call, "builtin submitReview(") {
+		t.Fatalf("call %q is not the declared builtin", call)
 	}
 	for _, want := range []string{
 		`authorName: "Sam"`, `body: "Great boots"`, `productHandle: "boot"`, "rating: 5",
@@ -661,11 +674,23 @@ func TestAGoodPostWritesUnderTheSiteOwner(t *testing.T) {
 			t.Errorf("call %q does not contain %q", call, want)
 		}
 	}
-	if got := auth.ActorFromContext(exec.ctxs[0]); got != "user-merchant" {
-		t.Fatalf("actor = %q, want the site owner", got)
+	asNobody(t, "the form", exec.ctxs[0], "acct-merchant")
+}
+
+// asNobody fails the test unless ctx is what a visitor's post or read runs
+// under: nobody is signed in, whoever else the context has a name for, the
+// call is a client's, and it acts in the site's account.
+func asNobody(t *testing.T, what string, ctx context.Context, account string) {
+	t.Helper()
+	ac, _ := auth.AccessFromContext(ctx)
+	if !ac.IsAnonymousActor() || auth.ActorFromContext(ctx) != "" {
+		t.Errorf("%s runs as %+v, by the token %q, want nobody", what, ac, auth.ActorFromContext(ctx))
 	}
-	if got, _ := auth.CallAccountFromContext(exec.ctxs[0]); got != "acct-merchant" {
-		t.Fatalf("the write acts in account %q, want the site's", got)
+	if auth.OriginFromContext(ctx) != auth.OriginClient {
+		t.Errorf("%s runs with origin %v, want a client's", what, auth.OriginFromContext(ctx))
+	}
+	if got, stated := auth.CallAccountFromContext(ctx); got != account || stated != (account != "") {
+		t.Errorf("%s acts in account %q (%v), want %q", what, got, stated, account)
 	}
 }
 
@@ -708,24 +733,24 @@ func TestTheStoreInForceIsStamped(t *testing.T) {
 	}
 }
 
-// A construct runs with the site owner's borrowed authority, in the site's
-// account, marked as work nobody is reading for that account, and never with
-// internal origin, which would put every server-only construct within reach of
-// a public form.
-func TestAConstructRunsAsTheSiteOwner(t *testing.T) {
-	for name, internal := range map[string]bool{
-		"a plain request":                          false,
-		"a request whose context arrived internal": true,
+// A construct runs as nobody, in the site's account, and never with internal
+// origin, which would put every server-only construct within reach of a public
+// form. The site a form's construct may act for is on its context, for that
+// construct alone, and a read's likewise.
+func TestAConstructRunsAsNobody(t *testing.T) {
+	for name, arrives := range map[string]func(context.Context) context.Context{
+		"a plain request":                          func(ctx context.Context) context.Context { return ctx },
+		"a request whose context arrived internal": auth.ContextWithInternalOrigin,
+		"a request that names somebody signed in": func(ctx context.Context) context.Context {
+			return auth.ContextWithUserActor(ctx, "user-merchant")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, exec := fixture(t)
 			site := readySite()
 			form := formRequest(reviewForm, strings.NewReader(goodReview))
 			read := readRequest(publishedRead)
-			if internal {
-				form = form.WithContext(auth.ContextWithInternalOrigin(form.Context()))
-				read = read.WithContext(auth.ContextWithInternalOrigin(read.Context()))
-			}
+			form, read = form.WithContext(arrives(form.Context())), read.WithContext(arrives(read.Context()))
 			assertRedirect(t, serve(h, site, form), "/reviews/thanks", "")
 			if rec := serve(h, site, read); rec.Code != http.StatusOK {
 				t.Fatalf("the read answered %d", rec.Code)
@@ -734,36 +759,37 @@ func TestAConstructRunsAsTheSiteOwner(t *testing.T) {
 				t.Fatalf("executed %v, want the form and the read", exec.calls)
 			}
 			for i, kind := range []string{"the form", "the read"} {
-				ctx := exec.ctxs[i]
-				if got := auth.ActorFromContext(ctx); got != site.OwnerUserID {
-					t.Errorf("%s runs as %q, want the site owner", kind, got)
-				}
-				if got, ok := auth.CallAccountFromContext(ctx); !ok || got != site.AccountID {
-					t.Errorf("%s acts in account %q (%v), want the site's", kind, got, ok)
-				}
-				if got, ok := auth.UnattendedAccountFromContext(ctx); !ok || got != site.AccountID {
-					t.Errorf("%s is marked unattended for %q (%v), want the site's account", kind, got, ok)
-				}
-				if auth.OriginFromContext(ctx) == auth.OriginInternal {
-					t.Errorf("%s runs with internal origin", kind)
-				}
+				asNobody(t, kind, exec.ctxs[i], site.AccountID)
+			}
+			if got, ok := FormSite(exec.ctxs[0], "submitReview"); !ok || got != site {
+				t.Errorf("the form's construct is told of the site %+v (%v), want %+v", got, ok, site)
+			}
+			if got, ok := FormSite(exec.ctxs[0], "anotherConstruct"); ok {
+				t.Errorf("another construct is told of the site %+v", got)
+			}
+			if got, ok := FormSite(exec.ctxs[1], "reviewsPublishedForProduct"); ok {
+				t.Errorf("a read passes for a form's post, on the site %+v", got)
+			}
+			if got, ok := ReadSite(exec.ctxs[1]); !ok || got != site {
+				t.Errorf("the read's construct is told of the site %+v (%v), want %+v", got, ok, site)
+			}
+			if got, ok := ReadSite(exec.ctxs[0]); ok {
+				t.Errorf("a form's post passes for a read, on the site %+v", got)
 			}
 		})
 	}
 }
 
 // The site's account, in whichever spelling the row holds it, and none when
-// the site has none: the engine then resolves the account from the borrowed
-// owner.
+// the site has none.
 func TestAConstructActsInTheSitesAccount(t *testing.T) {
 	for name, tc := range map[string]struct {
 		stored, want string
-		stated       bool
 	}{
-		"bare":                   {"acct-merchant", "acct-merchant", true},
-		"canonical":              {"v1:accounts:account:acct-merchant", "acct-merchant", true},
-		"the primary account":    {"self", "self", true},
-		"a site with no account": {"", "", false},
+		"bare":                   {"acct-merchant", "acct-merchant"},
+		"canonical":              {"v1:accounts:account:acct-merchant", "acct-merchant"},
+		"the primary account":    {"self", "self"},
+		"a site with no account": {"", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, exec := fixture(t)
@@ -775,14 +801,7 @@ func TestAConstructActsInTheSitesAccount(t *testing.T) {
 				t.Fatalf("executed %v, want the form's write and the read", exec.calls)
 			}
 			for i, kind := range []string{"the form's write", "the read"} {
-				got, stated := auth.CallAccountFromContext(exec.ctxs[i])
-				if got != tc.want || stated != tc.stated {
-					t.Errorf("%s acts in account %q (%v), want %q (%v)", kind, got, stated, tc.want, tc.stated)
-				}
-				got, marked := auth.UnattendedAccountFromContext(exec.ctxs[i])
-				if got != tc.want || marked != tc.stated {
-					t.Errorf("%s is marked unattended for %q (%v), want %q (%v)", kind, got, marked, tc.want, tc.stated)
-				}
+				asNobody(t, kind, exec.ctxs[i], tc.want)
 			}
 		})
 	}
@@ -1201,7 +1220,7 @@ func TestAReadAnswersADeclaredRefusalAsJSON(t *testing.T) {
 	}
 }
 
-func TestAReadAnswersJSONUnderTheSiteOwner(t *testing.T) {
+func TestAReadAnswersJSON(t *testing.T) {
 	h, exec := fixture(t)
 	rec := get(h, readySite(), publishedRead)
 	if rec.Code != http.StatusOK {
@@ -1225,14 +1244,7 @@ func TestAReadAnswersJSONUnderTheSiteOwner(t *testing.T) {
 			t.Errorf("the read %q does not carry %s", call, want)
 		}
 	}
-	if got := auth.ActorFromContext(exec.ctxs[0]); got != "user-merchant" {
-		t.Fatalf("actor = %q, want the site owner", got)
-	}
-	// A declared read can be a builtin, and a builtin can write: it acts in the
-	// site's account for the same reason a form does.
-	if got, _ := auth.CallAccountFromContext(exec.ctxs[0]); got != "acct-merchant" {
-		t.Fatalf("the read acts in account %q, want the site's", got)
-	}
+	asNobody(t, "the read", exec.ctxs[0], "acct-merchant")
 }
 
 // Execute answers an envelope whose output is unexported. A plain map fake
@@ -1242,14 +1254,15 @@ func TestAReadSerializesEngineOutputRows(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		kind        string
-		output      any
+		nodes       []memorynodes.MemoryNode // of a builtin
+		output      any                      // of a query
 		wantRows    int
 		wantPayload string
 		wantQuery   bool
 	}{
 		{
 			name: "builtin hidden reviews", kind: KindBuiltin,
-			output: map[string]memorynodes.MemoryNode{"published": {
+			nodes: []memorynodes.MemoryNode{{
 				ID: "published", Concept: "v1:reviews:published",
 				Payload: json.RawMessage(`{"productHandle":"boot","reviews":[],"count":0}`),
 			}},
@@ -1257,7 +1270,7 @@ func TestAReadSerializesEngineOutputRows(t *testing.T) {
 		},
 		{
 			name: "builtin populated public projection", kind: KindBuiltin,
-			output: map[string]memorynodes.MemoryNode{"published": {
+			nodes: []memorynodes.MemoryNode{{
 				ID: "published", Concept: "v1:reviews:published",
 				Payload: json.RawMessage(`{"productHandle":"boot","reviews":[{"id":"review1","title":"Comfortable","body":"Fits well","authorName":"A visitor"}],"count":1}`),
 			}},
@@ -1269,7 +1282,7 @@ func TestAReadSerializesEngineOutputRows(t *testing.T) {
 			output:   []any{map[string]any{"id": "review1", "title": "Projected title"}},
 			wantRows: 1, wantQuery: true,
 		},
-		{name: "empty builtin node set", kind: KindBuiltin, output: map[string]memorynodes.MemoryNode{}},
+		{name: "builtin that found nothing", kind: KindBuiltin},
 		{name: "empty query array", kind: KindQuery, output: []any{}},
 		{name: "nil engine output", kind: KindQuery},
 	} {
@@ -1285,7 +1298,7 @@ func TestAReadSerializesEngineOutputRows(t *testing.T) {
 				// its selected output belongs in a public answer.
 				result.Bundle = &memqlv1.GraphBundle{RootIds: []string{"private-unprojected-row"}}
 			}
-			exec.result = result
+			exec.result, exec.nodes = result, tc.nodes
 			rec := get(h, readySite(), "/_memql/reads/reviews/result?productHandle=boot")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
@@ -1315,19 +1328,37 @@ func TestAReadSerializesEngineOutputRows(t *testing.T) {
 				t.Fatalf("the query's projection changed: %#v", body.Data)
 			}
 			call := exec.only(t)
-			if !strings.HasPrefix(call, CallPrefix(tc.kind)+"publicProjection(") ||
-				auth.ActorFromContext(exec.ctxs[0]) != "user-merchant" {
-				t.Fatalf("the declared call or its owner changed: %q", call)
+			if !strings.HasPrefix(call, CallPrefix(tc.kind)+"publicProjection(") {
+				t.Fatalf("the declared call changed: %q", call)
 			}
 		})
+	}
+}
+
+// What a builtin finds reaches a visitor only when its handler was written to
+// answer them. One that was not answers a failure and says so in the log: an
+// empty answer would read as "there is nothing".
+func TestABuiltinThatIsNotForVisitorsTellsThemNothing(t *testing.T) {
+	h, exec := fixture(t)
+	var log strings.Builder
+	h.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	exec.forPeople = true
+	exec.nodes = []memorynodes.MemoryNode{{ID: "1", Concept: "v1:reviews:review", Payload: json.RawMessage(`{"body":"waiting"}`)}}
+	rec := get(h, readySite(), publishedRead)
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != `{"error":"failed"}` {
+		t.Fatalf("the read answered %d %s, want 500 failed", rec.Code, rec.Body)
+	}
+	if !strings.Contains(log.String(), "reviewsPublishedForProduct") || strings.Contains(log.String(), "waiting") {
+		t.Fatalf("the log says %q, want the construct and nothing of what it found", log.String())
 	}
 }
 
 // An answer that cannot be encoded is a failure, not a 200 with half a body.
 func TestAReadThatCannotBeEncodedFails(t *testing.T) {
 	h, exec := fixture(t)
+	RegisterRead(Read{App: "reviews", Name: "rated", Construct: "reviewsRated", Kind: KindQuery, Fields: []Field{{Name: "productHandle"}}})
 	exec.result = memql.NewResultWithOutput([]any{map[string]any{"rating": math.NaN()}})
-	rec := get(h, readySite(), publishedRead)
+	rec := get(h, readySite(), "/_memql/reads/reviews/rated")
 	if rec.Code != http.StatusInternalServerError || rec.Body.String() != `{"error":"failed"}` {
 		t.Fatalf("the read answered %d %s, want 500 failed", rec.Code, rec.Body)
 	}

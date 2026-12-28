@@ -1,10 +1,9 @@
 package live
 
 // campaigns_dsl_test.go -- the access contract of the campaigns rows: only
-// server code writes one; the rows a sign-up reads and writes on a site's
-// borrowed authority belong to an organization and ask no rank of it; the
-// private receipt is its writer's; and only the instance reads the
-// suppression list.
+// server code writes one; the rows of an organization belong to it and ask no
+// rank; the private receipt is its owner's and the sending code's; and only
+// the instance reads the suppression list.
 
 import (
 	"os"
@@ -16,7 +15,7 @@ import (
 
 func TestCampaignsRowContract(t *testing.T) {
 	for _, name := range []string{"audience", "recipient", "template", "senderIdentity", "consentEvent",
-		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment", "emailLinks"} {
+		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment", "newsletterEngagement", "emailLinks"} {
 		annotations, fields := appDecl(t, "campaigns", "concepts", "concept "+name)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -27,7 +26,7 @@ func TestCampaignsRowContract(t *testing.T) {
 		}
 	}
 	for name, want := range map[string][]string{
-		"singleSendReceipt": {"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId")`, "@serverWritten"},
+		"singleSendReceipt": {"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", gatedQueries)`, "@serverWritten"},
 		"suppression":       {"@belongsTo(account, shared, stated)", "@rowAuthz(clusterOwner)", "@serverWritten"},
 	} {
 		annotations, _ := appDecl(t, "campaigns", "concepts", "concept "+name)
@@ -82,7 +81,9 @@ func TestCampaignsRowContract(t *testing.T) {
 	for _, want := range []string{
 		`seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }`,
 		`seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }`,
-		`seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-write { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/write" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-send { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/send" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-set-up { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/set-up" predefined: true }`,
 		linkKeyRow,
 	} {
 		if !slices.Contains(seeds, want) {
@@ -108,34 +109,40 @@ func TestCampaignsRowContract(t *testing.T) {
 	}
 }
 
-// The owner's builtins run for who holds the campaigns manage part, the link
-// key's for who holds its own part, and readiness for who may read the app;
+// The owner's builtins run for who holds their part of campaigns, write, send or
+// set-up, the link key's for who holds its own part, and readiness for who may read the app;
 // each takes the arguments its handler reads, and says what it does.
 func TestCampaignsBuiltinContracts(t *testing.T) {
 	const (
-		manage  = `@requiresCapability("execute", "app:campaigns/manage")`
+		write   = `@requiresCapability("execute", "app:campaigns/write")`
+		send    = `@requiresCapability("execute", "app:campaigns/send")`
+		setUp   = `@requiresCapability("execute", "app:campaigns/set-up")`
 		linkKey = `@requiresCapability("execute", "app:campaigns/link-key")`
 	)
 	for _, tc := range []struct{ name, capability, requires, body string }{
-		{"campaignSaveTemplate", "saveTemplate", manage,
+		{"campaignSaveTemplate", "saveTemplate", write,
 			"templateId string! accountId string! name string! content object! expectedRevision string action string purpose string"},
-		{"campaignSaveSender", "saveSender", manage,
+		{"campaignSaveSender", "saveSender", setUp,
 			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
-		{"campaignSaveAudience", "saveAudience", manage,
+		{"campaignSaveAudience", "saveAudience", write,
 			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived") expectedVersion string`},
-		{"campaignSaveJourney", "saveJourney", manage,
+		{"campaignSaveJourney", "saveJourney", write,
 			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
-		{"campaignSetJourneyState", "setJourneyState", manage,
+		{"campaignSetJourneyState", "setJourneyState", send,
 			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string!`},
-		{"campaignRetryEnrollments", "retryEnrollments", manage,
+		{"campaignRetryEnrollments", "retryEnrollments", send,
 			"journeyId string! enrollmentIds []string"},
 		{"campaignLinkKey", "linkKey", linkKey,
 			"rotate bool"},
-		{"campaignSetLinkHost", "setLinkHost", manage,
+		{"campaignSetLinkHost", "setLinkHost", setUp,
 			"accountId string! siteId string! hostname string!"},
-		{"campaignConfigureNewsletter", "configureNewsletter", manage,
+		{"campaignConfigureNewsletter", "configureNewsletter", setUp,
 			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
-		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
+		{"campaignMovePerson", "movePerson", setUp, "siteId string! person object! dryRun bool"},
+		{"campaignTestEmail", "testEmail", send, "templateId string! senderIdentityId string! to string!"},
+		{"campaignSendNewsletter", "sendNewsletter", send, "templateId string! audienceId string! senderIdentityId string! confirm string track bool"},
+		{"campaignAddPerson", "addPerson", write, "audienceId string! email string! displayName string"},
+		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}
@@ -178,9 +185,9 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 }
 
 // A person's sign-up is the site's form's: the sites node runs its builtin as
-// the site's owner, so it names no SDK and no capability, and its handler
-// refuses anyone but the site's owner. The two reads it adds are the
-// caller's.
+// nobody, so it names no SDK and no capability, and its handler takes the form's
+// post, and otherwise the site's owner's call alone. The two reads it adds are
+// the caller's.
 func TestCampaignsSignupContracts(t *testing.T) {
 	annotations, body := appDecl(t, "campaigns", "builtins", "builtin campaignSubscribe")
 	if want := []string{`@executor("integration.campaigns.subscribe")`}; !slices.Equal(annotations, want) {
@@ -216,6 +223,22 @@ func TestCampaignsMembershipScanContract(t *testing.T) {
 	want := `args { recipientId string! } filter row => actor.isClusterOwner == true && row.recipientId == args.recipientId sort "row.createdAt", "asc" paginate 100 shape journeyEnrollmentFull`
 	if got := strings.Join(body, " "); got != want {
 		t.Errorf("%s is %q, want %q", header, got, want)
+	}
+}
+
+// A receipt is found by its id alone, by server code: the sending code holds what
+// it finds to the send's owner and organization, so one that names another is an
+// error, and never a receipt that is not there.
+func TestCampaignsReceiptContract(t *testing.T) {
+	annotations, body := appDecl(t, "campaigns", "queries", "query singleSendReceipt campaignSingleSendById")
+	if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignSingleSendById is annotated %v, want %v", annotations, want)
+	}
+	if got, want := strings.Join(body, " "), "args { receiptId string! } filter row => row.id == args.receiptId shape campaignSingleSendFull"; got != want {
+		t.Errorf("campaignSingleSendById is %q, want %q", got, want)
+	}
+	if _, fields := appDecl(t, "campaigns", "shapes", "shape singleSendReceipt campaignSingleSendFull"); !slices.Contains(fields, "ownerUserId") || !slices.Contains(fields, "accountId") {
+		t.Errorf("campaignSingleSendFull shows %v, want the owner and the organization among them", fields)
 	}
 }
 
@@ -258,7 +281,7 @@ func TestCampaignsDeliveryReportContract(t *testing.T) {
 		{"queries", "query delivery reportedDeliveryById", []string{"@actor", "@serverOnly", "@cache(0)"},
 			"args { deliveryId string! } filter row => actor.isClusterOwner == true && row.id == args.deliveryId shape rowReportedDelivery"},
 		{"shapes", "shape delivery rowReportedDelivery", []string{"@row"},
-			"accountId email providerStatus providerAt row.createdAt"},
+			"accountId email providerStatus providerAt journeyId row.createdAt"},
 		{"mutations", "mutation delivery recordProviderDelivery", []string{"@actor", "@serverOnly"},
 			`args { deliveryId string! providerStatus enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")! providerAt datetime! versionTime datetime! } ` +
 				"update { accept { providerStatus, providerAt } stamp { id: args.deliveryId, createdAt: args.versionTime } }"},

@@ -70,6 +70,19 @@ type Share struct {
 	Everyone       bool
 	People, Groups []string
 }
+
+// Kind is what an entry of a machine's sharing names.
+type Kind string
+
+const (
+	Person   Kind = "person"
+	Group    Kind = "group"
+	Everyone Kind = "everyone"
+)
+
+// maxShares is how many people and groups a machine can be lent to.
+const maxShares = 200
+
 type machineState struct {
 	owner           Actor
 	name            string
@@ -104,6 +117,72 @@ func (q *Queue) Share(a Actor, id Agent, share Share) bool {
 	q.sweep(q.now())
 	q.wake()
 	return true
+}
+
+// Lendable is whether Lend would let that person or group in.
+func (q *Queue) Lendable(a Actor, id Agent, kind Kind, who string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.lendable(a, id, kind, who)
+}
+func (q *Queue) lendable(a Actor, id Agent, kind Kind, who string) bool {
+	m := q.agents[id]
+	if m == nil || m.revoked || m.owner != a || !q.can(a, Lend) || who == "" || kind == Person && who == a.Person {
+		return false
+	}
+	list := m.share.list(kind)
+	return list != nil && (slices.Contains(*list, who) || len(m.share.People)+len(m.share.Groups) < maxShares)
+}
+
+// Lend adds one person or group to those who may use the machine, and leaves
+// the others. Somebody who is there already is not added again.
+func (q *Queue) Lend(a Actor, id Agent, kind Kind, who string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.lendable(a, id, kind, who) {
+		return false
+	}
+	list := q.agents[id].share.list(kind)
+	if !slices.Contains(*list, who) {
+		*list = append(slices.Clone(*list), who)
+		q.sweep(q.now())
+		q.wake()
+	}
+	return true
+}
+
+// Unlend takes one of them away, or "everyone", and leaves the others. It takes
+// whoever it is given, so that an entry whose person or group is gone goes too.
+func (q *Queue) Unlend(a Actor, id Agent, kind Kind, who string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	m := q.agents[id]
+	if m == nil || m.revoked || m.owner != a || !q.can(a, Machines) {
+		return false
+	}
+	if kind == Everyone {
+		m.share.Everyone = false
+	} else {
+		list := m.share.list(kind)
+		if list == nil || who == "" {
+			return false
+		}
+		*list = slices.DeleteFunc(slices.Clone(*list), func(other string) bool { return other == who })
+	}
+	q.sweep(q.now())
+	q.wake()
+	return true
+}
+
+// list is where the entries of a kind are kept. "everyone" has no list.
+func (s *Share) list(kind Kind) *[]string {
+	switch kind {
+	case Person:
+		return &s.People
+	case Group:
+		return &s.Groups
+	}
+	return nil
 }
 func (q *Queue) Pause(a Actor, id Agent, paused bool) bool {
 	q.mu.Lock()

@@ -298,25 +298,33 @@ func oneLine(text string) string {
 	return text
 }
 
-// ownerOnly refuses the session of anybody but an owner: the service signs in
-// whoever touches a passkey on its page. A token without a role says nothing
-// of who that is. The service leaves the role out for somebody who is no
-// longer active, and also when it could not read the account just then, which
-// is no verdict on anybody.
-func (id Identity) ownerOnly(ctx context.Context, s *session) error {
-	switch roleIn(s.access) {
-	case string(auth.RoleOwner):
+// activeOnly refuses the session of somebody the service says nothing of. A
+// token without a role says nothing of who that is. The service leaves the role
+// out for somebody who is no longer active, and also when it could not read the
+// account just then, which is no verdict on anybody.
+func (id Identity) activeOnly(ctx context.Context, s *session) error {
+	if roleIn(s.access) != "" {
 		return nil
-	case "":
-		if now, err := client.ReadStanding(ctx, id.alone(), id.Origin, s.access); err == nil && now.SignedOut {
-			return errors.New(pages.Refusal("account_not_active"))
-		}
-		return errors.New(pages.Refusal("account_check_unavailable"))
 	}
-	return errors.New("the account that signed in is not an owner of this instance, so nothing was done")
+	if now, err := client.ReadStanding(ctx, id.alone(), id.Origin, s.access); err == nil && now.SignedOut {
+		return errors.New(pages.Refusal("account_not_active"))
+	}
+	return errors.New(pages.Refusal("account_check_unavailable"))
 }
 
-// signer signs the owner in for one command.
+// ownerOnly refuses the session of anybody but an owner too: the service signs
+// in whoever touches a passkey on its page.
+func (id Identity) ownerOnly(ctx context.Context, s *session) error {
+	if err := id.activeOnly(ctx, s); err != nil {
+		return err
+	}
+	if roleIn(s.access) != string(auth.RoleOwner) {
+		return errors.New("the account that signed in is not an owner of this instance, so nothing was done")
+	}
+	return nil
+}
+
+// signer signs a person in for one command.
 type signer struct {
 	id      Identity
 	keyPath string  // where a passkey may be saved
@@ -325,9 +333,14 @@ type signer struct {
 	notes   io.Writer
 }
 
-// signedIn runs work with a new session of an owner, and ends the session
-// after it: also when work fails, and when the person stops the tool.
+// signedIn runs work with a new session of an owner.
 func (s signer) signedIn(ctx context.Context, work func(*session) error) error {
+	return s.session(ctx, s.id.ownerOnly, work)
+}
+
+// session runs work with a new session that admit lets through, and ends the
+// session after it: also when work fails, and when the person stops the tool.
+func (s signer) session(ctx context.Context, admit func(context.Context, *session) error, work func(*session) error) error {
 	mine, err := s.signIn(ctx)
 	if err != nil {
 		return err
@@ -343,7 +356,7 @@ func (s signer) signedIn(ctx context.Context, work func(*session) error) error {
 	if err := ctx.Err(); err != nil {
 		return err // stopped while the session was opened
 	}
-	if err := s.id.ownerOnly(ctx, mine); err != nil {
+	if err := admit(ctx, mine); err != nil {
 		return err
 	}
 	return work(mine)

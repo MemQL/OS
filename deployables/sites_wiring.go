@@ -65,7 +65,7 @@ func wireSites(w *app.Wiring) error {
 				http.NotFound(out, req)
 				return
 			}
-			siteaccess.Handler{Store: siteaccess.Store{DB: plugin.BunDB().DB, Policy: policy}, Host: siteText(row.Fields, "hostname"), Owner: siteText(row.Fields, "ownerUserId"), Limits: surface.Limits, Engine: engine}.ServeHTTP(out, req)
+			siteaccess.Handler{Store: siteaccess.Store{DB: plugin.BunDB().DB, Policy: policy}, Host: siteText(row.Fields, "hostname"), Limits: surface.Limits, Engine: engine}.ServeHTTP(out, req)
 		}
 	}
 	if err := wireHealth(w, nil, &h); err != nil {

@@ -746,6 +746,20 @@ func TestWorkAccountIsForTheAccountsOwner(t *testing.T) {
 			t.Errorf("%s: %v %v, after reading %v", what, got, err, store.reads)
 		}
 	}
+	// Somebody else owns the primary account. Then they read it, and so does whoever owns the
+	// instance. A developer and an admin of the instance do not.
+	at.change("v1:accounts:account", "self", map[string]any{"ownerUserId": "v1:identity:user:u1", "separateOwnership": true})
+	for _, owner := range []string{"founder", "u1"} {
+		if got := listed(t, answer(t, session(owner, "self", nil), r, "account", nil), "id"); !slices.Equal(got, []string{home}) {
+			t.Errorf("with two owners, %s reads %v", owner, got)
+		}
+	}
+	for _, other := range []string{"engineer", "manager", "u2", "reader"} {
+		if got, err := ask(session(other, "self", nil), r, "account", nil); got != nil || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("with two owners, %s: %v %v", other, got, err)
+		}
+	}
+
 	// An assistant is refused for the owner too, before anybody asks who they are.
 	at.asked = 0
 	if got, err := ask(through("boss", "a1"), r, "account", nil); got != nil || !errors.Is(err, memql.ErrCapabilityNotHeld) || at.asked != 0 {

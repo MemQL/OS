@@ -1,6 +1,7 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -13,11 +14,34 @@ import (
 )
 
 func (r inventoryReader) trackingReview(ctx context.Context, site, source map[string]any) (pipelines.SourceTracking, bool) {
+	return r.sourceReview(ctx, site, source, pipelines.ReviewSourceTracking)
+}
+
+// connectionReview is for whoever may connect the repository, who need not look after it.
+func (r inventoryReader) connectionReview(ctx context.Context, site, source map[string]any) (pipelines.SourceTracking, bool) {
+	if !r.canRead {
+		return pipelines.SourceTracking{}, false
+	}
+	return r.sourceReview(ctx, site, source, pipelines.ReviewSourceConnection)
+}
+
+func (r inventoryReader) sourceReview(ctx context.Context, site, source map[string]any, review func(context.Context, map[string]any, string) (pipelines.SourceTracking, bool)) (pipelines.SourceTracking, bool) {
 	user, err := auth.RequirePersonSession(ctx)
 	if err != nil || site["status"] == "archived" || !r.pipelineReader || r.can == nil || !r.can("app:pipelines/repositories") || !r.can(partPrefix+"deploy") {
 		return pipelines.SourceTracking{}, false
 	}
-	return pipelines.ReviewSourceTracking(source, user)
+	return review(ctx, source, user)
+}
+
+// endedConnection says of a repository that can no longer be read with its connection why that is and
+// what it means, to whoever looks at one of its websites. It names nobody.
+func (v *operationPage) endedConnection(source map[string]any) {
+	why := pipelines.EndedReason(source)
+	if why == "" {
+		return
+	}
+	v.fact("Repository connection", "Ended: "+why+". The websites stay as they are. Changes to them are not built until the Instance Owner or a Developer connects the repository again.")
+	v.fact("Connection ended", siteText(source, "connectionEndedAt"))
 }
 
 func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, site, source map[string]any) ([]string, error) {
@@ -43,6 +67,7 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	v.fact("Source tracking", map[bool]string{true: "Archived", false: "Active"}[archived])
 	v.fact("Latest observed revision", siteText(source, "latestKnownVersion"))
 	v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
+	v.endedConnection(source)
 	rev := []string{review.Repository(), branch, siteText(source, "status"), fmt.Sprint(auto), siteText(source, "latestKnownVersion")}
 	hostedBusy := false
 	if len(runs) > 0 {
@@ -85,21 +110,19 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	return rev, nil
 }
 
+// failedPhase is the phase in which a build failed, in the words of the page, and empty for one
+// that did not fail.
+func failedPhase(run map[string]any) string {
+	return map[string]string{
+		"source": "Fetch and inspect source", "analysis": "Save analysis",
+		"confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result",
+	}[pipelines.FailedPhase(run)]
+}
+
 // Keep commands, images, logs and user-supplied names out of view.
 func (v *operationPage) pipelineDeclaration(run map[string]any) pipelines.Declaration {
 	if siteText(run, "status") == "failed" {
-		failure, _ := run["error"].(map[string]any)
-		phase := ""
-		if siteText(failure, "code") == "deployment_failed" {
-			phase = map[string]string{
-				"source": "Fetch and inspect source", "analysis": "Save analysis",
-				"confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result",
-			}[siteText(failure, "scope")]
-		}
-		if phase == "" {
-			phase = "Phase unavailable"
-		}
-		v.fact("Package failure", phase+". See Versions and builds for this attempt.")
+		v.fact("Package failure", cmp.Or(failedPhase(run), "Phase unavailable")+". See Versions and builds for this attempt.")
 	}
 	plan, err := pipelines.InspectDeclaration(run)
 	switch err {

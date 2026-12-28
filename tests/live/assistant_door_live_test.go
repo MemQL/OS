@@ -359,19 +359,33 @@ func TestAssistantDoorLive(t *testing.T) {
 			}
 		}
 
-		fields := []string{"name", "online", "available", "paused", "revoked", "seen"}
+		fields := []string{"name", "state", "online", "available", "paused", "seen", "mine", "owner", "chip", "memory", "system", "version", "models", "capabilities"}
 		var fleet toldApp
 		ownerDoor.tell(t, ctx, "describe_app", fm{"app": "fleet"}, &fleet)
-		if len(fleet.Reads) != 1 || fleet.Reads[0].Task != "fleetMachines.list" || !slices.Equal(fleet.Reads[0].fields(), fields) {
-			t.Errorf("the reads of Fleet are %v, want fleetMachines.list with the fields %v", fleet.Reads, fields)
+		told := map[string][]string{}
+		for _, read := range fleet.Reads {
+			told[read.Task] = read.fields()
+		}
+		if want := map[string][]string{"fleetMachines.list": fields, "fleetRecipients.list": {"kind", "name", "detail"},
+			"fleetModels.list": {"size", "models", "offered"}, "fleetChanges.wait": {"mark"}, "fleetExpected.status": {"open", "until", "name", "command", "why", "needs"}}; !reflect.DeepEqual(told, want) {
+			t.Errorf("the reads of Fleet are %v, want %v", told, want)
 		}
 		var rows toldRows
 		ownerDoor.tell(t, ctx, "read_data", machines, &rows)
 		if ids := rows.ids(t, fields...); !slices.Equal(ids, []string{memql.BareShortId(machine)}) {
 			t.Fatalf("the owner's machines are %v, want the one they paired, %s", ids, machine)
 		}
-		if of := rows.Rows[0]["fields"].(map[string]any); of["name"] != "studio" || of["paused"] != false || of["revoked"] != false {
+		if of := rows.Rows[0]["fields"].(map[string]any); of["name"] != "studio" || of["paused"] != false || of["state"] != "offline" || of["mine"] != true ||
+			of["owner"] != "Instance Owner" || of["chip"] != "local" || of["memory"] != 16.0 || len(of["capabilities"].([]any)) != 5 {
 			t.Errorf("the owner's machine reads %v", of)
+		}
+		ownerDoor.tell(t, ctx, "read_data", fm{"app": "fleet", "task": "fleetRecipients.list"}, &rows)
+		if ids := rows.ids(t, "kind", "name", "detail"); !slices.Contains(ids, "person.viewer-one") || !slices.Contains(ids, "group.acct-self") {
+			t.Errorf("a machine can be shared with %v, without the viewer or the account's group", ids)
+		}
+		ownerDoor.tell(t, ctx, "read_data", fm{"app": "fleet", "task": "fleetModels.list"}, &rows)
+		if ids := rows.ids(t, "size", "models", "offered"); !slices.Equal(ids, []string{"small", "medium", "large"}) {
+			t.Errorf("the sizes of work are %v", ids)
 		}
 
 		var site toldApp
@@ -395,6 +409,22 @@ func TestAssistantDoorLive(t *testing.T) {
 		ownerDoor.tell(t, ctx, "get_brand", nil, &brand)
 		if want := (fm{"name": "Example Organization"}); !reflect.DeepEqual(brand, want) {
 			t.Errorf("without a kit of the company's own the brand is %v, want %v", brand, want)
+		}
+	})
+
+	t.Run("it waits for a change as long as the door lets it", func(t *testing.T) {
+		change := fm{"app": "fleet", "task": "fleetChanges.wait"}
+		var rows toldRows
+		ownerDoor.tell(t, ctx, "read_data", change, &rows)
+		if ids := rows.ids(t, "mark"); len(ids) != 1 {
+			t.Fatalf("a change is the rows %v", ids)
+		}
+		first := rows.Rows[0]
+		change["inputs"] = fm{"after": first["fields"].(map[string]any)["mark"]}
+		began := time.Now()
+		ownerDoor.tell(t, ctx, "read_data", change, &rows)
+		if took := time.Since(began); took < 24*time.Second || took > 30*time.Second || len(rows.Rows) != 1 || !reflect.DeepEqual(rows.Rows[0], first) {
+			t.Errorf("with nothing changed it is answered %v after %v, want %v after 25 seconds", rows.Rows, took, first)
 		}
 	})
 

@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -157,7 +158,7 @@ func TestFleetLive(t *testing.T) {
 	if key == "" || id == "" {
 		t.Fatal("no machine")
 	}
-	checkWorkflows(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleet.share")
+	checkWorkflows(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleet.pair", "!fleet.share")
 	if tryPair(code) != 401 {
 		t.Fatal("reused code")
 	}
@@ -239,7 +240,7 @@ func TestFleetLive(t *testing.T) {
 	machineTasks := func() string {
 		return discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id})
 	}
-	if !strings.Contains(machineTasks(), "fleetPause.pause") || strings.Contains(machineTasks(), "fleetPause.resume") || !strings.Contains(machineTasks(), "fleetRevoke") {
+	if !strings.Contains(machineTasks(), "fleetPause.pause") || strings.Contains(machineTasks(), "fleetPause.resume") || !strings.Contains(machineTasks(), "fleetRemove.remove") || !strings.Contains(machineTasks(), "fleetLend.share") {
 		t.Error("incorrect machine controls")
 	}
 	if !canRename() {
@@ -247,8 +248,8 @@ func TestFleetLive(t *testing.T) {
 	}
 	rename := discovered(t, ctx, owner, fm{"app": "fleet", "recordId": id})["fleetRename.rename"]
 	fn, ok := apiNode.Engine().Functions().Lookup("fleetRename")
-	if !ok || fn.BuiltinArgs == nil || fn.Description == "" || rename.Effect != fn.Description {
-		t.Error("rename review did not use the installed action description")
+	if !ok || fn.BuiltinArgs == nil || rename.Effect == "" || rename.Confirm {
+		t.Error("rename is not offered at once")
 	} else {
 		var hint string
 		for _, f := range fn.BuiltinArgs.Fields {
@@ -266,14 +267,11 @@ func TestFleetLive(t *testing.T) {
 			t.Error("rename editor did not use the declared name guidance")
 		}
 	}
-	version := formVersion(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleetRename.rename")
-	must("fleetRename", fm{"id": id, "name": "secondary", "expectedVersion": version})
-	if row, err := op(owner, "fleetRename", fm{"id": id, "name": "stale", "expectedVersion": version}); err == nil && row["ok"] == true {
-		t.Fatal("stale rename accepted")
-	}
+	must("fleetRename", fm{"id": id, "name": "secondary"})
 	if !strings.Contains(fmt.Sprint(must("fleetMachines", nil)["machines"]), "secondary") {
 		t.Fatal("rename")
 	}
+	lendsOneAtATime(t, ctx, db, owner, viewer, id, ask, func() any { return send(sites, "work", work)["ticket"] })
 	must("fleetShare", fm{"id": id, "share": fm{"groups": []any{"acct-self"}}})
 	groupJob, e := op(viewer, "fleetAsk", ask)
 	if e != nil || groupJob["ticket"] == nil {
@@ -390,7 +388,7 @@ func TestFleetLive(t *testing.T) {
 		t.Fatal("offline machine")
 	}
 	must("fleetRevoke", fm{"id": id})
-	if canRename() || strings.Contains(machineTasks(), "fleetRevoke") {
+	if canRename() || strings.Contains(machineTasks(), "fleetRemove") {
 		t.Error("offered rename after revocation")
 	}
 	for _, route := range []string{"work", "bye", path + "alive", path + "answer"} {
@@ -406,4 +404,198 @@ func TestFleetLive(t *testing.T) {
 			}
 		}
 	}
+}
+
+// lendsOneAtATime lends the owner's machine to somebody and takes it back, with
+// the Engine's own people, groups and rights. ask is a request for inference,
+// and works has the machine say that it is ready. It returns the ticket of the
+// job that the machine gets, or nil.
+func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewer *livePerson, id string, ask fm, works func() any) {
+	t.Helper()
+	op := func(who *livePerson, name string, args fm) (fm, error) {
+		result, err := who.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
+		if err != nil {
+			return nil, err
+		}
+		if len(result.Rows()) != 1 {
+			return nil, fmt.Errorf("%d rows", len(result.Rows()))
+		}
+		return result.Rows()[0], nil
+	}
+	must := func(who *livePerson, name string, args fm) fm {
+		t.Helper()
+		row, err := op(who, name, args)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return row
+	}
+	// list is the machine as somebody is told of it, or nil.
+	list := func(who *livePerson) fm {
+		t.Helper()
+		rows, _ := must(who, "fleetMachines", nil)["machines"].([]any)
+		for _, row := range rows {
+			if row := row.(fm); row["agent"].(fm)["ID"] == id {
+				return row
+			}
+		}
+		return nil
+	}
+	shares := func() string {
+		t.Helper()
+		said, _ := json.Marshal(list(owner)["capabilities"].([]any)[0].(fm)["shares"])
+		return string(said)
+	}
+	to := func(kind, who string) fm {
+		return fm{"id": id, "capability": "inference", "kind": kind, "who": who}
+	}
+	works()
+
+	var known []string
+	for _, row := range must(owner, "fleetRecipients", nil)["recipients"].([]any) {
+		row := row.(fm)
+		known = append(known, fmt.Sprint(row["id"], " ", row["name"], " ", row["detail"]))
+	}
+	if want := []string{"person.viewer-one viewer viewer@example.test", "group.acct-self Example Organization 2 people"}; !slices.Equal(known, want) {
+		t.Errorf("a machine can be lent to %q, want %q", known, want)
+	}
+	if _, err := op(viewer, "fleetRecipients", nil); err == nil {
+		t.Error("a viewer is told who is in the account")
+	}
+
+	// What a machine never shares, and what it cannot yet, for its own owner.
+	for _, never := range []string{"commands", "computer_use", "apps", "workbench"} {
+		for _, name := range []string{"fleetLend", "fleetLendSays", "fleetUnlend"} {
+			args := to("person", "viewer-one")
+			args["capability"] = never
+			if row, err := op(owner, name, args); err == nil {
+				t.Errorf("%s of %s is answered %v", name, never, row)
+			}
+		}
+	}
+	for what, args := range map[string]fm{"nobody": to("person", "nobody"), "another account's group": to("group", "acct-other"), "the owner": to("person", "owner")} {
+		if row, err := op(owner, "fleetLend", args); err == nil {
+			t.Errorf("the machine is lent to %s: %v", what, row)
+		}
+	}
+	if got := shares(); got != "[]" {
+		t.Fatalf("after what was refused it is lent to %s", got)
+	}
+
+	// Lending, as the person who is lent to has it.
+	says := must(owner, "fleetLendSays", to("person", "viewer-one"))
+	if says["says"] != `Let "viewer" use inference on "secondary".` || fmt.Sprint(says["details"]) != `[It was added on `+time.Now().UTC().Format("2 January 2006")+`, and has "local" and 16 GiB. This is "viewer@example.test". No app uses shared machines yet. When one does, their requests run here. You can take this back at any time.]` {
+		t.Errorf("the owner approves %v", says)
+	}
+	if got := shares(); got != "[]" {
+		t.Errorf("asking for the words lent it to %s", got)
+	}
+	if gone := must(owner, "fleetRemoveSays", fm{"id": id}); gone["says"] != `Remove your machine "secondary" from the fleet.` || gone["details"].([]any)[0] != says["details"].([]any)[0] {
+		t.Errorf("the owner approves %v", gone)
+	}
+	if row, err := op(viewer, "fleetLend", to("person", "viewer-one")); err == nil {
+		t.Errorf("a viewer lends it to themselves: %v", row)
+	}
+	if got := must(viewer, "fleetAsk", ask)["refused"]; got != "no_machine" {
+		t.Errorf("before it is lent, a viewer's request is refused %v", got)
+	}
+	must(owner, "fleetLend", to("person", "viewer-one"))
+	ticket, _ := must(viewer, "fleetAsk", ask)["ticket"].(string)
+	if ticket == "" {
+		t.Fatal("the machine does not work for whom it is lent to")
+	}
+	must(owner, "fleetUnlend", to("person", "viewer-one"))
+	// What waits already may still go to another machine, and not to this one.
+	if got := works(); got != nil {
+		t.Errorf("once it is taken back, the machine gets the request %v, and the viewer's is %s", got, ticket)
+	}
+	must(viewer, "fleetCancel", fm{"ticket": ticket})
+	if got := must(viewer, "fleetAsk", ask)["refused"]; got != "no_machine" {
+		t.Errorf("once it is taken back, a viewer's request is refused %v", got)
+	}
+
+	// Two at once, each on a connection of its own, keep both.
+	var lent sync.WaitGroup
+	failed := make(chan error, 2)
+	for _, args := range []fm{to("person", "viewer-one"), to("group", "acct-self")} {
+		lent.Go(func() {
+			_, err := op(owner, "fleetLend", args)
+			failed <- err
+		})
+	}
+	lent.Wait()
+	close(failed)
+	for err := range failed {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	const both = `[{"id":"viewer-one","kind":"person","name":"viewer"},{"id":"acct-self","kind":"group","name":"Example Organization"}]`
+	if got := shares(); got != both {
+		t.Errorf("it is lent to %s, want %s", got, both)
+	}
+
+	// An entry whose person is gone has no name, and can still be taken back.
+	if _, err := db.ExecContext(ctx, "UPDATE fleet_machine SET payload=replace(payload,'viewer-one','somebody-gone') WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := shares(), strings.Replace(both, `"viewer-one","kind":"person","name":"viewer"`, `"somebody-gone","kind":"person","name":null`, 1); got != want {
+		t.Errorf("it is lent to %s, want %s", got, want)
+	}
+	must(owner, "fleetUnlend", to("person", "somebody-gone"))
+	must(owner, "fleetUnlend", to("group", "acct-self"))
+	if got := shares(); got != "[]" {
+		t.Errorf("after everything was taken back it is lent to %s", got)
+	}
+
+	// A model that the machine has, for another size and back.
+	for _, size := range []string{"large", "small"} {
+		must(owner, "fleetModelUse", fm{"size": size, "model": "local:4b", "chosen": true})
+		if got := fmt.Sprint(list(owner)["models"]); got != "[map[name:local:4b sizes:["+size+"]]]" {
+			t.Errorf("the machine has the models %s, want the one for %s", got, size)
+		}
+	}
+
+	// Waiting for a change holds nothing, and ends with it.
+	mark := func(after fm) string {
+		t.Helper()
+		rows, _ := must(owner, "fleetChanges", after)["changes"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("a change is %v", rows)
+		}
+		return rows[0].(fm)["mark"].(string)
+	}
+	was := mark(nil)
+	type answered struct {
+		mark string
+		err  error
+		took time.Duration
+	}
+	changed := make(chan answered, 1)
+	go func() {
+		began := time.Now()
+		row, err := op(owner, "fleetChanges", fm{"after": was})
+		got := answered{err: err, took: time.Since(began)}
+		if rows, _ := row["changes"].([]any); len(rows) == 1 {
+			got.mark, _ = rows[0].(fm)["mark"].(string)
+		}
+		changed <- got
+	}()
+	for range 6 {
+		time.Sleep(500 * time.Millisecond)
+		var held int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()
+ AND xact_start < now()-interval '400 milliseconds' AND query ILIKE '%fleet_%'`).Scan(&held); err != nil || held != 0 {
+			t.Errorf("%d transactions of Fleet are open while somebody waits (%v)", held, err)
+		}
+	}
+	must(owner, "fleetRename", fm{"id": id, "name": "third"})
+	if got := <-changed; got.err != nil || got.mark == "" || got.mark == was || got.took < 3*time.Second || got.took > 8*time.Second {
+		t.Errorf("a new name after three seconds is answered %+v, and the mark was %s", got, was)
+	}
+	must(owner, "fleetRename", fm{"id": id, "name": "secondary"})
+	if got := mark(fm{"after": "another"}); got != was {
+		t.Errorf("with its old name back the mark is %s, want %s", got, was)
+	}
+	works()
 }

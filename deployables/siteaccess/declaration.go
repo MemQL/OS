@@ -37,7 +37,10 @@ type call struct {
 }
 
 var (
-	denied     = errors.New("site access unavailable")
+	// Denied is what is not theirs to do, or is so no longer. Whatever else a Store ends
+	// with, the database could not do.
+	Denied     = errors.New("site access unavailable")
+	denied     = Denied
 	word       = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 	gateName   = regexp.MustCompile("^[a-z][a-z0-9-]{0,39}$")
 	targetName = regexp.MustCompile("^[a-z][a-z0-9-]{0,62}$")
@@ -200,7 +203,7 @@ func sameField(field *parser.ArgsField, loaded *memql.FunctionArgsField) bool {
 		return false
 	}
 	switch field.Name {
-	case "siteId", "accessCodeId", "accessGate", "accessCodeLabel", "accessSubject":
+	case "accountId", "siteId", "accessCodeId", "accessGate", "accessCodeLabel", "accessSubject":
 		if field.Type != "string" {
 			return false
 		}
@@ -220,7 +223,7 @@ func (p *Policy) statement(code Code, name string, args map[string]any) (string,
 	if !ok || c.Gate != code.Gate {
 		return "", false
 	}
-	trusted := map[string]any{"accessCodeId": code.ID, "siteId": p.Site, "accessGate": code.Gate, "accessGuest": code.Guest, "accessCodeLabel": code.Label, "accessSubject": code.Subject}
+	trusted := map[string]any{"accountId": p.Account, "accessCodeId": code.ID, "siteId": p.Site, "accessGate": code.Gate, "accessGuest": code.Guest, "accessCodeLabel": code.Label, "accessSubject": code.Subject}
 	values := map[string]any{}
 	for k, v := range args {
 		if _, reserved := trusted[k]; reserved {

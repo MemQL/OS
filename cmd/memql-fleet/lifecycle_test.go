@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MemQL/OS/fleet/machine/host"
+	"github.com/MemQL/OS/fleet/machine/local"
 )
 
 // Exercise the same command parser, setup, supervisor, key store and
@@ -97,7 +98,7 @@ func TestForegroundLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range []string{"settings.json", "state"} {
-			b, e := read(dir, name)
+			b, e := local.Read(dir, name)
 			if e != nil || bytes.Contains(b, []byte(key)) || bytes.Contains(b, []byte(code)) {
 				t.Fatal("missing state or secret persisted")
 			}

@@ -150,8 +150,11 @@ var transactionalLinks = []struct {
 }{
 	{IssueUnsubscribePresent, UnsubscribePresentMessage, regexp.MustCompile(`\{\{\s*(unsubscribeUrl|preferencesUrl)\s*\}\}`)},
 	{IssueViewLinkPresent, ViewLinkPresentMessage, regexp.MustCompile(`\{\{\s*viewUrl\s*\}\}`)},
-	{IssueConfirmLinkPresent, ConfirmLinkPresentMessage, regexp.MustCompile(`\{\{\s*confirmUrl\s*\}\}`)},
+	{IssueConfirmLinkPresent, ConfirmLinkPresentMessage, confirmTag},
 }
+
+// confirmTag is the confirmation link as a person wrote it.
+var confirmTag = regexp.MustCompile(`\{\{\s*confirmUrl\s*\}\}`)
 
 // TransactionalLinkIssues answers, for a message about one person's own
 // request, an issue for each kind of engine link it cannot carry that is in any

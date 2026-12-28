@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
 # Runs the live Deployables cases against the locally built nodes and a fresh database.
 #
-# MEMQL_DATABASE_DSN names an empty database to use. Unset, a throwaway one is
-# started from the engine's database image (LIVE_DB_IMAGE) on a free local port
-# and removed at the end, as the engine's own tests start theirs.
+# MEMQL_DATABASE_DSN names an empty database to use, as a superuser, for tests
+# make others beside it: some fifty at once where the answers are asked. Unset, a
+# throwaway one is started from the engine's database image (LIVE_DB_IMAGE) on a
+# free local port and removed at the end, as the engine's own tests start theirs.
 #
 # LIVE_RUN names the tests to run, as a pattern of go test -run, in tests/live,
 # in fleet, in interface/standin and in email; unset, every live case runs.
 #
 # LIVE_KEEP_LOGS, when set, keeps the nodes' logs and names their folder.
 #
-# Usage: scripts/live.sh   (through `make test-live`)
+# Usage: scripts/live.sh            (through `make test-live`)
+#        scripts/live.sh answers    (through `make answers`)
 set -euo pipefail
 
 readonly IMAGE="${LIVE_DB_IMAGE:-memql-db:16-dev}"
-readonly BASE="${LIVE_PORT_BASE:-18460}"   # twelve local ports from here
+readonly BASE="${LIVE_PORT_BASE:-18460}"   # twelve local ports from here, and from 1540 above a hundred for each instance of the answers
 readonly ORIGIN="https://identity.test"
 readonly INIT='set -eu
 printf "%s\n" memql_dev > /tmp/pw
 initdb -D /tmp/data -U memql --pwfile=/tmp/pw --auth-local=trust --auth-host=scram-sha-256 \
     --encoding=UTF8 --locale=C \
-    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=100 \
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=400 \
     -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off \
     -c "listen_addresses=*" >/tmp/initdb.log
 echo "host all all all scram-sha-256" >> /tmp/data/pg_hba.conf
@@ -35,7 +37,7 @@ function cleanup() {
     local pid
     for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true; done
     for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true; done
-    [[ -n "$db" ]] && docker rm -f "$db" >/dev/null 2>&1 || true
+    [[ -n "$db" ]] && docker rm -f "$db" "$db-answers" >/dev/null 2>&1 || true
     if [[ -n "$work" && -z "${LIVE_KEEP_LOGS:-}" ]]; then rm -r "$work"; else printf 'Logs kept in %s\n' "$work" >&2; fi
 }
 
@@ -74,6 +76,25 @@ function start_node() {
     fail "the $type node did not answer 200 at /readyz"
 }
 
+# What everybody gets (tests/live/answers_live_test.go) is asked of some fifty instances, each with
+# a database of its own. On a Mac every question to a database goes through Docker's own port,
+# which takes most of the time, so there the test runs in Linux, beside the database.
+function test_answers_live() {
+    [[ -z "${ANSWERS_RAW:-}" ]] || ANSWERS_RAW="$(cd "$ANSWERS_RAW" && pwd -P)" # the test runs in another folder
+    if [[ -z "$db" || "$(uname -s)" != Darwin ]]; then
+        "${GO:-go}" test -tags live -count=1 -timeout 60m -v -run '^TestAnswersLive$' ./tests/live
+        return
+    fi
+    local name names=()
+    for name in $(compgen -e | grep -E '^(MEMQL|ANSWERS|LIVE)_'); do names+=(--env "$name"); done
+    [[ -z "${ANSWERS_RAW:-}" ]] || names+=(--volume "$ANSWERS_RAW:$ANSWERS_RAW")
+    CGO_ENABLED=0 GOOS=linux "${GO:-go}" test -tags live -c -o "$work/answers.test" ./tests/live || return
+    docker run --rm --name "$db-answers" --network "container:$db" "${names[@]}" \
+        --env MEMQL_DATABASE_DSN="postgres://memql:memql_dev@127.0.0.1:5432/memql?sslmode=disable" \
+        --volume "$PWD:$PWD" --volume "$work:$work" --workdir "$PWD/tests/live" --entrypoint "$work/answers.test" "$IMAGE" \
+        -test.run '^TestAnswersLive$' -test.timeout 60m -test.v
+}
+
 function main() {
     work="$(mktemp -d)"
     trap cleanup EXIT
@@ -99,6 +120,13 @@ function main() {
     MEMQL_IDENTITY_SIGNING_KEY_B64="$(head -c 32 /dev/urandom | base64)"
     export MEMQL_IDENTITY_SIGNING_KEY_B64
 
+    # The file of answers is written anew, by a test that asks none of the nodes here.
+    if [[ "${1:-}" == answers ]]; then
+        export ANSWERS_WRITE=1 MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
+        test_answers_live
+        return
+    fi
+
     # The page people use, at os.<domain>, calls the sign-in node from its own
     # address.
     MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS="https://os.test" start_node os-identity identity "$BASE"
@@ -114,16 +142,18 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive)$}"
+    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetCockpitLive|TestFleetCockpitNotSwitchedOnLive|TestFleetDatabaseLive|TestFleetManyWaitingLive|TestFleetAccountsWaitApartLive|TestFleetLooksAtWhatIsOpenLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestDeploymentRunsLive|TestAbandonedRunsLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestCampaignRightsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestLostPasskeyLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive|TestAssistantApprovalLive|TestPeopleLive|TestFleetAndPeopleLive|TestMemberAndViewerLive|TestFleetWaitsForTheLetterLive|TestAWebsiteWaitsForTheLetterLive|TestAWebsiteWorksWithoutItsPersonLive|TestARepositoryOutlivesItsPersonLive|TestPeopleCommandLive|TestNewslettersLive|TestAnswersLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))"
     export LIVE_SIGNIN_LOG="$work/identity.log" LIVE_API_LOG="$work/bff.log"
     export LIVE_WORKBENCH_LOG="$work/workbench.log" LIVE_SITES_LOG="$work/sites.log"
     # One package after the other: the stand-in's test asks the sign-in node
-    # the tests in tests/live claim. Those wait for the nodes' own schedules,
-    # and all of them together come close to the ten minutes Go gives a package.
+    # the tests in tests/live claim. Those wait for the nodes' own schedules, and
+    # together they take 16 to 20 minutes, the longer the busier the machine is.
+    # Go gives a package ten.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 20m -v -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip '^TestAnswersLive$' -run "$pattern" ./tests/live || status=$?
+    if "${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -cx TestAnswersLive >/dev/null; then test_answers_live || status=$?; fi
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?

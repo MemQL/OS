@@ -3,8 +3,8 @@ package deploycmd
 // wholesale_merchant.go -- a merchant's own steps on a store's wholesale
 // program. Each reads the page Deployables shows the merchant, takes a step only
 // when that page offers it, and names the page's revision: whatever changed in
-// between, the instance refuses the step. An operator of the instance sees the
-// page and is offered no step.
+// between, the instance refuses the step. A developer or an admin of the
+// instance sees the page and is offered no step.
 
 import (
 	"context"

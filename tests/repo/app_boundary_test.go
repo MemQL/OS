@@ -8,7 +8,7 @@ import (
 
 // appFolders are the folders of the apps. Every rule about apps reads this
 // list, so that a new app is added in one place.
-var appFolders = []string{"branding", "deployables", "email", "pipelines", "wholesale", "campaigns", "fleet", "commerceapp", "work"}
+var appFolders = []string{"branding", "deployables", "email", "pipelines", "wholesale", "campaigns", "fleet", "commerceapp", "work", "people"}
 
 // appPatterns names every package of every app to the Go tool.
 func appPatterns() []string {

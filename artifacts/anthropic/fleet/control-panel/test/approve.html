@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stand-in for the approval page</title>
+<meta name="viewport" content="width=device-width">
+<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:460px;margin:15vh auto;padding:0 20px}button{font:inherit;padding:10px 18px;margin:16px 8px 0 0}small{opacity:.7}</style>
+<small>Stand-in for the page of MemQL. There is no passkey here.</small>
+<h1></h1><ul></ul>
+<button data-how="approved">Approve</button><button data-how="declined">Decline</button>
+<script>
+const { id, says, details } = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+document.querySelector('h1').textContent = says;
+for (const d of details) document.querySelector('ul').append(Object.assign(document.createElement('li'), { textContent: d }));
+for (const b of document.querySelectorAll('button')) b.onclick = () => { new BroadcastChannel('approvals').postMessage({ id, how: b.dataset.how }); if (b.dataset.how === 'approved' && says.startsWith('Invite ')) document.querySelector('small').textContent = 'Here MemQL shows the link for them, with a Copy button.'; else setTimeout(() => close(), 150); };
+</script>
+</html>

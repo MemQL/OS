@@ -3,16 +3,13 @@ package campaigns
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
-	"sync"
 	"testing"
 )
 
 // organization_test.go -- a step's email names a template, a person and a
-// sender, and all three must be of one organization, the one the send writes
-// its records in. The owner may read every one of them; reading is not
-// sending.
+// sender, and all three must be of one organization, the one the send is for
+// and writes its records in. The app may read every one of them; reading is
+// not sending.
 
 func TestRecipientSendCannotMixOrganizationsEvenWhenEveryResourceIsReadable(t *testing.T) {
 	for _, resource := range []string{"template", "recipient", "sender", "no sender"} {
@@ -56,8 +53,9 @@ func TestRecipientSendPersistsOrganizationOnDelivery(t *testing.T) {
 		t.Fatal("no delivery was written")
 	}
 	for _, s := range written {
-		if s.user != stepOwner || s.synthetic {
-			t.Errorf("the delivery was written as %q (instance %v), want the owner the send was made for", s.user, s.synthetic)
+		asTheAppsOwn(t, s, "journeys")
+		if s.args["ownerUserId"] != stepOwner {
+			t.Errorf("the delivery is on the record of %v, want the owner the send was made for", s.args["ownerUserId"])
 		}
 		if s.args["accountId"] != "v1:accounts:account:self" {
 			t.Errorf("the delivery names the organization %v, want v1:accounts:account:self", s.args["accountId"])
@@ -73,28 +71,46 @@ func TestRecipientSendPersistsOrganizationOnDelivery(t *testing.T) {
 	}
 }
 
-// TestReadableOrganizationCannotSendWithoutCurrentWriteAuthority: every row
-// stays readable while the right to send is taken away. Reading never
-// suffices to send mail.
-func TestReadableOrganizationCannotSendWithoutCurrentWriteAuthority(t *testing.T) {
+// TestAStepSendsWhateverItsOwnerMayDo: a step's email is the organization's
+// own. What the automation's owner may do, who may have left, is never asked.
+func TestAStepSendsWhateverItsOwnerMayDo(t *testing.T) {
 	sw := newSendWorld(t)
-	var mu sync.Mutex
-	var checked []string
-	sw.w.capable = func(_ context.Context, account, _, _ string) bool {
-		mu.Lock()
-		defer mu.Unlock()
-		checked = append(checked, account)
+	sw.w.capable = func(_ context.Context, account, verb, resource string) bool {
+		t.Errorf("the send asked for a right: %s of %s in %s", verb, resource, account)
 		return false
 	}
+	if _, err := sw.step(stepRequest, singleSend{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := sw.m.postCount(); n != 1 {
+		t.Fatalf("%d emails went, want one", n)
+	}
+}
 
-	_, err := sw.step(stepRequest, singleSend{})
-	if !errors.Is(err, errNoSendAuthority) || !strings.Contains(err.Error(), "write permission") {
-		t.Fatalf("err = %v, want %v", err, errNoSendAuthority)
-	}
-	if calls := sw.m.callsTo(""); len(calls) != 0 {
-		t.Fatal("mail went without the right to send")
-	}
-	if !slices.Equal(checked, []string{"self"}) {
-		t.Fatalf("the send asked for the right to send in %v, want self once", checked)
+// TestAClosedOrganizationSendsNothing: nothing goes out for an organization
+// that is not active. The step waits for it, spending no attempt; one that is
+// not there is refused.
+func TestAClosedOrganizationSendsNothing(t *testing.T) {
+	for name, close := range map[string]func(e *sendEngine){
+		"not active": func(e *sendEngine) {
+			e.change("account", "self", func(row map[string]any) { row["status"] = "archived" })
+		},
+		"not there": func(e *sendEngine) { e.removeRow("account", "self") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			sw := newSendWorld(t)
+			close(sw.e)
+			_, err := sw.step(stepRequest, singleSend{})
+			var held sendHeld
+			if waits := errors.As(err, &held); err == nil || waits != (name == "not active") || isUndecided(err) {
+				t.Fatalf("err = %v", err)
+			}
+			if calls := sw.m.callsTo(""); len(calls) != 0 {
+				t.Fatalf("the sender was called: %v", calls)
+			}
+			if writes := sw.e.writes(); len(writes) != 0 {
+				t.Errorf("something was written: %v", writes)
+			}
+		})
 	}
 }

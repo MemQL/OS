@@ -81,6 +81,13 @@ type savingEngine struct {
 	declared map[string]map[string]bool
 	// refuse answers a mutation, by name, with an error, and keeps nothing.
 	refuse map[string]error
+	// unread answers a query, by name, with an error.
+	unread map[string]error
+	// unreadAsInstance is unread for the instance alone.
+	unreadAsInstance map[string]error
+	// hidden are the rows, by canonical id, that no person is shown. The instance
+	// is shown every row.
+	hidden map[string]bool
 	// holds answers the guard whether a person holds a part in an account; nil
 	// holds every part. The instance holds every part, as holdsFor answers.
 	holds func(account, part string) bool
@@ -171,15 +178,29 @@ func (e *savingEngine) Execute(ctx context.Context, statement string) (*memql.Ex
 	if kind == "mutation" {
 		return memql.NewResultWithOutput(nil), e.keep(ctx, name, args)
 	}
+	if err := e.unread[name]; err != nil {
+		return nil, err
+	}
+	if err := e.unreadAsInstance[name]; err != nil && runsAsInstance(ctx) {
+		return nil, err
+	}
 	var rows []any
 	switch name {
+	case "activeJourneys":
+		for id, row := range e.rows {
+			if strings.HasPrefix(id, "v1:campaigns:journey:") && row["status"] == "active" {
+				rows = append(rows, maps.Clone(row))
+			}
+		}
 	case "clientAccountById":
 		if row, ok := e.accounts[bare(str(args, "accountId"))]; ok {
 			rows = append(rows, maps.Clone(row))
 		}
 	case "templateById", "senderIdentityById", "audienceById", "journeyById", "recipientById", "journeyEnrollmentById":
 		for _, row := range e.byID(name, args) {
-			rows = append(rows, row)
+			if !e.hidden[str(row, "id")] || runsAsInstance(ctx) {
+				rows = append(rows, row)
+			}
 		}
 	case "failedEnrollmentsForJourney":
 		rows = e.failedEnrollments(args)
@@ -209,10 +230,8 @@ func (e *savingEngine) keep(ctx context.Context, mutation string, args map[strin
 	}
 	id := "v1:campaigns:" + write.concept + ":" + str(args, write.id)
 	prior := e.rows[id]
-	switch {
-	case write.creates && prior != nil:
-		return fmt.Errorf("%s: %s already exists", mutation, id)
-	case !write.creates && prior == nil:
+	// The app's own insert onto a stored row writes over it, as in the engine.
+	if !write.creates && prior == nil {
 		return fmt.Errorf("%s: no %s to update", mutation, id)
 	}
 	row := maps.Clone(prior)
@@ -1942,18 +1961,21 @@ func TestTheSaveBuiltinsRefuseAsRefusals(t *testing.T) {
 	}
 }
 
-// TestTheManagePartIsAskedBeforeEveryLock: the engine asks the manage part of
-// the caller's session role alone, so a person who manages their own
+// TestTheirPartIsAskedBeforeEveryLock: the engine asks a builtin's part of the
+// caller's session role alone, so a person who holds it in their own
 // organization passes it for another's. Each save builtin asks it of the
 // organization the call is for before its lock, for every action: the person
 // costs no lock and writes nothing, and is told they lack the permission.
-func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
-	// A caller who may update the data of every organization and manages none.
-	updatesOnly := func(sw *saveWorld) {
-		sw.capable = func(_, verb, resource string) bool { return !(verb == auth.VerbExecute && resource == managePart) }
+func TestTheirPartIsAskedBeforeEveryLock(t *testing.T) {
+	// A caller who may do everything in every organization but for one part.
+	lacks := func(part string) func(*saveWorld) {
+		return func(sw *saveWorld) {
+			sw.capable = func(_, verb, resource string) bool { return !(verb == auth.VerbExecute && resource == part) }
+		}
 	}
+	noWriting := lacks(writePart)
 	stored := func(sw *saveWorld) {
-		updatesOnly(sw)
+		noWriting(sw)
 		sw.engine.setRow(storedTemplateRow("t1", "draft", nil))
 	}
 	at := templateStored.Format(time.RFC3339Nano)
@@ -1962,9 +1984,9 @@ func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
 		setup func(*saveWorld)
 		call  func(*saveWorld) error
 	}{
-		{"a template save", updatesOnly, func(sw *saveWorld) error { _, err := sw.save(saveTemplateArgs(readyContent())); return err }},
+		{"a template save", noWriting, func(sw *saveWorld) error { _, err := sw.save(saveTemplateArgs(readyContent())); return err }},
 		{"a template publication", func(sw *saveWorld) {
-			updatesOnly(sw)
+			noWriting(sw)
 			sw.engine.setRow(storedTemplateRow("t1", "draft", map[string]any{"htmlBody": `<p>Old text. <a href="{{unsubscribeUrl}}">Leave</a></p>`}))
 		}, func(sw *saveWorld) error {
 			content := map[string]any{"subject": "Old subject", "textBody": "Old text.", "htmlBody": `<p>Old text. <a href="{{unsubscribeUrl}}">Leave</a></p>`}
@@ -1976,7 +1998,7 @@ func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
 			return err
 		}},
 		{"a template restore", func(sw *saveWorld) {
-			updatesOnly(sw)
+			noWriting(sw)
 			sw.engine.setRow(storedTemplateRow("t1", "archived", nil))
 		}, func(sw *saveWorld) error {
 			_, err := sw.save(saveTemplateArgs(nil, revised(at, "restore")))
@@ -1986,8 +2008,8 @@ func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
 			_, err := sw.save(saveTemplateArgs(nil, revised(at, "classify"), func(a map[string]any) { a["purpose"] = "transactional" }))
 			return err
 		}},
-		{"a sender save", updatesOnly, func(sw *saveWorld) error { _, err := sw.saveSender(saveSenderArgs()); return err }},
-		{"an audience save", updatesOnly, func(sw *saveWorld) error { _, err := sw.saveAudience(saveAudienceArgs()); return err }},
+		{"a sender save", lacks(setUpPart), func(sw *saveWorld) error { _, err := sw.saveSender(saveSenderArgs()); return err }},
+		{"an audience save", noWriting, func(sw *saveWorld) error { _, err := sw.saveAudience(saveAudienceArgs()); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sw := newSaveWorld(t)
@@ -2004,4 +2026,93 @@ func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestATemplateThatARunningSeriesSendsIsItsSendersToChange: a running series
+// sends its template as it is now, and waits while it is not published, so every
+// change of one is a change of what goes out or of whether it does. Whoever
+// writes makes none of them without the right to send. It is asked of a
+// newsletter too, which waits while its email is archived, and of a series that
+// the writer cannot see. A series that is not on asks nothing: starting it asks
+// for that right.
+func TestATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
+	at := templateStored.Format(time.RFC3339Nano)
+	sends := func(id, account, status string, more map[string]any) map[string]any {
+		return storedJourneyRow(id, account, status, maps.Collect(func(yield func(string, any) bool) {
+			if yield("steps", []any{waitStep(map[string]any{"days": 1}), sendStep("hello", "t1", "news")}) {
+				maps.All(more)(yield)
+			}
+		}))
+	}
+	changes := map[string]struct {
+		status string
+		args   map[string]any
+	}{
+		"a save":           {"ready", saveTemplateArgs(readyContent(), revised(at, "save"))},
+		"a publication":    {"draft", saveTemplateArgs(readyContent(), revised(at, "publish"))},
+		"an archive":       {"ready", saveTemplateArgs(nil, revised(at, "archive"))},
+		"a restore":        {"archived", saveTemplateArgs(nil, revised(at, "restore"))},
+		"a classification": {"ready", saveTemplateArgs(nil, revised(at, "classify"), transactional)},
+	}
+	for _, tc := range []struct {
+		name    string
+		series  map[string]any
+		sending bool // the writer may send too
+		refused bool
+	}{
+		{"a running series", sends("j1", "self", "active", nil), false, true},
+		{"a running series confirms with it", sends("j1", "self", "active", map[string]any{"steps": []any{confirmStep("ask", "t1", "news")}}), false, true},
+		{"a newsletter that is going out", sends("j1", "self", "active", map[string]any{"trigger": map[string]any{"kind": newsletterKind, "audienceId": "letters"}}), false, true},
+		{"a running series, and they may send", sends("j1", "self", "active", nil), true, false},
+		{"a paused series", sends("j1", "self", "paused", nil), false, false},
+		{"a draft", sends("j1", "self", "draft", nil), false, false},
+		{"a running series with another template", storedJourneyRow("j1", "self", "active", nil), false, false},
+		{"no series", nil, false, false},
+	} {
+		for name, change := range changes {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				sw := newSaveWorld(t)
+				stored := map[string]any{}
+				if name == "a publication" {
+					stored = readyContent()
+				}
+				sw.engine.setRow(storedTemplateRow("t1", change.status, stored))
+				if tc.series != nil {
+					sw.engine.setRow(tc.series)
+				}
+				sw.capable = func(_, _, resource string) bool { return tc.sending || resource != sendPart }
+				_, err := sw.save(change.args)
+				if !tc.refused {
+					if err != nil || len(sw.engine.writes()) != 1 {
+						t.Fatalf("error = %v, %d writes", err, len(sw.engine.writes()))
+					}
+					return
+				}
+				if !errors.Is(err, errTemplateRunning) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+					t.Errorf("error = %v, want %q", err, errTemplateRunning)
+				}
+				if writes := sw.engine.writes(); len(writes) != 0 {
+					t.Errorf("wrote %v", writes)
+				}
+				for _, scan := range sw.engine.statements("query activeJourneys") {
+					if ac, _ := auth.AccessFromContext(scan.ctx); ac == nil || !ac.Synthetic {
+						t.Errorf("the series were read as %+v, want the instance", ac)
+					}
+				}
+				if _, held := sw.gate.snapshot(); held != 0 {
+					t.Errorf("%d locks still held", held)
+				}
+			})
+		}
+	}
+
+	t.Run("a series that cannot be read refuses", func(t *testing.T) {
+		sw := newSaveWorld(t)
+		sw.engine.setRow(storedTemplateRow("t1", "ready", nil))
+		sw.engine.unread = map[string]error{"activeJourneys": errors.New("the database is unreachable")}
+		sw.capable = func(_, _, resource string) bool { return resource != sendPart }
+		if _, err := sw.save(saveTemplateArgs(readyContent(), revised(at, "save"))); err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) || len(sw.engine.writes()) != 0 {
+			t.Errorf("error = %v, %d writes, want the read's failure and none", err, len(sw.engine.writes()))
+		}
+	})
 }

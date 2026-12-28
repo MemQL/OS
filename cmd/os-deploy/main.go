@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/core/publicerror"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -70,6 +71,21 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-links --account ID --site ID --hostname HOST
   newsletter --site ID --audience ID --consent-file FILE --state on|off [--testing-audience ID]
   email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]
+  people     [--account ID]
+  person-invite --email ADDRESS --role ROLE [--name NAME] [--account ID]
+  person-role --person ID|ADDRESS --role ROLE [--account ID]
+  person-remove --person ID|ADDRESS [--account ID]
+  person-link --person ID|ADDRESS [--account ID]
+  person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
+  owner-access --person ID|ADDRESS --state on|off
+  my-access
+  email-people --audience ID [--stands STATE] [--after NEXT | --file PEOPLE.jsonl]
+  email-people --audience ID --count
+  email-add --audience ID --email ADDRESS [--name NAME]
+  email-test --template ID --sender ID --to ADDRESS
+  newsletter-send --template ID --audience ID --sender ID [--track] [--confirm VALUE]
+  newsletter-status --id ID
+  email-report --account ID [--template ID]
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
 and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
@@ -187,10 +203,10 @@ Email-links sets the host an organization's email links open on: the site's
 production hostname or one of its live custom domains, never a test-- host.
 Newsletter binds a site's sign-up form to an audience of the site's
 organization, by the id email-apply printed, and turns its sign-ups on or off;
-it needs the instance owner. FILE holds the consent sentence the form shows,
-word for word. It prints the revision the form sends as consentRevision: the
-same binding again prints the same one, and any change prints a new one. It
-leaves the site's switch to shopper-forms. --testing-audience names another
+it needs the instance owner or the role email. FILE holds the consent sentence
+the form shows, word for word. It prints the revision the form sends as
+consentRevision: the same binding again prints the same one, and any change
+prints a new one. It leaves the site's switch to shopper-forms. --testing-audience names another
 audience, by its id, that sign-ups on the site's testing address join instead;
 without it the binding has none, and those sign-ups write nothing. It prints
 the testing list too, empty when there is none.
@@ -198,6 +214,90 @@ Email-move moves the people of another instance's newsletter into a site's
 newsletter, one per line of the file, as that instance held them. The file
 must be readable by its owner alone. It prints counts only, and --dry-run
 writes nothing. Moving the same file again writes only what is missing.
+
+People lists who is in an organization and with which role, and who has a
+sign-in on the instance and is outside it. It and the commands after it work on
+the instance's main organization unless --account names another. Whoever manages
+the organization runs them, its Owner or an Admin, for people and roles below
+their own, and so does the Instance Owner. A person is named by their email
+address or by the id people prints.
+Person-role gives a role in place of the one the person held. Other groups of
+the organization they are in stay, with what those open; otherGroups in the
+answer names them. ROLE is admin, developer, member or viewer; or wholesale,
+reviews or email, which open that one app and nothing else, or several of those
+with commas between them. Only the main organization has these three, once
+person-roles has set them up.
+Person-remove takes the person out of the organization and of its groups. Their
+sign-in on the instance stays, and opens nothing of the organization.
+A change of wholesale, reviews and email counts at the person's next request,
+also where they are signed in already, and leaving the organization closes the
+connections they have open. Where one person is both Organization Owner and
+Instance Owner, admin, developer and member are roles of the instance too: one
+of those taken away opens no new connection, and can last up to 5 minutes on one
+that is open; a new one counts from the person's next sign-in. Where they are
+two people, those three open none of the apps wholesale, reviews and email and
+change no website: there an admin manages people, and the apps come from the
+roles named after them.
+Person-invite adds somebody new with the role, and prints a link that makes
+their first passkey: send it to them alone, since whoever opens it first signs
+in as them. It works once, within 24 hours. Only somebody who runs the instance
+can add a sign-in. Where that is not who manages the organization, the answer
+names the command the other one runs next.
+Person-link prints such a link for somebody who lost their passkey, or never had
+one. It works once, within 15 minutes. Somebody who runs the instance gives it,
+for a person below them. The person opens it in their browser.
+Person-roles sets up the roles wholesale, reviews and email, once for each
+instance: it makes a group for each and says what the group opens. The Instance
+Owner runs it. An Organization Owner who is somebody else can run it first: then
+it makes the groups and prints the command the Instance Owner runs next, with
+the ids of the groups.
+Owner-access opens wholesale, reviews and email to the Organization Owner, whom
+nobody can give a role, or closes them. The Instance Owner runs it. It belongs to
+the person: before the organization gets another owner, turn it off for this one.
+No command shows it, and turning it off works for anybody, at any time.
+My-access says what the person who runs it may do: their role in each
+organization, and which of the three apps are open to them.
+Email-people lists an audience's people, up to 500 at a time, and where each
+stands: confirmed, unconfirmed (subscribed to a list that asked for no
+confirmation), pending, unsubscribed, bounced, complained, or blocked, when an
+opt-out list still names the address, with why. Only the confirmed get a
+newsletter. --stands keeps one of these. Pass a page's next as --after for the
+page that follows; an empty next is the end. --file writes every page to a new
+file its owner alone can read, one person a line, and prints how many. --count
+prints numbers and names nobody. Whoever may read the organization's email may
+run it; what it prints and writes is personal data.
+Email-add adds one person to an audience by hand. They get the list's own
+confirmation email and stand as pending until they confirm: their confirmation
+is what records their consent, so a list that asks for none, or whose
+automation is off, takes nobody by hand. An address that unsubscribed, bounced
+or complained is refused, and somebody on the list already stays as they are.
+Email-test sends one of an organization's emails once, to the address given,
+so it is seen before anybody else gets it; a draft can be tried too. Its
+subject starts with [Test], its links open nobody's subscription, and unfilled
+names the tags that only a person's own data fills. Nothing is recorded.
+Newsletter-send sends one published email once to everybody on an audience who
+confirmed, is still subscribed and is on no opt-out list. The first run sends
+nothing: it prints how many people that is, how many are left out and where
+they stand, the exact revision of the email, who it goes out as, how many go an
+hour, and a confirm value for exactly that. The second run, with --confirm and
+that value, starts it; if the list, the email or the sender changed in between
+the value is void and nothing is sent. An email is a newsletter once: run again
+the command prints how the one it started stands and sends nothing more. Each
+person is judged again when their email goes. Newsletter-status prints how many
+wait, were sent it, failed and why, and were skipped and why, and what the
+provider reported; email-status lists an organization's newsletters.
+--track asks the provider to record how many of the emails are opened and how
+many have a link followed, which newsletter-status then counts, once for each
+email and without a name. Without it nothing is recorded. It works only when
+the sender's domain has user engagement tracking on in Azure and the event
+subscription of email-feedback also sends the event type
+Microsoft.Communication.EmailEngagementTrackingReportReceived. The privacy
+policy has to say so first.
+Email-journey --state paused stops a newsletter, on lets it go on, and archived
+cancels what is left; email-retry sends again to those it failed for.
+Email-report prints, for each of an organization's emails that went out, how
+many were sent, failed and were skipped, and how many the provider reported
+delivered, bounced or otherwise. Neither names a person.
 `
 
 type specification struct{ required, optional string }
@@ -223,11 +323,21 @@ var commands = map[string]specification{
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
 	"email-move":     {"account site file", ""},
+	"people":         {"", "account"},
+	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
+	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
+	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
+	"owner-access": {"person state", ""},
+	"email-test":   {"template sender to", ""},
+	"email-people": {"audience", "stands after file"},
+	"email-add":    {"audience email", "name"},
+
+	"newsletter-send": {"template audience sender", "confirm"}, "newsletter-status": {"id", ""}, "email-report": {"account", "template"},
 }
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -325,7 +435,11 @@ func parseCommand(args []string) (command, error) {
 	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
 		return command{}, invalid
 	}
-	if c.name == "newsletter" && c.values["state"] != "on" && c.values["state"] != "off" {
+	if (c.name == "newsletter" || c.name == "owner-access") && c.values["state"] != "on" && c.values["state"] != "off" {
+		return command{}, invalid
+	}
+	// A file holds the whole list, and a count names nobody.
+	if v := c.values; c.name == "email-people" && (v["after"] != "" && v["file"] != "" || v["count"] != "" && v["stands"]+v["after"]+v["file"] != "") {
 		return command{}, invalid
 	}
 	return c, nil
@@ -559,6 +673,42 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, err
 		}
 		return deploycmd.EmailMove(ctx, call, v["account"], v["site"], people, v["dry-run"] != "")
+	case "people":
+		return deploycmd.People(ctx, call, v["account"])
+	case "person-invite":
+		return deploycmd.PersonInvite(ctx, call, v["account"], v["email"], v["name"], v["role"])
+	case "person-role":
+		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"])
+	case "person-remove":
+		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"])
+	case "person-link":
+		return deploycmd.PersonLink(ctx, call, v["account"], v["person"])
+	case "person-roles":
+		return deploycmd.PersonRoles(ctx, call, v)
+	case "owner-access":
+		return deploycmd.OwnerAccess(ctx, call, v["person"], v["state"] == "on")
+	case "my-access":
+		return deploycmd.MyAccess(ctx, call)
+	case "email-people":
+		switch {
+		case v["count"] != "":
+			return deploycmd.EmailPeopleCount(ctx, call, v["audience"])
+		case v["file"] != "":
+			return writePeople(v["file"], func(out io.Writer) (map[string]any, error) {
+				return deploycmd.EmailPeopleExport(ctx, call, v["audience"], v["stands"], out)
+			})
+		}
+		return deploycmd.EmailPeople(ctx, call, v["audience"], v["stands"], v["after"])
+	case "email-add":
+		return deploycmd.EmailAdd(ctx, call, v["audience"], v["email"], v["name"])
+	case "email-test":
+		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
+	case "newsletter-send":
+		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"], v["track"] != "")
+	case "newsletter-status":
+		return deploycmd.NewsletterStatus(ctx, call, v["id"])
+	case "email-report":
+		return deploycmd.EmailReport(ctx, call, v["account"], v["template"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
@@ -672,9 +822,12 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	defer end()
 	queries := client.NewQueryClient(dispatcher)
 	call := func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-		_, name, ok := strings.Cut(op, " ")
+		kind, name, ok := strings.Cut(op, " ")
 		if !ok {
 			return nil, errors.New("invalid SDK operation")
+		}
+		if kind == "identity" {
+			return passkeyLink(ctx, dispatcher, args)
 		}
 		rendered, err := parser.RenderCall(op, args)
 		if err != nil {
@@ -690,7 +843,41 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(stdout).Encode(result)
+	// What people wrote is printed as they wrote it, not with its < and &
+	// escaped for a web page.
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(result)
+}
+
+// passkeyLink asks the instance for a link that adds a passkey for a person. Its
+// identity operations are messages of their own, not calls of its language.
+func passkeyLink(ctx context.Context, api *client.Dispatcher, args map[string]any) ([]map[string]any, error) {
+	user, _ := args["userId"].(string)
+	seconds, _ := args["ttlSeconds"].(int)
+	reply, err := api.SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{
+		IdentityAdmin: &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{
+			IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: user, TtlSeconds: int32(seconds)},
+		}},
+	}})
+	if err != nil {
+		return nil, publicCallError(err)
+	}
+	return linkResult(reply.GetIdentityAdminResult())
+}
+
+// linkResult is the address of the page that takes the link, or why there is
+// none, in the instance's own words.
+func linkResult(r *memqlv1.IdentityAdminResult) ([]map[string]any, error) {
+	switch {
+	case publicerror.IsRef(r.GetErrorId()):
+		return nil, publicCallError(&client.QueryError{Reference: r.GetErrorId()})
+	case r.GetErrorCode() != 0:
+		return nil, fmt.Errorf("the instance refused: %s", r.GetErrorMessage())
+	case !r.GetOk() || r.GetEnrolmentUrl() == "":
+		return nil, errors.New("the instance answered no link")
+	}
+	return []map[string]any{{"link": r.GetEnrolmentUrl()}}, nil
 }
 
 func main() {
@@ -717,4 +904,27 @@ func readPeople(path string) ([]byte, error) {
 		return nil, errors.New("cannot read the people file")
 	}
 	return people, nil
+}
+
+// writePeople writes a people file, which names people and their addresses:
+// always a new one, that its owner alone can read. A file that could not be
+// written whole is taken away again.
+func writePeople(path string, write func(io.Writer) (map[string]any, error)) (map[string]any, error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil, errors.New("the people file is already there; name a new one")
+	}
+	if err != nil {
+		return nil, errors.New("cannot write the people file")
+	}
+	result, err := write(file)
+	if closed := file.Close(); err == nil && closed != nil {
+		err = errors.New("cannot write the people file")
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return nil, err
+	}
+	result["file"] = path
+	return result, nil
 }

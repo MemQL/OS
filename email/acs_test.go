@@ -218,6 +218,9 @@ func TestACSDoesNotRetryAmbiguousAcceptanceOrEchoProviderSecrets(t *testing.T) {
 			if IsNotAccepted(err) != tc.notAccepted || IsPermanent(err) != tc.permanent {
 				t.Fatalf("not accepted %v, permanent %v, want %v and %v: %v", IsNotAccepted(err), IsPermanent(err), tc.notAccepted, tc.permanent, err)
 			}
+			if IsKeyRefused(err) != (tc.code == http.StatusUnauthorized || tc.code == http.StatusForbidden) {
+				t.Fatal("said the wrong thing of the key", err)
+			}
 			if delay, throttle := IsThrottled(err); throttle != tc.paused || tc.paused && delay != 15*time.Second {
 				t.Fatal("lost throttle", err)
 			}
@@ -1141,5 +1144,26 @@ func TestAMessageOverTheSizeCapIsRefusedBeforeAnything(t *testing.T) {
 	}
 	if ops.locks != 0 || ops.writes != 0 {
 		t.Fatalf("a message over the size cap took %d locks and made %d receipt writes, want none", ops.locks, ops.writes)
+	}
+}
+
+// TestACSTracksAMessageOnlyWhenAsked: a message's opens and followed links are
+// recorded when its caller asked for it, and never otherwise.
+func TestACSTracksAMessageOnlyWhenAsked(t *testing.T) {
+	for _, tracked := range []bool{false, true} {
+		s := acsFixture(t)
+		var payload map[string]any
+		s.client.Transport = acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			return &http.Response{StatusCode: 202, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"status":"Running"}`))}, nil
+		})
+		if err := s.Send(t.Context(), Message{To: "reader@example.test", Subject: "News", TextBody: "Hello", Tracked: tracked}, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if payload["userEngagementTrackingDisabled"] != !tracked {
+			t.Errorf("tracked %v: userEngagementTrackingDisabled is %v", tracked, payload["userEngagementTrackingDisabled"])
+		}
 	}
 }

@@ -5,9 +5,10 @@ package live
 // shopper_forms_live_test.go -- a site's forms and reads on a fresh instance.
 // A live storefront bound to a store answers declared reads and a declared
 // form at its own host once its owner turns its switch on, and as any other
-// system path while it is off. Its sandbox answers them only to a browser with
-// a pass, and only once the sandbox has a store of its own. Which store each
-// host stamps is pinned by the unit tests.
+// system path while it is off. They run as nobody: a read finds what anybody may
+// see, and neither the site's own row nor its store's, which the owner reads
+// signed in. Its sandbox answers them only to a browser with a pass, and only
+// once the sandbox has a store of its own. Each host answers for its own store.
 
 import (
 	"bytes"
@@ -16,35 +17,66 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
+	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
 )
 
-// The routes the test reaches. The reads are the instance's own queries, and
-// the site and store the surface stamps reach both: the site query takes the
-// site, the store query the store. The form names a construct that does not
-// exist, so it answers as the test expects only when the surface refuses the
-// post before anything runs.
+// The routes the test reaches. The site and store reads are the instance's own
+// queries, and the site and store the surface stamps reach both: the site query
+// takes the site, the store query the store. The hours are of a kind that anybody
+// may read (openingHours), and their query takes both. The form names a construct
+// that does not exist, so it answers as the test expects only when the surface
+// refuses the post before anything runs.
 func init() {
 	// A declaration needs a field; the test never sends this one.
-	for name, construct := range map[string]string{"site": "siteById", "store": "storeById"} {
+	for name, construct := range map[string]string{"site": "siteById", "store": "storeById", "hours": "hoursOfAStore"} {
 		shopper.RegisterRead(shopper.Read{
 			App: "livetest", Name: name, Kind: shopper.KindQuery, Construct: construct,
 			Fields: []shopper.Field{{Name: "note"}},
 		})
 	}
 	shopper.RegisterForm(shopper.Form{
-		App: "livetest", Name: "never", Kind: shopper.KindMutation, Construct: "noSuchMutation",
+		App: "livetest", Name: "never", Construct: "noSuchBuiltin",
 		Fields:     []shopper.Field{{Name: "note", Required: true}},
 		RedirectOK: "/ok", RedirectError: "/problem",
 	})
+}
+
+// openingHours mounts a kind that anybody may read, with the hours of a store on a
+// site. Whatever starts after it has the kind.
+func openingHours(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "hoursfixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"memql.toml":     "memql = \"1.0\"\nedition = \"2026\"\n",
+		"concepts.memql": "@serverWritten\n@rowAuthz(public, reason=\"The hours hang on the door.\")\nconcept hours {\n siteId string!\n storeId string!\n open string!\n}",
+		"shapes.memql":   "@row\nshape hours hoursFull {\n row.id\n open\n}",
+		"queries.memql":  "query hours hoursOfAStore {\n args {\n  siteId string!\n  storeId string!\n }\n filter row => row.siteId == args.siteId && row.storeId == args.storeId\n shape hoursFull\n}",
+		"mutations.memql": "@serverOnly\nmutation hours setHours {\n args {\n  hoursId string!\n  siteId string!\n  storeId string!\n  open string!\n }\n" +
+			" insert {\n  accept { siteId, storeId, open }\n  stamp { id: args.hoursId }\n }\n}",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "hoursfixture", name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MEMQL_DSL_PATH", root)
+	if mounted := dsl.MountRuntimeDomainsFromEnv(nil); len(mounted) != 1 {
+		t.Fatal("the hours are not there")
+	}
+	t.Cleanup(func() { dsl.UnregisterTree("hoursfixture") })
 }
 
 // shopperAnswer is one answer of the sites node.
@@ -122,9 +154,10 @@ func TestShopperFormsLive(t *testing.T) {
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "forms and reads"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
+	openingHours(t)
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	bff, _, api := startSourceTestNode(t, ctx, "bff")
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
@@ -155,8 +188,16 @@ func TestShopperFormsLive(t *testing.T) {
 	mutate("createStore", map[string]any{"storeId": liveStore, "domain": liveStore + ".myshopify.com"})
 	mutate("createStore", map[string]any{"storeId": previewStore, "domain": previewStore + ".myshopify.com", "isDevelopment": true})
 	mutate("updateSiteStoreBinding", map[string]any{"siteId": siteID, "storeId": liveStore})
+	instance := auth.ContextWithInternalOrigin(auth.ContextWithSystemActor(ctx, "tests:hours"))
+	for store, open := range map[string]string{liveStore: "9 to 5", previewStore: "by appointment"} {
+		// As the surface stamps them: the store as the binding holds it, and the site's id in full.
+		if _, err := bff.Engine().Execute(instance, call(t, "mutation setHours", map[string]any{
+			"hoursId": store, "siteId": sites.SiteConcept + ":" + siteID, "storeId": store, "open": open})); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	const siteRead, storeRead = "/_memql/reads/livetest/site", "/_memql/reads/livetest/store"
+	const siteRead, storeRead, hoursRead = "/_memql/reads/livetest/site", "/_memql/reads/livetest/store", "/_memql/reads/livetest/hours"
 	const form = "/_memql/forms/livetest/never"
 	ask := func(host, method, target, body string, header map[string]string, cookies ...*http.Cookie) shopperAnswer {
 		t.Helper()
@@ -165,16 +206,15 @@ func TestShopperFormsLive(t *testing.T) {
 	posted := func(origin string) map[string]string {
 		return map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": origin}
 	}
-	// theSite fails unless the site read at a host answered exactly one row,
-	// the site's own. The surface answers the engine's rows as they are, with
-	// the id in its full spelling.
-	theSite := func(at string, a shopperAnswer) {
+	// theHours fails unless the hours read at a host answered exactly one row, its
+	// store's own.
+	theHours := func(at string, a shopperAnswer, want string) {
 		t.Helper()
 		var doc struct {
 			Data []map[string]any `json:"data"`
 		}
-		if err := json.Unmarshal(a.body, &doc); err != nil || len(doc.Data) != 1 || doc.Data[0]["id"] != sites.SiteConcept+":"+siteID {
-			t.Fatalf("GET %s%s answered %q, want exactly the site's row", at, siteRead, a.body)
+		if err := json.Unmarshal(a.body, &doc); err != nil || len(doc.Data) != 1 || doc.Data[0]["open"] != want {
+			t.Fatalf("GET %s%s answered %q, want exactly its store's hours, %s", at, hoursRead, a.body, want)
 		}
 	}
 
@@ -186,6 +226,7 @@ func TestShopperFormsLive(t *testing.T) {
 	}{
 		{http.MethodGet, siteRead, "", nil},
 		{http.MethodGet, storeRead, "", nil},
+		{http.MethodGet, hoursRead, "", nil},
 		{http.MethodPost, form, "note=x", posted("https://" + host)},
 	} {
 		off := ask(host, tc.method, tc.target, tc.body, tc.header)
@@ -198,30 +239,28 @@ func TestShopperFormsLive(t *testing.T) {
 				tc.method, tc.target, off.code, off.header, off.body, tc.method, other.code, other.header, other.body)
 		}
 	}
-	t.Logf("switch off: GET %s, GET %s and POST %s answer what the same requests to /_memql/nothing answer: 404, Cache-Control: no-store, no refusal header", siteRead, storeRead, form)
+	t.Logf("switch off: GET %s, GET %s, GET %s and POST %s answer what the same requests to /_memql/nothing answer: 404, Cache-Control: no-store, no refusal header", siteRead, storeRead, hoursRead, form)
 
-	// 2. The owner turns it on. The site read runs on this node's engine as
-	// the site's owner and answers the site's row, which a cache may keep for
-	// a minute.
+	// 2. The owner turns it on. What anybody may see is answered, for the store of
+	// this site, and a cache may keep it for a minute.
 	mutate("updateSiteShopperForms", map[string]any{"siteId": siteID, "shopperForms": true})
-	on := ask(host, http.MethodGet, siteRead, "", nil)
+	on := ask(host, http.MethodGet, hoursRead, "", nil)
 	if on.code != http.StatusOK || on.header.Get("Cache-Control") != "public, max-age=60" || on.header.Get("X-Memql-Shopper-Refusal") != "" {
-		t.Fatalf("GET %s with the switch on = %d %q %q", siteRead, on.code, on.header.Get("Cache-Control"), on.body)
+		t.Fatalf("GET %s with the switch on = %d %q %q", hoursRead, on.code, on.header.Get("Cache-Control"), on.body)
 	}
-	theSite(host, on)
-	// The store read runs as well, and finds nothing. A construct reached
-	// through the surface runs at the rank the owner's borrowed authority
-	// holds, writer, which is below the store concept's developer floor, so a
-	// store row (its domain and token reference) never reaches a visitor.
-	stores := ask(host, http.MethodGet, storeRead, "", nil)
-	if stores.code != http.StatusOK || stores.header.Get("Cache-Control") != "public, max-age=60" || string(stores.body) != `{"data":[]}` {
-		t.Fatalf("GET %s with the switch on = %d %q %q, want 200 with no row", storeRead, stores.code, stores.header.Get("Cache-Control"), stores.body)
+	theHours(host, on, "9 to 5")
+	// The site's own row and its store's (its domain and token reference) are
+	// people's to read, and a visitor is nobody: each read is refused, and says no
+	// more than that it failed. No cache keeps that.
+	for _, read := range []string{siteRead, storeRead} {
+		if hidden := ask(host, http.MethodGet, read, "", nil); hidden.code != http.StatusBadGateway || hidden.header.Get("Cache-Control") != "no-store" || string(hidden.body) != `{"error":"failed"}` {
+			t.Fatalf("GET %s with the switch on = %d %q %q, want 502 and no row", read, hidden.code, hidden.header.Get("Cache-Control"), hidden.body)
+		}
 	}
-	// What makes it empty is who reads, not what is asked: the owner, signed
+	// What refuses them is who reads, not what is asked: the owner, signed
 	// in, runs the same query through the API with exactly the arguments the
 	// surface stamps for this site, the store its binding names as the site
-	// row holds it and the site's id in the full spelling the site read above
-	// answered, and finds the store.
+	// row holds it and the site's id in full, and finds the store.
 	held := owner.mustRows(t, ctx, "siteById", call(t, "query siteById", map[string]any{"siteId": siteID}))
 	if len(held) != 1 {
 		t.Fatalf("query siteById: %d rows, want the site's", len(held))
@@ -232,7 +271,7 @@ func TestShopperFormsLive(t *testing.T) {
 	if len(signedIn) != 1 || signedIn[0]["domain"] != liveStore+".myshopify.com" {
 		t.Fatalf("query storeById %v for the owner signed in: %v, want exactly the bound store's row", stamped, signedIn)
 	}
-	t.Logf("switch on: GET %s at %s is 200 public, max-age=60 with the site's row; GET %s is 200 with no row, and the owner signed in reads the store with the same arguments, %v", siteRead, host, storeRead, stamped)
+	t.Logf("switch on: GET %s at %s is 200 public, max-age=60 with its store's hours; GET %s and GET %s are 502 with no row, and the owner signed in reads the store with the same arguments, %v", hoursRead, host, siteRead, storeRead, stamped)
 
 	// 3. A post from the site's own page without the required field goes back
 	// to the form's error page; the same post from another site is refused.
@@ -248,10 +287,10 @@ func TestShopperFormsLive(t *testing.T) {
 
 	// 4. On the sandbox host the gate stands before both: a read and a post
 	// with no pass are its refusals.
-	gated := ask(sandbox, http.MethodGet, siteRead, "", nil)
+	gated := ask(sandbox, http.MethodGet, hoursRead, "", nil)
 	var instruction map[string]string
 	if gated.code != http.StatusUnauthorized || json.Unmarshal(gated.body, &instruction) != nil || instruction["challenge"] == "" || gated.header.Get("X-Memql-Shopper-Refusal") != "" {
-		t.Fatalf("GET %s%s with no pass = %d, want the gate's challenge", sandbox, siteRead, gated.code)
+		t.Fatalf("GET %s%s with no pass = %d, want the gate's challenge", sandbox, hoursRead, gated.code)
 	}
 	refused := ask(sandbox, http.MethodPost, form, "", posted("https://"+sandbox))
 	if refused.code != http.StatusForbidden || refused.header.Get("X-Memql-Shopper-Refusal") != "" || !bytes.Contains(refused.body, []byte(`"error_id"`)) {
@@ -261,26 +300,26 @@ func TestShopperFormsLive(t *testing.T) {
 	// refused there and still answers at the site's own host: the sandbox
 	// never falls back to the store the live site is bound to.
 	pass := sandboxPass(t, ctx, public, sandbox, owner)
-	storeless := ask(sandbox, http.MethodGet, siteRead, "", nil, pass...)
+	storeless := ask(sandbox, http.MethodGet, hoursRead, "", nil, pass...)
 	if storeless.code != http.StatusNotFound || storeless.header.Get("X-Memql-Shopper-Refusal") != "not_available" {
-		t.Fatalf("GET %s%s with a pass and no preview store = %d with refusal %q, want 404 not_available", sandbox, siteRead, storeless.code, storeless.header.Get("X-Memql-Shopper-Refusal"))
+		t.Fatalf("GET %s%s with a pass and no preview store = %d with refusal %q, want 404 not_available", sandbox, hoursRead, storeless.code, storeless.header.Get("X-Memql-Shopper-Refusal"))
 	}
-	if still := ask(host, http.MethodGet, siteRead, "", nil); still.code != http.StatusOK {
-		t.Fatalf("GET %s%s while the sandbox has no store = %d, want 200", host, siteRead, still.code)
+	if still := ask(host, http.MethodGet, hoursRead, "", nil); still.code != http.StatusOK {
+		t.Fatalf("GET %s%s while the sandbox has no store = %d, want 200", host, hoursRead, still.code)
 	}
 	// Once it previews a store of its own, the read answers there, kept by no
 	// cache, and the post reaches the form. A pass admits the sandbox as it
 	// was when entered, preview store included, so the change takes a new one.
 	mutate("updateSitePreviewBinding", map[string]any{"siteId": siteID, "storeId": previewStore})
 	pass = sandboxPass(t, ctx, public, sandbox, owner)
-	previewed := ask(sandbox, http.MethodGet, siteRead, "", nil, pass...)
+	previewed := ask(sandbox, http.MethodGet, hoursRead, "", nil, pass...)
 	if previewed.code != http.StatusOK || previewed.header.Get("Cache-Control") != "private, no-store" || previewed.header.Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("GET %s%s with a pass = %d %q %q", sandbox, siteRead, previewed.code, previewed.header.Get("Cache-Control"), previewed.header.Get("Referrer-Policy"))
+		t.Fatalf("GET %s%s with a pass = %d %q %q", sandbox, hoursRead, previewed.code, previewed.header.Get("Cache-Control"), previewed.header.Get("Referrer-Policy"))
 	}
-	theSite(sandbox, previewed)
+	theHours(sandbox, previewed, "by appointment")
 	sent := ask(sandbox, http.MethodPost, form, "", posted("https://"+sandbox), pass...)
 	if sent.code != http.StatusSeeOther || sent.header.Get("Location") != "/problem?reason=invalid" {
 		t.Fatalf("POST %s%s with a pass = %d to %q", sandbox, form, sent.code, sent.header.Get("Location"))
 	}
-	t.Logf("sandbox: with no pass the read is the gate's 401 and the post its 403; with a pass and no preview store the read is 404 not_available while %s answers 200; with the preview store it is 200 private, no-store with the site's row, and the post reaches the form", host)
+	t.Logf("sandbox: with no pass the read is the gate's 401 and the post its 403; with a pass and no preview store the read is 404 not_available while %s answers 200; with the preview store it is 200 private, no-store with that store's hours, and the post reaches the form", host)
 }

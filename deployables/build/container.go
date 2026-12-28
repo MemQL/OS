@@ -17,6 +17,10 @@ import (
 
 const defaultBuildImage = "node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
 
+// unbuildable is the status by which the script says that the build itself failed. Docker ends with
+// 1 or 125 when it is Docker that failed.
+const unbuildable = 64
+
 // This script runs inside a disposable container. The command comes from the
 // source manifest. The API process and the workbench host never evaluate it.
 const buildScript = `set -eu
@@ -26,9 +30,7 @@ mkdir -p "$HOME" /workspace/src
 cd /workspace/src
 tar -xzf -
 cd "./$1"
-sh -c "$2" >&2
-cd "./$3"
-test -f index.html
+{ sh -c "$2" >&2 && cd "./$3" && test -f index.html; } || exit 64
 tar -czf - .
 `
 
@@ -60,7 +62,7 @@ func runIsolated(ctx context.Context, tree fs.FS, dep packages.DeployableReport)
 		return nil, err
 	}
 	id := "memql-build-" + uuid.NewString()
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, buildTimeout, fmt.Errorf("%w: the build did not end within %v", packages.ErrUnbuildable, buildTimeout))
 	defer cancel()
 	// Installed project tools run only in the disposable workspace. Docker
 	// defaults tmpfs to noexec, which prevents npm scripts from starting them.
@@ -95,14 +97,26 @@ func runIsolated(ctx context.Context, tree fs.FS, dep packages.DeployableReport)
 		cancel()
 		_ = stdout.Close()
 	}
-	if err := cmd.Wait(); err != nil {
+	err = cmd.Wait()
+	// A build was cut off above when its output cannot be taken, so the way it ended says nothing.
+	// An output that ends early can have any reason.
+	if parseErr != nil && !errors.Is(parseErr, io.EOF) && !errors.Is(parseErr, io.ErrUnexpectedEOF) {
+		return nil, fmt.Errorf("%w: %w", packages.ErrUnbuildable, parseErr)
+	}
+	if cmd.ProcessState.ExitCode() == unbuildable {
+		return nil, fmt.Errorf("%w: isolated build failed: %w", packages.ErrUnbuildable, err)
+	}
+	if cause := context.Cause(ctx); err != nil && errors.Is(cause, packages.ErrUnbuildable) {
+		return nil, cause
+	}
+	if err != nil {
 		return nil, fmt.Errorf("isolated build failed: %w", err)
 	}
 	if parseErr != nil {
 		return nil, parseErr
 	}
 	if _, ok := files["index.html"]; !ok {
-		return nil, errors.New("build output has no index.html")
+		return nil, fmt.Errorf("%w: build output has no index.html", packages.ErrUnbuildable)
 	}
 	return files, nil
 }

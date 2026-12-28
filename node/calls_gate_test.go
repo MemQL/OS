@@ -17,6 +17,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -38,7 +39,8 @@ var clientCalls = map[string]string{
 	"branding brandOutputList":                    `@requiresCapability("read", "app:branding")`,
 	"branding brandOutputRead":                    `@requiresCapability("read", "app:branding")`,
 	"campaigns campaignActiveJourneys":            `its handler: only a pass over the automations`,
-	"campaigns campaignConfigureNewsletter":       `@requiresCapability("execute", "app:campaigns/manage")`,
+	"campaigns campaignAddPerson":                 `@requiresCapability("execute", "app:campaigns/write")`,
+	"campaigns campaignConfigureNewsletter":       `@requiresCapability("execute", "app:campaigns/set-up")`,
 	"campaigns campaignJourneyAdvance":            `its handler: only a step of an automation's run`,
 	"campaigns campaignJourneyAwaitConfirmation":  `its handler: only a step of an automation's run`,
 	"campaigns campaignJourneyComplete":           `its handler: only a step of an automation's run`,
@@ -48,18 +50,21 @@ var clientCalls = map[string]string{
 	"campaigns campaignJourneyWait":               `its handler: only a step of an automation's run`,
 	"campaigns campaignJourneysToRetire":          `its handler: only a pass over the automations`,
 	"campaigns campaignLinkKey":                   `@requiresCapability("execute", "app:campaigns/link-key")`,
-	"campaigns campaignMovePerson":                `@requiresCapability("execute", "app:campaigns/manage")`,
+	"campaigns campaignMovePerson":                `@requiresCapability("execute", "app:campaigns/set-up")`,
+	"campaigns campaignPeople":                    `@requiresCapability("read", "app:campaigns")`,
 	"campaigns campaignRetireJourney":             `its handler: only a pass over the automations`,
-	"campaigns campaignRetryEnrollments":          `@requiresCapability("execute", "app:campaigns/manage")`,
+	"campaigns campaignRetryEnrollments":          `@requiresCapability("execute", "app:campaigns/send")`,
 	"campaigns campaignRunJourney":                `its handler: only a pass over the automations`,
-	"campaigns campaignSaveAudience":              `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSaveJourney":               `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSaveSender":                `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSaveTemplate":              `@requiresCapability("execute", "app:campaigns/manage")`,
+	"campaigns campaignSaveAudience":              `@requiresCapability("execute", "app:campaigns/write")`,
+	"campaigns campaignSaveJourney":               `@requiresCapability("execute", "app:campaigns/write")`,
+	"campaigns campaignSaveSender":                `@requiresCapability("execute", "app:campaigns/set-up")`,
+	"campaigns campaignSaveTemplate":              `@requiresCapability("execute", "app:campaigns/write")`,
+	"campaigns campaignSendNewsletter":            `@requiresCapability("execute", "app:campaigns/send")`,
 	"campaigns campaignSendingReadiness":          `@requiresCapability("read", "app:campaigns")`,
-	"campaigns campaignSetJourneyState":           `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSetLinkHost":               `@requiresCapability("execute", "app:campaigns/manage")`,
-	"campaigns campaignSubscribe":                 `its handler: only the owner of the site, as whom its form runs`,
+	"campaigns campaignSetJourneyState":           `@requiresCapability("execute", "app:campaigns/send")`,
+	"campaigns campaignSetLinkHost":               `@requiresCapability("execute", "app:campaigns/set-up")`,
+	"campaigns campaignSubscribe":                 `its handler: only a visitor who posts the form of a website, or whoever owns the website`,
+	"campaigns campaignTestEmail":                 `@requiresCapability("execute", "app:campaigns/send")`,
 	"commerceapp commerceStatistics":              `@requiresCapability("execute", "app:deployables/sales")`,
 	"deployables customDomainAdd":                 `@requiresCapability("execute", "app:deployables/domains")`,
 	"deployables customDomainDNSGuidance":         `@requiresCapability("execute", "app:deployables/domains")`,
@@ -75,9 +80,9 @@ var clientCalls = map[string]string{
 	"deployables packagePublishSiteVersion":       `@requiresCapability("execute", "app:deployables/publish")`,
 	"deployables packageReconcileDeployedVersion": `its handler: only the server itself`,
 	"deployables packageSetAutoDeploy":            `@requiresCapability("execute", "app:pipelines/repositories")`,
-	"deployables publishedProductReviews":         `@requiresCapability("read", "app:deployables")`,
-	"deployables reviewsDraftFromLink":            `@requiresCapability("read", "app:deployables")`,
-	"deployables reviewsSubmitFromLink":           `@requiresCapability("read", "app:deployables")`,
+	"deployables publishedProductReviews":         `its handler: only a visitor of the store's website`,
+	"deployables reviewsDraftFromLink":            `its handler: only a visitor of the store's website who has a buyer's link`,
+	"deployables reviewsSubmitFromLink":           `its handler: only a visitor of the store's website who has a buyer's link`,
 	"deployables shopifySandboxStoreEnsure":       `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables shopifySandboxTokenSet":          `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables shopifyStorefrontStoreEnsure":    `@requiresCapability("execute", "app:deployables/store")`,
@@ -94,15 +99,26 @@ var clientCalls = map[string]string{
 	"fleet fleetAnswer":                           `@requiresCapability("execute", "app:fleet/inference")`,
 	"fleet fleetAsk":                              `@requiresCapability("execute", "app:fleet/inference")`,
 	"fleet fleetCancel":                           `@requiresCapability("execute", "app:fleet/inference")`,
+	"fleet fleetChanges":                          `@requiresCapability("read", "app:fleet")`,
+	"fleet fleetExpect":                           `@requiresCapability("execute", "app:fleet/machines")`,
+	"fleet fleetExpected":                         `@requiresCapability("execute", "app:fleet/machines")`,
+	"fleet fleetLend":                             `@requiresCapability("execute", "app:fleet/lend")`,
+	"fleet fleetLendSays":                         `@requiresCapability("execute", "app:fleet/lend")`,
 	"fleet fleetMachines":                         `@requiresCapability("read", "app:fleet")`,
 	"fleet fleetManageRevoke":                     `@requiresCapability("execute", "app:fleet/manage")`,
+	"fleet fleetModelUse":                         `@requiresCapability("execute", "app:fleet/manage")`,
+	"fleet fleetModels":                           `@requiresCapability("execute", "app:fleet/manage")`,
 	"fleet fleetPairCode":                         `@requiresCapability("execute", "app:fleet/machines")`,
 	"fleet fleetPause":                            `@requiresCapability("execute", "app:fleet/machines")`,
 	"fleet fleetPrivate":                          `@requiresCapability("execute", "app:fleet/machines")`,
+	"fleet fleetRecipients":                       `@requiresCapability("execute", "app:fleet/lend")`,
+	"fleet fleetRemove":                           `@requiresCapability("execute", "app:fleet/machines")`,
+	"fleet fleetRemoveSays":                       `@requiresCapability("execute", "app:fleet/machines")`,
 	"fleet fleetRename":                           `@requiresCapability("execute", "app:fleet/machines")`,
 	"fleet fleetRevoke":                           `@requiresCapability("execute", "app:fleet/machines")`,
 	"fleet fleetSettings":                         `@requiresCapability("execute", "app:fleet/manage")`,
 	"fleet fleetShare":                            `@requiresCapability("execute", "app:fleet/lend")`,
+	"fleet fleetUnlend":                           `@requiresCapability("execute", "app:fleet/machines")`,
 	"interface interfaceAppearanceRead":           `@requiresCapability("execute", "app:interface")`,
 	"interface interfaceAppearanceSet":            `@requiresCapability("execute", "app:interface")`,
 	"interface interfaceDefaultSelect":            `@requiresCapability("execute", "app:interface")`,
@@ -117,6 +133,23 @@ var clientCalls = map[string]string{
 	"interface interfaceVersionList":              `@requiresCapability("execute", "app:interface")`,
 	"interface interfaceVersionVote":              `@requiresCapability("execute", "app:interface")`,
 	"interface interfaceViewRead":                 `@requiresCapability("execute", "app:interface")`,
+	"people peopleCallOff":                        `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupAdd":                       `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupAddSays":                   `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupArchive":                   `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupArchiveSays":               `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupCreate":                    `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupRemove":                    `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupRename":                    `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroupRenameSays":                `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleGroups":                         `@requiresCapability("read", "app:people")`,
+	"people peopleInvitations":                    `@requiresCapability("read", "app:people")`,
+	"people peopleInvite":                         `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleInviteSays":                     `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleList":                           `@requiresCapability("read", "app:people")`,
+	"people peopleRoles":                          `@requiresCapability("read", "app:people")`,
+	"people peopleSetRole":                        `@requiresCapability("execute", "app:people/manage")`,
+	"people peopleSetRoleSays":                    `@requiresCapability("execute", "app:people/manage")`,
 	"pipelines listPlatformRepositories":          `@requiresCapability("read", "app:pipelines")`,
 	"pipelines packagePollUpstream":               `its handler: only the schedule`,
 	"pipelines packageRegisterSource":             `@requiresCapability("execute", "app:pipelines/repositories")`,
@@ -133,7 +166,7 @@ var clientCalls = map[string]string{
 	"wholesale wholesaleSetEmails":                `its handler: only a merchant of the store and the cluster's operators`,
 	"wholesale wholesaleSetSettings":              `@requiresCapability("execute", "app:wholesale/manage")`,
 	"wholesale wholesaleSetTeam":                  `@requiresCapability("execute", "app:wholesale/manage")`,
-	"wholesale wholesaleSubmitApplication":        `its handler: only the owner of the site, as whom its form runs`,
+	"wholesale wholesaleSubmitApplication":        `its handler: only a visitor who posts the form of a website, or whoever owns the website`,
 	"wholesale wholesaleSyncAccess":               `its handler: only the schedule`,
 	"wholesale wholesaleUpdateProgram":            `@requiresCapability("execute", "app:deployables/wholesale")`,
 	"work workAccount":                            `@requiresCapability("read", "app:work")`,
@@ -145,6 +178,26 @@ func TestEveryBuiltinAndLogicThatAClientMayCallIsListed(t *testing.T) {
 	functions := discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot()
 	for _, problem := range callsOtherwiseThanListed(clientCallsOf(functions, appsFromElsewhere(t, repository)), clientCalls) {
 		t.Error(problem)
+	}
+}
+
+// Whoever posts a form of a website or opens one of its pages has not signed in,
+// and what the form or the read runs is run as nobody. Nobody has a role or a
+// right, so a gate above it would close the form of every website.
+func TestWhatAWebsiteRunsForItsVisitorsStatesNoGate(t *testing.T) {
+	run := shopper.Constructs()
+	for _, f := range discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot() {
+		at := slices.Index(run, f.Name)
+		if at < 0 {
+			continue
+		}
+		run = slices.Delete(run, at, at+1)
+		if says := gates(f); len(says) > 0 || f.ServerOnly || !f.Enabled {
+			t.Errorf("%s is run for the visitors of a website, and nobody may call it: %s", f.Name, strings.Join(append(says, map[bool]string{true: "@serverOnly"}[f.ServerOnly]), " "))
+		}
+	}
+	if len(run) > 0 {
+		t.Errorf("no app declares %s, which a website runs for its visitors", strings.Join(run, ", "))
 	}
 }
 

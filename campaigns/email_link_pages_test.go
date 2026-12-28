@@ -5,7 +5,7 @@ package campaigns
 // again lifts the account's opt-out, and the next opt-out holds; a one-click
 // for another membership of the same mailbox waits for a subscribe-again to
 // finish; the view shows the revision that was sent; and, through the real
-// step, a view of a step's message reads as the owner the step wrote as, and
+// step, a view of a step's message shows it for the owner the step sent it for, and
 // a confirmation moves on the run the step wrote.
 
 import (
@@ -171,12 +171,12 @@ func TestEmailLinkPages(t *testing.T) {
 		}
 	})
 
-	// One owner spelling, through the real step: a run's step writes its
-	// receipt as the run's owner, spelled as the run stores it, and puts that
-	// spelling in the view link of the message it sends; the view page reads
-	// the person and the message as the owner its token carries, spelled as
-	// the step wrote, in the token's account, never as the instance.
-	t.Run("ViewReadsAsTheOwnerTheStepWroteAs", func(t *testing.T) {
+	// One owner spelling, through the real step: a run's step keeps its
+	// receipt on the record of the run's owner, spelled as the run stores it,
+	// and puts that spelling in the view link of the message it sends; the
+	// view page reads the person and the message as the app's own work, in
+	// the token's account.
+	t.Run("ViewReadsInTheAccountOfTheToken", func(t *testing.T) {
 		st := newStepWorld(t)
 		st.e.change("template", "t1", func(row map[string]any) {
 			row["textBody"] = "Hello {{displayName}}.\r\n\r\nRead it online: {{viewUrl}}\r\n\r\nLeave the list: {{unsubscribeUrl}}"
@@ -184,7 +184,7 @@ func TestEmailLinkPages(t *testing.T) {
 		st.stepped()
 		writer := str(st.receipt("welcome"), "ownerUserId")
 		if owner := str(st.runRow(), "ownerUserId"); writer != owner {
-			t.Fatalf("the step wrote its receipt as %q, want the run's owner as it stores it, %q", writer, owner)
+			t.Fatalf("the step's receipt is on the record of %q, want the run's owner as it stores it, %q", writer, owner)
 		}
 		sends := st.m.callsTo("Send")
 		if len(sends) != 1 {
@@ -192,7 +192,7 @@ func TestEmailLinkPages(t *testing.T) {
 		}
 		token := linkInText(t, sends[0].message.TextBody, "https://"+selfSite.Host+ViewPath)
 		if p, err := ParseLinkToken([]string{linkSecretA}, LinkView, token, st.clock.read()); err != nil || p.OwnerUserID != writer {
-			t.Fatalf("the view link carries %+v (%v), want the owner the receipt was written as", p, err)
+			t.Fatalf("the view link carries %+v (%v), want the receipt's owner", p, err)
 		}
 
 		before := len(st.e.statements(""))
@@ -206,9 +206,7 @@ func TestEmailLinkPages(t *testing.T) {
 				continue
 			}
 			read++
-			if s.user != writer || s.account != "self" || s.synthetic {
-				t.Errorf("%s ran as %q in %q (synthetic %v), want %q in self", s.name, s.user, s.account, s.synthetic, writer)
-			}
+			asTheAppsOwn(t, s, "links")
 		}
 		if read != 2 {
 			t.Errorf("the view read the person and the message %d times in all, want once each", read)
@@ -217,9 +215,8 @@ func TestEmailLinkPages(t *testing.T) {
 
 	// The run the real step wrote: the step mails the confirmation and waits;
 	// the confirm link in that email, POSTed, confirms the person and makes
-	// the run due now, reading it as the step left it and the person as the
-	// run's owner, spelled as the run stores it; and the step then moves it on
-	// to its next email.
+	// the run due now, reading it as the step left it; and the step then moves
+	// it on to its next email.
 	t.Run("ConfirmingMovesOnTheRunTheStepWrote", func(t *testing.T) {
 		st := newStepWorld(t)
 		st.confirming()
@@ -242,17 +239,13 @@ func TestEmailLinkPages(t *testing.T) {
 		if run := st.runRow(); str(run, "status") != "waiting" || !templateTime(run["nextAt"]).Equal(st.clock.read()) {
 			t.Fatalf("the run is %v, want it waiting and due now", run)
 		}
-		// The page reads r1 as its token's owner, and the nudge as the run's:
-		// one spelling, the run's.
-		owner, reads := str(st.runRow(), "ownerUserId"), 0
+		reads := 0
 		for _, s := range st.e.statements("")[before:] {
 			if s.name != "recipientById" {
 				continue
 			}
 			reads++
-			if s.user != owner || s.account != "self" || s.synthetic {
-				t.Errorf("r1 was read as %q in %q (synthetic %v), want the run's owner as stored, %q, in self", s.user, s.account, s.synthetic, owner)
-			}
+			asTheAppsOwn(t, s, "links")
 		}
 		if reads != 2 {
 			t.Errorf("the page and its nudge read r1 %d times, want once each", reads)

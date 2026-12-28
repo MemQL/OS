@@ -9,6 +9,7 @@ import "./page.css";
 import { identityOf, startPage, type PageAddress } from "./entry";
 import { browserWelcome } from "./firstvisit";
 import { startSignedIn } from "./signedin";
+import { browserTold } from "./earlieraccess";
 import { httpApi } from "./http/api";
 import { browserPasskey } from "./http/passkey";
 import { systemClock } from "./http/clock";
@@ -82,6 +83,7 @@ startPage(
         leave: (to) => window.location.replace(to),
         lookNames,
         keep: browserEntry(),
+        told: browserTold(),
         welcome,
       }, seen);
     },

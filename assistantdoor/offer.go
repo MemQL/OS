@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"regexp"
@@ -78,8 +79,12 @@ func (d *door) find(ctx context.Context, r *http.Request, app, task, record, rec
 	t := theirs.Tasks[at]
 	m, reviewed := d.mark(app, t)
 	switch {
-	case t.Confirm:
+	case t.Confirm && touchOf(m) == "":
 		return none, refuse("needs_confirmation")
+	case !d.open(m):
+		cannot := refuse("not_allowed")
+		cannot.Message = "This is " + notHere + "."
+		return none, cannot
 	case !reviewed:
 		return none, refuse("not_offered")
 	case slices.ContainsFunc(theirs.Tasks[at+1:], named):
@@ -269,7 +274,8 @@ func ruleOf(in discovery.Input) (func(value any) (any, bool), error) {
 // CheckInputs asks ruleOf about every input the person or their assistant gives
 // for a task the apps offer, as the loaded operations declare them, and whether
 // a record's id and the marker of a next page, which are sent as text, can be
-// one there. Its error names each input the door cannot hold a value to, with
+// one there. Of an action with a touch it asks whether the builtin with the words
+// takes the same. Its error names each input the door cannot hold a value to, with
 // its task. It is for a test of the program that has the apps: a node starts
 // without it, and compose fails for each call that gives such an input.
 func CheckInputs(engine *memql.MemQLEngine) error {
@@ -295,6 +301,57 @@ func CheckInputs(engine *memql.MemQLEngine) error {
 			if err != nil {
 				wrong = append(wrong, fmt.Errorf("%s.%s: the input %q: %w", m.Operation, m.Intent, field.Name, err))
 			}
+		}
+		if touch := touchOf(m); touch != "" {
+			if err := checkWords(engine, touch, m.Inputs, operation.BuiltinArgs.Fields); err != nil {
+				wrong = append(wrong, fmt.Errorf("%s.%s: the words of its touch: %w", m.Operation, m.Intent, err))
+			}
+		}
+	}
+	return errors.Join(wrong...)
+}
+
+// checkWords asks whether the builtin that words an action can be asked with the
+// arguments of the action's own call, whichever of them are given, and whether it is
+// another name for something the apps do. inputs are the ones the call can have, and
+// declared is how the action declares its own.
+func checkWords(engine *memql.MemQLEngine, touch string, inputs map[string]string, declared []*memql.FunctionArgsField) error {
+	words, err := engine.Functions().Get(touch)
+	if err != nil {
+		return err
+	}
+	if words.BuiltinArgs == nil {
+		return fmt.Errorf("%s is no builtin", touch)
+	}
+	// It runs before the person has approved anything.
+	for _, name := range discovery.Operations() {
+		if does, ok := engine.Functions().Lookup(name); ok && does.IsBuiltin() && does.Executor == words.Executor {
+			return fmt.Errorf("%s runs what %s runs", touch, name)
+		}
+	}
+	takes := map[string]*memql.FunctionArgsField{}
+	for _, field := range words.BuiltinArgs.Fields {
+		takes[field.Name] = field
+	}
+	var wrong []error
+	for _, field := range declared {
+		if _, sent := inputs[field.Name]; !sent {
+			continue
+		}
+		its := takes[field.Name]
+		switch {
+		case its == nil:
+			wrong = append(wrong, fmt.Errorf("%s does not take %q", touch, field.Name))
+		case its.Type != field.Type:
+			wrong = append(wrong, fmt.Errorf("%s takes %q as %q and not as %q", touch, field.Name, its.Type, field.Type))
+		case field.Optional && !its.Optional:
+			wrong = append(wrong, fmt.Errorf("%s needs %q, which may be missing", touch, field.Name))
+		}
+		delete(takes, field.Name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(takes)) {
+		if !takes[name].Optional {
+			wrong = append(wrong, fmt.Errorf("%s needs %q, which nobody sends", touch, name))
 		}
 	}
 	return errors.Join(wrong...)
@@ -330,6 +387,28 @@ func compare(number any, declared float64) int {
 	}
 	near, _ := number.(float64)
 	return cmp.Compare(near, declared)
+}
+
+// refusalOfAction is refusalOf for the call of an action, and of the words that its
+// person approves. What the app refuses by a
+// code that its mark names is told as the mark has it, in the app's own sentence. The
+// status decides here as well whether anything can have been changed.
+func refusalOfAction(ctx context.Context, m discovery.Mark, err error) error {
+	var engine *app.QueryRefusal
+	if errors.As(err, &engine) && (engine.Status == http.StatusBadRequest || engine.Status == http.StatusForbidden) {
+		for _, own := range m.Offered.Action.Refusals {
+			if own.Code != engine.Code {
+				continue
+			}
+			told := refuse(own.As)
+			if own.As == discovery.TryAgain {
+				told = tryAgain(unavailableSeconds)
+			}
+			told.Message = own.Says
+			return told
+		}
+	}
+	return refusalOf(ctx, err)
 }
 
 // unavailableSeconds is how long to wait before a call the Engine could not

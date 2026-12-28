@@ -173,11 +173,14 @@ func (s Store) Edit(ctx context.Context, operator string, revision int64, in Cha
 		return err
 	}
 	state, err := read(tx.QueryRowContext(ctx, selectState+" FOR UPDATE", scope))
-	if err != nil || state.Revision != revision {
+	if err != nil {
+		return err
+	}
+	if state.Revision != revision {
 		return denied
 	}
 	if err := check(ctx); err != nil {
-		return denied
+		return err
 	}
 	code, err := state.edit(in, time.Now().UTC())
 	if err != nil {

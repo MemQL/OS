@@ -41,6 +41,25 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** The value when it is a time as the sign-in node writes one, and not its empty one (the year 1), else undefined. */
+function time(value: unknown): string | undefined {
+  const at = text(value);
+  return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]\d\d:\d\d)$/.test(at) && Date.parse(at) > 0 ? at : undefined;
+}
+
+/**
+ * The person an access token names (its claim sub), else undefined. The token
+ * is not checked here: that is for whoever takes it.
+ */
+function personOf(token: string): string | undefined {
+  try {
+    const claims = JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as Body;
+    return text(claims["sub"]) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function server<T>(status: number): Result<T> {
   return { ok: false, failure: { kind: "refused", status, code: "server", reference: "" } };
 }
@@ -123,7 +142,9 @@ export function httpIdentity(
     const accessToken = text(result.value?.["access_token"]);
     const expiresIn = result.value?.["expires_in"];
     if (!accessToken || typeof expiresIn !== "number") return server(200);
-    return { ok: true, value: { accessToken, expiresIn } };
+    const earlierAccessEndedAt = time(result.value?.["earlier_access_ended_at"]);
+    const person = personOf(accessToken);
+    return { ok: true, value: { accessToken, expiresIn, ...(earlierAccessEndedAt ? { earlierAccessEndedAt } : {}), ...(person ? { person } : {}) } };
   }
 
   return {

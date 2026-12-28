@@ -1,8 +1,8 @@
 package pipelines
 
 import (
+	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,21 +16,106 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-// Run identifies the previously analyzed bytes that the caller confirmed.
+// Run identifies the previously analyzed bytes that the caller confirmed. Owner is whoever added
+// the source. An automatic run is the instance's own, in nobody's name.
 type Run struct {
-	PackageID, DeploymentID, OwnerID, AccountID string
-	Snapshot                                    *Snapshot
-	Placements                                  map[string]any
-	Automatic                                   bool
+	PackageID, DeploymentID, AccountID, Owner string
+	Snapshot                                  *Snapshot
+	Placements                                map[string]any
+	Automatic                                 bool
+	open                                      *openRun
+	source                                    map[string]any // as it was right before the builds
 }
 type PublishFunc func(context.Context, Run) ([]map[string]any, error)
 
+// deployAccess is whether a source may be built now. Of a person their right in its organization is
+// asked. The instance builds for an organization that is active, and nobody's right is asked.
 func (s *Sources) deployAccess(ctx context.Context, row map[string]any) error {
-	account := value(row, "accountId")
-	if account == "" || !s.capable(ctx, account, "read", "data") || !s.capable(ctx, account, "read", "app:deployables") || !s.capable(ctx, account, "execute", "app:deployables/deploy") {
+	if unattended(ctx) {
+		if err := s.OrganizationActive(ctx, value(row, "accountId")); err != nil {
+			return err
+		}
+		if IsPlatformSource(row) { // GitHub is asked again below, however long the build took
+			if err := s.connectionStands(ctx, row); err != nil {
+				return err
+			}
+		}
+	} else if !s.mayDeploy(ctx, value(row, "accountId")) {
 		return fmt.Errorf("%w: package deployment requires access to the source account", memql.ErrCapabilityNotHeld)
 	}
 	return authorizePlatformSource(ctx, s.engine, s.client, row)
+}
+func (s *Sources) mayDeploy(ctx context.Context, account string) bool {
+	return account != "" && s.capable(ctx, account, "read", "data") && s.capable(ctx, account, "read", "app:deployables") && s.capable(ctx, account, "execute", "app:deployables/deploy")
+}
+
+// standing is what the Engine offers to ask what somebody may do who is not the one who calls.
+type standing interface {
+	ContextForPerson(ctx context.Context, person string, role auth.Role) context.Context
+	OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures)
+}
+
+// asPerson asks something in somebody's name, by their current identity and permissions and not by
+// those of whoever wants to know. Of somebody who is gone or not active the answer is no.
+//
+// An error means that this could not be read now, and says neither yes nor no.
+func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.Context) (bool, error)) (bool, error) {
+	e, ok := s.engine.(standing)
+	if !ok {
+		return false, errors.New("nobody's permissions can be read here")
+	}
+	role, err := s.roleOf(ctx, person)
+	if err != nil || role == "" {
+		return false, err
+	}
+	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), person)
+	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), person, role))
+	allowed, err := ask(actor)
+	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
+		allowed, err = false, nil
+	}
+	// Both answers can rest on a read that failed on the way.
+	if err = cmp.Or(err, failures.Err()); err != nil {
+		return false, err
+	}
+	return allowed, nil
+}
+
+// roleOf is the role that somebody has on the instance now, and empty for somebody who is gone or
+// not active.
+func (s *Sources) roleOf(ctx context.Context, person string) (auth.Role, error) {
+	if person == "" {
+		return "", nil
+	}
+	server, err := asPipeline(ctx)
+	if err != nil {
+		return "", err
+	}
+	reading, failures := auth.ContextWithReadFailures(server)
+	users, err := s.query(reading, "userByIdSystem", map[string]any{"userId": person})
+	if err = cmp.Or(err, failures.Err()); err != nil {
+		return "", err
+	}
+	if len(users) != 1 || users[0]["active"] == false || !same(value(users[0], "id"), person) {
+		return "", nil
+	}
+	return auth.Role(strings.TrimSpace(value(users[0], "role"))), nil
+}
+
+// lookAgain reads the source of a run once more, since much can happen while a run fetches or
+// builds. What was noted of the source meanwhile, such as a newer version, is no reason to end the
+// run. Another repository, branch, connection, owner or account is. Nobody waits for an automatic
+// run, so it ends too when automatic builds were turned off. Whether its organization is still active
+// is asked right after this, of whatever is written then (deployAccess, and the publisher).
+func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automatic bool) (map[string]any, error) {
+	source, err := s.currentSource(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	if automatic && source["autoDeploy"] != true {
+		return nil, errors.New("automatic deployment was disabled")
+	}
+	return source, nil
 }
 func (s *Sources) gate(ctx context.Context, pid string) (func(), error) {
 	db, err := memql.ResolveWriteGatePool(s.gateDB, "repository deployment", "GateDB")
@@ -147,13 +232,14 @@ func planFromRow(row map[string]any) *packages.Report {
 	}
 	return &r
 }
-func failedRun(did string, staged []map[string]any, phase string) map[string]any {
-	args := map[string]any{"deploymentId": did, "status": "failed", "finishedAt": now(), "error": map[string]any{"code": "deployment_failed", "scope": phase}}
+func failedRun(did, code, phase string, staged []map[string]any) map[string]any {
+	args := map[string]any{"deploymentId": did, "status": "failed", "finishedAt": now(), "error": map[string]any{"code": code, "scope": phase}}
 	if len(staged) > 0 {
 		args["deployables"] = staged
 	}
 	return args
 }
+
 func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, upstream *downloadedSource, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
 	pid := canonical(packageConcept, value(row, "id"))
 	if err := s.checkHostedIdle(ctx, pid); err != nil {
@@ -167,25 +253,21 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	}
 	var previous *packages.Report
 	if isAuto {
-		sum := sha256.Sum256([]byte(pid + "\x00" + upstream.version))
-		did = fmt.Sprintf("%s:auto-%x", deploymentConcept, sum[:])
+		var there map[string]any
+		if did, there = automaticRun(pid, upstream.version, history); there != nil {
+			return map[string]any{"deploymentId": did, "status": value(there, "status")}, nil
+		}
 	} else if newRun {
 		did = rowID(deploymentConcept)
 	} else {
 		did = canonical(deploymentConcept, did)
 	}
 	for _, prior := range history {
-		status := value(prior, "status")
-		if isAuto && same(value(prior, "id"), did) {
-			return map[string]any{"deploymentId": did, "status": status}, nil
-		}
-		switch status {
-		case "analyzing", "building", "publishing":
+		if underWay(prior) {
 			return nil, errors.New("deployment_in_progress")
-		case "awaiting_confirm":
-			if isAuto {
-				return map[string]any{"deploymentId": value(prior, "id"), "status": status}, nil
-			}
+		}
+		if status := value(prior, "status"); isAuto && status == "awaiting_confirm" {
+			return map[string]any{"deploymentId": value(prior, "id"), "status": status}, nil
 		}
 	}
 	if isAuto {
@@ -211,12 +293,18 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	var snapshot *Snapshot
 	var outcomes []map[string]any
 	if newRun {
-		ac, _ := auth.AccessFromContext(ctx)
-		if ac == nil || ac.UserId == "" {
+		open := map[string]any{"deploymentId": did, "packageId": pid, "automatic": isAuto, "accountId": value(row, "accountId"), "startedAt": now()}
+		if isAuto {
+			// Nobody asked for it. It is on the record of whoever added the source, as the source is.
+			open["ownerUserId"] = value(row, "ownerUserId")
+		} else if ac, _ := auth.AccessFromContext(ctx); ac != nil && ac.UserId != "" {
+			open["requestedBy"] = ac.UserId
+		} else {
 			return nil, errors.New("deployment requires a user")
 		}
-		open := map[string]any{"deploymentId": did, "packageId": pid, "requestedBy": ac.UserId, "automatic": isAuto, "accountId": value(row, "accountId"), "startedAt": now()}
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "openPackageDeployment", open); err != nil {
+		// Of two nodes that begin the same version one opens the run.
+		absent := memql.ContextWithRowVersionFence(auth.ContextWithInternalOrigin(ctx), deploymentConcept, did, time.Time{})
+		if err = s.write(absent, "openPackageDeployment", open); err != nil {
 			return nil, err
 		}
 	} else {
@@ -235,23 +323,30 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 		if !CanAutoConfirm(planFromRow(dep), snapshot.Report) {
 			return nil, errors.New("stored snapshot does not match the parked run")
 		}
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "claimPackageDeploymentConfirmation", map[string]any{"deploymentId": did, "nodeId": "deployables", "heartbeatAt": now()}); err != nil {
+		waiting := memql.ContextWithRowVersionFence(auth.ContextWithInternalOrigin(ctx), deploymentConcept, did, packageVersion(dep))
+		if err = s.write(waiting, "claimPackageDeploymentConfirmation", map[string]any{"deploymentId": did, "nodeId": "deployables", "heartbeatAt": now()}); err != nil {
 			return nil, err
 		}
 	}
+	run := &openRun{s: s, id: did}
+	ctx, over := run.works(ctx)
 	ctx, trace := packages.WithTrace(ctx)
 	// Record only known event codes and the failure phase. Errors, commands and raw output may contain credentials.
 	phase := "source"
 	// Once opened or claimed, every failure closes the run. A caller closing the
 	// connection does not cancel the cleanup of an already-claimed row.
 	defer func() {
+		over()
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			failure := failedRun(did, outcomes, phase)
+			code := deploymentFailed
+			if isAuto && phase != "record" && !errors.Is(err, packages.ErrUnbuildable) {
+				code = deploymentInterrupted
+			}
+			failure := failedRun(did, code, phase, outcomes)
 			failure["buildLogTail"] = trace.Text()
-			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failure)
-			err = errors.Join(err, e)
+			err = errors.Join(err, run.close(cleanup, failure))
 		}
 	}()
 	if newRun {
@@ -274,7 +369,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 		if err != nil {
 			return nil, err
 		}
-		if err = s.write(checked, "recordPackageDeploymentReport", map[string]any{"deploymentId": did, "report": snapshot.Report, "sourceVersion": snapshot.Version, "snapshotArtifactId": snapshot.ArtifactID}); err != nil {
+		if err = run.write(checked, "recordPackageDeploymentReport", map[string]any{"deploymentId": did, "report": snapshot.Report, "sourceVersion": snapshot.Version, "snapshotArtifactId": snapshot.ArtifactID}); err != nil {
 			return nil, err
 		}
 		if err = s.write(checked, "recordPackageName", map[string]any{"packageId": pid, "name": snapshot.Report.Name}); err != nil {
@@ -303,7 +398,8 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	}
 	result := map[string]any{"deploymentId": did, "report": snapshot.Report, "deployables": []map[string]any{}, "awaitingConfirm": !confirm}
 	if !confirm {
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "awaiting_confirm"}); err != nil {
+		run.silence() // Nobody works on a run that waits for its confirmation.
+		if err = run.write(ctx, "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "awaiting_confirm"}); err != nil {
 			return nil, err
 		}
 		result["status"] = "awaiting_confirm"
@@ -312,28 +408,23 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if publish == nil {
 		return nil, errors.New("deployables publisher unavailable")
 	}
-	fresh, err := s.currentSource(ctx, row)
+	fresh, err := s.lookAgain(ctx, row, isAuto)
 	if err != nil {
 		return nil, err
-	}
-	if isAuto && fresh["autoDeploy"] != true {
-		return nil, errors.New("automatic deployment was disabled")
 	}
 	if err = s.deployAccess(ctx, fresh); err != nil {
 		return nil, err
 	}
-	// The publisher also uses this witness when it records a site's candidate.
-	// Its build can take longer than a change to the source or its policy.
-	publishCtx, err := sourceFence(ctx, fresh)
+	checked, err := sourceFence(ctx, fresh)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
+	if err = run.write(checked, "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
 		return nil, err
 	}
 	packages.Note(ctx, "confirm")
 	phase = "publish"
-	outcomes, err = publish(publishCtx, Run{PackageID: pid, DeploymentID: did, OwnerID: value(row, "ownerUserId"), AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto})
+	outcomes, err = publish(ctx, Run{PackageID: pid, DeploymentID: did, AccountID: value(row, "accountId"), Owner: value(row, "ownerUserId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto, open: run, source: fresh})
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +432,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if outcomes == nil {
 		outcomes = []map[string]any{}
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes, "buildLogTail": trace.Text()}); err != nil {
+	if err = run.close(ctx, map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes, "buildLogTail": trace.Text()}); err != nil {
 		return nil, err
 	}
 	result["status"] = "succeeded"
@@ -353,7 +444,7 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	if !auth.OriginFromContext(ctx).IsInternal() || !ok || !ac.Synthetic {
 		return nil, fmt.Errorf("%w: source polling requires the schedule", memql.ErrCapabilityNotHeld)
 	}
-	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
+	instance, err := memql.ContextAsInstance(ctx, pollActor)
 	if err != nil {
 		return nil, err
 	}
@@ -366,23 +457,37 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	if err != nil {
 		return nil, err
 	}
-	changed, failed := 0, 0
+	changed, failed, ended := 0, 0, 0
+	// Every connection that this check finds ended has ended at the same moment, so that whoever can
+	// connect them again gets one letter about them all.
+	began := time.Now()
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		updated, err := s.pollOne(instance, value(row, "id"))
+		updated, err := s.pollOne(instance, value(row, "id"), began)
 		if updated {
 			changed++
 		}
+		over, isOver := errors.AsType[endedConnection](err)
+		if isOver {
+			ended++
+		}
 		if err != nil {
 			failed++
-			s.logger.Warn("source poll failed", "package", value(row, "id"), "error", err)
+			if !over.known {
+				s.logger.Warn("source poll failed", "package", value(row, "id"), "connection", over.why, "error", err)
+			}
+		}
+	}
+	if ended > 0 {
+		if err := s.tellOfEnded(instance); err != nil {
+			s.logger.Warn(EndedNotToldLine, "error", err)
 		}
 	}
 	return nodes(map[string]any{"checked": len(rows), "updated": changed, "failed": failed})
 }
-func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
+func (s *Sources) pollOne(instance context.Context, id string, began time.Time) (bool, error) {
 	unlock, err := s.gate(instance, id)
 	if err != nil {
 		return false, err
@@ -393,27 +498,27 @@ func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	owner := value(row, "ownerUserId")
-	if owner == "" {
-		return false, errors.New("source has no owner")
-	}
-	user, err := s.one(auth.ContextWithInternalOrigin(instance), "userByIdSystem", map[string]any{"userId": owner})
-	if err != nil {
+	// Before anything can stop the poll: a run whose node is gone keeps the source from everybody,
+	// whether its connection works or not and whether GitHub answers or not. Beside a run that is
+	// alive nothing is begun.
+	if busy, err := s.closeAbandoned(instance, id); err != nil || busy {
 		return false, err
 	}
-	if !same(value(user, "id"), owner) || strings.TrimSpace(value(user, "role")) == "" || user["active"] == false {
-		return false, errors.New("source owner is inactive")
-	}
-	ownerCtx := auth.ContextWithUserActor(auth.ContextWithClientOrigin(instance), owner)
-	ownerCtx = auth.ContextWithAccess(ownerCtx, &auth.AccessContext{UserId: owner, Role: auth.Role(value(user, "role"))})
-	upstream, err := s.inspectUpstream(ownerCtx, row, true)
-	if err != nil {
+	// An organization that was closed is left alone: nothing is asked or noted for it.
+	if err := s.OrganizationActive(instance, value(row, "accountId")); errors.Is(err, errOrganizationClosed) {
+		return false, nil
+	} else if err != nil {
 		return false, err
+	}
+	upstream, err := s.inspectUpstream(instance, row, true)
+	if err != nil {
+		return false, s.noteEnded(instance, row, err, began)
 	}
 	defer upstream.close()
 	version := upstream.version
 	available := version != value(row, "deployedVersion")
-	changed := version != value(row, "latestKnownVersion") || row["updateAvailable"] != available
+	// The write also says that the source can be read again.
+	changed := version != value(row, "latestKnownVersion") || row["updateAvailable"] != available || value(row, "connectionEnded") != ""
 	if changed {
 		at := packageVersion(row)
 		checked, err := sourceFence(auth.ContextWithInternalOrigin(instance), row)
@@ -427,13 +532,20 @@ func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
 	if row["autoDeploy"] != true || !available {
 		return changed, nil
 	}
-	row, err = s.currentSource(ownerCtx, row)
+	// Builds are made one at a time. A run that is begun beside another build is over as soon as it
+	// wants to build, and its version has one attempt less. The check that builds now comes to this
+	// source as well, or a later check does.
+	if s.othersBuild() || !s.building.TryLock() {
+		return changed, nil
+	}
+	defer s.building.Unlock()
+	row, err = s.currentSource(instance, row)
 	if err != nil {
 		return changed, err
 	}
-	if err = s.deployAccess(ownerCtx, row); err != nil {
+	if err = s.deployAccess(instance, row); err != nil {
 		return changed, err
 	}
-	outcome, err = s.run(ownerCtx, row, "", false, upstream, nil, s.publisher())
+	outcome, err = s.run(instance, row, "", false, upstream, nil, s.publisher())
 	return changed, err
 }

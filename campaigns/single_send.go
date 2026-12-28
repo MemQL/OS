@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/email"
@@ -98,63 +97,6 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 	return &singleSendReceipt{id: singleSendReceiptID(owner, requestID), fingerprint: sha256Hex(string(encoded))}, nil
 }
 
-// ownerActorContext borrows a row's owner: ctx as the owner, a writer, for the
-// account the row is in, and marked as work the instance does for that
-// account (auth.ContextWithUnattendedAccount), in that order, since the mark
-// holds only for the person the context carries when it is set. The writes
-// made on it keep the owner as their writer, and the owner's reads reach the
-// row's own account even after the owner has left it. A blank owner borrows
-// nobody: ctx comes back as it is.
-//
-// The owner is borrowed exactly as the row names it, never re-spelled: a
-// receipt is stamped with its writer's id as given and read by that exact id,
-// and the links carry it as given, so every borrower of one owner spells it
-// alike.
-//
-// It is the one function that borrows an owner. Its callers, and the row each
-// owner and account are read off: the owner's retry of a failed run
-// (retryReceipt), the run's owner with the automation's account; the person
-// who asked for the retry was judged first, by their own read of the
-// automation. The unsubscribe page (unsubscribeMailbox), the owner and the
-// account its link's token seals; the token was opened first, and names the
-// site's account.
-//
-// A step of an automation's run (advanceEnrollment) borrows the run's owner, as
-// the run stores it, with the automation's account; the step has read the run
-// and the automation again first, as the instance, under the run's keys, and
-// the run's owner is the automation's.
-//
-// A pass of the drain (enrollJourney) borrows an automation's owner, as the
-// automation stores it, with its account, to enroll its new people: the runs it
-// writes keep that writer, so the steps borrow the same spelling. The pass has
-// read the automation again first, as the instance, under its key, and runs
-// nothing for an automation that names no owner.
-//
-// The confirm, preferences and view pages (serveLink) borrow the owner and the
-// account their link's token seals, as the unsubscribe page does; the token
-// was opened first, and names the site's account. A confirmation's nudge of a
-// run that waits on it (nudgeEnrollment) borrows the run's owner, as the run
-// stores it, with the automation's account; it has read the run and the
-// automation again first, as the instance, under the run's keys, and the
-// run's owner is the automation's.
-//
-// The move of a person from another instance (handleMovePerson) borrows the
-// newsletter's owner, as its binding stores it, with the binding's account,
-// for the person, the sign-up and the consent events, as the form writes them;
-// each automation's owner, as the automation stores it, for its runs, as the
-// drain enrolls them; and a person's own owner, as their row stores it, for
-// the opt-out it moves onto that row. The caller was judged first, as a
-// signed-in instance owner who may send and manage email in that account, and
-// the binding and the automations were read again under the move's keys. A
-// new caller is named here.
-func ownerActorContext(ctx context.Context, owner, account string) context.Context {
-	if strings.TrimSpace(owner) == "" {
-		return ctx
-	}
-	ctx = auth.ContextWithCallAccount(auth.ContextWithUserActor(ctx, owner), bare(account))
-	return auth.ContextWithUnattendedAccount(ctx, bare(account))
-}
-
 // sendToRecipientHeld sends one step's email under its receipt, for a caller
 // that holds the receipt's lock (singleSendLock of receipt.id), taken with its
 // others, and has set receipt.hold to the gate that holds it.
@@ -162,18 +104,17 @@ func ownerActorContext(ctx context.Context, owner, account string) context.Conte
 // The receipt is read first, fresh. A request names one message: another one
 // under the same request is refused, unless the receipt failed, when the
 // provider took nothing and the changed message goes as the request's own
-// (Revised). Then the right to send in the receipt's organization is asked
-// again. A complete receipt replays its result; a failed one sends again under
+// (Revised). Then whether the send may be made in the receipt's organization is
+// asked again. A complete receipt replays its result; a failed one sends again under
 // the same receipt; an attempting one is reconciled with the provider's record.
 func (w *Worker) sendToRecipientHeld(ctx context.Context, args map[string]any, receipt *singleSendReceipt, opts singleSend) ([]memorynodes.MemoryNode, error) {
 	ctx = memql.ContextWithFreshRead(ctx)
-	rows, err := w.store.serverRows(ctx, "campaignSingleSendById", map[string]any{"receiptId": receipt.id})
+	row, err := w.store.sendReceipt(ctx, receipt.id)
 	if err != nil {
 		// The receipt could not be read: that decides nothing about the message.
 		return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
 	}
-	if len(rows) > 0 {
-		row := rows[0]
+	if row != nil {
 		if str(row, "fingerprint") != receipt.fingerprint {
 			if str(row, "status") != receiptFailed {
 				return nil, refusal("campaigns.sendToRecipient: this request identifier already names a different message")
@@ -314,10 +255,9 @@ func (w *Worker) priorAcceptedAt(ctx context.Context, receipt *singleSendReceipt
 // answer was lost, and would say so for good. It is dated when the provider
 // took the message, if its record says, else now, when the record was read; a
 // row that already says sent is left alone, and a row already dated keeps its
-// date. The row is read and written as the instance, since its writer may have
-// left the organization since; the write is made under the receipt's lock,
-// like every write about the send, and is best effort: the email went whatever
-// becomes of the row.
+// date. The row is read and written as the instance; the write is made under
+// the receipt's lock, like every write about the send, and is best effort: the
+// email went whatever becomes of the row.
 func (w *Worker) settleAcceptedDelivery(ctx context.Context, receipt *singleSendReceipt, requestID, recipientID string) {
 	if requestID == "" || recipientID == "" {
 		return
@@ -359,9 +299,8 @@ func (w *Worker) settleAcceptedDelivery(ctx context.Context, receipt *singleSend
 	}
 }
 
-// saveSingleSendReceipt writes the receipt as the caller, whose actor the row
-// keeps and who alone reads it, as a version after both the one it replaces
-// and the last this send wrote.
+// saveSingleSendReceipt writes the receipt, on the record of the send's owner, as
+// a version after both the one it replaces and the last this send wrote.
 func (w *Worker) saveSingleSendReceipt(ctx context.Context, receipt *singleSendReceipt, status string, result map[string]any) error {
 	after := receipt.revision
 	if receipt.prior.After(after) {

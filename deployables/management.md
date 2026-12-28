@@ -1,6 +1,58 @@
 # Generated website management
 
-The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants.
+The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants. Whoever came in by the link of an invitation confirms no change until they have signed in once by email or through the directory. A change can make an access code, which goes on without its person.
+
+## People and roles
+
+Every step works by command, for the person it belongs to. Anybody with a sign-in runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. It says who signed in before the command runs, and the instance decides what that person may do. The commands work on the instance's main organization. `--account ID` names a client's.
+
+| Command | What it does | Who runs it |
+| --- | --- | --- |
+| `people` | Lists the organization's people with their roles, and who has a sign-in and is outside it. | Either owner or an Admin |
+| `person-role --person ADDRESS --role ROLE` | Gives a role in place of the one the person held. Their other groups stay, and the answer names them. | Either owner or an Admin |
+| `person-remove --person ADDRESS` | Takes the person out of the organization. | Either owner or an Admin |
+| `person-invite --email ADDRESS --role ROLE` | Adds a sign-in and the role, and prints a link for the first passkey. | Whoever runs the instance |
+| `person-link --person ADDRESS` | Prints a link for another passkey. | Whoever runs the instance |
+| `person-roles` | Sets up the roles below, once. | Instance Owner |
+| `owner-access --person ADDRESS --state on` | Opens the three apps below to the Organization Owner. | Instance Owner |
+| `my-access` | Says what is open to the person who runs it. | Anybody |
+
+A manager gives and takes only roles below their own, and never their own. Only one of the two owners gives a first role to somebody who has a sign-in already. The Instance Owner can do everything in the organization, also where somebody else owns it.
+
+What `admin`, `developer` and `member` open depends on who owns the instance. Where one person holds both owner roles, they are roles of the instance too. Where two people hold them, they open none of the three apps below and change no website, and an `admin` manages the organization's people. Give the roles below for the apps there.
+
+### Roles that open one app
+
+| Role | What it opens |
+| --- | --- |
+| `wholesale` | Reads a store's applications, and approves, rejects or revokes them. It does not reveal sealed fields or change the store's settings. |
+| `reviews` | Reads the reviews, and publishes or declines them. Hiding all reviews, and exporting or erasing a writer's data, also need the right to publish the website. |
+| `email` | Reads and changes the organization's senders, audiences, templates and journeys, its sign-up forms and its link host. |
+
+Somebody can hold several, as in `--role wholesale,email`. Beside them the person is a viewer of the organization, and reads what any viewer does. Each role is a group of the organization with that name, such as "Wholesale only", and the group holds the grants. Leave the names as they are, because the commands know the groups by them. The Instance Owner needs none of them. Somebody who helps run the instance as its developer or admin cannot get one of these roles, and decides on no application or review, whatever they hold.
+
+The Instance Owner sets them up once for each instance, with `person-roles`. An Organization Owner who is somebody else can run it first: then it makes the groups and prints the command the Instance Owner runs next, with the ids of the groups.
+
+The Organization Owner opens none of the three by being the owner. Nobody can give an owner a role, so the Instance Owner runs `owner-access` for them. It belongs to the person and outlasts their ownership, and no command shows it. So turn it off with `--state off` before the organization gets another owner. Turning it off works for anybody, also afterwards.
+
+### When access is taken away
+
+| What is taken away | When it ends |
+| --- | --- |
+| `wholesale`, `reviews` or `email` | At the person's next request, also where they are signed in already. |
+| Their place in the organization | At the next request, except as in the row below. Connections they have open are closed within seconds. |
+| `admin`, `developer` or `member`, where one person holds both owner roles | At once for every new connection. One that is open can keep the role for up to 5 minutes. |
+
+In the last case these are roles of the instance too, and the Engine checks an open connection every 5 minutes. A command makes a new connection each time.
+
+Somebody who is removed keeps their sign-in on the instance. It opens nothing of the organization.
+
+### When somebody loses their passkey
+
+1. The Instance Owner runs `person-link --person ADDRESS` and gives the link to that person alone. Whoever opens it first signs in as them. It works once, for 15 minutes.
+2. The person opens the link in their browser and makes a new passkey. Their roles are as they were.
+
+The lost passkey still signs in until somebody removes it, on the page `/passkeys` of the sign-in address: the person themselves, with the new passkey, or the Instance Owner, who finds the person there by their address. If somebody else may have the lost one, remove it first. Only what the person opened with another passkey goes on: a lost device may be signed in by email as well. When the Instance Owner removes it, every sign-in of that person ends. Remove every other passkey there that the person does not know as well. Their personal tokens and badges stay: the Engine's `RevokeUserToken` and `RevokeBadge` end those that the person does not know. Nobody can give an Instance Owner such a link, so they [prepare for it](../interface/identity/FIRST_OWNER.md#when-a-new-owner-cannot-sign-in).
 
 ## Add a repository
 
@@ -15,26 +67,40 @@ Open **Deployables** in the destination account and choose **Repositories**. Thi
 
 A new package starts with automatic builds off. Registration creates no website, starts no build and publishes nothing. Choose placement and deployment separately.
 
+### Who looks after a repository
+
+Whoever added a repository looks after it: they check, archive and restore it, place its websites, run its hosted pipeline and turn its automatic builds on and off. The Instance Owner does the same with every repository of the instance's own organization. The notices of its hosted pipeline go to whoever added it.
+
+A repository is read with one person's GitHub connection, whoever asks for the check or the build. Nothing else is read with it. It is the connection of whoever added the repository, until somebody connects the repository with one of their own. It counts while its person has a technical role. Everything about a protected platform repository goes by that person's access at GitHub, and stays with them.
+
 ### Create private placements
 
-Open **Repositories** and choose **Package placements**. This lists up to 100 of your active manual repositories in this account. Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
+Open **Repositories** and choose **Package placements**. This lists up to 100 active repositories in this account: those with automatic builds off that you [look after](#who-looks-after-a-repository) or whose connection you can change, and every one that you can [connect again](#when-a-connection-ends). Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
 
 Review the revision and hostnames for up to eight static sites, single-page apps or storefronts. A manifest slug selects the hostname under this instance. An app without a slug gets a generated hostname. Choose one missing destination or all missing destinations. Existing websites are skipped. A private draft does not serve the public, attach a store or activate a custom domain. Connect storefronts separately in **Store connections**. After a partial placement, analyze again for the remaining destinations. Check inventory after any failed build because a draft may already exist.
 
 ## Check or recover a repository connection
 
-Open **Repository connection** as the package owner. You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
+Open **Repository connection** for a repository that you added or that is read with your connection. The Instance Owner can open it for every repository of the instance's own organization, and everybody else with these grants once the connection [has ended](#when-a-connection-ends). You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
 
-1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. Reading the page alone makes no provider request.
+1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. It is offered to whoever connected the repository. Everybody else reads that the connection is somebody else's, and can choose one of their own. Reading the page alone makes no provider request.
 2. For a private repository, choose a saved connection. If a replacement is needed, use the existing private setup with `os-deploy credential --label NAME` as the same person on this instance. Supply secrets through the tool’s protected environment. Reopen the page and review the new choice. Never enter a token in a repository address or a label.
 3. For a public repository, you may choose **Use public access without a saved connection**. The system checks anonymous access before removing the package reference. Protected platform repositories require a saved connection with current provider write access.
 4. Confirm the change and reopen the page to check the current connection. A failed provider check leaves the prior connection in place. A changed choice or source requires a fresh review.
 
-The new connection applies to every website from this package. Verification leaves deployments and settings in place. Automatic builds retain their existing policy and may resume on the next scheduled check. Reconnecting an archived source leaves tracking paused. Finish active builds and hosted jobs before switching. The owner may recover a connection while an intact manual analysis awaits their confirmation. Recovery leaves that analysis pending and keeps all saved credentials intact.
+The new connection applies to every website from this package. Verification leaves deployments and settings in place. Automatic builds retain their existing policy and may resume on the next scheduled check. Reconnecting an archived source leaves tracking paused. Finish active builds and hosted jobs before switching. You may recover a connection while an intact manual analysis awaits confirmation. Recovery leaves that analysis pending and keeps all saved credentials intact.
+
+### When a connection ends
+
+A connection ends when its person no longer has a technical role in the repository's organization, when they take it back, or when GitHub no longer accepts it or no longer shows the repository. The next scheduled check finds that out. The websites stay as they are. Changes to them are not built until somebody connects the repository again, and then automatic builds go on as they were set.
+
+**Source and automation** and **Repository connection** say that it has ended, why and since when. **Package placements** lists every repository that you can connect again, also one that has no website. The Instance Owner and Developers each get one email about all the repositories that one check found that way and that they can connect. A Developer is not shown what another Developer added, so they are not told of it. That ends once the other one no longer has the Developer role, which suspending or deleting them does not take away. The Instance Owner is told of every repository. For an organization in which they have no technical role, the email says how many of its repositories need a connection. Somebody who has a technical role there connects them.
+
+The workbench sends that email, from the address in `MEMQL_IDENTITY_BROWSER_FROM` when it is set there. Otherwise it takes the newest sender of the instance's own organization that is not turned off. While there is no sender or no email connection the email waits, and the workbench logs `pipelines: a source needs another GitHub connection, and not everybody was told of it`.
 
 ## Pipelines and repository tracking
 
-Open **Pipelines and repository tracking** as the current repository owner with the Pipelines read grant and the repositories and deploy grants. The section identifies the existing repository and tracked ref. The latest package attempt supplies the saved manifest. A package failure shows its known phase and points to **Versions and builds**. A separate operator runner executes pipeline jobs.
+Open **Pipelines and repository tracking** for a repository that you [look after](#who-looks-after-a-repository), with the Pipelines read grant and the repositories and deploy grants. The section identifies the existing repository and tracked ref. The latest package attempt supplies the saved manifest. A package failure shows its known phase and points to **Versions and builds**. A separate operator runner executes pipeline jobs.
 
 **Manifest pipeline** lists stages in declaration order with step counts, prerequisites by stage number and explicit step timeouts. The view summarizes more than four prerequisites or timeouts per stage as counts. It omits names, commands, images, logs and credentials. The inspection covers up to 64 stages and 64 total steps. Missing analysis, a manifest without a pipeline and unavailable details have separate messages. A displayed plan does not establish whether a job ran or passed.
 
@@ -60,11 +126,21 @@ Open the attempt in **Versions and builds** with the deploy and preview grants. 
 
 A failed write can be unconfirmed even if the sandbox now matches. Check the affected site in **Production and sandbox**. A later destination marked **Not attempted** received no write from that attempt. Older failures can lack recorded outcomes. Treat those destinations as unverified. If access changed, recheck the grants and placements first. A new analysis preserves prior history, but staging a whole package again can replace matching candidates or newer work. There is no automatic retry from this comparison.
 
+## When automatic builds wait
+
+An automatic build is the instance's own work, in nobody's name. It goes on when whoever added the repository gets another role or leaves. It stages versions in the sandboxes and publishes none.
+
+No build starts by itself while the repository's connection [has ended](#when-a-connection-ends) or its organization is archived. Before each build of a protected platform repository, GitHub is also asked whether whoever connected it may write to it. Only that person can choose **Analyze latest source** for such a repository.
+
+An instance builds one website at a time. A new revision that is found during another build waits for a later scheduled check, and loses no attempt.
+
+A build that began by itself can also be interrupted: a permission was missing or could not be read at that moment, the source or one of its websites changed while it was built, or the build node was busy or restarted. While automatic builds are on, a later scheduled check begins it again and stages every website of the package again, up to three attempts in all for one revision. **Next attempt** says on that attempt in **Versions and builds** whether there is another. A revision that cannot be built is not begun again by itself. That includes a build command that failed for a reason elsewhere, such as a package registry that did not answer, and a website whose build takes longer than fifteen minutes. Correct it in the repository, or use **Retry analysis from latest source**.
+
 ## Recover a pending build
 
 A package can wait for confirmation across scheduled checks. In **Source and automation**, find the waiting revision. Open that attempt in **Versions and builds**. If the package has a later observation of a different source revision, an operator with the deploy and repositories grants can review **Discard stale analysis**. Check both full revisions and the automatic build setting. A current analysis stays available for its ordinary placement review.
 
-If you own the repository and started the pending analysis manually, you can use **Cancel my pending analysis** with the same grants as repository tracking. Automatic builds must be off. Use **Check upstream revision** in **Pipelines and repository tracking** after the analysis, then reopen it in **Versions and builds**. The cancellation option appears if the revisions match. It affects the selected package analysis only. Running builds and operator pipeline jobs continue independently.
+If you look after the repository, you can use **Cancel pending analysis** on an analysis that somebody started manually, with the same grants as repository tracking. Automatic builds must be off. Use **Check upstream revision** in **Pipelines and repository tracking** after the analysis, then reopen it in **Versions and builds**. The cancellation option appears if the revisions match. It affects the selected package analysis only. Running builds and operator pipeline jobs continue independently.
 
 Confirmation takes the same package lock as the build worker and checks the branch head again. A changed branch, package, website, or attempt invalidates the review. A successful discard marks only the selected attempt cancelled and keeps its report and snapshot. Existing candidates, production versions and store connections stay in place. With automatic builds on, the next scheduled check may stage a candidate according to the existing policy. With automation off, use **Retry analysis from latest source** to create a separate attempt and review it before staging.
 
@@ -72,7 +148,7 @@ Confirmation takes the same package lock as the build worker and checks the bran
 
 **Store connections** checks the store record for each placement. **Configured locally** means the store has a recognized domain and the expected credential reference. This check never opens a credential, contacts the provider or verifies subscription status. **Private setup required** directs the owner to the separate setup flow. The page also flags missing versions. If the sandbox is empty, use **Production and sandbox** to restore the current production bundle or **Versions and builds** to stage an eligible build.
 
-For a new private storefront, **Register sandbox store** is available to the signed-in Instance Owner who owns the source and staged its latest successful manual revision. In a client account they own that account too. The owner needs the registration, deploy, preview and store grants. While somebody else owns the organization, those come with a role in it. Automatic builds must be off. The sandbox must be unbound and the testing declaration must name an unregistered store. Review the exact domain before confirmation. This creates the local store record only. Neither binding changes. Verify the store type and finish private credential setup before selecting the store.
+For a new private storefront, **Register sandbox store** is available to the signed-in Instance Owner once the latest manual revision of the source is staged. In a client account they own that account too, and they added the source and staged that revision themselves. The owner needs the registration, deploy, preview and store grants. Automatic builds must be off. The sandbox must be unbound and the testing declaration must name an unregistered store. Review the exact domain before confirmation. This creates the local store record only. Neither binding changes. Verify the store type and finish private credential setup before selecting the store.
 
 **Domains and verification** reads the current recorded state. Incomplete operations are retried by the domain worker. If a check has been waiting for more than two hours without a recorded update, ask the instance operator to check that worker. Refreshing the page never requests a certificate or rewrites DNS.
 
@@ -82,11 +158,11 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 ## Wholesale
 
-The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not create buyer accounts or grant store access. An email goes to the applicant only where the store has chosen one.
+The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. The role `wholesale` gives both ([People and roles](#people-and-roles)). Do not grant create or update on data to a person directly: that opens it on the whole instance, sign-ins included. The Instance Owner decides too. A developer or an admin of the instance cannot. Decisions are append-only and do not create buyer accounts or grant store access. An email goes to the applicant only where the store has chosen one.
 
 ### Work without the screens
 
-Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. An operator of the instance is offered no step, and is not shown the terms, the MAP policy, the price sheet, the rules, the acceptances or the terms checks: the page says so, and so do the export's file and answer (`notShown`). Each command reads the current page first and takes a step only when that page offers it.
+Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. A developer or an admin of the instance is offered no step, and is not shown the terms, the MAP policy, the price sheet, the rules, the acceptances or the terms checks: the page says so, and so do the export's file and answer (`notShown`). Each command reads the current page first and takes a step only when that page offers it.
 
 - `os-deploy wholesale-application --id ID` shows one application: the `decision`, the buyer's `access`, the `emails` to the applicant, the `steps` open to you now and the `record` of what was decided, checked and accepted.
 - `os-deploy wholesale-decide --id ID --decision approve|reject|revoke` records a decision and shows the application as it stands then.
@@ -106,7 +182,7 @@ A store's team can be told of each new application by one email to one address. 
 2. Run `os-deploy wholesale-settings --site ID --store ID --applications open --team-email ADDRESS --team-sender ID`. Submissions that already wait for a decision are told of too, the oldest first.
 3. To stop the emails, run it with `--team-email none` and with `--applications` as the store has it now, `open` or `closed`. Submissions are still saved. Name the address again and the team is told of those that came in between.
 
-Only an owner or developer of the instance can name the address. While somebody else owns the organization, the Instance Owner needs a role in it first.
+Only an owner or developer of the instance can name the address. While somebody else owns the organization, a developer needs a role in it first.
 
 A check on the workbench runs every two minutes and sends one email at most, for all stores together. So a crowd of submissions at one store cannot use up what the email provider lets the instance send. The stores take turns, and a team hears of its submissions in their order. `os-deploy wholesale-applications` and `os-deploy wholesale-application` show the `notice` of each submission, or an empty one when it has not come to it yet.
 
@@ -165,7 +241,7 @@ Use **Next** for the next 25 tasks and **First** to start over. Open a task to c
 
 ### Find applications by stage
 
-Open **Wholesale applications**. **All applications** keeps the original newest-first list and access to older pages. Merchants with the decision grant can choose a **Stage**. **Ready for review** lists undecided submissions oldest first with their wait at the last read. **Approved**, **Rejected** and **Revoked** show the latest submissions first. An approval and a verified grant of buyer access are separate facts.
+Open **Wholesale applications**. **All applications** keeps the original newest-first list and access to older pages. Merchants with the decision grant and the Instance Owner can choose a **Stage**. **Ready for review** lists undecided submissions oldest first with their wait at the last read. **Approved**, **Rejected** and **Revoked** show the latest submissions first. An approval and a verified grant of buyer access are separate facts.
 
 Filtered lists show 25 matches per page and count each current decision once for this account, website and store. They cover the latest 1,000 submissions. When more exist, a notice directs you to **All applications** for older submissions. Back restores your filter and page. If the last application on the preceding page leaves the selected stage, reopen the list. Contact fields are available only when inspecting one authorized application.
 
@@ -178,7 +254,7 @@ In **Wholesale applications**, inspect one application and review the proposed d
 3. If the external change failed, record the failed setup or removal. Check **Failed buyer access checks** for follow-up. Reopen the check to return it to pending, retry separately at the store, then record what you verified. If the store already shows the expected access, record that result directly. Treat a failed removal as potentially active access.
 4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app itself never contacts the store. A worker of its own does, where the operator has set one up (below). A verified result lets the email about it go, where the store has chosen one. It stores no additional buyer identifiers.
 
-Both check lists require the same merchant access as decisions. They filter each page of up to 50 applications separately. A page with no matches can still have older applications. The application detail shows the decision history and most recent log entries. The complete append-only log keeps the acting person and server time. After a stale review, reopen the application and recheck the store.
+Both check lists require the same access as decisions. They filter each page of up to 50 applications separately. A page with no matches can still have older applications. The application detail shows the decision history and most recent log entries. The complete append-only log keeps the acting person and server time. After a stale review, reopen the application and recheck the store.
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
 
@@ -204,6 +280,45 @@ Anybody can type somebody else's address into the form. So the worker takes an a
 
 An approval waits while an earlier removal of the same address is not over. To stop the worker, take its container away: the checks go back to people.
 
+## Send a newsletter
+
+A newsletter is one published email, sent once to the people of one audience who confirmed their address. It is run by command, and there is no screen for it.
+
+1. Put the email in the organization's email files with the status `ready`, and run `os-deploy email-apply`. Note the ids of the template, the audience and the sender. `os-deploy email-status --account ID` prints the audiences' ids again.
+2. Run `os-deploy email-people --audience ID --count` to see how many people there are and where they stand. Only the `confirmed` get a newsletter.
+3. Run `os-deploy email-test --template ID --sender ID --to ADDRESS` with your own address, and read what arrives.
+4. Run `os-deploy newsletter-send --template ID --audience ID --sender ID`. It sends nothing. It prints how many people get it, who is left out, the revision of the email, who it goes out as, how long it takes and a `confirm` value. It refuses an email with a tag, such as `{{fields.city}}`, that somebody on the list has nothing for, and one with `{{confirmUrl}}`: who gets a newsletter has confirmed already.
+5. Run the same command with `--confirm` and that value. If the list, the email or the sender changed in between, nothing is sent and you look at it again.
+6. Run `os-deploy newsletter-status --id ID` with the `journeyId` it printed to follow it.
+
+| To | Run |
+| --- | --- |
+| Stop it | `os-deploy email-journey --id ID --state paused` |
+| Let it go on | `os-deploy email-journey --id ID --state on` |
+| Cancel the rest for good | `os-deploy email-journey --id ID --state archived` |
+| Send it again to those it failed for | `os-deploy email-retry --journey ID` |
+| See what became of every email | `os-deploy email-report --account ID` |
+
+An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
+
+The instance counts no further than 5000. When a report reaches that, it says `atLeast`, its numbers are the least there can be, and it leaves out `noReport`, which it cannot tell.
+
+Writing emails, lists and automations needs `app:campaigns/write` (execute), sending and turning an automation on or off `app:campaigns/send`, and setting up senders, link hosts and newsletter forms `app:campaigns/set-up`. Each also needs the right to change data in the organization. Reading the list and the reports needs `app:campaigns` (read). A Viewer of the instance holds none of these, also when they own the organization, until the Instance Owner grants them.
+
+The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, for any email the workbench sends, newsletters wait that long, or a minute when Azure does not say how long. A wait never counts as a failed try. When Azure refuses the access key, the newsletter waits and tries one email every 15 minutes, and `newsletter-status` says so. It goes on by itself once `email-connection` has a key that Azure takes. A person whose email Azure refuses for good is tried once.
+
+To learn how many people open a newsletter or follow a link in it, add `--track` to both runs of `newsletter-send`. `newsletter-status` then also prints `opened` and `clicked`. Each email counts once for each, and the count names nobody and no link. The unsubscribe and preferences links are not counted. Without `--track` nothing is recorded, and automated emails are never tracked. It needs three things first:
+
+1. The privacy policy says that emails can record whether they were opened and which links were followed, who does it, what for and how to refuse.
+2. In Azure, the sender's own domain has user engagement tracking on. Azure allows it only on a verified custom domain with raised sending limits.
+3. The event subscription of `email-feedback` also sends `Microsoft.Communication.EmailEngagementTrackingReportReceived`.
+
+Azure measures it with an invisible picture and by sending each link through an address of its own. Read `opened` as a rough guide: some mail apps load every picture by themselves, and others load none.
+
+To add a person by hand, run `os-deploy email-add --audience ID --email ADDRESS`. The list's own automation emails them, and they are `pending` until they confirm. Their confirmation is what records their consent. So the list must ask for confirmation and its automation must be on. An address that unsubscribed, bounced or complained is refused.
+
+`os-deploy email-people --audience ID --file PEOPLE.jsonl` writes the whole list, with addresses, to a new file only you can read. Delete it when you are done.
+
 ## Optional product reviews
 
 Reviews default to off. Exercise the schema twice in a disposable database, then install `deployables/reviews.sql` on an approved instance. Enable `MEMQL_PRODUCT_REVIEWS=on` on the API alone for private management. Keep both review switches off on the sites node while checking the merchant queues. Empty queues are valid. No display policy is required for private use.
@@ -222,11 +337,11 @@ The request record binds one opaque paid-line digest to its account, website, st
 - **Waiting for review** shows the oldest submissions first and their age at the last read. **Published reviews** and **All product reviews** use newest submission first. The totals cover all pages for the current account, website and store. Rows show a headline when available, the product, rating when supplied, and submission time. Open a review to see the full text.
 - **Declined reviews** and **Removed reviews** list the newest submissions first. Purchase verification requires a submitted, verified request linked to that review in the current account, website and store.
 - **Review follow-up** lists open flags and correction requests, oldest first. Changing visibility leaves the follow-up open. Check the decision history before choosing **Resolve follow-up**. Resolution records a decision and keeps visibility unchanged. An edit starts a new revision and leaves earlier flags in the decision log.
-- **Review settings and readiness** shows the current display policy, website and shopper read readiness, queue totals and your moderation rights. A merchant moderator who is both the named removal approver and authorized to publish can confirm **Hide published reviews**. The change pauses public display for the current store and records the actor and time. The policy must be restored separately. No review text or decisions are deleted.
+- **Review settings and readiness** shows the current display policy, website and shopper read readiness, queue totals and your moderation rights. The Instance Owner can confirm **Hide published reviews**, and so can a merchant moderator who is both the named removal approver and authorized to publish. The change pauses public display for the current store and records the actor and time. The policy must be restored separately. No review text or decisions are deleted.
 - **Review decision log** shows decisions newest first. Inspect an entry to compare its recorded revision with the review’s current revision and status. Choose **Open** on **Current review** to read it again with current permissions. Back returns to the decision. If the store binding changes, the earlier decision cannot open a different store’s review.
 - Use **Search** in any review list to find a title or product. The decision log also searches the action and reason. Use up to 80 characters on one line. The match ignores case and treats `%` and `_` literally. Totals and pages use the same filter across the active store. Back restores your search and page. **Clear search** starts over. Search excludes review bodies, authors, moderators and contact fields.
 - For actions that require a reason, check the current text against the reason description. Apply the same standard at every rating. A low rating or a poor experience alone does not justify withholding a review. The confirmation shows the revision, text and intended effect. Reopen the review after a conflicting edit.
-- The queue requires read access to Deployables and data plus execute on `app:deployables/reviews`. Decisions require update on data and a merchant session. Cluster operators can inspect but cannot decide. Only the named removal approver may remove published text. Policy rows bind the canonical account ID, short site and store IDs and short approver ID. The absence of a policy denies removal and hides all public reviews.
+- The queue requires read access to Deployables and data plus execute on `app:deployables/reviews`. Decisions require update on data and a session of a merchant or of the Instance Owner. A developer or an admin of the instance can inspect but cannot decide. Only the named removal approver and the Instance Owner may remove published text. Policy rows bind the canonical account ID, short site and store IDs and short approver ID. Without a policy only the Instance Owner removes a review, and no review is public.
 - The decision log pages through every decision. A review detail includes the latest 50. An edit to the review text, author, product or rating returns the review to waiting. A correction request and a flag are recorded for follow-up. Neither sends mail.
 - Public reading also requires shopper forms, the live binding, a matching store policy with display enabled and a published decision. The public projection excludes internal identifiers and moderation history. Never import a published state or an old approval for new text.
 - To roll back, turn the optional feature off on both nodes and retain the tables. Recheck the public read, merchant grants and absence of controls in a restricted session. Never drop records as part of a rollout.
@@ -243,6 +358,6 @@ The generated actions prepare access changes and notices for staff. They stay he
 
 ### Protect review records
 
-The named removal approver also needs current review and publication rights. The platform operator can leave both functions disabled. With `MEMQL_REVIEW_EXPORT=on`, **Review settings and readiness** offers a confirmed JSON download of the bound store's reviews, decisions, policies and request dates. Keep the file private. A snapshot over 4 MiB is refused. Delivery data and credential digests stay out of the file.
+Both functions are for the Instance Owner and for the named removal approver, who also needs current review and publication rights. The platform operator can leave both disabled. With `MEMQL_REVIEW_EXPORT=on`, **Review settings and readiness** offers a confirmed JSON download of the bound store's reviews, decisions, policies and request dates. Keep the file private. A snapshot over 4 MiB is refused. Delivery data and credential digests stay out of the file.
 
 With `MEMQL_REVIEW_ERASE=on`, verify the writer's request first. Select the individual record in **All product reviews**, review the consequences and confirm only the intended record. Erasure withdraws it permanently, clears the name, title, text and rating, and closes its buyer link. The decision history and a duplicate-prevention record remain. Erasing a record does not change previously downloaded files or backups. Both switches default to off.

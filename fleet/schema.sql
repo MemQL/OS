@@ -30,3 +30,15 @@ CREATE TABLE IF NOT EXISTS fleet_invite (
 CREATE TABLE IF NOT EXISTS fleet_throttle (
  source_hash text PRIMARY KEY, expires timestamptz NOT NULL, strikes integer NOT NULL
 );
+-- A person who pressed "Add machine", in which account, from when until when, and
+-- what the machine is to be called, or "" when it names itself. One press is open
+-- for each person, and the machine that it adds uses it up.
+CREATE TABLE IF NOT EXISTS fleet_expected (
+ person text PRIMARY KEY, account text NOT NULL REFERENCES fleet_account,
+ began timestamptz NOT NULL, expires timestamptz NOT NULL, name text NOT NULL
+);
+-- Whether there is a MemQL Cockpit to hand out: one row, which the sites node
+-- writes when it starts.
+CREATE TABLE IF NOT EXISTS fleet_cockpit (
+ one boolean PRIMARY KEY DEFAULT true CHECK (one), included boolean NOT NULL
+);

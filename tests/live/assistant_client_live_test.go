@@ -270,10 +270,13 @@ func approve(t *testing.T, ctx context.Context, p *livePerson, browser *http.Cli
 }
 
 // touched is what the sign-in node answers when a person touched their passkey
-// on one of its pages: the way back to the program or, with a ticket for the
-// page's next request, what the page lets them pick from.
+// on one of its pages: the way back to the program, that they approved what they
+// were asked or, with a ticket for the page's next request, what the page lets
+// them pick from.
 type touched struct {
 	RedirectTo  string
+	Approved    bool
+	LinkKey     string // for the link that an approved change leaves for the person
 	Ticket      string
 	Accounts    []struct{ ID, Name string }
 	Connections []connection

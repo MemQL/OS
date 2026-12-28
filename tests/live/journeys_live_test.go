@@ -488,9 +488,8 @@ func TestJourneysLive(t *testing.T) {
 	// 3. (Two nodes draining at once.) Three rounds of sweeps on A and B at
 	// once: each of them is enrolled and sent welcome, once, through one; each
 	// run is at followup, its completedAt still empty; the instance reads one
-	// sent row for each welcome, and the welcome's receipt, read on the owner's
-	// borrowed authority as the run spells the owner, is complete. email-status
-	// counts the two runs active.
+	// sent row for each welcome, and the welcome's receipt, on the record of the
+	// run's owner, is complete. email-status counts the two runs active.
 	for round := 1; round <= 3; round++ {
 		answers, errs := make([]map[string]any, 2), make([]error, 2)
 		var wg sync.WaitGroup
@@ -526,15 +525,13 @@ func TestJourneysLive(t *testing.T) {
 		t.Fatalf("deliveriesByRequestIds read %v, want one sent row for each welcome", ledger)
 	}
 	runOwner := fmt.Sprint(staysRun["ownerUserId"])
-	borrowed := auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(auth.ContextWithUnattendedAccount(
-		auth.ContextWithCallAccount(auth.ContextWithUserActor(ctx, runOwner), "self"), "self")))
-	res, err := bff.Engine().Execute(borrowed, call(t, "query campaignSingleSendById",
+	res, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(instance)), call(t, "query campaignSingleSendById",
 		map[string]any{"receiptId": hash("campaign-single-send\x00" + bare(runOwner) + "\x00" + welcomes[1])}))
 	if err != nil {
-		t.Fatalf("campaignSingleSendById on the owner's borrowed authority: %v", err)
+		t.Fatalf("campaignSingleSendById: %v", err)
 	}
-	if rows := memql.MaterializeRows(res); len(rows) != 1 || rows[0]["status"] != "complete" {
-		t.Fatalf("stays's welcome receipt reads %v, want it complete", rows)
+	if rows := memql.MaterializeRows(res); len(rows) != 1 || rows[0]["status"] != "complete" || rows[0]["ownerUserId"] != staysRun["ownerUserId"] {
+		t.Fatalf("stays's welcome receipt reads %v, want it complete and %s's", rows, runOwner)
 	}
 	status("after three rounds", welcome, "map[active:2 completed:0 exited:0 failed:0 waiting:0]")
 

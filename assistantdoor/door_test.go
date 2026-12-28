@@ -385,6 +385,19 @@ type fakeWiring struct {
 	// plugins are the node's, by name. A node has Work, unless they say that it
 	// has not.
 	plugins map[string]memql.IntegrationProvider
+	// approvals are the node's, and noApprovals is why it has none.
+	approvals   *app.Approvals
+	noApprovals error
+	logger      *slog.Logger // quiet when there is none
+}
+
+func (w *fakeWiring) Approvals() (*app.Approvals, error) { return w.approvals, w.noApprovals }
+
+func (w *fakeWiring) Logger() *slog.Logger {
+	if w.logger != nil {
+		return w.logger
+	}
+	return quiet()
 }
 
 func (w *fakeWiring) Plugin(name string) memql.IntegrationProvider {
@@ -396,7 +409,6 @@ func (w *fakeWiring) Plugin(name string) memql.IntegrationProvider {
 }
 
 func (w *fakeWiring) DoorPath() (string, bool) { return w.path, w.on }
-func (w *fakeWiring) Logger() *slog.Logger     { return quiet() }
 func (w *fakeWiring) CallerQuery(operations ...string) (*app.CallerQuery, error) {
 	w.asked++
 	w.named = operations

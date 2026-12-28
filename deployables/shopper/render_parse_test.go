@@ -53,7 +53,7 @@ func parsedCall(t *testing.T, stmt, kind, construct string) map[string]any {
 // Whatever a value says, the statement is one call of the declared kind to
 // the declared construct, carrying exactly the arguments it was given.
 func TestEveryStatementParsesAsOneCallCarryingEachValue(t *testing.T) {
-	for _, kind := range []string{KindMutation, KindBuiltin, KindQuery} {
+	for _, kind := range []string{KindBuiltin, KindQuery} {
 		for name, value := range hostileValues {
 			t.Run(kind+"/"+name, func(t *testing.T) {
 				args := map[string]any{"note": value, "storeId": "store-live",
@@ -70,16 +70,14 @@ func TestEveryStatementParsesAsOneCallCarryingEachValue(t *testing.T) {
 	}
 }
 
-// The handler's own statements, a form of each kind and a read, carry a posted
-// value as it was posted and the stamps beside it, and nothing else. A NUL
-// never gets this far: the handler refuses it.
+// The handler's own statements, a form's and a read's, carry a posted value as
+// it was posted and the stamps beside it, and nothing else. A NUL never gets
+// this far: the handler refuses it.
 func TestWhatTheHandlerRunsParsesAsTheDeclaredCall(t *testing.T) {
 	t.Cleanup(ResetForTest)
 	ResetForTest()
 	fields := []Field{{Name: "note", Required: true}}
-	RegisterForm(Form{App: "notes", Name: "note", Construct: "submitNote", Kind: KindMutation,
-		Fields: fields, RedirectOK: "/ok", RedirectError: "/problem"})
-	RegisterForm(Form{App: "notes", Name: "noteInGo", Construct: "submitNoteInGo", Kind: KindBuiltin,
+	RegisterForm(Form{App: "notes", Name: "note", Construct: "submitNote", Kind: KindBuiltin,
 		Fields: fields, RedirectOK: "/ok", RedirectError: "/problem"})
 	RegisterRead(Read{App: "notes", Name: "found", Construct: "notesFound", Kind: KindQuery, Fields: fields})
 	exec := &recordingExecutor{}
@@ -94,29 +92,27 @@ func TestWhatTheHandlerRunsParsesAsTheDeclaredCall(t *testing.T) {
 	for _, name := range sent {
 		value := url.Values{"note": {hostileValues[name]}}.Encode()
 		assertRedirect(t, post(h, readySite(), "/_memql/forms/notes/note", value), "/ok", "")
-		assertRedirect(t, post(h, readySite(), "/_memql/forms/notes/noteInGo", value), "/ok", "")
 		get(h, readySite(), "/_memql/reads/notes/found?"+value)
 	}
-	if len(exec.calls) != 3*len(sent) {
-		t.Fatalf("ran %d statements, want 3 for each of %d values", len(exec.calls), len(sent))
+	if len(exec.calls) != 2*len(sent) {
+		t.Fatalf("ran %d statements, want 2 for each of %d values", len(exec.calls), len(sent))
 	}
 	for i, name := range sent {
 		for j, want := range []struct {
 			kind, construct string
 			stamps          []string
 		}{
-			{KindMutation, "submitNote", []string{"storeId", "siteId", "submissionId"}},
-			{KindBuiltin, "submitNoteInGo", []string{"storeId", "siteId", "submissionId"}},
+			{KindBuiltin, "submitNote", []string{"storeId", "siteId", "submissionId"}},
 			{KindQuery, "notesFound", []string{"storeId", "siteId"}},
 		} {
-			args := parsedCall(t, exec.calls[3*i+j], want.kind, want.construct)
+			args := parsedCall(t, exec.calls[2*i+j], want.kind, want.construct)
 			if args["note"] != hostileValues[name] || args["storeId"] != "store-live" || args["siteId"] != "site1" ||
 				len(args) != 1+len(want.stamps) {
-				t.Errorf("%s: %q carries %#v, want the note as posted and the stamps %v", name, exec.calls[3*i+j], args, want.stamps)
+				t.Errorf("%s: %q carries %#v, want the note as posted and the stamps %v", name, exec.calls[2*i+j], args, want.stamps)
 			}
 			for _, stamp := range want.stamps {
 				if _, ok := args[stamp]; !ok {
-					t.Errorf("%s: %q carries no %s", name, exec.calls[3*i+j], stamp)
+					t.Errorf("%s: %q carries no %s", name, exec.calls[2*i+j], stamp)
 				}
 			}
 		}

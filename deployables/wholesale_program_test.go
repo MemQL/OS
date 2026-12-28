@@ -76,10 +76,17 @@ func TestWholesaleProgramReview(t *testing.T) {
 		t.Fatal("no grant")
 	}
 	allowed = true
-	ac.Role = auth.RoleOwner
-	if len(page().Records) != 0 || reads != 0 {
-		t.Fatal("operator")
+	for _, role := range []auth.Role{auth.RoleDeveloper, auth.RoleAdmin} {
+		ac.Role = role
+		if len(page().Records) != 0 || reads != 0 {
+			t.Fatal("operator", role)
+		}
 	}
+	ac.Role = auth.RoleOwner
+	if len(page().Records) != 4 || reads != 5 {
+		t.Fatal("whoever owns the instance", reads)
+	}
+	reads = 0
 	ac.Role = "user"
 	settings["ownerUserId"] = "v1:identity:user:other"
 	if _, err := section(); err == nil || reads != 0 {
@@ -106,7 +113,7 @@ func TestAnOperatorIsToldWhatTheyAreNotShown(t *testing.T) {
 		}
 		return nil, nil
 	}}
-	operator := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "someone", Role: auth.RoleOwner})
+	operator := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "someone", Role: auth.RoleAdmin})
 	for _, args := range []row{{"siteId": "web", "section": "wholesale"}, {"siteId": "web", "section": "applications", "selection": "app-1"}} {
 		v, err := r.section(operator, account, args)
 		if err != nil {

@@ -45,9 +45,18 @@ type recordedCall struct {
 	ctx  context.Context
 }
 
+// newEngine is an engine with nothing on it but the organization that every site here
+// is of, which is active.
 func newEngine() *fakeEngine {
-	return &fakeEngine{pages: map[string][]*memql.ExecuteResult{}}
+	return &fakeEngine{pages: map[string][]*memql.ExecuteResult{theOrganizationsRead: {
+		memql.NewResultWithOutput([]any{map[string]any{"id": theAccount, "status": "active"}})}}}
 }
+
+// theOrganizationsRead is the read of what state that organization is in.
+const theOrganizationsRead = `query clientAccountById(accountId: "` + theAccount + `")`
+
+// anotherAccount is an organization beside the site's. Where a test names it, it is there and active.
+const anotherAccount = "v1:accounts:account:client-b"
 
 // serverOnly are the queries the app declares @serverOnly, by name. The engine
 // answers one only to a call of internal origin, and so does fakeEngine.
@@ -232,8 +241,8 @@ func posted(submission string) map[string]any {
 		"storeId": theStore, "siteId": "v1:deployables:site:" + theSite, "submissionId": submission, "accountId": theAccount}
 }
 
-// asTheOwner is the context the surface runs the builtin under: the site's
-// owner, borrowed.
+// asTheOwner is the context of a call of the builtin that the site's owner makes
+// themself. A visitor's post is visitor_test.go's.
 func asTheOwner() context.Context {
 	return auth.ContextWithUserActor(context.Background(), theOwner)
 }
@@ -458,13 +467,14 @@ func TestASubmittedAccountMustBeTheSites(t *testing.T) {
 	engine := func() *fakeEngine {
 		f := newEngine()
 		f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
+		f.answer(t, "clientAccountById", map[string]any{"accountId": anotherAccount}, map[string]any{"id": anotherAccount, "status": "active"})
 		for id, site := range sites {
 			f.answer(t, "siteById", siteArgs(id), site)
 		}
 		return f
 	}
 	for name, c := range map[string][2]string{
-		"another account":                      {theSite, "client-b"},
+		"another account":                      {theSite, anotherAccount},
 		"no site":                              {"", theAccount},
 		"an unknown site":                      {"site-9", theAccount},
 		"a site of another owner":              {"site-b", theAccount},
@@ -493,10 +503,11 @@ func TestASubmittedAccountMustBeTheSites(t *testing.T) {
 func TestASiteOfAnotherAccountThanTheStoresSettingsTakesNoApplication(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
+	f.answer(t, "clientAccountById", map[string]any{"accountId": anotherAccount}, map[string]any{"id": anotherAccount, "status": "active"})
 	f.answer(t, "siteById", siteArgs("site-b"), map[string]any{"id": "v1:deployables:site:site-b", "ownerUserId": theOwner,
-		"accountId": "v1:accounts:account:client-b", "binding": map[string]any{"storeId": theStore}})
+		"accountId": anotherAccount, "binding": map[string]any{"storeId": theStore}})
 	args := posted("sub-1")
-	args["siteId"], args["accountId"] = "v1:deployables:site:site-b", "v1:accounts:account:client-b"
+	args["siteId"], args["accountId"] = "v1:deployables:site:site-b", anotherAccount
 	_, err := providerOn(f).submitApplication(asTheOwner(), args, 0)
 	closed(t, "a site of client-b", err)
 	f.noWrite(t, "a site of client-b")
@@ -537,8 +548,8 @@ func TestTheMinimumAnApplicationNeedsToBeOne(t *testing.T) {
 	}
 }
 
-// The application is written at the id the surface minted for the post, as
-// the site's owner, with the values as the form's rules left them.
+// The application is written at the id the surface minted for the post, on the
+// record of the site's owner, with the values as the form's rules left them.
 func TestTheApplicationIsWrittenAtTheSubmissionId(t *testing.T) {
 	f := open(t)
 	args := posted("sub-abc")
@@ -638,8 +649,8 @@ func TestANewApplicationIsFencedOnRowAbsent(t *testing.T) {
 	}
 }
 
-// The written owner is the borrowed owner in canonical form, whatever form the
-// actor carried it in, as every owner the app writes.
+// The written owner is the caller in canonical form, whatever form the actor
+// carried it in, as every owner the app writes.
 func TestASubmissionWritesItsOwnerInCanonicalForm(t *testing.T) {
 	f := open(t)
 	if _, err := providerOn(f).submitApplication(auth.ContextWithUserActor(context.Background(), "owner-1"), posted("sub-1"), 0); err != nil {
@@ -1171,11 +1182,11 @@ func TestNoRefusalCarriesAPostedValue(t *testing.T) {
 	}
 }
 
-// The checks read as the app's own system actor, which sees every row and
-// answers only yes or no: the site, whether the id is taken, and whether the
-// address has an application. The settings are read as the caller, and the
-// row is written as the caller, at internal origin, under the app's permit.
-// Every read is fresh.
+// On a person's own call the checks read as the app's own system actor, which
+// sees every row and answers only yes or no: the site, whether its organization
+// is active, whether the id is taken, and whether the address has an
+// application. The settings are read as the caller, and the row is written as
+// the caller, at internal origin, under the app's permit. Every read is fresh.
 func TestTheChecksRunAsTheSystemAndTheWriteAsTheCaller(t *testing.T) {
 	f := open(t)
 	if _, err := providerOn(f).submitApplication(asTheOwner(), posted("sub-1"), 0); err != nil {
@@ -1200,7 +1211,7 @@ func TestTheChecksRunAsTheSystemAndTheWriteAsTheCaller(t *testing.T) {
 			t.Errorf("%s was not read fresh", name)
 		}
 	}
-	for _, q := range []string{"siteById", "applicationById", "applicationsOfAddress", "wholesaleSettingsById"} {
+	for _, q := range []string{"siteById", "clientAccountById", "applicationById", "applicationsOfAddress", "wholesaleSettingsById"} {
 		if !asked[q] {
 			t.Errorf("%s was never read", q)
 		}

@@ -4,11 +4,12 @@
 // place made by the test.
 import { test, ok, same } from "./harness";
 import { SESSION, fakePorts, later, refused, settled, unreachable, type FakeClock, type Script } from "./fakes";
-import { contentsOf, drawnWhenSkinSettles, lookOf, ownerView, primaries, role, stage, unstage } from "./fixtures";
+import { contentsOf, drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
 import golden from "./data/view.sign-in.json";
+import builtinViews from "../src/builtin/views.json";
 
 /** A place at the path and hash; replace is listed in the calls it is given. */
 function placeAt(pathname: string, hash: string, calls: string[]): ShellPlace {
@@ -163,6 +164,44 @@ test("the code leaves the address at once", async () => {
     await pressPrimary(page.host);
     await until("sign-in is drawn", () => title(page.host) === "Sign in");
     same(place.pathname, "/", "the address after the end");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page of a link offers no way on: whoever has only a link has no page to go on to", async () => {
+  const cases: [string, (ports: ReturnType<typeof shellPorts>) => void][] = [
+    ["start", () => {}],
+    ["problem", (ports) => (ports.identity.registerBegin = () => Promise.resolve(unreachable()))],
+    ["unsupported", (ports) => (ports.passkey.supported = () => false)],
+    ["done", () => {}],
+  ];
+  for (const [step, change] of cases) {
+    const ports = shellPorts(NO_SESSION);
+    change(ports);
+    const page = run(placeAt("/identity/enroll", "#code=abc", ports.calls), ports);
+    try {
+      await until("add-passkey's start is drawn", () => page.host.dataset.step === "start");
+      if (step !== "start") await pressPrimary(page.host);
+      await until(`${step} is drawn`, () => page.host.dataset.step === step);
+      const offered = own(page.host, "[data-action]").map((b) => b.dataset.action);
+      same(offered, { start: ["create"], problem: ["retry"], unsupported: [], done: ["signin"] }[step], `the actions of ${step}`);
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("the page of a link keeps the instance's brand beside a node of the version before, which has no step added", async () => {
+  const now = (builtinViews as Record<string, { contents: { steps: { id: string }[] } }>)["identity/add-passkey"]!;
+  const before = { ...now, brand: { name: "Example Brand" }, contents: { ...now.contents, steps: now.contents.steps.filter((s) => s.id !== "added") } };
+  const ports = shellPorts(NO_SESSION, () => ({ ok: true, value: before }));
+  const page = run(placeAt("/identity/enroll", "#code=abc", ports.calls), ports);
+  try {
+    await until("add-passkey's start is drawn", () => page.host.dataset.step === "start");
+    ok(role(page.host, "brand")?.textContent?.includes("Example Brand"), `the brand: ${role(page.host, "brand")?.textContent}`);
+    await pressPrimary(page.host);
+    await until("the passkey is added", () => page.host.dataset.step === "done");
   } finally {
     page.stop();
   }

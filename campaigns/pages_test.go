@@ -903,10 +903,9 @@ func TestAViewWhoseMessageCannotRenderAsksToRetry(t *testing.T) {
 }
 
 // TestPagesNameAnOrganizationTheOwnerDidNotCreate -- an organization is often
-// made by someone other than the owner of its automations, and the owner a
-// page borrows sees no account row it did not make. The page names the
+// made by someone other than the owner of its automations. The page names the
 // organization its token names all the same: the name is read as the
-// instance's system:campaigns:accounts, never as the owner.
+// instance's system:campaigns:accounts.
 func TestPagesNameAnOrganizationTheOwnerDidNotCreate(t *testing.T) {
 	w, e, _, _ := pageWorker(t)
 	rr := askLink(t, w, http.MethodGet, PreferencesPath, preferencesLink(t, "r1"), "")

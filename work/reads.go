@@ -159,8 +159,8 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 	if err != nil {
 		return nil, err
 	}
-	// An owner of the instance has another role in an account somebody else owns.
-	if role != "owner" && role != "organization-owner" {
+	// The two owner roles have names of their own where two people hold them.
+	if role != "owner" && role != "organization-owner" && role != "instance-owner" {
 		return nil, memql.ErrCapabilityNotHeld
 	}
 	goals, next, err := r.goals(ctx, "workGoalsInAccount", map[string]any{"accountId": who.Account}, args["after"])

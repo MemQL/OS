@@ -12,7 +12,7 @@ import (
 	"github.com/MemQL/OS/discovery"
 )
 
-// ConnectionReview is built from the package and the signed-in owner's
+// ConnectionReview is built from the package and the signed-in person's
 // current saved choices. A browser supplies neither an ID nor a token.
 type ConnectionReview struct {
 	source SourceTracking
@@ -32,12 +32,17 @@ func (c ConnectionReview) Current() bool {
 	return c.target == c.source.registration.credentialID
 }
 
-// A parked manual analysis is immutable. It needs a working connection
-// before its owner can recheck the branch and cancel it, including when
-// the old connection was revoked. Leave its bytes and review untouched.
-func (r SourceTracking) ConnectionBusy(row map[string]any, runs []map[string]any, caller string) (bool, error) {
-	if current, ok := ReviewSourceTracking(row, caller); !ok || current != r {
+// A parked analysis is immutable. It needs a working connection before
+// anybody can recheck the branch and cancel it. So one that was begun by hand
+// is no reason to keep the old connection, and once that has ended no parked
+// one is. Leave its bytes and review untouched.
+func (r SourceTracking) ConnectionBusy(ctx context.Context, row map[string]any, runs []map[string]any, caller string) (bool, error) {
+	if current, ok := ReviewSourceConnection(ctx, row, caller); !ok || current != r {
 		return false, memql.ErrCapabilityNotHeld
+	}
+	parked := parkedByHand
+	if value(row, "connectionEnded") != "" {
+		parked = pendingAnalysis
 	}
 	busy := false
 	for _, run := range runs {
@@ -46,7 +51,7 @@ func (r SourceTracking) ConnectionBusy(row map[string]any, runs []map[string]any
 			return false, err
 		}
 		if pending {
-			if _, parked := ReviewManualAnalysis(row, run, caller); !parked {
+			if _, ok := parked(row, run); !ok {
 				busy = true
 			}
 		}
@@ -55,8 +60,9 @@ func (r SourceTracking) ConnectionBusy(row map[string]any, runs []map[string]any
 }
 
 // ChangeConnection rechecks a repository or replaces its saved connection
-// in place. For recovery the provider must authorize the replacement on the
-// same repository, even if the old credential is no longer usable.
+// in place, with one of the caller's own. For recovery the provider must
+// authorize the replacement on the same repository, even if the old credential
+// is no longer usable. Somebody else's connection is not checked here.
 func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview) error {
 	caller, err := auth.RequirePersonSession(ctx)
 	pkg := review.source.registration.packageID
@@ -73,15 +79,15 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 	if err != nil {
 		return err
 	}
-	current, ok := ReviewSourceTracking(row, caller)
+	current, ok := ReviewSourceConnection(ctx, row, caller)
 	if !ok || current != review.source {
 		return memql.ErrRowVersionChanged
 	}
-	if validated, ok := current.Connection(review.target, review.at); !ok || validated != review {
+	if validated, ok := current.Connection(review.target, review.at); !ok || validated != review || review.target != "" && review.Current() && !current.ReadBy(caller) {
 		return memql.ErrCapabilityNotHeld
 	}
 	candidate := maps.Clone(row)
-	candidate["credentialId"] = review.target
+	candidate["credentialId"], candidate["connectedBy"] = review.target, caller
 	if err = s.connectionAccess(ctx, caller, candidate, !review.Current()); err != nil {
 		return err
 	}
@@ -93,7 +99,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 		if err != nil {
 			return err
 		}
-		busy, err := current.ConnectionBusy(row, runs, caller)
+		busy, err := current.ConnectionBusy(ctx, row, runs, caller)
 		if err != nil {
 			return err
 		}
@@ -103,7 +109,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 	}
 	// No heartbeat or package write on a failed check. Reuse qualification
 	// and platform checks from registration, never fall back to public access.
-	upstream, err := s.inspectUpstream(ctx, candidate, false)
+	upstream, err := s.inspectWith(ctx, candidate, false)
 	if err != nil {
 		return err
 	}
@@ -127,7 +133,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 	replacement := current.registration
 	replacement.credentialID = review.target
 	args["credentialId"] = review.target
-	return s.write(withCheckedRegistration(checked, replacement, caller), "setSourceConnection", args)
+	return s.write(withCheckedRegistration(checked, replacement, caller, caller), "setSourceConnection", args)
 }
 
 // The provider call can outlive an account or grant change. Both checks

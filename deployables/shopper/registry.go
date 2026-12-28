@@ -3,9 +3,11 @@
 // A visitor is nobody to MemQL: no user row, no session, no bearer and no
 // actor. An app declares the forms a visitor may post and the reads a visitor
 // may make, each on a route of its own, and everything else on that app is as
-// unreachable as it was. A declared route runs its construct under the site
-// owner's borrowed authority, and the declaration bounds what a request may
-// name.
+// unreachable as it was. A declared route runs its construct as nobody, for the
+// site the request arrived on, and the declaration bounds what a request may
+// name. The construct does what the route is for as its own app, and nothing
+// else: no person's rights are in play, so a website goes on working whoever
+// made it.
 //
 // Reach is declared per route rather than per concept. A concept cannot be
 // made public without making every row of it readable and writable by
@@ -40,17 +42,16 @@ import (
 // the only limit, and one field could consume it.
 const DefaultMaxLength = 4096
 
-// The construct kinds. A form's construct is a mutation (the usual answer) or
-// a builtin, for a write that needs Go: deriving a row id, or writing more than
-// one row from one submission. A read's construct is a builtin, usually, or a
-// query. A builtin is the usual read because a read almost always has a gate a
-// filter cannot express, such as "only while this store's display switch is on",
-// and putting the gate in the caller means every future caller has to remember
-// it.
+// The construct kinds. A form's construct is a builtin: a visitor is nobody,
+// whom the Engine refuses every mutation, so it takes Go to write as the app. A
+// read's is a builtin, usually, or a query, which finds the rows of a public
+// kind alone. A builtin is the usual read because a read almost always has a
+// gate a filter cannot express, such as "only while this store's display switch
+// is on", and putting the gate in the caller means every future caller has to
+// remember it.
 const (
-	KindBuiltin  = "builtin"
-	KindMutation = "mutation" // forms only
-	KindQuery    = "query"    // reads only
+	KindBuiltin = "builtin"
+	KindQuery   = "query" // reads only
 )
 
 // The formats a field may name.
@@ -77,7 +78,7 @@ var reserved = map[string]string{
 	"siteId":        "stamped from the site the request arrived on",
 	"accountId":     "stamped from the account of the site the request arrived on, for a form that asks for it",
 	"sandbox":       "stamped from the host the request arrived on",
-	"ownerUserId":   "stamped from the site owner, whose authority the write borrows",
+	"ownerUserId":   "stamped from the site owner, on whose record the row stays",
 	"id":            "the row id, derived server-side",
 	"concept":       "a row intrinsic",
 	"createdAt":     "a row intrinsic",
@@ -223,11 +224,11 @@ type Form struct {
 	// Name is this form's route name. It is the second path segment, so the
 	// route is POST /_memql/forms/<App>/<Name> on the site's own origin.
 	Name string
-	// Construct is the construct the accepted fields are passed to. It runs
-	// under the site owner's borrowed authority, so it must be an ordinary
-	// actor construct, never one only the server may call.
+	// Construct is the builtin the accepted fields are passed to. It runs as
+	// nobody, on a client's call, so it is never one only the server may call,
+	// and none that asks for a role. FormSite tells its handler the site.
 	Construct string
-	// Kind is KindMutation (the default and the usual answer) or KindBuiltin.
+	// Kind is KindBuiltin, also when it is left out.
 	Kind string
 	// Fields is the closed set of accepted inputs, beside any ExtraFields. A
 	// field the form posts that neither declares is dropped, not refused: a
@@ -262,8 +263,8 @@ type Form struct {
 	// given none.
 	Evidence bool
 	// ExtraFields answers, per request, the fields the request's site declares
-	// beyond Fields. It runs as the site's owner, after Fields have passed,
-	// before the construct. What it answers is held to CheckExtraFields, each
+	// beyond Fields. It runs as nobody, after Fields have passed, before the
+	// construct. What it answers is held to CheckExtraFields, each
 	// value then to its own field's rule as a declared field's is, and the
 	// values reach the construct as one object argument, ExtraArg: an empty
 	// optional value is left out, and with none left there is no ExtraArg. An
@@ -283,18 +284,14 @@ type Form struct {
 const ExtraArg = "details"
 
 // CallPrefix is the keyword a construct invocation is written with, for the
-// kind of construct it names: "builtin ", "query " or "mutation ". Every call
-// is written with its keyword. It lives here because it is a property of the
-// declaration and the handler renders both forms and reads.
+// kind of construct it names: "builtin " or "query ". Every call is written
+// with its keyword. It lives here because it is a property of the declaration
+// and the handler renders both forms and reads.
 func CallPrefix(kind string) string {
-	switch kind {
-	case KindBuiltin:
-		return "builtin "
-	case KindQuery:
+	if kind == KindQuery {
 		return "query "
-	default:
-		return "mutation "
 	}
+	return "builtin "
 }
 
 // Read is one declared read: a query or builtin a visitor's browser may call
@@ -308,7 +305,8 @@ type Read struct {
 	App       string
 	Name      string
 	Construct string
-	// Kind is KindBuiltin or KindQuery.
+	// Kind is KindBuiltin or KindQuery. A builtin answers through a handler
+	// registered with AnswersVisitors.
 	Kind string
 	// Fields are the arguments the caller may supply. storeId is not among them
 	// and cannot be: it is stamped, exactly as on a form.
@@ -350,11 +348,11 @@ func RegisterForm(f Form) {
 			"travel in the argument %q. A declared one would let the request supply its own", f.App, f.Name, ExtraArg, ExtraArg))
 	}
 	if f.Kind == "" {
-		f.Kind = KindMutation
+		f.Kind = KindBuiltin
 	}
-	if f.Kind != KindMutation && f.Kind != KindBuiltin {
-		panic(fmt.Sprintf("shopper.RegisterForm: Kind %q is neither %q nor %q",
-			f.Kind, KindMutation, KindBuiltin))
+	if f.Kind != KindBuiltin {
+		panic(fmt.Sprintf("shopper.RegisterForm: Kind %q is not %q. A visitor is nobody, "+
+			"whom the Engine refuses every mutation", f.Kind, KindBuiltin))
 	}
 	if err := validateRedirect("RedirectOK", f.RedirectOK); err != nil {
 		panic("shopper.RegisterForm: " + err.Error())
@@ -436,6 +434,21 @@ func ReadFor(app, name string) (Read, bool) {
 	defer mu.RUnlock()
 	r, ok := reads[key(app, name)]
 	return r, ok
+}
+
+// Constructs names what the declared forms and reads run, in order and once each.
+func Constructs() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	var names []string
+	for _, f := range forms {
+		names = append(names, f.Construct)
+	}
+	for _, r := range reads {
+		names = append(names, r.Construct)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // validateRoute holds the halves a form and a read share.

@@ -1,9 +1,9 @@
 // Package wholesale takes a store's wholesale applications.
 //
 // A visitor posts the application form on the store's site. The shopper
-// surface runs the submit builtin as the site's owner, and the builtin
-// decides whether the store takes the application before the app's own
-// mutation writes it. An operator opens or closes a store's applications with
+// surface runs the submit builtin as nobody, and the builtin decides as the app
+// itself whether the store takes the application before the app's own mutation
+// writes it. An operator opens or closes a store's applications with
 // the settings builtin, and whoever may reveal a sealed field declares there
 // the fields the store's application takes beyond its own (package fields);
 // the fields the store seals are written as ciphertext, and an owner opens one
@@ -45,7 +45,8 @@ const (
 	// checksActor is the system actor of the reads that judge a call rather
 	// than answer its caller: a submission's site, whether its id is taken
 	// and whether its address has an open application, and whose a store's
-	// settings are. It sees every row, and no row it reads is answered.
+	// settings are. It sees every row, and no row it reads is answered. A
+	// visitor's post, which nobody is signed in for, is all its work.
 	checksActor = "wholesale:checks"
 )
 
@@ -136,7 +137,9 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "updateProgram", Handler: p.updateProgram},
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
-		{Name: "setWholesaleTeam", Handler: p.setTeam},
+		// The team is told of every application from then on, so the engine first asks whether
+		// its caller may leave something that lasts.
+		{Name: "setWholesaleTeam", Outlasts: true, Handler: p.setTeam},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 		{Name: "notifyTeam", Handler: p.notifyTeam},
 		{Name: "setWholesaleEmails", Handler: p.setEmails},

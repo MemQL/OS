@@ -214,7 +214,7 @@ func (mw *moveWorld) formConfirmed(address string, at time.Time) string {
 	mw.here(id, address, "signup", "pending", joined)
 	mw.pass()
 	mw.clock.to(at)
-	if err := mw.w.store.ConfirmRecipient(ownerActorContext(context.Background(), "owner-1", "self"), id, at); err != nil {
+	if err := mw.w.store.ConfirmRecipient(forOrganization(context.Background(), "links", "owner-1", "self"), id, at); err != nil {
 		mw.t.Fatalf("%s's confirmation: %v", address, err)
 	}
 	mw.pass()
@@ -287,7 +287,7 @@ func (e *sendEngine) allRows(concept string) map[string]map[string]any {
 }
 
 // Only a signed-in instance owner moves anybody: nobody, a developer who
-// holds the manage part, an owner with no user, a synthetic owner and the
+// holds the set-up part, an owner with no user, a synthetic owner and the
 // instance itself are refused before anything is read.
 func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), "system:campaigns:move")
@@ -297,7 +297,7 @@ func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
 	as := func(ac *auth.AccessContext) context.Context { return auth.ContextWithAccess(context.Background(), ac) }
 	for name, ctx := range map[string]context.Context{
 		"no access":                             context.Background(),
-		"a developer who holds the manage part": as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
+		"a developer who holds the set-up part": as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
 		"an owner with no user":                 as(&auth.AccessContext{Role: auth.RoleOwner}),
 		"a synthetic owner":                     as(&auth.AccessContext{UserId: "owner-1", Role: auth.RoleOwner, Synthetic: true}),
 		"the instance":                          instance,
@@ -415,6 +415,11 @@ func TestARunMustNameAnAutomationOfTheNewsletterAtItsStep(t *testing.T) {
 		{"an automation of another audience", func(mw *moveWorld) {
 			mw.e.setRow("journey", storedJourneyRow("elsewhere", "self", "active", map[string]any{"trigger": map[string]any{"kind": "joined", "audienceId": "a2"}}))
 		}, movedRunRecord("elsewhere", "", 1, "completed", moveLongAgo, nil), unknown},
+		{"a newsletter", func(mw *moveWorld) {
+			mw.e.change("journey", "welcome", func(row map[string]any) {
+				row["trigger"] = map[string]any{"kind": newsletterKind, "audienceId": "a1"}
+			})
+		}, movedRunRecord("welcome", "", 2, "completed", moveLongAgo, nil), unknown},
 		{"an automation that is not there", nil, movedRunRecord("gone", "", 1, "completed", moveLongAgo, nil), unknown},
 		{"an open run at another step", nil, movedRunRecord("later", "later-2", 1, "active", moveLongAgo, map[string]any{"nextAt": moveStamp(signupNow)}),
 			"person.runs[0].stepId is not that automation's step at stepIndex"},
@@ -498,8 +503,8 @@ func TestAPersonMovesAsTheOtherInstanceHeldThem(t *testing.T) {
 		t.Fatalf("%d writes, want 5", len(writes))
 	}
 	for i, tc := range []struct {
-		user string
-		args map[string]any
+		owner string // on whose record the row is
+		args  map[string]any
 	}{
 		{"owner-1", map[string]any{
 			"recipientId": own, "audienceId": "a1", "accountId": "v1:accounts:account:self", "email": address,
@@ -526,12 +531,11 @@ func TestAPersonMovesAsTheOtherInstanceHeldThem(t *testing.T) {
 		}},
 	} {
 		w := writes[i]
+		tc.args["ownerUserId"] = tc.owner
 		if !maps.Equal(w.args, tc.args) {
 			t.Errorf("write %d, %s, was given %v, want %v", i, w.name, w.args, tc.args)
 		}
-		if w.user != tc.user || w.account != "self" || w.synthetic {
-			t.Errorf("%s was written as %q in %q (synthetic %v), want as %q in self", w.name, w.user, w.account, w.synthetic, tc.user)
-		}
+		asTheAppsOwn(t, w, "moves")
 		if held := slices.Sorted(slices.Values(keys)); !slices.Equal(w.held, held) {
 			t.Errorf("%s was written holding %v, want %v", w.name, w.held, held)
 		}
@@ -693,7 +697,7 @@ func TestAnOptedOutPersonIsSuppressedFirstAndNeverRuns(t *testing.T) {
 			}
 			if want := map[string]any{
 				"eventId": movedConsentID(own, "withdraw", left), "emailDigest": digest, "source": "import", "recipientId": own,
-				"occurredAt": left.Format(time.RFC3339), "accountId": "v1:accounts:account:self",
+				"occurredAt": left.Format(time.RFC3339), "accountId": "v1:accounts:account:self", "ownerUserId": str(mw.e.row("recipient", own), "ownerUserId"),
 			}; !maps.Equal(writes[2].args, want) {
 				t.Errorf("the withdrawal was %v, want %v", writes[2].args, want)
 			}
@@ -840,17 +844,18 @@ func TestALaterOptOutThereMovesOntoTheRowsHere(t *testing.T) {
 		for id, owner := range map[string]string{own: "owner-1", "hand-1": stepOwner} {
 			withdrawn, unsubscribed := 0, 0
 			for _, w := range writes[1:] {
+				asTheAppsOwn(t, w, "moves")
 				switch {
 				case w.name == "recordConsentWithdraw" && str(w.args, "recipientId") == id:
 					withdrawn++
 					if str(w.args, "eventId") != movedConsentID(id, "withdraw", left) || str(w.args, "occurredAt") != left.Format(time.RFC3339) ||
-						str(w.args, "source") != "import" || w.user != owner || w.account != "self" {
-						t.Errorf("%s's withdrawal was %v as %q in %q", id, w.args, w.user, w.account)
+						str(w.args, "source") != "import" || str(w.args, "ownerUserId") != owner {
+						t.Errorf("%s's withdrawal was %v, want it on the record of %s", id, w.args, owner)
 					}
 				case w.name == "setRecipientSubscription" && str(w.args, "recipientId") == id:
 					unsubscribed++
-					if str(w.args, "subscriptionStatus") != "unsubscribed" || str(w.args, "unsubscribedAt") != left.Format(time.RFC3339) || w.user != owner || w.account != "self" {
-						t.Errorf("%s was changed %v as %q in %q", id, w.args, w.user, w.account)
+					if str(w.args, "subscriptionStatus") != "unsubscribed" || str(w.args, "unsubscribedAt") != left.Format(time.RFC3339) {
+						t.Errorf("%s was changed %v", id, w.args)
 					}
 				}
 			}
@@ -1225,7 +1230,7 @@ func TestAMovedPendingPersonWhoPostsTheFormIsRenewed(t *testing.T) {
 	mw.pass()
 	newRun := journeyEnrollmentID("welcome", own, renewed)
 	if run := mw.e.row("journeyEnrollment", newRun); run == nil || str(run, "ownerUserId") != stepOwner {
-		t.Fatalf("the new membership's run is %v, want it enrolled as the automation's owner", run)
+		t.Fatalf("the new membership's run is %v, want it on the record of the automation's owner", run)
 	}
 	if after := mw.e.row("journeyEnrollment", movedRun); !reflect.DeepEqual(after, before) {
 		t.Errorf("the moved run changed to %v", after)
@@ -1391,13 +1396,15 @@ func TestAMovedLateConfirmerStartsWhatTheirConfirmationStarts(t *testing.T) {
 			if want := map[string]any{
 				"enrollmentId": run, "accountId": "v1:accounts:account:self", "journeyId": "later", "recipientId": own,
 				"emailDigest": EmailDigest(address), "stepId": "rest-1", "enrolledAt": moveStamp(moveAt), "triggeredAt": moveStamp(confirmed),
+				"ownerUserId": stepOwner,
 			}; !maps.Equal(enrolled[0].args, want) {
 				t.Errorf("the move enrolled with %v, want %v", enrolled[0].args, want)
 			}
 			keys := slices.Sorted(slices.Values([]string{journeyLock("later"), journeyLock("welcome"), newsletterLock("site", "s1"),
 				newsletterLock("audience", "a1"), recipientLock(own), mailboxLock("self", address)}))
-			if e := enrolled[0]; e.user != stepOwner || e.account != "self" || e.synthetic || !slices.Equal(e.held, keys) {
-				t.Errorf("the enrollment was written as %q in %q (synthetic %v) holding %v, want as %q in self holding %v", e.user, e.account, e.synthetic, e.held, stepOwner, keys)
+			asTheAppsOwn(t, enrolled[0], "moves")
+			if e := enrolled[0]; !slices.Equal(e.held, keys) {
+				t.Errorf("the enrollment was written holding %v, want %v", e.held, keys)
 			}
 			if row := mw.e.row("journeyEnrollment", run); integer(row, "stepIndex") != 0 || str(row, "status") != "active" || !templateTime(row["nextAt"]).Equal(moveAt) {
 				t.Errorf("later's run is %v, want it at its first step, due now", row)
@@ -1570,7 +1577,7 @@ func TestAPausedOwnFormConfirmationIsEnrolledAfterAMove(t *testing.T) {
 	}
 	state("paused")
 	mw.clock.to(signupNow.Add(6 * time.Minute))
-	if err := mw.w.store.ConfirmRecipient(ownerActorContext(context.Background(), "owner-1", "self"), waited, signupNow.Add(6*time.Minute)); err != nil {
+	if err := mw.w.store.ConfirmRecipient(forOrganization(context.Background(), "links", "owner-1", "self"), waited, signupNow.Add(6*time.Minute)); err != nil {
 		t.Fatalf("waited's confirmation: %v", err)
 	}
 	// The late confirmer, who confirmed there four minutes after waited, moves
@@ -1630,7 +1637,7 @@ func TestAPersonTheMoveOptsOutStartsNothing(t *testing.T) {
 	_, own := moveIDs(address)
 	record := movedRecord(address, moveLongAgo, func(r map[string]any) { r["status"], r["confirmedAt"] = "pending", "" })
 	mw.moved(record)
-	if err := mw.w.store.ConfirmRecipient(ownerActorContext(context.Background(), "owner-1", "self"), own, signupNow.Add(-5*time.Minute)); err != nil {
+	if err := mw.w.store.ConfirmRecipient(forOrganization(context.Background(), "links", "owner-1", "self"), own, signupNow.Add(-5*time.Minute)); err != nil {
 		t.Fatalf("the confirmation here: %v", err)
 	}
 	record["status"], record["unsubscribedAt"] = "unsubscribed", moveStamp(signupNow.Add(-time.Minute))

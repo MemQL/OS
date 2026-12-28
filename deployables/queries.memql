@@ -213,7 +213,9 @@ query package recentSourceRegistrations {
   shape     registeredSource
 }
 
-/// Only this person's active manual sources can start private placement.
+/// The active manual sources of an account, for the page that starts private placement, and those
+/// with automatic builds that have to be connected again. The page leaves out those that this
+/// person neither looks after nor may connect.
 @actor
 @serverOnly
 @cache(0)
@@ -221,9 +223,9 @@ query package placementSources {
   args {
     accountId string!
   }
-  filter    row => row.ownerUserId == actor.userId && row.accountId == args.accountId
-                && row.sourceKind == "repo" && statusIsActive(row) && row.autoDeploy == false
+  filter    row => row.accountId == args.accountId
+                && row.sourceKind == "repo" && statusIsActive(row) && (row.autoDeploy == false || row.connectionEnded != "")
   sort      "row.createdAt", "desc"
   paginate  100
-  shape     registeredSource
+  shape     packageFull
 }

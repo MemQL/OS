@@ -89,6 +89,11 @@ func TestReviewPolicyAuthority(t *testing.T) {
 	if r.canHideReviews("merchant", false) || r.canHideReviews("other", true) || r.canHideReviews("", true) {
 		t.Fatal("wrong policy or actor")
 	}
+	// Whoever owns the instance needs nobody to name them.
+	r.ownsInstance = true
+	if !r.canHideReviews("other", true) || !r.canHideReviews("", true) || r.canHideReviews("other", false) {
+		t.Fatal("wrong authority of whoever owns the instance")
+	}
 	r.can = func(key string) bool { return key == partPrefix+"reviews" }
 	if r.canHideReviews("merchant", true) {
 		t.Fatal("missing publish authority")

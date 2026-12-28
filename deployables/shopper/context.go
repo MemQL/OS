@@ -1,6 +1,10 @@
 package shopper
 
-import "context"
+import (
+	"context"
+
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+)
 
 // Evidence is what a visitor's request says about where it came from: the
 // address the sites node saw it come from and the browser's User-Agent, cut to
@@ -34,6 +38,41 @@ type readSiteKey struct{}
 func ReadSite(ctx context.Context) (Site, bool) {
 	s, ok := ctx.Value(readSiteKey{}).(Site)
 	return s, ok
+}
+
+type formSiteKey struct{ construct string }
+
+// FormSite is the site whose form a visitor posted, for the one construct that
+// the form names. A direct call lacks it, as ReadSite says of a read.
+//
+// A visitor is nobody, so it is also all that a form's construct has to act
+// on: it does its one thing as its own app, for this site.
+func FormSite(ctx context.Context, construct string) (Site, bool) {
+	s, ok := ctx.Value(formSiteKey{construct}).(Site)
+	return s, ok
+}
+
+type answerKey struct{}
+
+// answer is what a read's builtin has for the visitor.
+type answer struct {
+	nodes []memorynodes.MemoryNode
+	given bool
+}
+
+// AnswersVisitors is handler, whose answer goes to the visitor when a read runs
+// it. A visitor is nobody, whom the Engine hands the rows of a public kind alone,
+// so what a builtin returns stays behind. An app says of a handler, where it
+// registers it, that it answers them, and one of which nobody said so tells a
+// visitor nothing.
+func AnswersVisitors(handler func(ctx context.Context, args map[string]any, target int) ([]memorynodes.MemoryNode, error)) func(ctx context.Context, args map[string]any, target int) ([]memorynodes.MemoryNode, error) {
+	return func(ctx context.Context, args map[string]any, target int) ([]memorynodes.MemoryNode, error) {
+		nodes, err := handler(ctx, args, target)
+		if to, ok := ctx.Value(answerKey{}).(*answer); ok && err == nil {
+			*to = answer{nodes, true}
+		}
+		return nodes, err
+	}
 }
 
 type inputKey struct{ construct string }

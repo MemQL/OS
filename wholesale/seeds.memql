@@ -15,3 +15,9 @@ seed capability cap-developer-execute-app-wholesale-manage { roleSlug: "develope
 // ---- app:wholesale/reveal -- reveal a sealed field of an application ----
 @description("owner: reveal one sealed field of a wholesale application.")
 seed capability cap-owner-execute-app-wholesale-reveal { roleSlug: "owner" verb: "execute" resourceType: "app:wholesale/reveal" predefined: true }
+
+// ---- app:deployables/wholesale -- decide about an application ----
+// Register this part for explicit grants to merchants. The owner decides too.
+// Other cluster operators cannot, even when their role carries the capability.
+@description("The merchant decision part, subject to the independent person and account checks.")
+seed capability cap-owner-execute-app-deployables-wholesale { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/wholesale" predefined: true }

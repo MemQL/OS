@@ -12,9 +12,9 @@ package campaigns
 // unsubscribe pair, a sender the organization named, and an outcome on the
 // ledger.
 //
-// The person is read by id, as the owner the step sends for. One the owner
-// cannot read is not found, in the same words as one that does not exist: the
-// send never says which people exist.
+// The person is read by id, among those of the organization the step sends for.
+// One of another organization is not found, in the same words as one that does
+// not exist: the send never says which people exist.
 
 import (
 	"context"
@@ -37,8 +37,8 @@ var errCampaignRateLimited error = refusal("campaigns.sendToRecipient: the send-
 // errNoEmailSender is a send on a node that was given no email app.
 var errNoEmailSender = errors.New("campaigns.sendToRecipient: no email sender is registered on this node")
 
-// templateUnreadable is a send whose template its owner cannot read: there is
-// none, or it is not theirs. It is a refusal.
+// templateUnreadable is a send whose template is not among its organization's:
+// there is none, or it is another's. It is a refusal.
 type templateUnreadable struct{ id string }
 
 func (e templateUnreadable) Error() string {
@@ -118,6 +118,9 @@ func singleSendIntent(receiptID string) string { return "campaign-single:" + rec
 // noConnectionReason is what a step held for want of an email connection says.
 const noConnectionReason = "This instance has no email connection. Connect one with os-deploy email-connection, and see os-deploy email-status."
 
+// keyRefusedReason is what a step held for a key Azure does not take says.
+const keyRefusedReason = "Azure refused this instance's access key, so no email goes. Connect the key in use now with os-deploy email-connection, and see os-deploy email-status."
+
 // singleSend is what only the step itself says about its send, never an
 // argument from outside. The zero value is an ordinary step.
 type singleSend struct {
@@ -132,11 +135,31 @@ type singleSend struct {
 	// the send with nothing attempted: an automation that was paused sends
 	// nothing.
 	beforeAttempt func(context.Context) error
+	// newsletter, when set, is the newsletter the email is of, kept on the
+	// ledger. Its template is sent as it stood at revision, whatever was saved
+	// since, and only from the sender sentAs describes, at the pace of the
+	// bucket pace. tracked lets the provider record opens and followed links.
+	newsletter, revision, sentAs string
+	tracked                      bool
+	pace                         *rateLimiter
 }
 
 // maxSendRequest is the most a request to the provider may carry: the parts of
 // a message as JSON, with its images inline.
 const maxSendRequest = 10 << 20
+
+// sendable is why the sender would refuse msg: its own checks, and the size the
+// provider takes.
+func sendable(msg email.Message) error {
+	if err := msg.Validate(); err != nil {
+		return err
+	}
+	size, err := sendRequestSize(msg)
+	if err == nil && size > maxSendRequest {
+		err = fmt.Errorf("the message is larger than the %d MiB the provider takes", maxSendRequest>>20)
+	}
+	return err
+}
 
 // sendRequestSize is how much of a request to the provider msg's own parts
 // already take: its subject, text and HTML as JSON strings, and the images its
@@ -164,8 +187,8 @@ func sendRequestSize(msg email.Message) (int, error) {
 
 // sendToRecipient sends one step's email under receipt, whose lock its caller
 // holds (sendToRecipientHeld). In order: the ids; the template, which must be
-// readable, for a list and published; the person, read by id; the right to
-// send in the person's organization, which the template and the sender must
+// readable, for a list and published; the person, read by id; whether a send may
+// be made in the person's organization, which the template and the sender must
 // be of too; the suppression lists and the person's subscription, which skip
 // the send and say so on the ledger; the links and the render, checked as the
 // sender checks a message; this node's pace; and the hand-over.
@@ -176,9 +199,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if templateID == "" || recipientID == "" {
 		return nil, refusal("campaigns.sendToRecipient: templateId and recipientId are both required")
 	}
-	owner := strings.TrimSpace(callerUserID(ctx))
+	owner := strings.TrimSpace(recordedOwner(ctx))
 	if owner == "" {
-		return nil, errors.New("campaigns.sendToRecipient: no caller identity; a send is always made by somebody")
+		return nil, errors.New("campaigns.sendToRecipient: a send needs its owner, on whose record it stays")
 	}
 	if w.mail == nil {
 		return nil, errNoEmailSender
@@ -196,6 +219,14 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if tmpl.Transactional() {
 		return nil, sendHeld{reason: errTransactionalTemplate.Error()}
 	}
+	if opts.revision != "" && tmpl.Status != "archived" && tmpl.Revision != opts.revision {
+		if tmpl, found, err = w.store.TemplateAtRevision(ctx, templateID, templateTime(opts.revision)); err != nil {
+			return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
+		}
+		if !found || tmpl.Revision != opts.revision {
+			return nil, sendHeld{reason: newsletterEmailGone}
+		}
+	}
 	if tmpl.Status != "ready" {
 		return nil, templateHeld(tmpl)
 	}
@@ -205,10 +236,11 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
 	}
 	if !found {
-		// "No such person" and "not yours" are one answer, deliberately: the
-		// read decides it, and an error that said which would tell anybody who
-		// can send which people exist. Neither names the person: a step's
-		// error is logged, and a person's id may be a hash of their address.
+		// "No such person" and "not in this organization" are one answer,
+		// deliberately: the read decides it, and an error that said which would
+		// tell anybody who can send which people exist. Neither names the
+		// person: a step's error is logged, and a person's id may be a hash of
+		// their address.
 		return nil, refusal("campaigns.sendToRecipient: the recipient is not readable")
 	}
 	if opts.emailDigest != "" && EmailDigest(recipient.Email) != opts.emailDigest {
@@ -231,6 +263,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		// The sender could not be read, which decides nothing about it.
 		return nil, undecided(errors.New("campaigns.sendToRecipient: " + refused.Reason))
 	}
+	if opts.sentAs != "" && identity.sentAs() != opts.sentAs {
+		return nil, sendHeld{reason: newsletterSender + opts.sentAs}
+	}
 
 	// The suppression lists are read at the point of send, before anything is
 	// rendered: an address added again after a bounce has a row that says
@@ -241,7 +276,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	}
 	ledger := Delivery{
 		RequestID: argString(args, "requestId"), RecipientID: recipient.ID, Email: recipient.Email, AccountID: recipient.AccountID,
-		TemplateID: tmpl.ID, TemplateRevision: tmpl.Revision, SenderIdentityID: senderIdentityID,
+		TemplateID: tmpl.ID, TemplateRevision: tmpl.Revision, SenderIdentityID: senderIdentityID, JourneyID: opts.newsletter,
 	}
 	suppression, suppressed, err := w.store.SuppressionForSend(ctx, recipient.AccountID, digest)
 	if err != nil {
@@ -292,20 +327,14 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if err != nil {
 		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
 	}
-	// The sender's own checks, and the size it takes, before anything is
-	// reserved: a message it would refuse is judged as the render's.
-	if err := msg.Validate(); err != nil {
+	msg.Tracked = opts.tracked
+	// Before anything is reserved: a message the sender would refuse is judged
+	// as the render's.
+	if err := sendable(msg); err != nil {
 		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
-	}
-	size, err := sendRequestSize(msg)
-	if err != nil {
-		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
-	}
-	if size > maxSendRequest {
-		return nil, fmt.Errorf("campaigns.sendToRecipient: the message is larger than the %d MiB the provider takes", maxSendRequest>>20)
 	}
 
-	if !w.limiter.Allow() {
+	if opts.pace != nil && !opts.pace.Allow() || !w.limiter.Allow() {
 		return nil, errCampaignRateLimited
 	}
 	return w.handOver(ctx, args, receipt, opts, identity, msg, ledger)
@@ -372,7 +401,8 @@ func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *sin
 		// A provider that holds an earlier submission of the delivery took
 		// nothing now (email.HeldEarlier): the row keeps describing the earlier
 		// one, whose outcome decides the delivery.
-		if !email.HeldEarlier(sendErr) {
+		// A refused key says nothing of this delivery either: it waits.
+		if !email.HeldEarlier(sendErr) && !email.IsKeyRefused(sendErr) {
 			failed := ledger
 			failed.Status, failed.Attempts, failed.LastError = "failed", 1, sendErr.Error()
 			w.recordOutcome(ctx, receipt, failed)
@@ -391,6 +421,11 @@ func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *sin
 		}
 		if errors.Is(sendErr, email.ErrNotConfigured) {
 			return nil, sendHeld{reason: noConnectionReason}
+		}
+		if email.IsKeyRefused(sendErr) {
+			// The next person's would be refused too.
+			w.restNewsletters(journeyHeldRetry)
+			return nil, sendHeld{reason: keyRefusedReason}
 		}
 		return nil, err
 	}
@@ -442,12 +477,12 @@ func (w *Worker) saveReceiptHeld(ctx context.Context, receipt *singleSendReceipt
 	})
 }
 
-// recordOutcome ledgers what became of a send, as the owner the step sends
-// for, whom the row keeps as its writer: only while the receipt's lock is
-// held, and on detachedWrite. It is best effort: the outcome is what happened
-// whatever becomes of its row, and a failed write must not turn a sent email
-// into an error the step sends again. It is logged instead, since a send that
-// is not on the ledger is seen nowhere else.
+// recordOutcome ledgers what became of a send, on the record of the owner the
+// step sends for: only while the receipt's lock is held, and on detachedWrite.
+// It is best effort: the outcome is what happened whatever becomes of its row,
+// and a failed write must not turn a sent email into an error the step sends
+// again. It is logged instead, since a send that is not on the ledger is seen
+// nowhere else.
 func (w *Worker) recordOutcome(ctx context.Context, receipt *singleSendReceipt, d Delivery) {
 	if receipt.hold != nil {
 		if err := receipt.hold.Verify(ctx); err != nil {

@@ -52,8 +52,8 @@ func TestCampaignsTreeLoads(t *testing.T) {
 	}
 }
 
-// TestEveryAccountRowIsGuarded: the thirteen concepts the tree declares are
-// the thirteen the guard knows, each already has its guard, and the eleven
+// TestEveryAccountRowIsGuarded: the fourteen concepts the tree declares are
+// the fourteen the guard knows, each already has its guard, and the twelve
 // that belong to an organization are bound to the app; the private receipt and
 // the suppression list are not. The link host is an owner's row of its
 // organization.
@@ -77,8 +77,8 @@ func TestEveryAccountRowIsGuarded(t *testing.T) {
 	}
 	slices.Sort(declared)
 	known := slices.Sorted(maps.Keys(rowClasses))
-	if len(known) != 13 || !slices.Equal(declared, known) {
-		t.Fatalf("concepts.memql declares %v, and the guard knows the rows %v: want the same thirteen", declared, known)
+	if len(known) != 14 || !slices.Equal(declared, known) {
+		t.Fatalf("concepts.memql declares %v, and the guard knows the rows %v: want the same fourteen", declared, known)
 	}
 
 	for _, name := range known {
@@ -92,8 +92,8 @@ func TestEveryAccountRowIsGuarded(t *testing.T) {
 		}()
 	}
 
-	if len(organizationOwned) != 11 {
-		t.Errorf("%d concepts are organization-owned, want eleven: %v", len(organizationOwned), organizationOwned)
+	if len(organizationOwned) != 12 {
+		t.Errorf("%d concepts are organization-owned, want twelve: %v", len(organizationOwned), organizationOwned)
 	}
 	for _, name := range known {
 		if got, want := memql.HasOrganizationBoundary(name), slices.Contains(organizationOwned, name); got != want {

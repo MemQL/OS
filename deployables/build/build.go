@@ -26,7 +26,9 @@ import (
 
 const workerEnv = "MEMQL_DEPLOYABLES_BUILD_URL"
 const workerPath = "/internal/deployables/build"
-const buildTimeout = 15 * time.Minute
+
+// buildTimeout is how long the build of one website may take.
+var buildTimeout = 15 * time.Minute
 
 var ErrNoWorker = errors.New("no build node is available for this deployment")
 
@@ -38,17 +40,17 @@ type builder struct {
 }
 
 // BuilderFor connects a node's deployment provider to its build service.
-// A workbench runs local scheduled builds and API requests through one slot.
-func BuilderFor(w *app.Wiring) (BuildFunc, error) {
+// A workbench runs local scheduled builds and API requests through one slot,
+// and taken says whether somebody has it. No other node can tell.
+func BuilderFor(w *app.Wiring) (build BuildFunc, taken func() bool, err error) {
 	b := builder{identity: node.NewIdentity("")}
-	if w.NodeType() == "workbench" {
-		b.worker = newWorker()
-		b.worker.logger = w.Logger()
-		if err := w.Handle(app.Route{Pattern: "POST " + workerPath, Surface: app.SignedIn, Handler: b.worker}); err != nil {
-			return nil, err
-		}
+	if w.NodeType() != "workbench" {
+		return b.build, func() bool { return false }, nil
 	}
-	return b.build, nil
+	b.worker = newWorker()
+	b.worker.logger = w.Logger()
+	err = w.Handle(app.Route{Pattern: "POST " + workerPath, Surface: app.SignedIn, Handler: b.worker})
+	return b.build, b.worker.taken, err
 }
 
 var defaultBuilder = sync.OnceValue(func() *builder { return &builder{identity: node.NewIdentity("")} })
@@ -60,7 +62,7 @@ func Build(ctx context.Context, deploymentID string, source fs.FS, plan packages
 
 func (b *builder) build(ctx context.Context, deploymentID string, source fs.FS, plan packages.DeployableReport) (map[string][]byte, error) {
 	if deploymentID == "" || plan.Name == "" || plan.Problem != nil || !relative(plan.Path) || !relative(plan.Output) {
-		return nil, errors.New("invalid deployment build plan")
+		return nil, fmt.Errorf("%w: invalid deployment build plan", packages.ErrUnbuildable)
 	}
 	if plan.Prebuilt {
 		dir := path.Join(plan.Path, plan.Output)
@@ -70,7 +72,7 @@ func (b *builder) build(ctx context.Context, deploymentID string, source fs.FS, 
 				return nil, err
 			}
 			if !info.IsDir() {
-				return nil, fmt.Errorf("build path %q is not a directory in the snapshot", name)
+				return nil, fmt.Errorf("%w: build path %q is not a directory in the snapshot", packages.ErrUnbuildable, name)
 			}
 		}
 		output, err := fs.Sub(source, dir)
@@ -82,7 +84,7 @@ func (b *builder) build(ctx context.Context, deploymentID string, source fs.FS, 
 			return nil, err
 		}
 		if _, ok := files["index.html"]; !ok {
-			return nil, errors.New("prebuilt output has no index.html")
+			return nil, fmt.Errorf("%w: prebuilt output has no index.html", packages.ErrUnbuildable)
 		}
 		return files, nil
 	}

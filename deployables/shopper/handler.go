@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/clientaddr"
@@ -57,7 +58,7 @@ type Executor interface {
 // it comes from the request.
 type Site struct {
 	ID          string // the site row's id
-	OwnerUserID string
+	OwnerUserID string // whose record what the site's forms make stays on
 	AccountID   string
 	StoreID     string // as the binding in force holds it
 	Enabled     bool   // the site's shopperForms
@@ -66,8 +67,8 @@ type Site struct {
 }
 
 // Handler serves the forms and reads apps declare, and the pages apps
-// register, for one site at a time, and runs each declared construct as the
-// site's owner.
+// register, for one site at a time, and runs each declared construct as nobody
+// (visitorContext).
 type Handler struct {
 	// Engine runs the declared constructs. Required.
 	Engine Executor
@@ -166,10 +167,10 @@ func (h Handler) Serve(w http.ResponseWriter, r *http.Request, site Site) {
 
 	// 2. Site. Off is the plain 404, not a refusal: a site that has not turned
 	// the surface on must look as if it has no such path, not as if it has one
-	// it is guarding. A site with no owner has no authority to lend, and is
-	// refused rather than run under some other actor. A site with no store in
-	// force is refused too, on every host: a row written with no store is one
-	// no storefront read can ever scope to.
+	// it is guarding. A site with no owner has nobody on whose record what its
+	// forms make would stay, and is refused. A site with no store in force is
+	// refused too, on every host: a row written with no store is one no
+	// storefront read can ever scope to.
 	if !site.Enabled || form.Enabled != nil && !form.Enabled() || read.Enabled != nil && !read.Enabled() {
 		notFound(w, r)
 		return
@@ -279,14 +280,15 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 		return
 	}
 	// The fields the site declares beyond the form's own, for a form that has
-	// them: asked for only once the form's own have passed, as the site's
-	// owner, held to the rules of a declared field, and each value then judged
-	// as a declared field's is. Their values travel as the one argument
-	// ExtraArg, so none can stand in for a field of the form's own or for a
-	// stamp. A resolver that fails, or a declaration that breaks a rule, is not
-	// the visitor's: failed, and logged.
+	// them: asked for only once the form's own have passed, as nobody, held to
+	// the rules of a declared field, and each value then judged as a declared
+	// field's is. Their values travel as the one argument ExtraArg, so none can
+	// stand in for a field of the form's own or for a stamp. A resolver that
+	// fails, or a declaration that breaks a rule, is not the visitor's: failed,
+	// and logged.
+	visitor := visitorContext(r.Context(), site)
 	if form.ExtraFields != nil {
-		extra, err := form.ExtraFields(ownerContext(r.Context(), site), h.Engine, site)
+		extra, err := form.ExtraFields(visitor, h.Engine, site)
 		if err != nil {
 			h.logger().Warn("shopper: could not resolve the fields a site declares for a form",
 				"component", "shopper", "app", form.App, "form", form.Name, "site", site.ID, "err", err)
@@ -316,7 +318,7 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	// for it; the account the construct acts in is on its context either way.
 	// Whether the post came through the site's sandbox host, likewise, only for
 	// a form that asks.
-	ctx, args := privateInput(ownerContext(r.Context(), site), site, form.Construct, args, form.ContextOnly)
+	ctx, args := privateInput(visitor, site, form.Construct, args, form.ContextOnly)
 	args["storeId"] = site.StoreID
 	args["siteId"] = site.ID
 	args["submissionId"] = id.NewShortId()
@@ -327,9 +329,9 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 		args["sandbox"] = site.Sandbox
 	}
 
-	// 9. Run, as the site's owner. Evidence only for a form that asked for it,
-	// on the context and never among the arguments, so nothing posted can
-	// stand in for it.
+	// 9. Run, as nobody, with the site on the context for this construct alone
+	// (FormSite). Evidence only for a form that asked for it, on the context
+	// and never among the arguments, so nothing posted can stand in for it.
 	call, err := statement(form.Kind, form.Construct, args)
 	if err != nil {
 		h.logger().Error("shopper: could not render a form's construct call",
@@ -343,7 +345,7 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 			UserAgent:     cutUTF8(r.UserAgent(), maxUserAgentBytes),
 		})
 	}
-	_, err = h.Engine.Execute(ctx, call)
+	_, err = h.Engine.Execute(context.WithValue(ctx, formSiteKey{form.Construct}, site), call)
 
 	// 10. Answer. A refusal the form declared is told by name, so the site's
 	// page can say what happened; any other error is failed. The log keeps the
@@ -376,14 +378,13 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 	}
 
 	// 8. Stamps, after the declared fields, as on a form.
-	ctx, args := privateInput(ownerContext(r.Context(), site), site, read.Construct, args, read.ContextOnly)
+	ctx, args := privateInput(visitorContext(r.Context(), site), site, read.Construct, args, read.ContextOnly)
 	args["storeId"] = site.StoreID
 	args["siteId"] = site.ID
 
-	// 9. Run, as the site's owner and in the site's account, as a form's
-	// construct does: a declared read may be a builtin, and what a builtin
-	// writes is recorded in the site's account like anything else that arrives
-	// through the site.
+	// 9. Run, as nobody and in the site's account, as a form's construct does: a
+	// declared read may be a builtin, and what a builtin writes is recorded in
+	// the site's account like anything else that arrives through the site.
 	call, err := statement(read.Kind, read.Construct, args)
 	if err != nil {
 		h.logger().Error("shopper: could not render a read's construct call",
@@ -391,7 +392,9 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 		answerRead(w, read, site, http.StatusInternalServerError, errorBody(reasonFailed))
 		return
 	}
-	result, err := h.Engine.Execute(context.WithValue(ctx, readSiteKey{}, site), call)
+	var told answer
+	ctx = context.WithValue(context.WithValue(ctx, readSiteKey{}, site), answerKey{}, &told)
+	result, err := h.Engine.Execute(ctx, call)
 
 	// 10. Answer. 422 for a refusal the read declared: the request was
 	// understood, and the answer is a reason the caller can act on, not a fault.
@@ -413,8 +416,22 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 	}
 	// The result keeps its output unexported, and encoding it whole would
 	// answer the engine's bookkeeping and lose the rows: answer the selected
-	// output of a query, or a builtin's node set, with node payloads kept.
+	// output of a query, or the nodes that a builtin has for visitors
+	// (AnswersVisitors), with node payloads kept.
 	rows := memql.MaterializeRows(result)
+	if read.Kind == KindBuiltin {
+		if !told.given {
+			h.logger().Error("shopper: a read's builtin has no answer for visitors",
+				"component", "shopper", "app", read.App, "read", read.Name, "construct", read.Construct)
+			answerRead(w, read, site, http.StatusInternalServerError, errorBody(reasonFailed))
+			return
+		}
+		nodes := make(map[string]memorynodes.MemoryNode, len(told.nodes))
+		for _, node := range told.nodes {
+			nodes[node.ID] = node
+		}
+		rows = memql.MaterializeRows(nodes)
+	}
 	if rows == nil {
 		rows = []map[string]any{}
 	}
@@ -477,31 +494,27 @@ func statement(kind, construct string, args map[string]any) (string, error) {
 	return parser.RenderCall(CallPrefix(kind)+construct, args)
 }
 
-// ownerContext is the context every declared construct runs under: the site
-// owner's borrowed authority, acting in the site's account.
+// visitorContext is the context every declared construct runs under: nobody,
+// acting in the site's account.
 //
-// The two are separate facts, and only the first comes from the owner. The
-// owner owns what is written through their site, so the actor is theirs. The
-// account is the site's, because the owner's own account is not a reliable
-// stand-in for it: a person who owns the sites of several accounts acts in one
-// of them, and left to the actor, what a visitor submitted on one site would be
-// recorded in an account that site has nothing to do with. A site with no
-// account states none, and the engine then resolves the account from the owner.
+// A website works for its visitors whoever made it, and after they have left. So
+// no person's rights are borrowed for it. The Engine refuses nobody every write
+// and shows them the rows of a public kind alone, so a construct that only runs
+// can neither read a record nor change one. What its route is for, it does as
+// its own app, one step at a time, for the site that the context names (FormSite,
+// ReadSite, PrivateInput), and it holds each step to that site and its account.
 //
-// It is marked as unattended work for the same account, the mark set on the
-// context that already carries the owner, whose borrow it belongs to. Nobody is
-// reading: the account's boundary must not judge a visitor's post as the owner,
-// or a site an account's operator owns for it would refuse every visitor
-// because the account never admitted that operator. A site with no account
-// marks nothing.
+// The account is the site's, so that what a visitor submits is recorded there. A
+// site with no account states none.
 //
 // And the call is a client's, said explicitly whatever context the request
 // arrived with. Internal origin would put every server-only construct within
-// reach of a public form, the opposite of a narrowly declared surface.
-func ownerContext(ctx context.Context, site Site) context.Context {
-	ctx = auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), site.OwnerUserID)
-	ctx = auth.ContextWithCallAccount(ctx, site.AccountID)
-	return auth.ContextWithUnattendedAccount(ctx, site.AccountID)
+// reach of a public form, the opposite of a narrowly declared surface. Whoever
+// the request may name is dropped likewise: the actor replaces the person, and
+// the empty token the name that a row would record as its writer's.
+func visitorContext(ctx context.Context, site Site) context.Context {
+	ctx = auth.ContextWithToken(auth.ContextWithClientOrigin(ctx), &auth.TokenInfo{})
+	return auth.ContextWithCallAccount(auth.ContextWithAnonymousActor(ctx), site.AccountID)
 }
 
 // urlEncoded reports whether contentType names the one body a form takes.

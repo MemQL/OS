@@ -297,16 +297,16 @@ func TestSendToRecipientReadsTheRecipientByIdAndNeverScans(t *testing.T) {
 	}
 }
 
-// TestARecipientTheCallerDoesNotOwnIsNotFound: a person the sending owner
-// cannot read is refused in the same words as one that does not exist, or the
+// TestAnotherOrganizationsRecipientIsNotFound: a person of another
+// organization is refused in the same words as one that does not exist, or the
 // send would say which people exist.
-func TestARecipientTheCallerDoesNotOwnIsNotFound(t *testing.T) {
+func TestAnotherOrganizationsRecipientIsNotFound(t *testing.T) {
 	sw := newSendWorld(t)
-	sw.e.change("recipient", "r1", func(row map[string]any) { row["ownerUserId"] = "v1:identity:user:owner-2" })
+	sw.e.change("recipient", "r1", func(row map[string]any) { row["accountId"] = "v1:accounts:account:client-b" })
 
 	_, err := sw.step(stepRequest, singleSend{})
 	if err == nil {
-		t.Fatal("a recipient the owner cannot read was mailed")
+		t.Fatal("another organization's recipient was mailed")
 	}
 	if !strings.Contains(err.Error(), "not readable") {
 		t.Errorf("the refusal reads %v; it must be the sentence a recipient that does not exist gets", err)
@@ -316,7 +316,7 @@ func TestARecipientTheCallerDoesNotOwnIsNotFound(t *testing.T) {
 	delete(gone.e.rows["recipient"], "r1")
 	gone.e.mu.Unlock()
 	if _, notThere := gone.step(stepRequest, singleSend{}); notThere == nil || notThere.Error() != err.Error() {
-		t.Errorf("a recipient that does not exist is refused with %v, one the owner cannot read with %v", notThere, err)
+		t.Errorf("a recipient that does not exist is refused with %v, another organization's with %v", notThere, err)
 	}
 	if calls := sw.m.callsTo(""); len(calls) != 0 {
 		t.Error("a message went out")

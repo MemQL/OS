@@ -9,7 +9,7 @@
 @executor("integration.pipelines.sourceCredentialCreate")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Store a personal source credential. The token crosses the wire once, inside this call, is sealed on the server under the cluster's master key, and lands on a sourceCredential row owned by the caller; it appears in no row, no log line and no reply. Only github.com is admitted as a host; any other is refused with source_host_unsupported. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Returns {credentialId, fingerprint}, the fingerprint being the token's last four characters prefixed with '...'. A package names the credential, and a fetch resolves it under that package's owner, so a package naming somebody else's credential is refused by name.")
+@description("Store a personal source credential. The token crosses the wire once, inside this call, is sealed on the server under the cluster's master key, and lands on a sourceCredential row owned by the caller; it appears in no row, no log line and no reply. Only github.com is admitted as a host; any other is refused with source_host_unsupported. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Returns {credentialId, fingerprint}, the fingerprint being the token's last four characters prefixed with '...'. A package names the credential of whoever connected it, and nobody else's is taken, so a package naming somebody else's credential is refused by name. It is used while its person may add repositories in the package's organization.")
 builtin sourceCredentialCreate {
   host   string!  @description("The host the token authenticates against. github.com is the only value admitted.")
   label  string!  @description("The person's own name for it.")
@@ -29,7 +29,7 @@ builtin sourceCredentialRevoke {
 // call without internal origin before anything is read.
 
 @executor("integration.pipelines.pollUpstream")
-@description("Walk every package that tracks a repository and compare the upstream head against what is deployed. Runs under each package's own credential where one is named, unsealed at call time under the package owner's actor and stored nowhere; a package whose credential cannot be resolved, revoked or not its owner's, is skipped with a warning rather than polled anonymously, so a private repository never reads as unchanged. Writes only latestKnownVersion and updateAvailable, and only for a package whose upstream moved. A source whose auto-deploy is armed then starts its automatic run at the noted version.")
+@description("Walk every package that tracks a repository and compare the upstream head against what is deployed. Runs as the instance, in nobody's name, for every organization that is active. A package is read with the credential it names, unsealed at call time and stored nowhere, and never anonymously instead, so a private repository never reads as unchanged. Once that credential has ended, because its person may not add repositories there any more, it was taken back or GitHub no longer takes it, the package says so in connectionEnded and those who can connect it again are told by email, once. Otherwise it writes latestKnownVersion and updateAvailable, and only for a package whose upstream moved or can be read again. A source whose auto-deploy is armed then starts its automatic run at the noted version.")
 builtin packagePollUpstream {
 }
 

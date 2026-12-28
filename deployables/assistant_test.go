@@ -397,7 +397,7 @@ func TestDeployablesOfferWhatTheyAnswer(t *testing.T) {
 			if _, ok := record[field.Name]; !ok {
 				t.Errorf("%s answers no %q", operation, field.Name)
 			}
-			if slices.Contains([]string{"source", "sections", "production", "sandbox", "latest", "reportPlacements"}, field.Name) {
+			if slices.Contains([]string{"source", "sections", "production", "sandbox", "latest", "reportPlacements", "reportUnread"}, field.Name) {
 				t.Errorf("%s offers %q", operation, field.Name)
 			}
 		}

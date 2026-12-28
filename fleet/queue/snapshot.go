@@ -108,7 +108,7 @@ func Restore(data []byte, primary string, now func() time.Time, access func(Acto
 	}
 	for _, m := range state.Machines {
 		if m.Agent.Account == "" || m.Agent.ID == "" || m.Agent.Account != m.Owner.Account || m.Owner.Person == "" || m.Owner.System || q.agents[m.Agent] != nil || !validOffers(m.Models) ||
-			m.Size < 0 || m.Size > Large || m.Size == 0 && !validName(m.Name) || m.Size != 0 && len(m.Models) > 0 {
+			m.Size < 0 || m.Size > Large || m.Size == 0 && !ValidName(m.Name) || m.Size != 0 && len(m.Models) > 0 {
 			return nil, errState
 		}
 		q.agents[m.Agent] = &machineState{owner: m.Owner, name: m.Name, size: m.Size, models: m.Models, share: m.Share, paused: m.Paused, revoked: m.Revoked, seen: m.Seen}

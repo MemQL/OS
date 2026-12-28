@@ -3,10 +3,13 @@ package campaigns
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // audience_test.go -- campaignSaveAudience: one of an organization's
@@ -182,4 +185,96 @@ func TestSaveAudienceHoldsItsRules(t *testing.T) {
 	if keys, _ := closed.gate.snapshot(); len(keys) != 0 {
 		t.Errorf("no send authority still took the lock %v", keys)
 	}
+}
+
+// TestWhomARunningSeriesWritesToIsItsSendersToChange: whether a list asks for
+// confirmation, and whether it is archived, decide whom a series that is on
+// writes to. Whoever writes changes neither without the right to send, and a
+// save that would is refused whole. A name, a description, a list that no
+// running series is on and a new list ask for no more than writing.
+func TestWhomARunningSeriesWritesToIsItsSendersToChange(t *testing.T) {
+	with := func(key, value string) func(map[string]any) { return func(a map[string]any) { a[key] = value } }
+	on := func(audience, account, status, kind string) map[string]any {
+		return storedJourneyRow("j1", account, status, map[string]any{"trigger": map[string]any{"kind": kind, "audienceId": audience}})
+	}
+	changes := map[string]struct {
+		confirmation, status string // the list's, as stored
+		args                 map[string]any
+		asks                 bool // for sending too, while a series is on
+	}{
+		"no more confirmation":       {"required", "active", saveAudienceArgs(with("confirmation", "none")), true},
+		"confirmation":               {"", "active", saveAudienceArgs(with("confirmation", "required")), true},
+		"an archive":                 {"required", "active", saveAudienceArgs(with("status", "archived")), true},
+		"a restore":                  {"required", "archived", saveAudienceArgs(with("status", "active")), true},
+		"a name with a confirmation": {"required", "active", saveAudienceArgs(with("name", "News"), with("confirmation", "none")), true},
+		"a name":                     {"required", "active", saveAudienceArgs(with("name", "News")), false},
+		"a description":              {"required", "active", saveAudienceArgs(with("description", "Monthly.")), false},
+		"a name, the rest as it is":  {"", "", saveAudienceArgs(with("name", "News"), with("confirmation", "none"), with("status", "active")), false},
+	}
+	for _, tc := range []struct {
+		name    string
+		series  map[string]any
+		sending bool // the writer may send too
+		runs    bool // a series is on that list
+	}{
+		{"a series for who joins", on("letters", "self", "active", "joined"), false, true},
+		{"a series for who confirms", on("letters", "self", "active", "confirmed"), false, true},
+		{"a running series, and they may send", on("letters", "self", "active", "joined"), true, true},
+		{"a paused series", on("letters", "self", "paused", "joined"), false, false},
+		{"a draft", on("letters", "self", "draft", "joined"), false, false},
+		{"a running series on another list", on("others", "self", "active", "joined"), false, false},
+		{"no series", nil, false, false},
+	} {
+		for name, change := range changes {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				sw := newSaveWorld(t)
+				sw.engine.setRow(map[string]any{"id": "v1:campaigns:audience:letters", "accountId": "v1:accounts:account:self", "name": "Letters",
+					"confirmation": change.confirmation, "status": change.status})
+				if tc.series != nil {
+					sw.engine.setRow(tc.series)
+				}
+				sw.capable = func(_, _, resource string) bool { return tc.sending || resource != sendPart }
+				got, err := sw.saveAudience(change.args)
+				if !change.asks || !tc.runs || tc.sending {
+					if err != nil || !got.Saved {
+						t.Fatalf("answered %+v, %v, want it saved", got, err)
+					}
+					return
+				}
+				if !errors.Is(err, errAudienceRunning) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+					t.Errorf("error = %v, want %q", err, errAudienceRunning)
+				}
+				if writes := sw.engine.writes(); len(writes) != 0 {
+					t.Errorf("wrote %v", writes)
+				}
+				for _, scan := range sw.engine.statements("query activeJourneys") {
+					if ac, _ := auth.AccessFromContext(scan.ctx); ac == nil || !ac.Synthetic {
+						t.Errorf("the series were read as %+v, want the instance", ac)
+					}
+				}
+				if keys, held := sw.gate.snapshot(); held != 0 || !reflect.DeepEqual(keys, []string{"campaign-audience:letters"}) {
+					t.Errorf("took the locks %v, %d still held", keys, held)
+				}
+			})
+		}
+	}
+
+	unread := func(t *testing.T) *saveWorld {
+		sw := newSaveWorld(t)
+		sw.engine.unread = map[string]error{"activeJourneys": errors.New("the database is unreachable")}
+		sw.capable = func(_, _, resource string) bool { return resource != sendPart }
+		return sw
+	}
+	t.Run("series that cannot be read refuse", func(t *testing.T) {
+		sw := unread(t)
+		sw.engine.setRow(map[string]any{"id": "v1:campaigns:audience:letters", "accountId": "v1:accounts:account:self", "name": "Letters", "confirmation": "required", "status": "active"})
+		if _, err := sw.saveAudience(saveAudienceArgs(with("confirmation", "none"))); err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) || len(sw.engine.writes()) != 0 {
+			t.Errorf("error = %v, %d writes, want the read's failure and none", err, len(sw.engine.writes()))
+		}
+	})
+	t.Run("a new list asks nothing of the series", func(t *testing.T) {
+		if got, err := unread(t).saveAudience(saveAudienceArgs(with("confirmation", "required"), with("status", "archived"))); err != nil || !got.Saved {
+			t.Errorf("answered %+v, %v", got, err)
+		}
+	})
 }

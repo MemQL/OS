@@ -235,3 +235,48 @@ func TestLaunchFailureRollsBackOnlyNewFile(t *testing.T) {
 		t.Fatal("foreign file changed")
 	}
 }
+
+// Two programs on one Mac, with one folder and one id: neither finds, replaces
+// or removes the other's login job or key.
+func TestTwoProgramsStayApart(t *testing.T) {
+	home := t.TempDir()
+	cfg, exe := filepath.Join(home, "cfg"), filepath.Join(home, "worker")
+	if err := os.WriteFile(exe, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	loaded := map[string]bool{}
+	launch := func(args ...string) error {
+		name := filepath.Base(strings.TrimSuffix(args[len(args)-1], ".plist"))
+		switch args[0] {
+		case "print":
+			if !loaded[name] {
+				return os.ErrNotExist
+			}
+		case "bootstrap":
+			loaded[name] = true
+		case "bootout":
+			delete(loaded, name)
+		}
+		return nil
+	}
+	first := agent{home: home, uid: 501, run: launch}
+	second := agent{home: home, uid: 501, run: launch, job: Cockpit.Job}
+	if first.install(exe, cfg) != nil || second.install(exe, cfg) != nil || len(loaded) != 2 {
+		t.Fatal("one job for two programs", loaded)
+	}
+	if err := second.uninstall(cfg); err != nil || len(loaded) != 1 || !loaded[label(cfg)] {
+		t.Fatal("the other program's job was taken away", err, loaded)
+	}
+
+	if Fleet.Job != "io.memql.fleet" || (Keychain{}).service() != "io.memql.fleet" {
+		t.Error("the names of memql-fleet changed: its login jobs and keys are out there")
+	}
+	for _, taken := range []string{"io.memql.fleet", "io.memql.cockpit", "com."} {
+		if strings.HasPrefix(Cockpit.Job, taken) || strings.HasPrefix(Cockpit.Keys, taken) {
+			t.Errorf("%+v uses the names of %s", Cockpit, taken)
+		}
+	}
+	if (Keychain{Service: Cockpit.Keys}).service() != Cockpit.Keys {
+		t.Error("the key is stored under another name")
+	}
+}

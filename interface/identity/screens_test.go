@@ -96,18 +96,33 @@ func TestSignInSteps(t *testing.T) {
 
 func TestAddPasskeySteps(t *testing.T) {
 	c := get(t, "identity/add-passkey")
-	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "problem", "refused", "unsupported"}) {
+	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "added", "problem", "refused", "unsupported"}) {
 		t.Fatalf("steps = %v", got)
 	}
 	start := step(t, c, "start")
 	if len(start.Fields) != 1 || start.Fields[0].ID != "label" || start.Fields[0].Kind != "text" || start.Fields[0].Required {
 		t.Fatalf("start's fields = %+v", start.Fields)
 	}
+	if got := noticeIDs(start); !slices.Equal(got, []string{"fresh-sign-in"}) {
+		t.Fatalf("start's notices = %v", got)
+	}
 	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "duplicate", "expired", "busy", "account-not-active", "account-check-unavailable", "unreachable", "server"}) {
 		t.Fatalf("problem's notices = %v", got)
 	}
 	if got := noticeIDs(step(t, c, "refused")); !slices.Equal(got, []string{"link-expired", "link-used", "link-invalid"}) {
 		t.Fatalf("refused's notices = %v", got)
+	}
+	// Somebody who is signed in goes on to their page from every step that
+	// waits for them, but for the one about a link: they have none.
+	for id, want := range map[string]screen.Action{
+		"start":       {ID: "not-now", Label: "Not now", Weight: "secondary", Does: "goOn"},
+		"problem":     {ID: "not-now", Label: "Not now", Weight: "secondary", Does: "goOn"},
+		"added":       {ID: "continue", Label: "Continue", Weight: "primary", Does: "goOn"},
+		"unsupported": {ID: "continue", Label: "Continue", Weight: "primary", Does: "goOn"},
+	} {
+		if s := step(t, c, id); !slices.Contains(s.Actions, want) {
+			t.Errorf("%s's actions = %+v, want %+v among them", id, s.Actions, want)
+		}
 	}
 }
 
@@ -166,20 +181,58 @@ func TestSignedOutAppearanceAction(t *testing.T) {
 	}
 }
 
+// An owner's role goes to nobody whose address was never shown. Whoever gives it reads what
+// the other person does first, and that they send the invitation again afterwards: none was
+// sent. Whoever gets it reads the same of themselves, and opens the link that they have.
+func TestAnOwnersAddressIsShownFirst(t *testing.T) {
+	said := func(c screen.Contents, id string) string {
+		for _, notice := range step(t, c, id).Notices {
+			if notice.ID == "address-not-shown" && notice.Tone == "problem" {
+				return notice.Text
+			}
+		}
+		return ""
+	}
+	give, get := identity.OwnershipContents(false), identity.OwnershipContents(true)
+	for _, id := range []string{"invite", "bound", "transfer-organization", "transfer-instance"} {
+		if words := said(give, id); words != "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again." {
+			t.Errorf("%s says %q", id, words)
+		}
+	}
+	if words := said(get, "account"); words != "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again." {
+		t.Errorf("account says %q", words)
+	}
+}
+
+// Whoever holds or accepts an owner role reads what the Instance Owner can do in the
+// organization, whichever of the two roles it is.
+func TestOwnersReadWhatTheInstanceOwnerCanDo(t *testing.T) {
+	for _, id := range []string{"instance", "organization"} {
+		if lead := step(t, identity.OwnershipContents(false), id).Lead; !strings.Contains(lead, "can see and change everything in the organization") {
+			t.Errorf("%s says %q", id, lead)
+		}
+	}
+	for _, id := range []string{"new", "existing"} {
+		if lead := step(t, identity.OwnershipContents(true), id).Lead; !strings.HasSuffix(lead, " The Instance Owner can see and change everything in the organization.") {
+			t.Errorf("accepting, %s says %q", id, lead)
+		}
+	}
+}
+
 func TestOwnershipInvitationCopy(t *testing.T) {
 	contents := identity.OwnershipContents(false)
 	// What the person inviting has left once the recipient accepts.
-	const closed = "most apps, like sites, sales and email, are closed to you until "
+	const everything = "see and change everything in the organization"
 	for _, tc := range []struct {
 		step, title, effect string
 		fields              int
 		cost                string
 	}{
-		{"reminder", "You hold both owner roles", "You can keep both roles.", 0, "After a handover, " + closed + "the new owner gives you a role in the organization."},
-		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
-		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
-		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1, "Then " + closed + "they give you a role in the organization."},
-		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1, "Then your role in the instance is Viewer."},
+		{"reminder", "You hold both owner roles", "You can keep both roles.", 0, "After a handover you stay the Instance Owner, who can still " + everything + "."},
+		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1, "You can still " + everything + "."},
+		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0, "You can still " + everything + "."},
+		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1, "Then, unless you’re the Instance Owner, most apps are closed to you until they give you a role in the organization."},
+		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1, "Then you’re a Viewer, and you leave the organization unless you own it. They can see and change everything there."},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
 			for _, step := range contents.Steps {

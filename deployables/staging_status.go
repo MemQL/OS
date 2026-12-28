@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/pipelines"
 )
 
 var builtVersion = regexp.MustCompile("^v[0-9a-f]{64}$")
@@ -52,11 +53,8 @@ func (r inventoryReader) stagingStatus(ctx context.Context, account string, v *o
 	if len(plans) < 2 || len(plans) > 8 || (state != "failed" && state != "succeeded") {
 		return nil
 	}
-	if state == "failed" {
-		detail, _ := run["error"].(map[string]any)
-		if siteText(detail, "code") != "deployment_failed" || (detail["scope"] != "publish" && detail["scope"] != "record") {
-			return nil
-		}
+	if phase := pipelines.FailedPhase(run); state == "failed" && phase != "publish" && phase != "record" {
+		return nil
 	}
 	stages, _ := r.packageDestinations(ctx, account, site, source, run, false)
 	outcomes, _ := run["deployables"].([]any)

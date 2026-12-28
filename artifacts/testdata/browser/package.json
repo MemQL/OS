@@ -1,0 +1,6 @@
+{
+  "name": "memql-artifact-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "playwright-core": "1.62.1" }
+}

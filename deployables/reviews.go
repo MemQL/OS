@@ -190,7 +190,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		return rev, nil
 	}
 	choices := map[string]reviewAction{}
-	for _, c := range reviewManagementChoices(state, approver == r.moderator, open) {
+	for _, c := range reviewManagementChoices(state, r.approves(approver), open) {
 		if v.Section == "reviewWork" && open && c.action == task {
 			continue
 		}
@@ -245,12 +245,12 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 			return err
 		}
 		// Commit a single version and the decision that explains it together.
-		// Recheck the named approver and display policy in the same statement.
+		// Recheck the display policy in the same statement. Its version holds who is
+		// named to take reviews down.
 		result, err := db.ExecContext(ctx, `WITH changed AS (
  UPDATE deployables_reviews SET state=$7,version=version+1 WHERE `+reviewScope+` AND review_id=$4 AND version=$5 AND revision=$6
  AND COALESCE((SELECT display FROM deployables_review_policy WHERE `+reviewScope+`),false)=$11
  AND COALESCE((SELECT xmin::text FROM deployables_review_policy WHERE `+reviewScope+`),'')=$12
- AND ($9<>'removeReview' OR EXISTS(SELECT 1 FROM deployables_review_policy WHERE `+reviewScope+` AND approver=$8))
  RETURNING account_id,site_id,store_id,review_id,version,revision)
  INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
  SELECT account_id,site_id,store_id,review_id,version,revision,$8,$9,$10 FROM changed`, account, v.ID, store, id, version, revision, c.next, r.moderator, c.action, c.reason, display, policyVersion)

@@ -87,6 +87,45 @@ func TestGateDeclaration(t *testing.T) {
 		}
 	}
 }
+
+// A construct runs as the site's own work, which the Engine holds to no organization. So one that asks
+// for the organization is told the site's own, and never what a visitor sends.
+func TestAVisitorNamesNoOrganization(t *testing.T) {
+	b := Binding{Account: "v1:accounts:account:a", Site: "v1:deployables:site:b", Package: "v1:deployables:package:p", Deployable: "desk", Domain: "client"}
+	c := Code{Gate: "reports", ID: "case"}
+	for _, optional := range []bool{false, true} {
+		declared := "accountId string!"
+		if optional {
+			declared = "accountId string"
+		}
+		find := func(kind string) func(string) (*memql.Function, bool) {
+			return func(name string) (*memql.Function, bool) {
+				return &memql.Function{Name: "reports", Origin: "unified:client/queries.memql", FunctionKind: "query", BoundConcept: "v1:client:brief", Enabled: true, ServerOnly: true, CacheTTL: "0", ArgsSchema: &memql.ArgsSchemaConfig{Fields: []*memql.FunctionArgsField{
+					{Name: "siteId", Type: "string"}, {Name: "accessCodeId", Type: "string"}, {Name: "topic", Type: "string"}, {Name: "accountId", Type: kind, Optional: optional},
+				}}}, name == "client.reports"
+			}
+		}
+		load := func(kind string) (*Policy, error) {
+			src := strings.Replace(declaration, "topic string!", "topic string!\n   "+strings.Replace(declared, "string", kind, 1), 1)
+			return loadPolicy(b, fstest.MapFS{"client/queries.memql": {Data: []byte(src)}}, find(kind))
+		}
+		p, err := load("string")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q, ok := p.statement(c, "reports", map[string]any{"topic": "one"}); !ok || !strings.Contains(q, `accountId: "v1:accounts:account:a"`) {
+			t.Errorf("%s: it is not told the site's own organization: %v, %s", declared, ok, q)
+		}
+		for _, named := range []string{"v1:accounts:account:another", b.Account} {
+			if q, ok := p.statement(c, "reports", map[string]any{"topic": "one", "accountId": named}); ok {
+				t.Errorf("%s: a visitor names %s: %s", declared, named, q)
+			}
+		}
+		if _, err := load("number"); err == nil {
+			t.Errorf("%s: an organization that is a number is accepted", declared)
+		}
+	}
+}
 func TestAccessChanges(t *testing.T) {
 	now := time.Unix(1790000000, 0).UTC()
 	input := Change{Action: "issueAccess", Gate: "reports", Label: "Test", Minutes: 120, Digest: Digest("synthetic")}

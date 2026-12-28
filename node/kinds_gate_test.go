@@ -12,11 +12,19 @@ package main
 
 import (
 	"fmt"
+	goast "go/ast"
+	goparser "go/parser"
+	"go/token"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
@@ -40,10 +48,11 @@ var rowRules = map[string]string{
 	"v1:campaigns:journey":               `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:journeyEnrollment":     `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:newsletterBinding":     `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
+	"v1:campaigns:newsletterEngagement":  `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:newsletterSignup":      `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:recipient":             `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:senderIdentity":        `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
-	"v1:campaigns:singleSendReceipt":     `@serverWritten @rowAuthz(owner="ownerUserId") @belongsTo(account, stated)`,
+	"v1:campaigns:singleSendReceipt":     `@serverWritten @rowAuthz(owner="ownerUserId", gatedQueries) @belongsTo(account, stated)`,
 	"v1:campaigns:suppression":           `@serverWritten @rowAuthz(clusterOwner) @belongsTo(account, shared, stated)`,
 	"v1:campaigns:template":              `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:deployables:customDomain":        `@rowAuthz(clusterOwner) @belongsTo(account, via="siteId")`,
@@ -170,6 +179,53 @@ func TestTheListOfKindsNoticesAChange(t *testing.T) {
 	}
 }
 
+func TestAKindThatAnAccountReadsHasAnApp(t *testing.T) {
+	const run, own, store = "v1:madeup:run", "v1:madeup:own", "v1:madeup:store"
+	kinds := map[string]*nodes.Concept{
+		run:   {RowAuthz: &parser.RowAuthzDecl{Tier: parser.RowAuthzOwned, Owner: "startedBy", Account: "accountId"}},
+		own:   {RowAuthz: &parser.RowAuthzDecl{Tier: parser.RowAuthzOwned, Owner: "writtenBy"}},
+		store: {},
+	}
+	const told = run + ` is read by an account's members and registered for no app. Where the app madeup registers its tree, add memql.RegisterOrganizationOwned("` + run + `", "app:madeup")`
+	if problems := readWithoutAnApp(kinds); !slices.Equal(problems, []string{told}) {
+		t.Errorf("without a registration: %q", problems)
+	}
+	memql.RegisterOrganizationOwned(run, "app:madeup")
+	t.Cleanup(func() { memql.UnregisterOrganizationOwned(run) })
+	if problems := readWithoutAnApp(kinds); len(problems) != 0 {
+		t.Errorf("with one: %q", problems)
+	}
+}
+
+func TestAKindIsRegisteredForItsOwnApp(t *testing.T) {
+	const run = "v1:madeup:run"
+	memql.RegisterOrganizationOwned(run, "app:madeup")
+	t.Cleanup(func() { memql.UnregisterOrganizationOwned(run) })
+	const inWords = " Name the app of its folder there, \"app:madeup\", in words or by a constant of the same file"
+	for what, tc := range map[string]struct{ code, want string }{
+		"in words":           {`func init() { memql.RegisterOrganizationOwned(run, "app:madeup") }`, ""},
+		"by a constant":      {`const all, resource = 1, "app:madeup"` + "\n" + `func init() { memql.RegisterOrganizationOwned(run, resource) }`, ""},
+		"for another app":    {`func init() { memql.RegisterOrganizationOwned(run, "app:notes") }`, `madeup/rows/rows.go:3 registers a kind for "app:notes".` + inWords},
+		"in a wrong letter":  {`func init() { memql.RegisterOrganizationOwned(run, "app:madeupp") }`, `madeup/rows/rows.go:3 registers a kind for "app:madeupp".` + inWords},
+		"by a name far away": {`func init() { memql.RegisterOrganizationOwned(run, rows.Resource) }`, `madeup/rows/rows.go:3 registers a kind for rows.Resource.` + inWords},
+		"somewhere else":     {`func init() {}`, "madeup has kinds that are registered for an app, and nothing in its folder registers one"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			tree := fstest.MapFS{
+				"madeup/rows/rows.go":      {Data: []byte("package rows\n\n" + tc.code + "\n")},
+				"madeup/rows/rows_test.go": {Data: []byte("package rows\n\n" + `func again() { memql.RegisterOrganizationOwned(run, "app:other") }` + "\n")},
+			}
+			var want []string
+			if tc.want != "" {
+				want = []string{tc.want}
+			}
+			if problems := registeredForAnotherApp(t, tree, map[string]*nodes.Concept{run: {}, "v1:notes:note": {}}); !slices.Equal(problems, want) {
+				t.Errorf("it says %q, want %q", problems, want)
+			}
+		})
+	}
+}
+
 // The mutation here is made up as well.
 func TestTheListOfMutationsNoticesAChange(t *testing.T) {
 	from := func(whom, field string) any { return &ast.MemberExpr{Object: &ast.IdentExpr{Name: whom}, Field: field} }
@@ -216,9 +272,9 @@ func TestTheListOfMutationsNoticesAChange(t *testing.T) {
 }
 
 // kindsOtherwiseThanListed loads what a node of this program loads and compares
-// the kinds of the apps with rowRules, those of the apps from elsewhere aside. A
-// kind that was left out is one more problem: the loader says what is missing
-// above it.
+// the kinds of the apps with rowRules, those of the apps from elsewhere aside.
+// Whether a kind has an app is asked of theirs too. A kind that was left out is
+// one more problem: the loader says what is missing above it.
 func kindsOtherwiseThanListed(t *testing.T, elsewhere map[string]bool) (problems []string) {
 	t.Helper()
 	t.Setenv("MEMQL_DSL_PATH", "")
@@ -236,10 +292,89 @@ func kindsOtherwiseThanListed(t *testing.T, elsewhere map[string]bool) (problems
 		}
 	}
 	kinds := nodes.All()
-	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool {
-		return dsl.IsCoreDomain(app(kind.DeclaredIn)) || elsewhere[app(kind.DeclaredIn)]
-	})
+	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool { return dsl.IsCoreDomain(app(kind.DeclaredIn)) })
+	problems = append(problems, readWithoutAnApp(kinds)...)
+	maps.DeleteFunc(kinds, func(_ string, kind *nodes.Concept) bool { return elsewhere[app(kind.DeclaredIn)] })
+	problems = append(problems, registeredForAnotherApp(t, os.DirFS(repository), kinds)...)
 	return append(problems, otherwiseThanListed("rowRules", rowRulesOf(kinds), rowRules)...)
+}
+
+// readWithoutAnApp names the kinds that whoever is in the account of a row reads
+// and that are registered for no app. Nobody would be asked for the app then. The
+// loader takes such a kind as it is, so an app from elsewhere is told here as well.
+func readWithoutAnApp(kinds map[string]*nodes.Concept) (problems []string) {
+	for _, name := range slices.Sorted(maps.Keys(kinds)) {
+		if rule := kinds[name].RowAuthz; rule != nil && rule.Account != "" && !memql.HasOrganizationBoundary(name) {
+			app := strings.Split(name, ":")[1]
+			problems = append(problems, fmt.Sprintf("%s is read by an account's members and registered for no app. Where the app %s registers its tree, add memql.RegisterOrganizationOwned(%q, %q)", name, app, name, "app:"+app))
+		}
+	}
+	return problems
+}
+
+// registeredForAnotherApp names each place where the Go code in an app's folder
+// registers a kind for another app than its own. Whoever has that one would be let
+// in, and whoever has the kind's own app would not. The Engine does not tell for
+// which app a kind is registered, so this reads the calls: which app each names,
+// and not which kinds it is made for.
+func registeredForAnotherApp(t *testing.T, root fs.FS, kinds map[string]*nodes.Concept) (problems []string) {
+	t.Helper()
+	apps := map[string]bool{}
+	for name := range kinds {
+		if memql.HasOrganizationBoundary(name) {
+			apps[strings.Split(name, ":")[1]] = true
+		}
+	}
+	for _, app := range slices.Sorted(maps.Keys(apps)) {
+		own, found := strconv.Quote("app:"+app), false
+		if err := fs.WalkDir(root, app, func(file string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || path.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") {
+				return err
+			}
+			text, err := fs.ReadFile(root, file)
+			if err != nil {
+				return err
+			}
+			files := token.NewFileSet()
+			code, err := goparser.ParseFile(files, file, text, goparser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			constants := map[string]goast.Expr{}
+			var calls []*goast.CallExpr
+			goast.Inspect(code, func(at goast.Node) bool {
+				switch at := at.(type) {
+				case *goast.ValueSpec:
+					for n, value := range at.Values {
+						constants[at.Names[n].Name] = value
+					}
+				case *goast.CallExpr:
+					if called, ok := at.Fun.(*goast.SelectorExpr); ok && called.Sel.Name == "RegisterOrganizationOwned" && len(at.Args) == 2 {
+						calls = append(calls, at)
+					}
+				}
+				return true
+			})
+			for _, call := range calls {
+				found = true
+				resource := call.Args[1]
+				if name, ok := resource.(*goast.Ident); ok && constants[name.Name] != nil {
+					resource = constants[name.Name]
+				}
+				start, end := files.Position(resource.Pos()).Offset, files.Position(resource.End()).Offset
+				if says := string(text[start:end]); says != own {
+					problems = append(problems, fmt.Sprintf("%s:%d registers a kind for %s. Name the app of its folder there, %s, in words or by a constant of the same file", file, files.Position(call.Pos()).Line, says, own))
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			problems = append(problems, app+" has kinds that are registered for an app, and nothing in its folder registers one")
+		}
+	}
+	return problems
 }
 
 func rowRulesOf(kinds map[string]*nodes.Concept) map[string]string {

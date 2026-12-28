@@ -78,7 +78,7 @@ func (e *heldEngine) heldFor(prefix string) []int {
 // linkHostWorld is a worker on the link host fixture (fakes_test.go), and what
 // it did: the statements its engine ran, the locks it took and the hosts it
 // asked the register about. self and client-b are active organizations; the
-// caller may send in both and holds the manage part in both.
+// caller may send in both and holds the set-up part in both.
 type linkHostWorld struct {
 	t      *testing.T
 	w      *Worker
@@ -101,7 +101,7 @@ func newLinkHostWorld(t *testing.T) *linkHostWorld {
 		store: NewStore(lw.engine),
 		capable: func(_ context.Context, account, verb, resource string) bool {
 			return (account == "self" || account == "client-b") &&
-				(verb == auth.VerbUpdate && resource == auth.ResourceData || verb == auth.VerbExecute && resource == managePart)
+				(verb == auth.VerbUpdate && resource == auth.ResourceData || verb == auth.VerbExecute && resource == setUpPart)
 		},
 		hold: lw.gate.hold,
 		holder: func(ctx context.Context, host string) (string, bool, error) {
@@ -376,7 +376,7 @@ func TestSettingTheSameHostAgainWritesNothing(t *testing.T) {
 }
 
 // TestSetLinkHostNeedsSendAuthority: setting the link host needs the right to
-// send in the organization and its manage part there, each asked before any
+// send in the organization and its set-up part there, each asked before any
 // lock is taken and before any site, custom domain, register or link host is
 // read; and an organization the caller may use: one filed away, one the caller
 // cannot see and none at all are refused as requireOrganization refuses them.
@@ -388,8 +388,8 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 		unseen        bool                             // the organization's account row is not answered
 		want          error
 	}{
-		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == managePart }, "", false, errNoSendAuthority},
-		{"no manage part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", false, errNoManagePart},
+		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == setUpPart }, "", false, errNoSendAuthority},
+		{"no set-up part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", false, errNoPart(setUpPart)},
 		{"an organization filed away", "self", nil, "archived", false, errOrganizationClosed},
 		{"an organization the caller cannot see", "client-b", nil, "", true, errOrganizationClosed},
 		{"no organization", "", nil, "", false, errOrganizationClosed},

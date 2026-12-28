@@ -130,6 +130,54 @@ test("home's Your look opens Your look", async () => {
   same(home.ended, ["openLook"], "the ends");
 });
 
+/** myAccounts' row of an owner, with what it says of recovery keys. */
+function withRecovery(recoveryKey: unknown) {
+  return rows({ accounts: [{ accountId: "self", name: "Example Organization", primary: true, role: "owner" }], recoveryKey });
+}
+
+test("home says to its person and to the owners that a recovery key was used, and from when it works", async () => {
+  const opensAt = "2026-05-06T07:08:09.123456789Z";
+  const from = new Date(opensAt).toLocaleString();
+  const cases: [Record<string, unknown>, string][] = [
+    [{ opensAt, own: true, owns: "instance" }, "recovery-own"],
+    [{ opensAt, own: true, owns: "" }, "recovery-own"],
+    [{ opensAt, own: false, owns: "instance" }, "recovery-owner"],
+    [{ opensAt, own: false, owns: "organization" }, "recovery-owner"],
+    [{ opensAt, own: false, owns: "" }, "recovery-other"],
+  ];
+  for (const [said, id] of cases) {
+    const home = homeWith({ currentUser: USER, myAccounts: withRecovery(said) });
+    await settled();
+    same([home.flow.state().step, home.flow.state().notice], ["home", { id }], `the notice for ${JSON.stringify(said)}`);
+    same(home.flow.state().facts, { name: "Instance Owner", account: "Example Organization", role: "Owner", recovery: from }, `the facts for ${JSON.stringify(said)}`);
+  }
+  const unreadable = homeWith({ currentUser: USER, myAccounts: withRecovery({ opensAt: "soon", own: true, owns: "instance" }) });
+  await settled();
+  same([unreadable.flow.state().notice, unreadable.flow.state().facts?.recovery], [{ id: "recovery-own" }, undefined], "a time that cannot be read hides nothing else");
+});
+
+test("home says to the Instance Owner that they have no recovery key, and nothing where there is nothing to say", async () => {
+  const cases: [unknown, unknown][] = [[{ missing: true }, { id: "recovery-missing" }], [undefined, undefined], [null, undefined], [{}, undefined], ["missing", undefined]];
+  for (const [said, notice] of cases) {
+    const home = homeWith({ currentUser: USER, myAccounts: withRecovery(said) });
+    await settled();
+    same([home.flow.state().step, home.flow.state().notice, home.flow.state().facts?.recovery], ["home", notice, undefined], `for ${JSON.stringify(said)}`);
+  }
+});
+
+test("while a recovery key waits, home opens Ownership only when it is asked to", async () => {
+  const due: Result<Ownership> = { ok: true, value: { instance: true, organization: true, reminder: true } };
+  const opensAt = "2026-05-06T07:08:09Z";
+  for (const [said, opened] of [[{ opensAt, own: true, owns: "instance" }, 0], [{ missing: true }, 1]] as const) {
+    const home = homeWith({ currentUser: USER, myAccounts: withRecovery(said) }, due);
+    await settled();
+    same(home.flow.state().step, "home", "the step");
+    same(home.ended.length, opened, `opened by itself for ${JSON.stringify(said)}`);
+    await home.flow.act("openOwnership");
+    same(home.ended.length, opened + 1, "opened by its action");
+  }
+});
+
 test("home names the owner role, offers Ownership to an owner only, and opens it when a choice or a reminder is due", async () => {
   const answers = { currentUser: USER, myAccounts: accounts([{ accountId: "self", name: "Example Organization", primary: true, role: "viewer" }]) };
   const cases: [Result<Ownership>, string, boolean, boolean][] = [

@@ -18,8 +18,8 @@ import (
 )
 
 // extra_fields_test.go -- the fields a form's site declares beyond the form's
-// own: resolved per request as the site's owner, judged before anything runs,
-// and handed to the construct as one argument.
+// own: resolved per request as nobody, judged before anything runs, and handed
+// to the construct as one argument.
 
 const (
 	applyForm    = "/_memql/forms/extra/apply"
@@ -284,11 +284,11 @@ func TestAResolverErrorAnswersFailedAndRunsNothing(t *testing.T) {
 	}
 }
 
-// The resolver asks as the site's owner, on a client's call even when the
+// The resolver asks as nobody, on a client's call even when the
 // request arrived internal, and is handed the site and the handler's engine.
 // It is asked once for a post whose own fields pass, and never for one whose
 // do not: a post missing the form's own field, or a body that is not a form.
-func TestTheResolverAsksAsTheSiteOwnerOnlyForAValidPost(t *testing.T) {
+func TestTheResolverAsksAsNobodyOnlyForAValidPost(t *testing.T) {
 	h, exec, res := extraFixture(t, declared())
 	site := readySite()
 	req := formRequest(applyForm, strings.NewReader(anEmail+"&segment=A"))
@@ -298,18 +298,7 @@ func TestTheResolverAsksAsTheSiteOwnerOnlyForAValidPost(t *testing.T) {
 		t.Fatalf("the resolver was asked %d times, want once", len(res.asked))
 	}
 	asked := res.asked[0]
-	if ac, ok := auth.AccessFromContext(asked.ctx); !ok || ac.UserId != site.OwnerUserID {
-		t.Errorf("the resolver asks as %+v (%v), want the site's owner", ac, ok)
-	}
-	if origin := auth.OriginFromContext(asked.ctx); origin != auth.OriginClient {
-		t.Errorf("the resolver asks with origin %v, want a client's", origin)
-	}
-	if got, ok := auth.CallAccountFromContext(asked.ctx); !ok || got != site.AccountID {
-		t.Errorf("the resolver's call account is %q (%v), want the site's %q", got, ok, site.AccountID)
-	}
-	if got, ok := auth.UnattendedAccountFromContext(asked.ctx); !ok || got != site.AccountID {
-		t.Errorf("the resolver's unattended account is %q (%v), want the site's %q", got, ok, site.AccountID)
-	}
+	asNobody(t, "the resolver", asked.ctx, site.AccountID)
 	if asked.site != site || asked.exec != Executor(exec) {
 		t.Errorf("the resolver was handed %+v and %v, want the site and the handler's engine", asked.site, asked.exec)
 	}

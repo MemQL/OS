@@ -485,13 +485,21 @@ func TestASavedJourneyIsWrittenUnderItsLock(t *testing.T) {
 	if len(lent) != 1 || lent[0].Done() != nil {
 		t.Errorf("the lock was taken on a context the caller's leaving ends")
 	}
+	looked := 0
 	for _, read := range sw.engine.statements("query ") {
 		if strings.HasPrefix(read.statement, "query clientAccountById") {
 			continue // read as the instance (TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization)
 		}
+		if strings.HasPrefix(read.statement, "query journeyById") && runsAsInstance(read.ctx) && memql.FreshReadFromContext(read.ctx) {
+			looked++ // whether one is stored (requireNew)
+			continue
+		}
 		if !memql.FreshReadFromContext(read.ctx) || auth.OriginFromContext(read.ctx).IsInternal() || callerUserID(read.ctx) != "owner-1" {
 			t.Errorf("%.40s was not a fresh read as the caller", read.statement)
 		}
+	}
+	if looked != 1 {
+		t.Errorf("the instance looked %d times for a stored journey, want once", looked)
 	}
 
 	sw.engine.setRow(storedJourneyRow("j1", "self", "paused", nil))
@@ -785,31 +793,33 @@ func TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization(t *testing.T) {
 	}
 }
 
-// TestAJourneyChangeNeedsTheManagePartInItsOrganization: changing an
-// automation also asks the manage part in its organization, which the engine
-// asks of the builtins' caller by their session role alone. So somebody who
-// manages their own organization's email, and may update another's data, can
+// TestAJourneyChangeNeedsItsPartInItsOrganization: changing an
+// automation also asks its part in its organization, writing for a save and
+// sending for the rest, which the engine asks of the builtins' caller by their
+// session role alone. So somebody who holds the parts in their own
+// organization, and may update another's data, can
 // save, turn on, pause or archive none of the other's automations, nor start
 // its failed runs again. A save and a change of state ask it before the
 // automation's lock, which is every drain step's, so the refusal costs no
 // lock, and again under it. A retry asks it before it looks for failed runs:
 // it resets them as the instance, whose writes the guard asks no part of, so
 // its own check is the only one.
-func TestAJourneyChangeNeedsTheManagePartInItsOrganization(t *testing.T) {
+func TestAJourneyChangeNeedsItsPartInItsOrganization(t *testing.T) {
 	stored := templateStored.Format(time.RFC3339Nano)
 	changes := []struct {
 		name   string
 		status string // the status of j1 the change is made from
+		part   string // the part of the app the change asks for
 		call   func(*saveWorld) error
 	}{
-		{"a save", "paused", func(sw *saveWorld) error {
+		{"a save", "paused", writePart, func(sw *saveWorld) error {
 			_, err := sw.saveJourney(journeyArgs(func(a map[string]any) { a["name"] = "Welcome back" }, atJourneyRevision(stored)))
 			return err
 		}},
-		{"an activation", "paused", func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "activate", stored); return err }},
-		{"a pause", "active", func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "pause", stored); return err }},
-		{"an archive", "paused", func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "archive", stored); return err }},
-		{"a retry", "active", func(sw *saveWorld) error { _, err := sw.retry(); return err }},
+		{"an activation", "paused", sendPart, func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "activate", stored); return err }},
+		{"a pause", "active", sendPart, func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "pause", stored); return err }},
+		{"an archive", "paused", sendPart, func(sw *saveWorld) error { _, err := sw.setJourneyState("j1", "archive", stored); return err }},
+		{"a retry", "active", sendPart, func(sw *saveWorld) error { _, err := sw.retry(); return err }},
 	}
 	world := func(t *testing.T, status string) *saveWorld {
 		sw := newSaveWorld(t)
@@ -819,24 +829,26 @@ func TestAJourneyChangeNeedsTheManagePartInItsOrganization(t *testing.T) {
 		sw.engine.setRow(enrollmentRow("e1", "self", "j1", "r1", "failed", map[string]any{"lastError": runFailed}))
 		return sw
 	}
-	// managesAnother manages the email of client-b, their own organization,
-	// and may update the data of self, whose automation it is, without
-	// managing its email.
-	managesAnother := func(account, verb, resource string) bool { return resource != managePart || account == "client-b" }
-	refusedForTheManagePart := func(t *testing.T, err error) {
+	// lacks is somebody who holds every part in client-b, their own
+	// organization, and may do everything in self, whose automation it is, but
+	// for one part.
+	lacks := func(part string) func(account, verb, resource string) bool {
+		return func(account, _, resource string) bool { return resource != part || account == "client-b" }
+	}
+	refusedForThePart := func(t *testing.T, err error, part string) {
 		t.Helper()
-		if !errors.Is(err, errNoManagePart) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
-			t.Fatalf("error = %v, want %q", err, errNoManagePart)
+		if !errors.Is(err, errNoPart(part)) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Fatalf("error = %v, want %q", err, errNoPart(part))
 		}
 	}
 	for _, change := range changes {
-		t.Run(change.name+" by somebody who may send and not manage", func(t *testing.T) {
+		t.Run(change.name+" by somebody without its part", func(t *testing.T) {
 			sw := world(t, change.status)
 			journey, run := maps.Clone(sw.engine.row("journey", "j1")), maps.Clone(sw.engine.row("journeyEnrollment", "e1"))
-			sw.capable = managesAnother
-			refusedForTheManagePart(t, change.call(sw))
-			if !slices.Contains(sw.asked, capabilityAsk{"self", auth.VerbExecute, managePart}) {
-				t.Errorf("asked %+v, want the manage part in the automation's organization", sw.asked)
+			sw.capable = lacks(change.part)
+			refusedForThePart(t, change.call(sw), change.part)
+			if !slices.Contains(sw.asked, capabilityAsk{"self", auth.VerbExecute, change.part}) {
+				t.Errorf("asked %+v, want %s in the automation's organization", sw.asked, change.part)
 			}
 			noWritesSince(t, sw.engine, 0)
 			if keys, _ := sw.gate.snapshot(); len(keys) != 0 {
@@ -853,10 +865,10 @@ func TestAJourneyChangeNeedsTheManagePartInItsOrganization(t *testing.T) {
 	// Under the lock it is asked again: the part may be gone by the time the
 	// lock is the caller's.
 	for _, change := range changes[:4] {
-		t.Run(change.name+" by somebody who stops managing while waiting for the lock", func(t *testing.T) {
+		t.Run(change.name+" by somebody who loses its part while waiting for the lock", func(t *testing.T) {
 			sw := world(t, change.status)
-			sw.gate.taking = func() { sw.capable = managesAnother }
-			refusedForTheManagePart(t, change.call(sw))
+			sw.gate.taking = func() { sw.capable = lacks(change.part) }
+			refusedForThePart(t, change.call(sw), change.part)
 			noWritesSince(t, sw.engine, 0)
 			if _, held := sw.gate.snapshot(); held != 0 {
 				t.Errorf("%d locks still held", held)
@@ -864,11 +876,11 @@ func TestAJourneyChangeNeedsTheManagePartInItsOrganization(t *testing.T) {
 		})
 	}
 	// The guard refuses a person's write of an automation in an organization
-	// whose email they may not manage, and asks nothing of the instance's reset
+	// whose series they may not switch, and asks nothing of the instance's reset
 	// of a run there.
 	t.Run("what the guard asks", func(t *testing.T) {
 		sw := world(t, "paused")
-		sw.capable = managesAnother
+		sw.capable = lacks(sendPart)
 		archive := map[string]any{"journeyId": "j1", "status": "archived", "versionTime": templateNow.Format(time.RFC3339Nano)}
 		if err := sw.w.store.write(ownerCall(), "setJourneyStatus", "j1", "self", archive); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("a person's write of the automation: err = %v, want it refused", err)
