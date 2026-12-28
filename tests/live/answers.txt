@@ -721,6 +721,18 @@ make or change v1:rbac:grant | the organization's | refused: their role writes n
 read v1:rbac:role |  | shows role: nobody's | everybody
 make or change v1:rbac:role | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
 make or change v1:rbac:role | the organization's | refused: their role writes no records | Viewer, Client, Closed client
+read v1:wholesale:applicantEmail |  | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
+read v1:wholesale:applicantEmail |  | shows applicantEmail: a client's person's | the Owner in Client[M], a Developer in Client
+read v1:wholesale:applicantEmail |  | shows applicantEmail: another Developer's | Owner, Developer[O], Admin[OAMV]
+read v1:wholesale:applicantEmail |  | shows applicantEmail: theirs, a Member's, the Organization Owner's, the Instance Owner's | Owner, Developer[ODAMV], Admin[ODAMV]
+make or change v1:wholesale:applicantEmail | theirs | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:wholesale:applicantEmail | theirs | refused: their role writes no records | Viewer, Client, Closed client
+read v1:wholesale:applicantLink |  | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
+read v1:wholesale:applicantLink |  | shows applicantLink: a client's person's | the Owner in Client[M], a Developer in Client
+read v1:wholesale:applicantLink |  | shows applicantLink: another Developer's | Owner, Developer[O], Admin[OAMV]
+read v1:wholesale:applicantLink |  | shows applicantLink: theirs, a Member's, the Organization Owner's, the Instance Owner's | Owner, Developer[ODAMV], Admin[ODAMV]
+make or change v1:wholesale:applicantLink | theirs | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:wholesale:applicantLink | theirs | refused: their role writes no records | Viewer, Client, Closed client
 read v1:wholesale:application |  | names site: a client's person's; names store: a client's; shows application: a client's person's | the Owner in Client[M], a Developer in Client
 read v1:wholesale:application |  | names site: another Developer's; shows application: another Developer's | Owner, Developer[O], Admin[OAMV]
 read v1:wholesale:application |  | names site: theirs in no account; names store: nobody's; shows application: theirs in no account | everybody
@@ -739,6 +751,12 @@ read v1:wholesale:applicationNotice |  | names application: another Developer's;
 read v1:wholesale:applicationNotice |  | names application: theirs, a Member's, the Organization Owner's, the Instance Owner's; names site: theirs, a Member's, the Organization Owner's, the Instance Owner's; names store: the organization's; shows applicationNotice: theirs, a Member's, the Organization Owner's, the Instance Owner's | Owner, Developer[ODAMV], Admin[ODAMV]
 make or change v1:wholesale:applicationNotice | theirs | refused: the server alone writes it | Owner, Developer, Admin, Member
 make or change v1:wholesale:applicationNotice | theirs | refused: their role writes no records | Viewer, Client, Closed client
+read v1:wholesale:wholesaleEmails |  | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
+read v1:wholesale:wholesaleEmails |  | shows wholesaleEmails: a client's person's | the Owner in Client[M], a Developer in Client
+read v1:wholesale:wholesaleEmails |  | shows wholesaleEmails: another Developer's | Owner, Developer[O], Admin[OAMV]
+read v1:wholesale:wholesaleEmails |  | shows wholesaleEmails: theirs, a Member's, the Organization Owner's, the Instance Owner's | Owner, Developer[ODAMV], Admin[ODAMV]
+make or change v1:wholesale:wholesaleEmails | theirs | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:wholesale:wholesaleEmails | theirs | refused: their role writes no records | Viewer, Client, Closed client
 read v1:wholesale:wholesaleProgramEvent |  | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
 read v1:wholesale:wholesaleProgramEvent |  | names application: a client's person's; names site: a client's person's; names store: a client's; shows wholesaleProgramEvent: a client's person's | the Owner in Client[M], a Developer in Client
 read v1:wholesale:wholesaleProgramEvent |  | names application: another Developer's; names site: another Developer's; shows wholesaleProgramEvent: another Developer's | Owner, Developer[O], Admin[OAMV]
@@ -3897,7 +3915,11 @@ grantsForSubject | the Organization Owner's | refused: the role admin and those 
 grantsForSubject | the Instance Owner's | refused: the role admin and those above it may | everybody but Developer, Admin
 grantsForSubject | the Instance Owner's | shows grant: the organization's | Developer, Admin
 roleBySlug |  | shows role: nobody's | everybody
-wholesaleNotifyTeam |  | refused: capability_not_held (telling a store's team of its applications requires the schedule) | everybody
+wholesaleAcceptTerms |  | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | everybody
+wholesaleMailApplicants |  | refused: capability_not_held (writing to a store's team or its applicants by itself requires the schedule) | everybody
+wholesaleNotifyTeam |  | refused: capability_not_held (writing to a store's team or its applicants by itself requires the schedule) | everybody
+wholesaleReadPriceSheet |  | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | everybody
+wholesaleReadTerms |  | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | everybody
 wholesaleRecordDecision, yes | theirs, another Developer's, a Member's | makes applicationDecision: this one | Owner, but not the Owner at Client[M]
 wholesaleRecordDecision, yes | any | refused: capability_not_held (execute app:deployables/wholesale) | everybody but Owner
 wholesaleRecordDecision, yes | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | the Owner at Client[M]
@@ -3917,6 +3939,23 @@ wholesaleRevealApplicationField | any | refused: capability_not_held (execute ap
 wholesaleRevealApplicationField | a client's person's | is answered | the Owner in Client[M]
 wholesaleRevealApplicationField | a client's person's | refused: wholesale: no application … this caller can read | Owner, but not the Owner in Client[M]
 wholesaleRevealApplicationField | a closed client's person's | refused: wholesale: no application … this caller can read | Owner
+wholesaleSendEmail | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, but not the Owner at Client[M]
+wholesaleSendEmail | any | refused: capability_not_held (execute app:deployables/wholesale) | everybody but Owner
+wholesaleSendEmail | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | the Owner at Client[M]
+wholesaleSendEmail | theirs in no account, a client's person's, a closed client's person's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | Owner
+wholesaleSetEmails | theirs, another Developer's, a Member's | makes wholesaleEmails: this one | Owner, Developer[ODAM], Admin[ODAM]
+wholesaleSetEmails | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, a client's person's, a closed client's person's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | everybody but Owner, Developer, Admin, a badge of the Owner
+wholesaleSetEmails | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V], Admin[V]
+wholesaleSetEmails | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | refused: organization_forbidden (you are not a member of the selected organization) | Developer[-], Admin[-]
+wholesaleSetEmails | any | refused: person_session_required | a badge of the Owner
+wholesaleSetEmails | theirs in no account, the organization's, nobody's, a client's, a closed client's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | everybody but a badge of the Owner
+wholesaleSetEmails | the Organization Owner's | makes wholesaleEmails: theirs | Owner[O], Developer[O], Admin[O]
+wholesaleSetEmails | the Organization Owner's | makes wholesaleEmails: this one | Owner[DAMV-], Developer[DAM], Admin[DAM]
+wholesaleSetEmails | the Instance Owner's | makes wholesaleEmails: theirs | Owner
+wholesaleSetEmails | the Instance Owner's | makes wholesaleEmails: this one | Developer[ODAM], Admin[ODAM]
+wholesaleSetEmails | a client's person's | makes wholesaleEmails: this one | the Owner in Client[M], a Developer in Client
+wholesaleSetEmails | a client's person's | refused: organization_forbidden (you are not a member of the selected organization) | Owner, Developer, Admin, but not the Owner in Client[M], a Developer in Client
+wholesaleSetEmails | a closed client's person's | refused: organization_forbidden (you are not a member of the selected organization) | Owner, Developer, Admin
 wholesaleSetSettings | theirs, a Member's, the Organization Owner's, the Instance Owner's | changes wholesaleSettings: this one | Owner, Developer[ODAM]
 wholesaleSetSettings | any | refused: capability_not_held (execute app:wholesale/manage) | everybody but Owner, Developer
 wholesaleSetSettings | theirs, a Member's, the Organization Owner's, the Instance Owner's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
@@ -3943,6 +3982,7 @@ wholesaleSubmitApplication | the Organization Owner's | makes application: their
 wholesaleSubmitApplication | the Organization Owner's | refused: wholesale: this store is not accepting applications | everybody but Owner[O], Developer[O], Admin[O]
 wholesaleSubmitApplication | the Instance Owner's | makes application: theirs | Owner
 wholesaleSubmitApplication | the Instance Owner's | refused: wholesale: this store is not accepting applications | everybody but Owner
+wholesaleSyncAccess |  | refused: capability_not_held (writing to a store's team or its applicants by itself requires the schedule) | everybody
 wholesaleUpdateProgram | theirs, another Developer's, a Member's | makes wholesaleProgramEvent: this one | Owner, but not the Owner at Client[M]
 wholesaleUpdateProgram | any | refused: capability_not_held (execute app:deployables/wholesale) | everybody but Owner
 wholesaleUpdateProgram | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | refused: capability_not_held (wholesale rows are written by the wholesale builtins alone) | the Owner at Client[M]
@@ -3950,6 +3990,13 @@ wholesaleUpdateProgram | theirs in no account, the organization's, nobody's, a c
 wholesaleUpdateProgram | the Organization Owner's | makes wholesaleProgramEvent: theirs | Owner[O]
 wholesaleUpdateProgram | the Organization Owner's | makes wholesaleProgramEvent: this one | Owner[DAMV-], but not the Owner at Client[M]
 wholesaleUpdateProgram | the Instance Owner's | makes wholesaleProgramEvent: theirs | Owner, but not the Owner at Client[M]
+applicantEmailsByIds | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
+applicantEmailsByIds | theirs, a Member's, the Organization Owner's, the Instance Owner's | shows applicantEmail: this one | Owner, Developer[ODAMV], Admin[ODAMV]
+applicantEmailsByIds | another Developer's | gets nothing | everybody but Owner, Developer[O], Admin[OAMV]
+applicantEmailsByIds | another Developer's | shows applicantEmail: this one | Owner, Developer[O], Admin[OAMV]
+applicantEmailsByIds | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
+applicantEmailsByIds | a client's person's | shows applicantEmail: this one | the Owner in Client[M], a Developer in Client
+applicantEmailsByIds | a closed client's person's | gets nothing | everybody
 applicationById | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
 applicationById | theirs, a Member's, the Organization Owner's, the Instance Owner's | names site: this one; names store: the organization's; shows application: this one | Owner, Developer[ODAMV], Admin[ODAMV]
 applicationById | theirs in no account | names site: this one; names store: nobody's; shows application: this one | everybody
@@ -3987,6 +4034,13 @@ applicationsForStore | another Developer's | names site: this one; shows applica
 applicationsForStore | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
 applicationsForStore | a client's person's | names site: this one; shows application: this one | the Owner in Client[M], a Developer in Client
 applicationsForStore | a closed client's person's | gets nothing | everybody
+wholesaleEmailsById | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
+wholesaleEmailsById | theirs, a Member's, the Organization Owner's, the Instance Owner's | shows wholesaleEmails: this one | Owner, Developer[ODAMV], Admin[ODAMV]
+wholesaleEmailsById | another Developer's | gets nothing | everybody but Owner, Developer[O], Admin[OAMV]
+wholesaleEmailsById | another Developer's | shows wholesaleEmails: this one | Owner, Developer[O], Admin[OAMV]
+wholesaleEmailsById | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
+wholesaleEmailsById | a client's person's | shows wholesaleEmails: this one | the Owner in Client[M], a Developer in Client
+wholesaleEmailsById | a closed client's person's | gets nothing | everybody
 wholesaleSettingsById | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV]
 wholesaleSettingsById | theirs, a Member's, the Organization Owner's, the Instance Owner's | names site: this one; shows store: the organization's | Owner, Developer[ODAMV], Admin[ODAMV]
 wholesaleSettingsById | theirs in no account | names site: this one; shows store: nobody's | everybody

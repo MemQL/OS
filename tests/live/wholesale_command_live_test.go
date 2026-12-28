@@ -28,12 +28,13 @@ import (
 )
 
 // wholesaleShop is a fresh instance with one live shop whose store takes
-// applications, its owner, and a person of the organization who may decide.
+// applications, its owner, a developer, who only helps run it, and a person of
+// the organization who may decide.
 type wholesaleShop struct {
-	bff, sites      *app.Node
-	api, public     string
-	owner, merchant *livePerson
-	env             []string // for os-deploy, beside who runs it
+	bff, sites                 *app.Node
+	api, public                string
+	owner, developer, merchant *livePerson
+	env                        []string // for os-deploy, beside who runs it
 }
 
 const wholesaleSite, wholesaleHost, wholesaleStoreID = "trade-shop", "trade-shop.example.test", "trade-store"
@@ -56,6 +57,7 @@ func startWholesaleShop(t *testing.T, ctx context.Context, database string) *who
 	w.sites, w.public, _ = startSourceTestNode(t, ctx, "sites")
 	w.owner = claimOwner(t, ctx, signIn)
 	w.owner.connect(t, ctx, w.api)
+	w.developer = enrol(t, ctx, signIn, w.owner, "developer")
 	w.merchant = enrol(t, ctx, signIn, w.owner, "user")
 	for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"read", "app:deployables"}, {"read", "data"}, {"create", "data"}, {"execute", "app:deployables/wholesale"}} {
 		w.owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one",
@@ -157,7 +159,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 
 	// 1. The merchant's own terms, longer than the page takes, and the MAP policy
 	// are saved from files, a Windows one among them. The same version again is
-	// refused, and an operator of the instance saves none.
+	// refused, and a developer of the instance saves none.
 	terms := "# Terms\n\n" + strings.Repeat("One clause of the terms, ñ.\n", 900) + "| Item | Price |\n| --- | --- |\n| One | \"1.00\" |"
 	saved := merchant("wholesale-document", "--site", wholesaleSite, "--kind", "terms", "--version", "2026-12", "--file", file("terms.md", strings.ReplaceAll(terms, "\n", "\r\n")+"\r\n"))
 	if saved["bytes"] != float64(len(terms)) || len(terms) < 20000 {
@@ -166,7 +168,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 	policy := file("map.md", "Minimum advertised prices.")
 	merchant("wholesale-document", "--site", wholesaleSite, "--kind", "map", "--version", "2026-12", "--file", policy)
 	refused(w.merchant, "refused", "wholesale-document", "--site", wholesaleSite, "--kind", "map", "--version", "2026-12", "--file", policy)
-	refused(w.owner, "publishTerms is not open to you now", "wholesale-document", "--site", wholesaleSite, "--kind", "terms", "--version", "2027", "--file", policy)
+	refused(w.developer, "publishTerms is not open to you now", "wholesale-document", "--site", wholesaleSite, "--kind", "terms", "--version", "2027", "--file", policy)
 	program := merchant("wholesale-program", "--site", wholesaleSite, "--terms", "checked", "--follow-up", "on")
 	if text := fmt.Sprint(program["program"]); !strings.Contains(text, terms) || !strings.Contains(text, "Manual check required before approval") || !strings.Contains(text, "On · Staff record") {
 		t.Fatalf("the program is shown as %.2000s", text)
@@ -174,7 +176,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 
 	// 2. The rule holds an approval back until the check is recorded.
 	refused(w.merchant, "approve is not open to you now", "wholesale-decide", "--id", first, "--decision", "approve")
-	refused(w.owner, "no step is open to you here", "wholesale-decide", "--id", first, "--decision", "reject")
+	refused(w.developer, "no step is open to you here", "wholesale-decide", "--id", first, "--decision", "reject")
 	if work := merchant("wholesale-work", "--site", wholesaleSite)["work"].([]any); len(work) != 2 || !strings.Contains(fmt.Sprint(work[0]), "Follow up on missing terms evidence") {
 		t.Fatalf("the work list is %v", work)
 	}
@@ -202,7 +204,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 	merchant("wholesale-decide", "--id", second, "--decision", "reject")
 	refused(w.merchant, "is not open to you now", "wholesale-decide", "--id", second, "--decision", "approve")
 
-	// 4. An application shows its record to the merchant and to an operator, who
+	// 4. An application shows its record to the merchant and to a developer, who
 	// is offered no step, and the export holds the whole of it.
 	shown := merchant("wholesale-application", "--id", first)
 	for _, what := range []string{"Approved", "Access setup failed", "Access check reopened", "Access verified", "Revoked", "Absence verified", "Manual terms check", "case-1"} {
@@ -210,7 +212,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 			t.Fatalf("the record leaves out %q: %v", what, shown["record"])
 		}
 	}
-	stands(w.must(t, ctx, w.owner, "wholesale-application", "--id", second), "Rejected", "")
+	stands(w.must(t, ctx, w.developer, "wholesale-application", "--id", second), "Rejected", "")
 	path := filepath.Join(dir, "record.json")
 	if out := merchant("wholesale-export", "--site", wholesaleSite, "--file", path); out["applications"] != float64(2) {
 		t.Fatalf("the export printed %v", out)

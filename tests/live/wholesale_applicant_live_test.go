@@ -181,8 +181,8 @@ func TestWholesaleApplicantLive(t *testing.T) {
 	passes("step 2", "before@example.test", 0)
 	merchant("wholesale-send", "--id", before)
 	passes("step 2", "before@example.test", 1)
-	if out, said := w.deploy(t, ctx, w.owner, "wholesale-send", "--id", before); said == "" {
-		t.Fatalf("an operator sent an email: %v", out)
+	if out, said := w.deploy(t, ctx, w.developer, "wholesale-send", "--id", before); said == "" {
+		t.Fatalf("a developer sent an email: %v", out)
 	}
 	mail := acs.sent("first@example.test")[0]
 	if mail.From != "trade@example.test" && !strings.Contains(mail.From, "trade@example.test") || mail.Subject != "Your terms, First Co" || !strings.HasPrefix(mail.Text, "Hello Ada Example. Read") || !strings.Contains(mail.HTML, "/wholesale/terms?t=") {

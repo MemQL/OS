@@ -41,6 +41,7 @@ var stands = map[string]string{
 	"senderIdentityId": "{v1:campaigns:senderIdentity}", "recipientId": "{v1:campaigns:recipient}", "signupId": "{v1:campaigns:newsletterSignup}",
 	"eventId": "{v1:campaigns:consentEvent}", "applicationId": "{v1:wholesale:application}", "decisionId": "{v1:wholesale:applicationDecision}",
 	"noticeId": "{v1:wholesale:applicationNotice}", "settingsId": "{v1:wholesale:wholesaleSettings}", "teamId": "{v1:wholesale:wholesaleTeam}",
+	"emailsId": "{v1:wholesale:wholesaleEmails}",
 	"groupId": "{v1:identity:group}", "invitationId": "{v1:identity:invitation}", "sessionId": "{v1:identity:authSession}", "identityId": "{v1:identity:identity}",
 	"emailDigest": "{v1:campaigns:recipient.emailDigest}", "domain": "{v1:deployables:store.domain}",
 	"name": "{word}", "email": "{word}@example.test", "displayName": "{word}",
@@ -316,6 +317,7 @@ var asked = map[string][]ask{
 	// Wholesale and work.
 	"wholesaleRecordDecision": {{what: "yes", args: fm{"applicationId": "{v1:wholesale:application}", "transition": "approve"}},
 		{what: "no", args: fm{"applicationId": "{v1:wholesale:application}", "transition": "reject"}}},
+	"applicantEmailsByIds":            {{args: fm{"emailIds": []any{"{v1:wholesale:applicantEmail}"}}}},
 	"applicationsForStore":            {{args: fm{"storeId": "{v1:wholesale:application.storeId}"}}},
 	"applicationNoticesForStore":      {{args: fm{"storeId": "{v1:wholesale:applicationNotice.storeId}"}}},
 	"wholesaleRevealApplicationField": {{args: fm{"applicationId": "{v1:wholesale:application}", "field": "taxId"}}},

@@ -341,6 +341,7 @@ const (
 	theServerAsks   = "the server alone asks this, at its own times"
 	noLetterIsSent  = "an invitation goes out as a letter, which this instance does not send, and nobody's own session gets its link"
 	buyersAlone     = "a website's visitor is answered this, and nobody by a call"
+	applicantsAlone = "a website's visitor who holds the link they were emailed is answered this, and nobody by a call"
 	nothingIsShown  = "nothing is shown of a website that is off"
 	noWayIn         = "whoever has a website open has not signed in to anything there"
 	nothingIsPaused = "no machine is paused"
@@ -428,10 +429,15 @@ var nobodyIsAnswered = map[string]string{
 	"reviewsSubmitFromLink":                                   buyersAlone,
 	"selfAccountAbsent":                                       theServerAsks,
 	"usersDueDeletionReminder":                                theServerAsks,
+	"wholesaleAcceptTerms":                                    applicantsAlone,
+	"wholesaleMailApplicants":                                 theServerAsks,
 	"wholesaleNotifyTeam":                                     theServerAsks,
+	"wholesaleReadPriceSheet":                                 applicantsAlone,
+	"wholesaleReadTerms":                                      applicantsAlone,
 	"wholesaleSubmitApplication | another Developer's":        onItsWebsite,
 	"wholesaleSubmitApplication | a Member's":                 onItsWebsite,
 	"wholesaleSubmitApplication | a client's person's":        onItsWebsite,
+	"wholesaleSyncAccess":                                     theServerAsks,
 	"asks for a person kept out | the Organization Owner's":   "nobody switches an owner off",
 	"asks for a person's role: a Developer | theirs":          "nobody changes their own role",
 	"asks for a person's role: an Owner":                      onItsPage,
