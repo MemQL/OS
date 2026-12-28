@@ -156,30 +156,33 @@ type allowance struct {
 	calls []string
 	what  *regexp.Regexp
 	why   string
-	// sometimes says that it depends on when it is asked.
-	sometimes bool
+	// memberOnly says that the Manager has to get it, as they have every permission but for money.
+	memberOnly bool
 }
 
-func may(what, why string, calls ...string) allowance {
-	return allowance{calls: calls, what: regexp.MustCompile("^(" + what + ")$"), why: why}
+func aMemberMay(what, why string, calls ...string) allowance {
+	return allowance{calls: calls, what: regexp.MustCompile("^(" + what + ")$"), why: why, memberOnly: true}
 }
 
 // doable are the parts of a page where it says what can be done there.
-const doable = `|shows site .*: (records|links)|tells .*\.(records|links)\[\]\..*`
+const doable = `|shows site .*: records|tells .*\.records\[\]\..*`
 
 var allowed = []allowance{
-	may(`they canRegister|tells .*\.canRegister true`, "a repository is connected with pipelines/connect", "deployableInventory"),
-	may(`offers (settings|buildSettings|domains|siteAccess|stores|tracking|sourceConnection|\w*[rR]eview\w*|applications|wholesale|wholesaleWork|accessPending|accessFailed)|tells .*\.sections\[\] .*`,
+	{calls: []string{"deployableDetails"}, what: regexp.MustCompile(`^(shows site .*: reportPlacements|tells .*\.reportPlacements.*)$`), why: "it is about sales, which take commerce/sales"},
+	aMemberMay(`they canRegister|tells .*\.canRegister true`, "a repository is connected with pipelines/connect", "deployableInventory"),
+	aMemberMay(`offers (settings|buildSettings|domains|siteAccess|stores|tracking|sourceConnection|\w*[rR]eview\w*|applications|wholesale|wholesaleWork|accessPending|accessFailed)|tells .*\.sections\[\] .*`,
 		"each of these pages goes by the permission for what is on it", "deployableDetails"),
-	may(`shows site .*: reportPlacements|tells .*\.reportPlacements.*`, "it is about sales, which take commerce/sales", "deployableDetails"),
-	may(`offers (pause|resume|promote|recoverSandbox)|shows store .*`+doable, "the sandbox takes deployables/build, and what is live deployables/publish", "deployableSection, release", "deployableSection, release when it is off"),
-	may(`offers (analyze|automation)`+doable, "a build takes deployables/build, and the source pipelines/connect", "deployableSection, source"),
-	may(`offers (recoverBuild|cancelAnalysis|restore)|shows store .*`+doable, "a build takes deployables/build, and going back to one deployables/publish", "deployableSection, history, one"),
-	may(`offers (exportReviews|eraseReviewer)`, "only the Owner and the Manager do that", "deployableSection, reviewSettings", "deployableSection, reviews, one"),
-	may(`offers (approve|reject|revoke|grantVerified|prepareGrant|grantFailed|enableFollowUp|publish\w+)|shows site .*: stage|tells .*\.stage \w+`+doable, "a decision takes wholesale/decide",
-		"deployableSection, applications", "deployableSection, applications, one", "deployableSection, applications, one approved", "deployableSection, wholesale"),
-	{calls: []string{"packagePublishSiteVersion, promoted", "promoteSiteCandidate", "deployableChange, release: promote"}, what: regexp.MustCompile("^(it has )?changes package .*$"),
-		why: "the server notes the version of the source in its own time, and not for whoever asked", sometimes: true},
+	aMemberMay(`offers (pause|resume|promote|recoverSandbox)`+doable, "the sandbox takes deployables/build, and what is live deployables/publish", "deployableSection, release", "deployableSection, release when it is off"),
+	aMemberMay(`tells .*\.links\[\]\.id sandbox`, "the sandbox takes deployables/build", "deployableSection, release", "deployableSection, release when it is off"),
+	aMemberMay(`shows site .*: links|tells .*\.links\[\]\.(label|note) a text`, "the sandbox takes deployables/build, and a website that is off has no other link", "deployableSection, release when it is off"),
+	aMemberMay(`shows store .*`, "the store of a website takes deployables/store", "deployableSection, release", "deployableSection, release when it is off", "deployableSection, history, one"),
+	aMemberMay(`offers (analyze|automation)`+doable, "a build takes deployables/build, and the source pipelines/connect", "deployableSection, source"),
+	aMemberMay(`offers (recoverBuild|cancelAnalysis|restore)`+doable, "a build takes deployables/build, and going back to one deployables/publish", "deployableSection, history, one"),
+	aMemberMay(`offers (exportReviews|eraseReviewer)`, "only the Owner and the Manager do that", "deployableSection, reviewSettings", "deployableSection, reviews, one"),
+	aMemberMay(`shows site .*: stage|tells .*\.stage \w+`, "the stages are for whoever decides, with wholesale/decide", "deployableSection, applications"),
+	aMemberMay(`offers (approve|reject|revoke|grantVerified|prepareGrant|grantFailed)`+doable, "a decision takes wholesale/decide", "deployableSection, applications, one", "deployableSection, applications, one approved"),
+	aMemberMay(`offers (enableFollowUp|publish\w+)|tells .*\.records\[\]\.id a text`, "a change of the program takes wholesale/decide", "deployableSection, wholesale"),
+	aMemberMay(`names machine .*|tells .*\.machines\[\]\.(name studio|owner somemember|models none)`, "somebody else's computer takes fleet/manage, unless it is lent to them", "fleetMachines"),
 }
 
 // refusesThem are the rules by which somebody is refused for who they are. Any other reason is
@@ -234,14 +237,14 @@ var notYet = map[string][]waits{
 			calls: []string{"commerceStatistics"}},
 	},
 	"commerce/sales + deployables/see": {
-		{member: "less than the Owner: shows site another Developer's: reportPlacements; they historyAllowed", manager: "less than the Owner: they historyAllowed",
+		{member: "less than the Owner: shows site another Developer's: reportPlacements; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.reportPlacements[] production; tells data[].….payload.reportPlacements[] sandbox", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.sections[] tracking",
 			calls: []string{"deployableDetails"},
 			later: "the visits that were imported go by who owns the account, and not by a permission"},
 	},
 	"deployables/access": {
-		{both: "less than the Owner: offers issueAccess; offers issueGuest",
+		{both: "less than the Owner: offers issueAccess; offers issueGuest; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
 			calls: []string{"deployableSection, siteAccess, one closed part"}},
-		{both: "less than the Owner: offers accessExpiry; offers revokeAccess; offers rotateAccess",
+		{both: "less than the Owner: offers accessExpiry; offers revokeAccess; offers rotateAccess; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
 			calls: []string{"deployableSection, siteAccess, one pass"}},
 		{both: "capability_not_held",
 			calls: []string{"deployableChange, siteAccess: issueAccess", "deployableChange, siteAccess: issueGuest", "deployableChange, siteAccess: accessExpiry",
@@ -267,7 +270,7 @@ var notYet = map[string][]waits{
 				"deployablePlacement, one whose connection has ended: setConnection"}},
 	},
 	"deployables/domains": {
-		{both: "less than the Owner: offers remove; shows customDomain the organization's; shows site the organization's: facts",
+		{both: "less than the Owner: offers remove; shows customDomain the organization's; shows site the organization's: facts; tells data[].….payload.facts[].id a text; tells data[].….payload.facts[].label a text; tells data[].….payload.facts[].note a text; tells data[].….payload.facts[].note live",
 			calls: []string{"deployableSection, domains"}},
 		{both: "no custom domain … that you can read",
 			calls: []string{"customDomainDNSGuidance"}},
@@ -285,18 +288,31 @@ var notYet = map[string][]waits{
 				"deployableChange, history, one: restore"}},
 	},
 	"deployables/see": {
-		{both: "less than the Owner: they historyAllowed",
-			calls: []string{"deployableDetails", "deployableHealth, requests", "deployableHealth, visitors"},
+		{manager: "less than the Owner: they canRegister; tells data[].….payload.canRegister true",
+			calls: []string{"deployableInventory"}},
+		{member: "less than the Owner: they historyAllowed; tells data[].….payload.historyAllowed true", manager: "less than the Owner: offers accessFailed; offers accessPending; offers reviewWork; offers sourceConnection; offers tracking; offers wholesaleWork; they historyAllowed; tells data[].….payload.historyAllowed true; tells data[].….payload.sections[] tracking",
+			calls: []string{"deployableDetails"},
+			later: "the visits that were imported go by who owns the account, and not by a permission"},
+		{both: "less than the Owner: they historyAllowed; tells data[].….payload.historyAllowed true",
+			calls: []string{"deployableHealth, requests", "deployableHealth, visitors"},
 			later: "the visits that were imported go by who owns the account, and not by a permission"},
 		{both: "capability_not_held",
 			calls: []string{"deployableHealth, history-visitors"}},
+		{manager: "less than the Owner: offers recoverSandbox; tells data[].….payload.links[].id sandbox; tells data[].….payload.records[].id a text",
+			calls: []string{"deployableSection, release"}},
+		{manager: "less than the Owner: offers recoverSandbox; shows site another Developer's: links; tells data[].….payload.links[].id sandbox; tells data[].….payload.links[].label a text; tells data[].….payload.links[].note a text; tells data[].….payload.records[].id a text",
+			calls: []string{"deployableSection, release when it is off"}},
+		{manager: "less than the Owner: offers automation; tells data[].….payload.records[].id automation",
+			calls: []string{"deployableSection, source"}},
+		{manager: "less than the Owner: offers recoverBuild; shows site another Developer's: records; shows store the organization's; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
+			calls: []string{"deployableSection, history, one"}},
 	},
 	"deployables/store": {
 		{member: "gets nothing",
 			calls: []string{"storeById", "storeByDomain", "storeChoices"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
 		{both: "capability_not_held (storefront credentials require a signed-in instance owner)",
-			calls: []string{"shopifyStorefrontStoreEnsure", "shopifyStorefrontTokenSet", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet"}},
+			calls: []string{"shopifyStorefrontTokenSet", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet"}},
 		{member: "capability_not_held (binding must name a readable store in the site's account)",
 			calls: []string{"bindSiteStoreIfUnbound"}},
 		{member: "capability_not_held (previewBinding must name a readable store in the site's account)",
@@ -305,17 +321,12 @@ var notYet = map[string][]waits{
 			calls: []string{"deployableChange, stores: bind", "deployableChange, stores: bindTest", "deployableSection, stores"}},
 	},
 	"fleet/lend": {
-		{member: "less than the Owner: names a Member; names another Developer; names somebody else's; names the Organization Owner",
+		{member: "less than the Owner: names a Member; names another Developer; names somebody else's; names the Organization Owner; tells data[].….payload.recipients[].detail a text; tells data[].….payload.recipients[].id a text; tells data[].….payload.recipients[].kind group; tells data[].….payload.recipients[].kind person; tells data[].….payload.recipients[].name a text; tells data[].….payload.recipients[].name somemember",
 			calls: []string{"fleetRecipients"},
 			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
 		{member: "whom they lend it to is not shown to them",
 			calls: []string{"fleetLend", "fleetLendSays"},
 			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
-	},
-	"fleet/see": {
-		{member: "less than the Owner: names machine a Member's; names machine another Developer's; names machine the Instance Owner's; names machine the Organization Owner's",
-			calls: []string{"fleetMachines"},
-			later: "a member sees the computers of their own and what is lent to them, and not everybody's"},
 	},
 	"pipelines/connect": {
 		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers setConnection",
@@ -339,11 +350,11 @@ var notYet = map[string][]waits{
 				"deployableChange, reviews, one: escalate", "deployableChange, reviewWork, one: publishReview", "deployableChange, reviewWork, one: declineReview",
 				"deployableChange, reviewWork, one: askToFix", "deployableChange, reviewWork, one: escalate", "deployableChange, reviewFollowup, one: resolveFollowup",
 				"deployableChange, reviewSettings: hideReviews"}},
-		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers hideReviews; shows site another Developer's: records",
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers exportReviews; offers hideReviews; shows site another Developer's: records; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
 			calls: []string{"deployableSection, reviewSettings"}},
-		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers escalate; offers removeReview; shows site another Developer's: records; shows site another Developer's: subject",
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers eraseReviewer; offers escalate; offers removeReview; shows site another Developer's: records; shows site another Developer's: subject; tells data[].….payload.records[].id a text; tells data[].….payload.records[].id escalate; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text; tells data[].….payload.subject a text",
 			calls: []string{"deployableSection, reviews, one"}},
-		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers escalate; offers publishReview; offers resolveFollowup; shows site another Developer's: records; shows site another Developer's: subject",
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers escalate; offers publishReview; offers resolveFollowup; shows site another Developer's: records; shows site another Developer's: subject; tells data[].….payload.records[].id a text; tells data[].….payload.records[].id escalate; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text; tells data[].….payload.subject a text",
 			calls: []string{"deployableSection, reviewFollowup, one"}},
 	},
 	"wholesale/decide": {
@@ -357,9 +368,14 @@ var notYet = map[string][]waits{
 			calls: []string{"wholesaleRecordDecision, yes", "wholesaleRecordDecision, no", "wholesaleUpdateProgram"}},
 	},
 	"wholesale/see": {
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, applications", "deployableSection, applications, one", "deployableSection, applications, one approved",
-				"deployableSection, wholesale"}},
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: shows site another Developer's: stage; tells data[].….payload.stage all",
+			calls: []string{"deployableSection, applications"}},
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers approve; offers reject; shows site another Developer's: records; tells data[].….payload.records[].id approve; tells data[].….payload.records[].id reject; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
+			calls: []string{"deployableSection, applications, one"}},
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers grantFailed; offers grantVerified; offers prepareGrant; offers revoke; shows site another Developer's: records; tells data[].….payload.records[].id a text; tells data[].….payload.records[].id revoke; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
+			calls: []string{"deployableSection, applications, one approved"}},
+		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers enableFollowUp; offers publishMapPolicy; offers publishPriceSheet; offers publishTerms; tells data[].….payload.records[].id a text",
+			calls: []string{"deployableSection, wholesale"}},
 	},
 	"wholesale/set-up": {
 		{member: "wholesale: a store's wholesale settings are set by the cluster's operators",

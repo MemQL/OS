@@ -235,8 +235,8 @@ func TestAnOfferGoesByTheTicks(t *testing.T) {
 	}
 }
 
-// Where places decide the report of what no app offers is the Owner's.
-func TestTheReportOfGapsIsTheOwners(t *testing.T) {
+// Where places decide the report of what no app offers is the Owner's and the Manager's.
+func TestTheReportOfGapsIsTheOwnersAndTheManagers(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	for _, c := range []struct {
 		fields map[string]any
@@ -244,7 +244,7 @@ func TestTheReportOfGapsIsTheOwners(t *testing.T) {
 		want   bool
 	}{
 		{map[string]any{"role": "owner"}, auth.RoleOwner, true},
-		{map[string]any{"role": "developer", "place": "manager"}, auth.RoleManager, false},
+		{map[string]any{"role": "developer", "place": "manager"}, auth.RoleManager, true},
 		{map[string]any{"role": "developer"}, auth.RoleMember, false},
 	} {
 		c.fields["active"], c.fields["displayName"], c.fields["primaryEmail"] = true, "A Person", "person@example.test"

@@ -68,6 +68,7 @@ func TestATickIsEnoughLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager = w.signsIn(t, invited) // a change of what somebody is ends their session
+	w.manager = manager
 	nothing, everyOther, members := w.comesIn(t), w.comesIn(t), map[string]*livePerson{}
 	for _, name := range inOrder(enough) {
 		members[name] = w.withTicks(t, strings.Split(name, " + ")...)
@@ -127,8 +128,11 @@ func TestATickIsEnoughLive(t *testing.T) {
 			w.ticks(t, everyOther, slices.DeleteFunc(slices.Clone(theTeams), func(p string) bool { return p == without || needs(t, p, without) }))
 			for _, one := range enough[name] {
 				is := owners[one.text]
+				part := moneyIn[one.text]
+				w.money = part != "" && without == "commerce/sales" // it is what they lack
 				got := w.gets(t, everyOther, one, &is)
-				if part := moneyIn[one.text]; part != "" && without == "commerce/sales" && got.tells(part) {
+				w.money = false
+				if part != "" && without == "commerce/sales" && got.tells(part) {
 					t.Errorf("%s: %s tells somebody without %s of %s", name, one.text, without, part)
 				}
 				if partly[one.text][without] != "" && strings.HasPrefix(got.no, lessThan) {
@@ -152,7 +156,8 @@ func TestATickIsEnoughLive(t *testing.T) {
 		t.Errorf("no permission here is called %q", some)
 	}
 	for i, one := range allowed {
-		if !w.used[i] && !one.sometimes && some.String() == "" {
+		answers := slices.ContainsFunc(one.calls, func(text string) bool { return w.answersThem[text] })
+		if !w.used[i] && answers && some.String() == "" {
 			t.Errorf("nobody lacks %q of %q any more: take it out of allowed", one.what, one.calls)
 		}
 	}
@@ -317,13 +322,16 @@ func everyTick(t *testing.T, calls map[string][]use) (all []string) {
 }
 
 // ticking is an instance where places decide. hosted is its sign-in node that sends letters,
-// confirms what the Owner was last told to confirm a newsletter with, and used which of the
-// allowed differences there were. money says that whoever is asked may see the money in it.
+// confirms what the Owner was last told to confirm a newsletter with, used which of the
+// allowed differences there were, and answersThem which calls answer some member. money says that
+// the money in a call counts for whoever is asked.
 type ticking struct {
 	*answering
 	hosted, confirms string
 	money            bool
+	manager          *livePerson
 	used             map[int]bool
+	answersThem      map[string]bool
 }
 
 // newTicking starts an instance where places decide, with its Owner. Its parts are those of
@@ -331,7 +339,7 @@ type ticking struct {
 // and client companies.
 func newTicking(t *testing.T, ctx context.Context) *ticking {
 	t.Helper()
-	w := &ticking{used: map[int]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
+	w := &ticking{used: map[int]bool{}, answersThem: map[string]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
 		why: &reasons{t: t, by: map[string]string{}, read: map[string]int64{}}}}
 	// The setting is read once in a process, and other tests here have nodes without places.
 	t.Setenv(auth.PlacesEnv, "on")
@@ -564,13 +572,16 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 			w.records[kind][theirs] = w.records[kind][p.id]
 		}
 	}
-	at := w.marks(t)
+	at, noted := w.marks(t), w.versionsNoted(t)
 	answer := w.answers(t, p, one)
 	for _, missing := range inOrder(w.missing) {
 		t.Errorf("%s names %s, and there is none", one.text, missing)
 	}
 	clear(w.missing)
 	changes := w.written(t, at)
+	if w.waitsForVersions(t, one, noted, changes) {
+		changes = w.written(t, at)
+	}
 	is := got{facts: w.comesTo(t, answer, slices.DeleteFunc(slices.Clone(changes), func(c change) bool { return c.what == "session_account" })), all: map[string]bool{}}
 	w.putBack(t, at, changes)
 	for i, f := range is.facts {
@@ -602,7 +613,7 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 		tellsOf("", body, is.all)
 	}
 	if is.no == "" && owners != nil {
-		if lacks := w.lacks(one, is, *owners); len(lacks) > 0 {
+		if lacks := w.lacks(p, one, is, *owners); len(lacks) > 0 {
 			is.no = lessThan + strings.Join(lacks, "; ")
 		}
 	}
@@ -615,12 +626,47 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 	return is
 }
 
-// lacks is in what an answer is otherwise than the Owner's, but for what is allowed. What the
-// answer tells besides is said where nothing else is otherwise.
-func (w *ticking) lacks(one use, is, owners got) []string {
+// versionsNoted is how many changes of a website the automation notePackageVersionOnSiteChange has
+// taken up. The node that does notes that before it looks at the source.
+func (w *ticking) versionsNoted(t *testing.T) (count int) {
+	t.Helper()
+	if err := w.db.QueryRowContext(w.ctx, `SELECT count(*) FROM automation_execution_claims WHERE automation_name LIKE '%notePackageVersionOnSiteChange'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// waitsForVersions waits until that automation has taken up each of these changes of a website that
+// has a source, and says whether there were any. It hears of them a moment after they are written,
+// and what it writes would otherwise come in the middle of the next question. A statement that
+// inserts a record isn't a change to it.
+func (w *ticking) waitsForVersions(t *testing.T, one use, noted int, changes []change) bool {
+	t.Helper()
+	of := 0
+	for _, c := range changes {
+		if source, _ := c.is["packageId"].(string); c.what == siteKind && source != "" && one.text != archives {
+			of++
+		}
+	}
+	for until := time.Now().Add(10 * time.Second); w.versionsNoted(t) < noted+of; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Errorf("%s: %d changes of a website, and the automation took up %d", one.text, of, w.versionsNoted(t)-noted)
+			break
+		}
+	}
+	return of > 0
+}
+
+// lacks is in what an answer is otherwise than the Owner's, but for what is allowed.
+func (w *ticking) lacks(p *livePerson, one use, is, owners got) []string {
 	var out, tells []string
+	if p != w.manager && p != w.owner {
+		w.answersThem[one.text] = true
+	}
 	found := func(what string) {
-		at := slices.IndexFunc(allowed, func(may allowance) bool { return slices.Contains(may.calls, one.text) && may.what.MatchString(what) })
+		at := slices.IndexFunc(allowed, func(may allowance) bool {
+			return slices.Contains(may.calls, one.text) && may.what.MatchString(what) && !(may.memberOnly && (p == w.manager || p == w.owner))
+		})
 		if part := moneyIn[one.text]; at >= 0 && !(w.money && strings.Contains(what, part)) {
 			w.used[at] = true
 		} else if strings.Contains(what, "tells ") {
@@ -641,10 +687,7 @@ func (w *ticking) lacks(one use, is, owners got) []string {
 			found("it has " + what)
 		}
 	}
-	if len(out) == 0 {
-		return tells
-	}
-	return out
+	return append(out, tells...)
 }
 
 var toldNothing = regexp.MustCompile(`^tells .* (null|none|empty|false|0)$`)

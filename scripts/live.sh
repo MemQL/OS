@@ -151,8 +151,11 @@ function main() {
     # the tests in tests/live claim. Those wait for the nodes' own schedules, and
     # together they take 19 to 24 minutes, the longer the busier the machine is.
     # Go gives a package ten.
+    # TestATickIsEnoughLive changes one website more than thirty times a minute.
+    # The automation that follows would be stopped as one that goes in circles,
+    # and a program reads that limit when it starts.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip '^TestAnswersLive$' -run "$pattern" ./tests/live || status=$?
+    MEMQL_MAX_AUTOMATION_EXECUTIONS_PER_ROW=1000 "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip '^TestAnswersLive$' -run "$pattern" ./tests/live || status=$?
     if "${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -cx TestAnswersLive >/dev/null; then test_answers_live || status=$?; fi
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?

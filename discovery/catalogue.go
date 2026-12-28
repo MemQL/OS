@@ -393,7 +393,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	answer := Answer{Version: 1}
 	switch op {
 	case "appDiscoveryGaps":
-		// Where places decide the right is the Owner's alone.
+		// Where places decide the right is the Owner's and the Manager's.
 		technical := ByPlace(func() bool { return s.Role == auth.RoleDeveloper || s.Role == auth.RoleOwner }, func() bool { return true })
 		if !s.Account.Primary || !technical || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
 			return denied, memql.ErrCapabilityNotHeld
