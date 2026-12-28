@@ -34,7 +34,7 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/internal/accessworker"
 	"github.com/MemQL/OS/internal/accessworker/fakeshop"
-	"github.com/MemQL/OS/wholesale/access"
+	storeaccess "github.com/MemQL/OS/wholesale/access"
 	"github.com/MemQL/OS/wholesale/program"
 )
 
@@ -260,7 +260,7 @@ func TestWholesaleApplicantLive(t *testing.T) {
 	// approval sets the wholesale tag and a removal takes it away, with nobody
 	// recording a check, and the buyer hears of both.
 	shopify := fakeshop.New(wholesaleStoreID + ".myshopify.com")
-	pin, ok := access.ParsePin("self/" + wholesaleStoreID + "/" + shopify.Domain)
+	pin, ok := storeaccess.ParsePin("self/" + wholesaleStoreID + "/" + shopify.Domain)
 	if !ok {
 		t.Fatal("the pin")
 	}
@@ -278,7 +278,7 @@ func TestWholesaleApplicantLive(t *testing.T) {
 				t.Fatalf("%s: the worker: %v", step, err)
 			}
 		}
-		if got := shopify.Tagged(access.Tag); !slices.Equal(got, append([]string{}, tagged...)) {
+		if got := shopify.Tagged(storeaccess.Tag); !slices.Equal(got, append([]string{}, tagged...)) {
 			t.Fatalf("%s: tagged are %v, want %v", step, got, tagged)
 		}
 		if app := merchant("wholesale-application", "--id", id); app["access"] != stands {
