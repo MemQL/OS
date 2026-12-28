@@ -200,17 +200,13 @@ func TestEmailPagesLive(t *testing.T) {
 	}
 
 	// reader, subscribed to news, and joiner, waiting to confirm in confirm,
-	// added through the API node's Store on a site's borrowed authority, as
-	// the shopper surface lends it.
-	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), nl.ownerID)
-	borrowed = auth.ContextWithCallAccount(borrowed, "self")
-	borrowed = auth.ContextWithUnattendedAccount(borrowed, "self")
+	// added by the owner through the API node's Store.
 	const reader, joiner = "page-reader", "page-joiner"
 	const readerAddress, joinerAddress = "reader@example.test", "joiner@example.test"
-	if err := front.AddRecipient(borrowed, reader, news, readerAddress, "", "manual", "self", "subscribed", nil); err != nil {
+	if err := front.AddRecipient(ownerCtx, reader, news, readerAddress, "", "manual", "self", "subscribed", nil); err != nil {
 		t.Fatalf("adding %s: %v", readerAddress, err)
 	}
-	if err := front.AddRecipient(borrowed, joiner, confirmList, joinerAddress, "", "signup", "self", "pending", nil); err != nil {
+	if err := front.AddRecipient(ownerCtx, joiner, confirmList, joinerAddress, "", "signup", "self", "pending", nil); err != nil {
 		t.Fatalf("adding %s: %v", joinerAddress, err)
 	}
 	person := func(id string) campaigns.Recipient {

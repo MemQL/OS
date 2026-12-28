@@ -102,7 +102,7 @@ func withACall(t *testing.T) (*provider, *oneMachine) {
 
 // A right that could not be read is not one that is missing. A person's method
 // and another app's call each say that Fleet is unavailable, which invites
-// another try, and nothing is changed.
+// another try, and nothing is changed. So a person is told to try again.
 func TestARightThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 	p, store := withACall(t)
 	asker := callOf("v1:identity:user:u2", nil)
@@ -122,8 +122,12 @@ func TestARightThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 		calls[method] = func() error { _, err := p.run(ownersCall(nil), method, asked[method]); return err }
 	}
 	for name, call := range calls {
-		if err := call(); !errors.Is(err, unavailable) || store.changed != nil {
+		err := call()
+		if !errors.Is(err, unavailable) || store.changed != nil {
 			t.Errorf("%s: %v, and the machine is %s", name, err, store.changed)
+		}
+		if _, ofAPerson := operations[name]; ofAPerson && !discoverytest.TriesAgain(err) {
+			t.Errorf("%s: whoever asked is not told to try again: %v", name, err)
 		}
 	}
 	p.resolve = func(context.Context, queue.Actor) (queue.Access, error) { return queue.Access{}, nil }
@@ -181,6 +185,16 @@ func TestAMachineIsRefusedOnlyByAnAnswer(t *testing.T) {
 	}
 }
 
+// When the storage does not say that it kept a change, nobody knows whether it did.
+// Whoever asked is not told then that nothing was changed, which "try again" says.
+func TestAChangeThatIsPerhapsKeptIsNotToTryAgain(t *testing.T) {
+	p, store := withOneMachine(t)
+	store.silent = true
+	if _, err := p.run(ownersCall(nil), "pause", map[string]any{"id": "m1", "paused": true}); !errors.Is(err, unavailable) || discoverytest.TriesAgain(err) {
+		t.Errorf("a change that the storage did not confirm: %v", err)
+	}
+}
+
 // A person who signed in to no account acts in the one they belong to. When that
 // could not be read, it is no refusal either.
 func TestAnAccountThatCouldNotBeReadIsNoRefusal(t *testing.T) {
@@ -200,7 +214,7 @@ func TestAnAccountThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 		t.Errorf("a person in no account: %v", err)
 	}
 	p.engine = silent
-	if _, err := p.run(ctx, "machines", nil); !errors.Is(err, unavailable) {
+	if _, err := p.run(ctx, "machines", nil); !errors.Is(err, unavailable) || !discoverytest.TriesAgain(err) {
 		t.Errorf("a person whose account could not be read: %v", err)
 	}
 	if _, err := p.Collect(ctx, "1"); !errors.Is(err, unavailable) {

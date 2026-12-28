@@ -9,24 +9,33 @@ import (
 )
 
 type checkedRegistrationKey struct{}
+
+// checkedRegistration is a source that was checked for a write: for whom, and with whose connection.
 type checkedRegistration struct {
-	source registrationSource
-	owner  string
+	source       registrationSource
+	caller, with string
 }
 
 // Carry an already checked source across the nested createPackage call. The
 // guard compares every input so a check cannot authorize a different write.
-func withCheckedRegistration(ctx context.Context, source registrationSource, owner string) context.Context {
-	return context.WithValue(ctx, checkedRegistrationKey{}, checkedRegistration{source, owner})
+func withCheckedRegistration(ctx context.Context, source registrationSource, caller, with string) context.Context {
+	return context.WithValue(ctx, checkedRegistrationKey{}, checkedRegistration{source, caller, with})
 }
 
-func registrationWasChecked(ctx context.Context, source registrationSource, owner string) bool {
+// registrationWasChecked is whether this very source was checked for the caller, and whose
+// connection it was read with.
+func registrationWasChecked(ctx context.Context, source registrationSource, caller string) (with string, ok bool) {
 	proof, ok := ctx.Value(checkedRegistrationKey{}).(checkedRegistration)
-	return ok && owner != "" && proof == (checkedRegistration{source, owner})
+	if !ok || caller == "" || proof.source != source || proof.caller != caller {
+		return "", false
+	}
+	return proof.with, true
 }
 
 // CheckSourceWrite applies the Pipelines rule to the package row shared with
-// Deployables. Named mutations and direct writes reach this same guard.
+// Deployables. Named mutations and direct writes reach this same guard. A source
+// that is set up, or changed, is read with a connection of whoever does that, and
+// the row says so.
 func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[string]any) error {
 	prior := w.Prior
 	sourceChanged := prior == nil || value(prior, "status") != "active" && value(final, "status") == "active"
@@ -37,14 +46,16 @@ func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[stri
 		}
 	}
 	s := Sources{engine: w.Engine, client: sourceClient()}
-	// Enforce the old repository's grant before allowing a move away. Earlier
-	// rows could have an unsupported URL; let their owner repair or archive them.
+	caller, ok := auth.AccessFromContext(ctx)
+	// Enforce the old repository's grant before allowing a move away. Whoever
+	// owns the instance moves a source on without it. Earlier rows could have an
+	// unsupported URL; let their owner repair or archive them.
 	if prior != nil && (!sourceChanged || value(prior, "repoUrl") != value(final, "repoUrl")) {
 		if !sourceChanged && auth.OriginFromContext(ctx).IsInternal() {
 			return nil // internal observations do not act on the repository
 		}
-		if old, err := githubRepository(value(prior, "repoUrl")); err == nil {
-			if err := s.authorizePlatformRepository(ctx, old, value(prior, "ownerUserId"), value(prior, "credentialId")); err != nil {
+		if old, err := githubRepository(value(prior, "repoUrl")); err == nil && !(sourceChanged && ok && caller.IsClusterOwner()) {
+			if err := s.authorizePlatformRepository(ctx, old, ReadBy(prior), value(prior, "credentialId")); err != nil {
 				return err
 			}
 		}
@@ -52,7 +63,6 @@ func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[stri
 	if !sourceChanged {
 		return nil
 	}
-	caller, ok := auth.AccessFromContext(ctx)
 	if !ok || caller.UserId == "" || caller.Synthetic || value(final, "sourceKind") != "repo" {
 		return fmt.Errorf("%w: source registration requires a signed-in caller and a repository", memql.ErrCapabilityNotHeld)
 	}
@@ -62,11 +72,36 @@ func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[stri
 	if err != nil {
 		return err
 	}
-	if registrationWasChecked(ctx, source, caller.UserId) {
-		return nil
+	with, checked := registrationWasChecked(ctx, source, caller.UserId)
+	if !checked {
+		// One that the source has already is told apart without a read. Any other is
+		// not found unless it is the caller's.
+		if source.credentialID != "" && same(source.credentialID, value(prior, "credentialId")) && !same(caller.UserId, ReadBy(prior)) {
+			return fmt.Errorf("%w: a source credential must belong to the caller", memql.ErrCapabilityNotHeld)
+		}
+		if err := s.checkRegistration(ctx, source, caller.UserId); err != nil {
+			return err
+		}
+		with = caller.UserId
 	}
-	if !same(caller.UserId, value(final, "ownerUserId")) && source.credentialID != "" {
-		return fmt.Errorf("%w: a source credential must belong to the caller", memql.ErrCapabilityNotHeld)
+	return connectedWith(w, final, with)
+}
+
+// connectedWith writes on a source whose connection it was just read with, and that this works.
+// Whoever added it is not named a second time.
+func connectedWith(w *memql.GuardedWrite, final map[string]any, person string) error {
+	if value(final, "credentialId") == "" || same(person, value(final, "ownerUserId")) {
+		person = ""
 	}
-	return s.checkRegistration(ctx, source, caller.UserId)
+	for _, field := range []struct{ name, value string }{
+		{"connectedBy", canonical(userConcept, person)}, {"connectionEnded", ""}, {"connectionEndedAt", ""}, {"connectionToldAt", ""},
+	} {
+		if value(final, field.name) == field.value {
+			continue
+		}
+		if err := w.Set(field.name, field.value); err != nil {
+			return err
+		}
+	}
+	return nil
 }

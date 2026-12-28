@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -142,6 +143,39 @@ func hostedInboxReview(t *testing.T, ctx context.Context, sources *pipelines.Sou
 	change("tracking", "", "notifyDiscord")
 	change("tracking", "", "rerunPipeline")
 	change("tracking", "", "cancelPipeline")
+	// Somebody who is not there, whose notice is newer.
+	nobody := "v1:identity:user:nobody"
+	if _, err := q.DB.Exec(`INSERT INTO public.hosted_pipeline_notices
+		(version,account_id,package_id,owner_id,generation,attempt,revision,state,steps,completed,email_state,discord_state)
+		SELECT max(version)+1000,$1,$2,$3,1,1,repeat('c',40),'failed',1,0,'off','pending' FROM public.hosted_pipeline_notices`, account, pkg, nobody); err != nil {
+		t.Fatal(err)
+	}
+	last := func(owner string) (state string) {
+		t.Helper()
+		if err := q.DB.QueryRow("SELECT discord_state FROM public.hosted_pipeline_notices WHERE owner_id=$1 ORDER BY version DESC LIMIT 1", owner).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	// A grant that gives the owner nothing new, so that there is one to read.
+	if _, err := q.DB.Exec(`INSERT INTO "MemoryNodes" (id,"createdAt","createdBy",concept,type,schema,provenance,payload)
+		VALUES ('v1:rbac:grant:sample',now(),'test-fixture','v1:rbac:grant','object','{}','{"kind":"system","name":"test-fixture"}',
+		jsonb_build_object('subjectKind','user','subjectId',$1::text,'verb','read','resourceType','app:pipelines','effect','allow','active',true))`, owner); err != nil {
+		t.Fatal(err)
+	}
+	// What cannot be read at the moment is asked again by the next pass. It keeps no other
+	// notice waiting.
+	for _, unread := range []string{"v1:identity:user", "v1:accounts:account", "v1:deployables:package", "v1:rbac:grant"} {
+		back := unreadable(t, q.DB, unread)
+		got, err := sources.DeliverNotifications(ctx, 10)
+		back()
+		if got != 0 || err == nil || fake.count.Load() != 0 || last(owner) != "pending" {
+			t.Errorf("without %s: %d were sent (%v), and the notice is %s", unread, got, err, last(owner))
+		}
+	}
+	if last(nobody) != "skipped" {
+		t.Errorf("the notice of somebody who is not there is %s", last(nobody))
+	}
 	for _, want := range []int{1, 0} {
 		if got, err := sources.DeliverNotifications(ctx, 10); err != nil || got != want || fake.count.Load() != 1 {
 			t.Fatal("owner notification delivery", got, err)
@@ -153,11 +187,58 @@ func hostedInboxReview(t *testing.T, ctx context.Context, sources *pipelines.Sou
 	if got, err := sources.DeliverNotifications(ctx, 10); err != nil || got != 0 || fake.count.Load() != 1 {
 		t.Fatal("delivered after opting out")
 	}
+	// A source that is theirs no more is a plain no, and the notice is not tried again.
+	change("tracking", "", "notifyDiscord")
+	change("tracking", "", "rerunPipeline")
+	change("tracking", "", "cancelPipeline")
+	belongsTo := func(owner string) {
+		t.Helper()
+		if _, err := q.DB.Exec(`UPDATE "MemoryNodes" SET payload = payload || jsonb_build_object('ownerUserId', $1::text) WHERE id = $2`, owner, pkg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	belongsTo(nobody)
+	got, err := sources.DeliverNotifications(ctx, 10)
+	belongsTo(owner)
+	if got != 0 || err != nil || last(owner) != "skipped" {
+		t.Errorf("a source that is somebody else's: %d were sent (%v), and the notice is %s", got, err, last(owner))
+	}
+	if got, err := sources.DeliverNotifications(ctx, 10); err != nil || got != 0 || fake.count.Load() != 1 {
+		t.Fatal("a skipped notice was sent", got, err)
+	}
 	change("tracking", "", "notifyIssues")
 	change("tracking", "", "notifyOff")
 	if !offers("notifyAll") || offers("notifyOff") {
 		t.Fatal("could not unsubscribe")
 	}
+}
+
+// unreadable makes every read of one kind of record fail, until back is called. The
+// condition is dear, so the database asks it last, of the rows that a read is about.
+func unreadable(t *testing.T, db *sql.DB, concept string) (back func()) {
+	t.Helper()
+	change := func(statements string) {
+		t.Helper()
+		if _, err := db.Exec(statements); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(fmt.Sprintf(`BEGIN;
+		CREATE FUNCTION readable(concept text) RETURNS boolean LANGUAGE plpgsql COST 1000000 AS $$ BEGIN
+			IF concept = '%s' THEN RAISE EXCEPTION 'this kind cannot be read'; END IF;
+			RETURN true; END $$;
+		ALTER TABLE "MemoryNodes" RENAME TO "MemoryNodes_away";
+		CREATE VIEW "MemoryNodes" AS SELECT * FROM "MemoryNodes_away" WHERE readable(concept);
+		COMMIT`, concept))
+	back = sync.OnceFunc(func() {
+		change(`BEGIN;
+			DROP VIEW "MemoryNodes";
+			ALTER TABLE "MemoryNodes_away" RENAME TO "MemoryNodes";
+			DROP FUNCTION readable(text);
+			COMMIT`)
+	})
+	t.Cleanup(back)
+	return back
 }
 
 type inboxTransport struct {

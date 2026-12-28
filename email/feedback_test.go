@@ -160,6 +160,7 @@ type feedbackOutcomes struct {
 
 	mu      sync.Mutex
 	applied []DeliveryReport
+	engaged []EngagementReport
 	unheld  int
 	fail    []error
 	holdErr error
@@ -184,6 +185,18 @@ func (o *feedbackOutcomes) ApplyDelivery(ctx context.Context, r DeliveryReport) 
 		o.unheld++
 	}
 	o.applied = append(o.applied, r)
+	if len(o.fail) > 0 {
+		err := o.fail[0]
+		o.fail = o.fail[1:]
+		return err
+	}
+	return nil
+}
+
+func (o *feedbackOutcomes) ApplyEngagement(_ context.Context, r EngagementReport) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.engaged = append(o.engaged, r)
 	if len(o.fail) > 0 {
 		err := o.fail[0]
 		o.fail = o.fail[1:]
@@ -290,6 +303,19 @@ func deliveryEvent(status string, at time.Time) map[string]any {
 		"data": map[string]any{
 			"sender": feedbackSender, "recipient": feedbackRecipient, "messageId": feedbackMessage,
 			"status": status, "deliveryAttemptTimeStamp": at,
+		},
+	}
+}
+
+// engagementEvent is Event Grid's event for the fixture's message opened, or a
+// link of it followed.
+func engagementEvent(kind, link string) map[string]any {
+	return map[string]any{
+		"id": "event-" + kind, "topic": feedbackTopic,
+		"eventType": "Microsoft.Communication.EmailEngagementTrackingReportReceived", "eventTime": feedbackNow, "dataVersion": "1.0",
+		"data": map[string]any{
+			"sender": feedbackSender, "messageId": feedbackMessage, "userActionTimeStamp": feedbackNow,
+			"engagementContext": link, "userAgent": "Example/1.0", "engagementType": kind,
 		},
 	}
 }
@@ -605,6 +631,42 @@ func TestFeedbackClassifiesProviderStatuses(t *testing.T) {
 				t.Errorf("logged %q, want the cause invalid_event", logs)
 			}
 		})
+	}
+}
+
+// TestFeedbackHandsEngagementToTheOutcomes: a message opened and a link
+// followed, in either spelling of the kind, with what the receipt says of the
+// message; no lock is taken and the receipt stays as it was.
+func TestFeedbackHandsEngagementToTheOutcomes(t *testing.T) {
+	f := newFeedbackFixture(t)
+	const link = "https://shop.example.test/new"
+	if answer := f.post(t, notification(), batch(t, engagementEvent("view", ""), engagementEvent("Click", link))); answer.Code != http.StatusNoContent {
+		t.Fatalf("answered %d %q, want 204", answer.Code, answer.Body.String())
+	}
+	opened := EngagementReport{AccountID: feedbackAccount, DeliveryID: "delivery-1", MessageID: feedbackMessage, Kind: EngagementOpened}
+	clicked := opened
+	clicked.Kind, clicked.Link = EngagementClicked, link
+	if !reflect.DeepEqual(f.outcomes.engaged, []EngagementReport{opened, clicked}) {
+		t.Errorf("handed over %+v", f.outcomes.engaged)
+	}
+	f.untouched(t, "two engagement reports")
+
+	f.outcomes.fail = []error{ErrDeliveryNotRecorded}
+	if answer := f.post(t, notification(), batch(t, engagementEvent("View", ""))); answer.Code != http.StatusServiceUnavailable || answer.Header().Get("Retry-After") != "15" {
+		t.Errorf("before the delivery is recorded it answered %d, want 503", answer.Code)
+	}
+	for name, change := range map[string]func(data map[string]any){
+		"a kind ACS does not report":   func(d map[string]any) { d["engagementType"] = "Forward" },
+		"a message id that is no UUID": func(d map[string]any) { d["messageId"] = "not-a-uuid" },
+		"another sender's":             func(d map[string]any) { d["sender"] = "other@client.test" },
+		"a message no receipt holds":   func(d map[string]any) { d["messageId"] = "11111111-2222-4333-8444-555555555555" },
+	} {
+		f := newFeedbackFixture(t)
+		event := engagementEvent("View", "")
+		change(event["data"].(map[string]any))
+		if answer := f.post(t, notification(), batch(t, event)); answer.Code != http.StatusNoContent || len(f.outcomes.engaged) != 0 {
+			t.Errorf("%s: answered %d and handed over %+v, want 204 and nothing", name, answer.Code, f.outcomes.engaged)
+		}
 	}
 }
 

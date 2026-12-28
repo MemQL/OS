@@ -19,6 +19,9 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +32,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/id"
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 // signupNow is the sign-up's clock in these tests.
@@ -202,14 +206,16 @@ type signupStatement struct {
 	args       map[string]any
 	held       []string // the keys the gate held as it ran, sorted
 	user       string   // the actor's user id
+	synthetic  bool     // the actor is the instance
 	account    string   // the account the call stated
 	internal   bool     // its origin was internal
 }
 
 // signupEngine is the engine behind a sign-up's Store, in memory. It answers
 // the reads a sign-up makes from the rows it holds -- each site and its
-// binding, the audiences and their members, the two do-not-mail lists, the
-// runs of each person's journeys -- and keeps the rows the sign-up writes
+// binding, the organizations, the audiences and their members, the two
+// do-not-mail lists, the runs of each person's journeys -- and keeps the rows
+// the sign-up writes
 // (consent grants, recipients, sign-ups, a membership started again), which it
 // then answers too. A test can answer a statement by prefix instead,
 // make the next one fail, hold the next one until released, or run a hook
@@ -222,6 +228,7 @@ type signupEngine struct {
 	mu        sync.Mutex
 	sites     map[string]map[string]any // siteById, by bare site id
 	bindings  map[string]map[string]any // newsletterForSite, by bare site id
+	accounts  map[string]map[string]any // clientAccountById, by bare account id
 	audiences map[string]map[string]any // audienceById, by bare audience id
 	members   []map[string]any          // every recipient, as recipientFull, oldest first
 	shared    map[string]map[string]any // the list every organization shares, by digest
@@ -239,8 +246,8 @@ type signupEngine struct {
 // signupBlock holds one statement until it is released or its context ends.
 type signupBlock struct{ entered, release chan struct{} }
 
-// newSignupEngine knows the site s1 of self, owned by owner-1, its switch on
-// and bound to store-1 (newsletterSiteRow); s1's binding to aud-1
+// newSignupEngine knows self, which is active; its site s1, owned by owner-1, its
+// switch on and bound to store-1 (newsletterSiteRow); s1's binding to aud-1
 // (newsletterBindingRow); the audience aud-1, which asks no confirmation
 // (audienceRow); and no one in it. g is the gate whose keys it records.
 func newSignupEngine(g *fakeGate) *signupEngine {
@@ -248,6 +255,7 @@ func newSignupEngine(g *fakeGate) *signupEngine {
 		gate:      g,
 		sites:     map[string]map[string]any{"s1": newsletterSiteRow(map[string]any{"shopperForms": true})},
 		bindings:  map[string]map[string]any{"s1": newsletterBindingRow(nil)},
+		accounts:  map[string]map[string]any{"self": {"id": "v1:accounts:account:self", "name": "Shop", "status": "active"}},
 		audiences: map[string]map[string]any{"aud-1": audienceRow("aud-1", "self", nil)},
 		shared:    map[string]map[string]any{},
 		optOuts:   map[string]map[string]any{},
@@ -272,7 +280,7 @@ func (e *signupEngine) Execute(ctx context.Context, statement string) (*memql.Ex
 		s.held = e.gate.held()
 	}
 	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
-		s.user = ac.UserId
+		s.user, s.synthetic = ac.UserId, ac.Synthetic
 	}
 	s.account, _ = auth.CallAccountFromContext(ctx)
 	e.mu.Lock()
@@ -362,6 +370,8 @@ func (e *signupEngine) answerTo(s signupStatement) fakeAnswer {
 		return one(e.sites[arg("siteId")])
 	case "query newsletterForSite":
 		return one(e.bindings[arg("siteId")])
+	case "query clientAccountById":
+		return one(e.accounts[arg("accountId")])
 	case "query audienceById":
 		return one(e.audiences[arg("audienceId")])
 	case "query newsletterSignupById":
@@ -410,20 +420,20 @@ func (e *signupEngine) answerTo(s signupStatement) fakeAnswer {
 		}
 	case "mutation recordConsentGrant":
 		e.consents[arg("eventId")] = map[string]any{
-			"id": "v1:campaigns:consentEvent:" + arg("eventId"), "ownerUserId": s.user, "accountId": str(s.args, "accountId"),
+			"id": "v1:campaigns:consentEvent:" + arg("eventId"), "ownerUserId": keptBy(s.args, s.user, s.synthetic), "accountId": str(s.args, "accountId"),
 			"emailDigest": str(s.args, "emailDigest"), "kind": "grant", "source": str(s.args, "source"),
 			"occurredAt": str(s.args, "occurredAt"), "reason": "", "recipientId": str(s.args, "recipientId"),
 		}
 	case "mutation addRecipient":
 		row := signupMemberRow(arg("recipientId"), arg("audienceId"), str(s.args, "email"), strOr(s.args, "subscriptionStatus", "subscribed"))
-		row["ownerUserId"], row["accountId"] = s.user, str(s.args, "accountId")
+		row["ownerUserId"], row["accountId"] = keptBy(s.args, s.user, s.synthetic), str(s.args, "accountId")
 		row["displayName"], row["source"] = str(s.args, "displayName"), strOr(s.args, "source", "manual")
 		e.members = append(e.members, row)
 	case "mutation recordNewsletterSignup":
 		row := maps.Clone(s.args)
 		delete(row, "signupId")
 		row["id"] = "v1:campaigns:newsletterSignup:" + arg("signupId")
-		row["ownerUserId"], row["status"], row["lastError"] = s.user, strOr(s.args, "status", "pending"), ""
+		row["ownerUserId"], row["status"], row["lastError"] = keptBy(s.args, s.user, s.synthetic), strOr(s.args, "status", "pending"), ""
 		e.signups[arg("signupId")] = row
 	}
 	return fakeAnswer{}
@@ -543,18 +553,39 @@ func signupWorker(e Engine, g *fakeGate) *Worker {
 	return w
 }
 
-// signupContext is the context the shopper surface runs a form's post on
-// (ownerContext, deployables/shopper/handler.go): user, the site's owner, as a
-// writer-rank stand-in with client origin, and account, the site's, as the
-// call's and the unattended work's.
-func signupContext(user, account string) context.Context {
-	ctx := auth.ContextWithUserActor(auth.ContextWithClientOrigin(context.Background()), user)
-	ctx = auth.ContextWithCallAccount(ctx, account)
-	return auth.ContextWithUnattendedAccount(ctx, account)
+// heard is the engine as the shopper surface calls it: it keeps the context of
+// the call.
+type heard struct{ ctx context.Context }
+
+func (h *heard) Execute(ctx context.Context, _ string) (*memql.ExecuteResult, error) {
+	h.ctx = ctx
+	return memql.NewResultWithOutput([]any{}), nil
+}
+
+// signupContext is the context the shopper surface runs a post of the form on,
+// taken from the surface itself, for the site s1 whose owner is owner and whose
+// organization is account. The visitor is nobody.
+func signupContext(owner, account string) context.Context {
+	fields := url.Values{"email": {"visitor@example.test"}, "consent": {"yes"}, "consentRevision": {"r1"}}
+	r := httptest.NewRequest(http.MethodPost, "https://shop.example.test/_memql/forms/campaigns/subscribe", strings.NewReader(fields.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	engine := &heard{}
+	h := shopper.Handler{Engine: engine, Limits: shopper.NewLimits(10, 10)}
+	h.Serve(httptest.NewRecorder(), r, shopper.Site{ID: "v1:deployables:site:s1", OwnerUserID: owner, AccountID: account,
+		StoreID: "store-1", Enabled: true, Host: "shop.example.test"})
+	return context.WithoutCancel(engine.ctx)
+}
+
+// calledBy is the context of a direct call of the builtin by the person user,
+// signed in, for account.
+func calledBy(user, account string) context.Context {
+	ctx := auth.ContextWithClientOrigin(context.Background())
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleDeveloper})
+	return auth.ContextWithCallAccount(ctx, account)
 }
 
 // storefrontPost is a post of the storefront's form for email, as the sites
-// node runs it on s1 for owner-1 in self: the context it runs on, and the
+// node runs it on s1, owner-1's site in self: the context it runs on, and the
 // arguments it stamps for s1's binding -- the site, as the site row's id; the
 // store the site's binding names; a new submission; consent yes; and the
 // binding's revision, its createdAt.

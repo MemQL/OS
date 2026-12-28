@@ -16,6 +16,7 @@ import (
 	_ "github.com/MemQL/OS/email"
 	_ "github.com/MemQL/OS/fleet"
 	_ "github.com/MemQL/OS/interface/store"
+	_ "github.com/MemQL/OS/people"
 	_ "github.com/MemQL/OS/pipelines"
 	_ "github.com/MemQL/OS/wholesale"
 	_ "github.com/MemQL/OS/work"

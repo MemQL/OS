@@ -25,5 +25,9 @@ func placementCurrent(ctx context.Context, source map[string]any) bool {
 		return true
 	}
 	user, err := auth.RequirePersonSession(ctx)
-	return err == nil && source["ownerUserId"] == user && source["id"] == expected.id && !expected.at.IsZero() && packageVersion(source).Equal(expected.at) && source["autoDeploy"] == false && source["status"] == "active"
+	if err != nil {
+		return false
+	}
+	_, looksAfter := ReviewSourceTracking(ctx, source, user)
+	return looksAfter && source["id"] == expected.id && !expected.at.IsZero() && packageVersion(source).Equal(expected.at) && source["autoDeploy"] == false && source["status"] == "active"
 }

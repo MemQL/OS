@@ -40,21 +40,24 @@ func Surface(decl []fields.Field) []shopper.Field {
 }
 
 // extraFields is the application form's resolver. The shopper surface calls
-// it on every post, as the site's owner, once the form's own fields passed,
-// and many posts at once: it reads the declaration of the store the post
-// arrived for fresh from the store's settings row each time, keeps nothing
-// between calls, and so a changed declaration holds from the next post. A
-// store with no row, or a row that declares nothing, declares no field; a
-// declaration that breaks a rule is an error, which the surface answers as
-// failed.
+// it on every post, as nobody, once the form's own fields passed, and many
+// posts at once: it reads the declaration of the store the post arrived for,
+// as the app itself, fresh from the store's settings row each time, keeps
+// nothing between calls, and so a changed declaration holds from the next
+// post. A store with no row, with a row of another organization than the
+// site's, or a row that declares nothing, declares no field; a declaration
+// that breaks a rule is an error, which the surface answers as failed.
 func extraFields(ctx context.Context, exec shopper.Executor, site shopper.Site) ([]shopper.Field, error) {
 	storeID := bareID(site.StoreID)
 	if storeID == "" {
 		return nil, nil
 	}
-	row, err := (&Provider{engine: exec}).settingsRowAt(ctx, storeID)
+	row, err := (&Provider{engine: exec}).settingsRowAt(checks(ctx), storeID)
 	if err != nil {
 		return nil, err
+	}
+	if account := bareID(trimmed(row["accountId"])); account == "" || account != bareID(site.AccountID) {
+		return nil, nil
 	}
 	decl, err := declarationOf(row)
 	if err != nil {

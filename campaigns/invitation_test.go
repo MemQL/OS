@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/reviewdue"
 	"github.com/MemQL/OS/email"
 )
@@ -24,6 +26,7 @@ func testInvitation() reviewdue.Mail {
 // invitationWorld is a send's world whose template t1 invites a buyer.
 func invitationWorld(t *testing.T) *sendWorld {
 	sw := newSendWorld(t)
+	sw.w.newsletterPace = newHourlyLimiter(3600, time.Now) // a refused key rests the newsletters
 	sw.e.change("template", "t1", func(row map[string]any) {
 		row["subject"] = "How is your {{fields.productTitle}}?"
 		row["textBody"] = "Until {{fields.expiresOn}}: https://shop.example.test/reviews/write?product={{fields.productHandle}}&t={{fields.reviewToken}}\r\n{{unsubscribeUrl}}"
@@ -205,6 +208,26 @@ func TestInvitationRefusedForGood(t *testing.T) {
 	}
 }
 
+// Turning invitations on asks what switching a series on asks. Once on, they
+// are the app's own work, and nobody's right is asked again.
+func TestInvitationAllowedAsksToSend(t *testing.T) {
+	sw, m := invitationWorld(t), testInvitation()
+	var asked []string
+	sw.w.capable = func(_ context.Context, account, verb, resource string) bool {
+		asked = append(asked, account+" "+verb+" "+resource)
+		return false
+	}
+	if err := sw.w.InvitationAllowed(t.Context(), m.Account); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("without the send part: %v", err)
+	}
+	if want := []string{"self execute app:campaigns/send"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+	if _, err := sw.w.InvitationReady(t.Context(), m); err != nil {
+		t.Errorf("the app's own work asked a right: %v", err)
+	}
+}
+
 func TestInvitationReady(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spoil func(*sendWorld, *reviewdue.Mail)
@@ -212,10 +235,10 @@ func TestInvitationReady(t *testing.T) {
 	}{
 		"another organization's sender": {func(sw *sendWorld, _ *reviewdue.Mail) {
 			sw.e.setRow("senderIdentity", sendSenderRow("snd1", "client-b", "news@b.example.test", "B", "active"))
-		}, "same organization"},
+		}, "not readable"},
 		"another organization's template": {func(sw *sendWorld, _ *reviewdue.Mail) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["accountId"] = "v1:accounts:account:client-b" })
-		}, "same organization"},
+		}, "not readable"},
 		"no such template": {func(_ *sendWorld, m *reviewdue.Mail) { m.Template = "t9" }, "not readable"},
 		"a draft": {func(sw *sendWorld, _ *reviewdue.Mail) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["status"] = "draft" })
@@ -234,9 +257,9 @@ func TestInvitationReady(t *testing.T) {
 		}, "no email connection"},
 		"a connection that cannot be read": {func(sw *sendWorld, _ *reviewdue.Mail) { sw.m.offline = errors.New("not ready") }, "not ready"},
 		"no host for the opt-out":          {func(sw *sendWorld, _ *reviewdue.Mail) { sw.e.removeRow("emailLinks", "self") }, "email links"},
-		"no right to send": {func(sw *sendWorld, _ *reviewdue.Mail) {
-			sw.w.capable = func(context.Context, string, string, string) bool { return false }
-		}, "permission"},
+		"an organization that is not active": {func(sw *sendWorld, _ *reviewdue.Mail) {
+			sw.e.setRow("account", map[string]any{"id": "v1:accounts:account:self", "name": "Shop", "status": "archived"})
+		}, "not active"},
 	} {
 		sw, m := invitationWorld(t), testInvitation()
 		tc.spoil(sw, &m)

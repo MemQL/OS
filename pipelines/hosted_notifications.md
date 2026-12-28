@@ -9,10 +9,11 @@ private. The trigger writes a notice in the same transaction as an eligible
 state change. Without a matching subscription it writes nothing.
 
 Enable the inbox with `MEMQL_HOSTED_PIPELINE_NOTIFICATIONS=on` on the API.
-The active repository owner opens **Pipelines and repository tracking**.
-Changes require the same grants and `MEMQL_GENERATED_CHANGES` as the
-other reviewed operations. Each subscription covers one account, repository
-package and owner, across all its websites and deployments.
+Whoever added the active repository opens **Pipelines and repository tracking**.
+Nobody else is shown its notices. Changes require the same grants and
+`MEMQL_GENERATED_CHANGES` as the other reviewed operations. Each subscription
+covers one account, repository package and owner, across all its websites and
+deployments.
 
 - **All pipeline outcomes** includes success, failure, cancellation and
   pending cleanup. Resolving cleanup creates another notice.
@@ -54,8 +55,10 @@ number, outcome and directions to the tracking view. Preference changes
 invalidate pending deliveries for that subscription. Submissions already in
 flight can complete. The operator can inspect `email_state` and
 `discord_state` on notices. **Accepted** records provider acceptance.
-**Skipped** indicates a failed eligibility check. Treat **sending** after an
-interruption and **unknown** as possibly submitted. No automatic retries run.
+**Skipped** indicates a failed eligibility check. **Pending** also covers a
+notice whose owner, account or source could not be read. The next pass checks
+it again. Treat **sending** after an interruption and **unknown** as possibly
+submitted. Nothing is submitted twice.
 
 To pause external dispatch disable the delivery switch on the workbench.
 To pause inbox capture across the installation disable the

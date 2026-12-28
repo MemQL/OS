@@ -152,7 +152,7 @@ func (w *Worker) handleSetLinkHost(ctx context.Context, args map[string]any, _ i
 
 // setLinkHost sets the host the organization's email links open on. It asks
 // first, before any lock, for an organization the caller may use, the right
-// to send there and the campaigns manage part. A name that is not a hostname
+// to send there and the campaigns set-up part. A name that is not a hostname
 // is refused before the lock; the rest is judged under campaign-links:<the
 // organization>: the host must serve the organization's live site
 // (servesSite), and the same site and host as stored write nothing. The row
@@ -172,7 +172,7 @@ func (w *Worker) setLinkHost(ctx context.Context, account, siteID, hostname stri
 	if err := w.requireSendAuthority(ctx, account); err != nil {
 		return nil, err
 	}
-	if err := w.requireManagePart(ctx, account); err != nil {
+	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	host, err := memql.CanonicalHostname(hostname)

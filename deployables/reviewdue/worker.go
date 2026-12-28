@@ -59,6 +59,9 @@ type Mail struct {
 // Mailer is that email app. Its two answers about a message are a Receipt's
 // states, and anything else is still in doubt.
 type Mailer interface {
+	// InvitationAllowed says why the caller may not turn invitations on in the
+	// organization.
+	InvitationAllowed(ctx context.Context, account string) error
 	// InvitationReady says why no invitation could be sent as m names it, or
 	// which revision of the template and which mailbox would send it.
 	InvitationReady(ctx context.Context, m Mail) (string, error)

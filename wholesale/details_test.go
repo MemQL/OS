@@ -86,14 +86,17 @@ func (f failingReads) Execute(context.Context, string) (*memql.ExecuteResult, er
 	return nil, f.err
 }
 
+// aVisitor is the context the form's resolver is called with: nobody's.
+func aVisitor() context.Context { return auth.ContextWithAnonymousActor(context.Background()) }
+
 // TestTheResolverAnswersTheStoresDeclaration: the form's resolver reads the
-// settings row of the store the post arrived for, at its bare id, fresh, as
-// the context it is given, and answers its fields in order, a number bounded
-// by its two bounds.
+// settings row of the store the post arrived for, at its bare id, fresh, as the
+// app itself, since a visitor is nobody, and answers its fields in order, a
+// number bounded by its two bounds.
 func TestTheResolverAnswersTheStoresDeclaration(t *testing.T) {
 	site := shopper.Site{ID: theSite, OwnerUserID: theOwner, AccountID: theAccount, StoreID: "v1:deployables:store:" + theStore, Enabled: true}
 	f := declaring(t, declared(t))
-	got, err := extraFields(asTheOwner(), f, site)
+	got, err := extraFields(aVisitor(), f, site)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,31 +111,41 @@ func TestTheResolverAnswersTheStoresDeclaration(t *testing.T) {
 	}
 	reads := f.reads("wholesaleSettingsById")
 	if len(reads) != 1 || reads[0].stmt != rendered(t, "query wholesaleSettingsById", settingsOf(theStore)) ||
-		actorOf(reads[0].ctx) != theOwner || !memql.FreshReadFromContext(reads[0].ctx) {
-		t.Fatalf("the resolver read %+v, want one fresh read of %s's settings as the site's owner", reads, theStore)
+		actorOf(reads[0].ctx) != "system:wholesale:checks" || !memql.FreshReadFromContext(reads[0].ctx) {
+		t.Fatalf("the resolver read %+v, want one fresh read of %s's settings as the app itself", reads, theStore)
 	}
 	if len(f.calls) != 1 {
 		t.Fatalf("the resolver ran %d statements, want the one read", len(f.calls))
 	}
 
-	nothing := openSettings()
-	for name, f := range map[string]*fakeEngine{"no settings row": newEngine(), "a row that declares nothing": func() *fakeEngine {
-		f := newEngine()
-		f.answer(t, "wholesaleSettingsById", settingsOf(theStore), nothing)
+	settled := func(change func(settings map[string]any)) *fakeEngine {
+		f, settings := newEngine(), openSettings()
+		change(settings)
+		f.answer(t, "wholesaleSettingsById", settingsOf(theStore), settings)
 		return f
-	}()} {
-		if got, err := extraFields(asTheOwner(), f, site); got != nil || err != nil {
+	}
+	for name, f := range map[string]*fakeEngine{
+		"no settings row":             newEngine(),
+		"a row that declares nothing": settled(func(map[string]any) {}),
+		"a row of another organization than the site's": settled(func(settings map[string]any) {
+			settings["accountId"], settings["applicationFields"] = "v1:accounts:account:client-b", declared(t)
+		}),
+		"a row of no organization": settled(func(settings map[string]any) {
+			settings["accountId"], settings["applicationFields"] = "", declared(t)
+		}),
+	} {
+		if got, err := extraFields(aVisitor(), f, site); got != nil || err != nil {
 			t.Errorf("%s: answered %v, %v, want no field", name, got, err)
 		}
 	}
 
 	broken := declaring(t, asStored(t, map[string]any{"name": "storeId"}))
-	if got, err := extraFields(asTheOwner(), broken, site); err == nil || !strings.Contains(err.Error(), `"storeId"`) {
+	if got, err := extraFields(aVisitor(), broken, site); err == nil || !strings.Contains(err.Error(), `"storeId"`) {
 		t.Fatalf("a declaration that breaks a rule: answered %v, %v, want an error naming the field", got, err)
 	}
 
 	lost := errors.New("the connection was reset")
-	if got, err := extraFields(asTheOwner(), failingReads{lost}, site); !errors.Is(err, lost) {
+	if got, err := extraFields(aVisitor(), failingReads{lost}, site); !errors.Is(err, lost) {
 		t.Fatalf("an engine error: answered %v, %v, want that error", got, err)
 	}
 }
@@ -333,7 +346,7 @@ func TestTheResolverReadsTheDeclarationOnEveryPost(t *testing.T) {
 	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), first)
 	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), second)
 	for _, want := range []string{"segment", "notes"} {
-		got, err := extraFields(auth.ContextWithUserActor(context.Background(), theOwner), f, site)
+		got, err := extraFields(aVisitor(), f, site)
 		if err != nil || len(got) != 1 || got[0].Name != want {
 			t.Fatalf("answered %v, %v, want %s", got, err, want)
 		}

@@ -44,9 +44,9 @@ func TestReviewManagementLive(t *testing.T) {
 		}
 		return v
 	}
-	apply := func(actor, at string, want int64) {
+	apply := func(approver, at string, want int64) {
 		t.Helper()
-		result, err := db.Exec(string(hide), "self", "site", "shop", actor, at)
+		result, err := db.Exec(string(hide), "self", "site", "shop", approver, at, "whoever did it")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestReviewManagementLive(t *testing.T) {
 	setup()
 	var visible, total, logged int
 	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE display), count(*),
- (SELECT count(*) FROM deployables_review_policy_changes WHERE actor='merchant' AND account_id='self' AND site_id='site' AND store_id='shop' AND action='hideReviews')
+ (SELECT count(*) FROM deployables_review_policy_changes WHERE actor='whoever did it' AND account_id='self' AND site_id='site' AND store_id='shop' AND action='hideReviews')
  FROM deployables_review_policy`).Scan(&visible, &total, &logged); err != nil || visible != 3 || total != 4 || logged != 1 {
 		t.Fatal("policy scope or audit", visible, total, logged, err)
 	}

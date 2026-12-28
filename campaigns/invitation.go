@@ -64,10 +64,16 @@ func invitationSend(m reviewdue.Mail) (map[string]any, *singleSendReceipt, singl
 	return args, receipt, opts, err
 }
 
+// InvitationAllowed asks of whoever turns a store's invitations on what
+// switching a series on asks: from then on they send without anybody.
+func (w *Worker) InvitationAllowed(ctx context.Context, account string) error {
+	return w.requirePart(ctx, account, sendPart)
+}
+
 // InvitationReady reads the template, the sender and the host of the opt-out
-// link as the send will, on the authority it will have.
+// link as the send will: as the app's own work.
 func (w *Worker) InvitationReady(ctx context.Context, m reviewdue.Mail) (string, error) {
-	ctx = ownerActorContext(memql.ContextWithFreshRead(ctx), m.Owner, m.Account)
+	ctx = forOrganization(memql.ContextWithFreshRead(ctx), "invitations", m.Owner, m.Account)
 	if w.mail == nil {
 		return "", errNoEmailSender
 	}
@@ -117,7 +123,7 @@ func (w *Worker) InvitationSuppressed(ctx context.Context, m reviewdue.Mail) (bo
 	if digest == "" {
 		return false, refusal("campaigns: the order carries no usable address")
 	}
-	_, suppressed, err := w.store.SuppressionForSend(ownerActorContext(memql.ContextWithFreshRead(ctx), m.Owner, m.Account), m.Account, digest)
+	_, suppressed, err := w.store.SuppressionForSend(forOrganization(memql.ContextWithFreshRead(ctx), "invitations", m.Owner, m.Account), m.Account, digest)
 	return suppressed, err
 }
 
@@ -150,7 +156,7 @@ func (w *Worker) invitation(ctx context.Context, m reviewdue.Mail, send bool) (s
 	}
 	defer hold.Release()
 	receipt.hold = hold
-	ctx = ownerActorContext(memql.ContextWithFreshRead(ctx), m.Owner, m.Account)
+	ctx = forOrganization(memql.ContextWithFreshRead(ctx), "invitations", m.Owner, m.Account)
 	var refused error // what stopped this hand-over
 	if send {
 		nodes, err := w.sendToRecipientHeld(ctx, args, receipt, opts)

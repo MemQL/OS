@@ -25,7 +25,7 @@ func (c *Client) checkHost(battery bool) (host.Info, error) {
 		return h, errPower
 	}
 	if h.FreeBytes < 1<<30 {
-		return h, errMemory
+		return h, ErrMemory
 	}
 	return h, nil
 }
@@ -107,6 +107,9 @@ func (c *Client) DownloadRecommended(ctx context.Context, battery bool) error {
 	return nil
 }
 
+// Spare is the memory that stays free beside a model.
+const Spare = 2 << 30
+
 // Re-check the digest before polling and after a held poll. Reserve memory
 // even if the requested model is already resident.
 func (c *Client) available(ctx context.Context, m Model, battery bool) error {
@@ -131,8 +134,8 @@ func (c *Client) available(ctx context.Context, m Model, battery bool) error {
 			return nil
 		}
 	}
-	if h.FreeBytes < m.Bytes+(2<<30) {
-		return errMemory
+	if h.FreeBytes < m.Bytes+Spare {
+		return ErrMemory
 	}
 	return nil
 }

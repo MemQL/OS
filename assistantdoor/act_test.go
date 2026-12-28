@@ -184,20 +184,32 @@ func TestAnActionWhoseAnswerIsTooLargeIsDone(t *testing.T) {
 	wantEnded(t, book, ending{begun, "done", "", ""})
 }
 
-// Nothing runs that is not on record. The same goes for what would be refused:
-// that it was asked for could not be kept.
+// Nothing runs that is not on record, and whoever asked for it is told that nothing was
+// done. A refusal is told all the same, without the work it is not in: what they asked for
+// is refused whether or not it could be kept that they did. When the database is away, the
+// catalogue and the record commonly fail together, and then too nothing was done.
 func TestRunActionDoesNotRunWhenTheStepCannotBeWritten(t *testing.T) {
-	for name, task := range map[string]string{"an action": "fleetPause.pause", "a refusal": "fleetRename.rename"} {
+	for name, tc := range map[string]struct {
+		task, want string
+		catalogue  error
+	}{
+		"an action": {task: "fleetPause.pause",
+			want: `{"refused":{"code":"try_again","message":"This could not be done just now, and nothing was changed. Try again shortly.","retryAfterSeconds":5}}`},
+		"a refusal": {task: "fleetRename.rename",
+			want: `{"refused":{"code":"not_offered","message":"This is not open to assistants."}}`},
+		"a catalogue that cannot be read either": {task: "fleetPause.pause", catalogue: engineRefused("Unavailable", 503),
+			want: `{"refused":{"code":"try_again","message":"This cannot be done just now. Try again shortly.","retryAfterSeconds":5}}`},
+	} {
 		t.Run(name, func(t *testing.T) {
 			d, run, book := actingDoor(pauseTask(), renameTask())
+			run.recorded.err = tc.catalogue
 			book.begins = func(context.Context) error { return errors.New("the store did not answer") }
 			log := &logged{}
 			d.logger = slog.New(slog.NewTextHandler(log, nil))
-			got := ask(t, d, "run_action", pressed(map[string]any{"task": task, "record": secret, "request": secret}))
+			wantAnswer(t, ask(t, d, "run_action", pressed(map[string]any{"task": tc.task, "record": secret, "request": secret})), tc.want)
 			wantHistory(t, run.history, "begin")
-			wantOnTheLog(t, log.take(), reference.FindString(got), "the store did not answer")
-			if !strings.HasPrefix(got, `{"error":`) {
-				t.Errorf("answered %s", got)
+			if line := log.take(); !strings.Contains(line, "the store did not answer") || strings.Contains(line, secret) {
+				t.Errorf("logged %s", line)
 			}
 		})
 	}
@@ -284,6 +296,43 @@ func TestRunActionRefusalsAreRecorded(t *testing.T) {
 	}
 }
 
+// An app can refuse by a code of its own, and its mark says as what and why. The person
+// is told that sentence. A status that does not say that nothing was changed stays a
+// failure, and a code that the mark does not name is told as any other.
+func TestAnActionIsRefusedInItsAppsOwnWords(t *testing.T) {
+	kept := discovery.OfferedRefusal{Code: "machine_kept", As: discovery.NeedsPerson, Says: "This machine is kept, so you have to do it yourself, signed in."}
+	busy := discovery.OfferedRefusal{Code: "machine_busy", As: discovery.TryAgain, Says: "Others are changing this machine just now."}
+	taken := discovery.OfferedRefusal{Code: "name_taken", As: discovery.WrongInput, Says: "Another machine has this name."}
+	alone := discovery.OfferedRefusal{Code: "machine_alone", As: discovery.NotPossible, Says: "This is the only machine, so nobody can pause it."}
+	const work = `,"work":{"goal":"g1","run":"r1","step":"s1"}}}`
+	for name, tc := range map[string]struct {
+		code   string
+		status int
+		want   string
+	}{
+		"what only the person does": {kept.Code, 403, `{"refused":{"code":"needs_confirmation","message":"` + kept.Says + `"` + work},
+		"what can be tried again":   {busy.Code, 400, `{"refused":{"code":"try_again","message":"` + busy.Says + `","retryAfterSeconds":5` + work},
+		"a value that will not do":  {taken.Code, 400, `{"refused":{"code":"invalid_input","message":"` + taken.Says + `"` + work},
+		"what nobody can do here":   {alone.Code, 400, `{"refused":{"code":"not_allowed","message":"` + alone.Says + `"` + work},
+		"a code nobody named":       {"machine_odd", 400, `{"refused":{"code":"invalid_input","message":"` + refusalMessages["invalid_input"] + `"` + work},
+		"what may have been done":   {kept.Code, 500, ""},
+	} {
+		d, run, _ := actingDoor(pauseTask())
+		run.does = func(*http.Request) error { return engineRefused(tc.code, tc.status) }
+		mark := pauseMark
+		mark.Offered.Action = &discovery.OfferedAction{Intents: mark.Offered.Action.Intents, Refusals: []discovery.OfferedRefusal{kept, busy, taken, alone}}
+		d.marks = []discovery.Mark{machinesMark, mark}
+		said := ask(t, d, "run_action", pressed(nil))
+		if tc.want == "" {
+			if !strings.Contains(said, engineReference) {
+				t.Errorf("%s: %s", name, said)
+			}
+			continue
+		}
+		wantAnswer(t, said, tc.want)
+	}
+}
+
 // What cannot be right, whoever sends it, is refused by name before anything is
 // read or written. Whatever Work would not take is among it.
 func TestRunActionWritesNothingForABadEnvelope(t *testing.T) {
@@ -309,6 +358,8 @@ func TestRunActionWritesNothingForABadEnvelope(t *testing.T) {
 		"a record of 129 bytes":               {map[string]any{"record": strings.Repeat("m", 129)}, []string{"record"}},
 		"a record with a space":               {map[string]any{"record": "m1 " + secret}, []string{"record"}},
 		"a record with a control character":   {map[string]any{"record": "m1\x07"}, []string{"record"}},
+		"an approval of 129 bytes":            {map[string]any{"approval": strings.Repeat("a", 129)}, []string{"approval"}},
+		"an approval with a space":            {map[string]any{"approval": "a1 " + secret}, []string{"approval"}},
 		"whom it is for":                      {map[string]any{"person": "ben"}, []string{"person"}},
 		"everything that is wrong, all named": {map[string]any{"app": "", "task": "", "record": " ", "request": "", "surface": ""}, []string{"app", "record", "request", "surface", "task"}},
 	} {
@@ -824,8 +875,13 @@ func TestRunActionAloneIsListedAsAChange(t *testing.T) {
 	}
 	text := `{"type":"string"}`
 	want := "run_action | Run an action | Carries out one action task from describe_app as the person, and records it as their work. " +
-		"Use it only when the person asked for the change. Pass their words in request. | " +
-		`{"additionalProperties":false,"properties":{"app":` + text + `,"goal":` + text + `,"inputs":{"additionalProperties":true,"type":"object"},"record":` + text +
+		"Use it only when the person asked for the change. Pass their words in request. " +
+		`An action with "touch" is not carried out by the first call. That one answers with an "approval": show the person what it "says" and its whole "url", ` +
+		`where they approve with their passkey. Once they say they are done, call again with the same inputs and its "id" as "approval". ` +
+		"While that is refused as waiting, call again. After declined or approval_ended, ask for a new approval only if the person wants it. " +
+		"An approval that ended may have been used already: read again before you ask for the change again. " +
+		`In a page, show a change as made only on "done": true, and waiting as waiting. | ` +
+		`{"additionalProperties":false,"properties":{"app":` + text + `,"approval":` + text + `,"goal":` + text + `,"inputs":{"additionalProperties":true,"type":"object"},"record":` + text +
 		`,"recordType":` + text + `,"request":` + text + `,"revision":` + text + `,"run":` + text + `,"surface":` + text + `,"task":` + text +
 		`},"required":["app","task","request","surface"],"type":"object"} | ` +
 		`{"destructiveHint":true,"idempotentHint":false,"readOnlyHint":false}`

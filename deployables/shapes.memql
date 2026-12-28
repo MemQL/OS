@@ -1,6 +1,6 @@
 /// Every field of a package. `credentialId` is projected on purpose: it is a name, never a value,
-/// and the person editing a package has to see which of their credentials it fetches under. No
-/// credential can leak here, because none is ever on the row.
+/// and the person editing a package has to see which credential it fetches under. No credential can
+/// leak here, because none is ever on the row.
 @row
 shape package packageFull {
   row.id
@@ -11,6 +11,10 @@ shape package packageFull {
   repoUrl
   repoRef
   credentialId
+  connectedBy
+  connectionEnded
+  connectionEndedAt
+  connectionToldAt
   deployedVersion
   latestKnownVersion
   updateAvailable

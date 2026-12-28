@@ -5,12 +5,12 @@ use accounts.concepts.{ account }
 // origin, and the app's write guard admits only the one write a builtin
 // decided on.
 
-@description("A wholesale application to one store: the business that applies, the person who applies for it, the address to answer and the fields the store declares. It is written once, as the owner of the site it was posted on, at the id the shopper surface minted for the post.")
+@description("A wholesale application to one store: the business that applies, the person who applies for it, the address to answer and the fields the store declares. It is written once, on the record of the owner of the site it was posted on, at the id the shopper surface minted for the post.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
 concept application {
-  ownerUserId     string!  @description("The owner of the site the application was posted on, whose authority the shopper surface borrows; canonical.")
+  ownerUserId     string!  @description("The owner of the site the application was posted on, on whose record it stays; canonical.")
   storeId         string!  @description("The store applied to, stamped from the binding the post arrived through; bare.")
   siteId          string   @description("The site the application was posted on; bare.")
   companyName     string!  @description("The business that applies.")

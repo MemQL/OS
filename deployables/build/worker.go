@@ -44,13 +44,14 @@ func (w *worker) acquire() bool {
 
 func (w *worker) release() { <-w.active }
 
+// taken is whether a build is at work.
+func (w *worker) taken() bool { return len(w.active) > 0 }
+
 func (w *worker) localBuild(ctx context.Context, _ string, source fs.FS, plan packages.DeployableReport) (map[string][]byte, error) {
 	if !w.acquire() {
 		return nil, ErrWorkerBusy
 	}
 	defer w.release()
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
-	defer cancel()
 	return w.run(ctx, source, plan)
 }
 

@@ -1,10 +1,10 @@
-// The form's construct is an ordinary actor builtin, so it carries no
-// capability and no @serverOnly: the shopper surface runs it as the site's
-// owner, and any signed-in caller reaches it. Its handler is the gate.
+// The form's construct carries no capability and no @serverOnly: the shopper
+// surface runs it for a visitor, who is nobody, and any caller reaches it. Its
+// handler is the gate.
 
 @executor("integration.wholesale.submitApplication")
 @args(profile="object")
-@description("Take one wholesale application for a store, posted on its site's wholesale form. Refused alike, as applications_closed, when the store's settings are absent or closed, or when the call does not come through a site that serves the store and is of the account the store's settings are tied to, carrying that account, from that site's owner. Nothing is then written. A post from an address that has an open application on the store, compared trimmed and lower-cased, writes nothing and is answered as an accepted one; an application the store's people rejected or revoked is not open. The details are held to the fields the store declares: a key it does not declare, a number that is not whole or is out of its bounds, or a text field's value that is not text is refused, and nothing is written. The fields the store seals are written sealed, with their fingerprints. Returns {applicationId, storeId, companyName}; a submission id already written returns {applicationId, storeId, existing}.")
+@description("Take one wholesale application for a store, posted on its site's wholesale form. Refused alike, as applications_closed, when the store's settings are absent or closed, or when the call does not come through a site that serves the store and is of the account the store's settings are tied to, carrying that account, from a visitor's form or from that site's owner, or when that account is not active. Nothing is then written. A post from an address that has an open application on the store, compared trimmed and lower-cased, writes nothing and is answered as an accepted one; an application the store's people rejected or revoked is not open. The details are held to the fields the store declares: a key it does not declare, a number that is not whole or is out of its bounds, or a text field's value that is not text is refused, and nothing is written. The fields the store seals are written sealed, with their fingerprints. Returns {applicationId, storeId, companyName}; a submission id already written returns {applicationId, storeId, existing}.")
 builtin wholesaleSubmitApplication {
   storeId         string!  @description("Stamped from the binding the post arrived through.")
   siteId          string   @description("Stamped: the site the post arrived on.")
@@ -30,7 +30,7 @@ builtin wholesaleSetSettings {
 @executor("integration.wholesale.setWholesaleTeam")
 @args(profile="object")
 @requiresCapability("execute", "app:wholesale/manage")
-@description("Name where a store's team is told of each new application, by email, and the sender of those emails; an empty address clears both, and nobody is told. The cluster's operators only, for a store they can read and that is set up. The address is one plain mailbox, and the sender an active one of the store's organization with another address. Every change leaves one log line naming the store, who made it and whether the team is told, never the address. Returns {storeId, told}.")
+@description("Name where a store's team is told of each new application, by email, and the sender of those emails; an empty address clears both, and nobody is told. The cluster's operators only, for a store they can read and that is set up. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Whoever came in by the link of an invitation is refused with address_not_shown until they have signed in once by email or through the directory. The address is one plain mailbox, and the sender an active one of the store's organization with another address. Every change leaves one log line naming the store, who made it and whether the team is told, never the address. Returns {storeId, told}.")
 builtin wholesaleSetTeam {
   storeId   string!  @description("The store, bare or canonical.")
   email     string   @description("The address the store's team is told at, or empty to tell nobody. Refused when it is not named at all.")

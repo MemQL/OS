@@ -1,0 +1,14 @@
+// Every role has People. Who somebody is in an account that manages its own people
+// is for that account to say: its managers are viewers of the instance. So the
+// grant opens the app, and the Engine decides each read and each change by the
+// role that the account gave the person.
+seed capability cap-owner-read-app-people { roleSlug: "owner" verb: "read" resourceType: "app:people" predefined: true }
+seed capability cap-developer-read-app-people { roleSlug: "developer" verb: "read" resourceType: "app:people" predefined: true }
+seed capability cap-admin-read-app-people { roleSlug: "admin" verb: "read" resourceType: "app:people" predefined: true }
+seed capability cap-user-read-app-people { roleSlug: "user" verb: "read" resourceType: "app:people" predefined: true }
+seed capability cap-viewer-read-app-people { roleSlug: "viewer" verb: "read" resourceType: "app:people" predefined: true }
+seed capability cap-owner-execute-app-people-manage { roleSlug: "owner" verb: "execute" resourceType: "app:people/manage" predefined: true }
+seed capability cap-developer-execute-app-people-manage { roleSlug: "developer" verb: "execute" resourceType: "app:people/manage" predefined: true }
+seed capability cap-admin-execute-app-people-manage { roleSlug: "admin" verb: "execute" resourceType: "app:people/manage" predefined: true }
+seed capability cap-user-execute-app-people-manage { roleSlug: "user" verb: "execute" resourceType: "app:people/manage" predefined: true }
+seed capability cap-viewer-execute-app-people-manage { roleSlug: "viewer" verb: "execute" resourceType: "app:people/manage" predefined: true }

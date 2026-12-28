@@ -44,7 +44,7 @@ mutation sourceCredential revokeSourceCredential {
 
 /// Stamp the heartbeat. The fetch and the poll call it right after unsealing, when the stored
 /// lastUsedAt is more than an hour old. Not scoped to the actor: the value is a claim about what
-/// the server did, and the poll runs on a schedule with nobody attached.
+/// the server did, whoever it did it for.
 @serverOnly
 mutation sourceCredential touchSourceCredential {
   args {

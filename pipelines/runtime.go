@@ -3,6 +3,7 @@
 package pipelines
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -30,6 +31,11 @@ const credentialConcept = "v1:pipelines:sourceCredential"
 const packageConcept = "v1:deployables:package"
 const deploymentConcept = "v1:deployables:packageDeployment"
 
+// snapshotWriter keeps the snapshot of a source, which is never written over.
+type snapshotWriter interface {
+	PutImmutable(ctx context.Context, key string, data []byte) error
+}
+
 type Sources struct {
 	engine      memql.QueryRunner
 	capable     func(context.Context, string, string, string) bool
@@ -39,9 +45,11 @@ type Sources struct {
 	client      *http.Client
 	logger      *slog.Logger
 	reader      *app.Storage
-	writer      *app.StorageWriter
+	writer      snapshotWriter
 	callbacksMu sync.RWMutex
 	publish     PublishFunc
+	taken       func() bool
+	building    sync.Mutex // held by the check that builds
 	resolved    ResolutionCheck
 	reconcile   func(context.Context, string) error
 }
@@ -88,6 +96,13 @@ func (s *Sources) SetPublisher(fn PublishFunc) {
 	s.publish = fn
 }
 
+// SetTaken says how to tell whether a build is at work in the one place that there is for them.
+func (s *Sources) SetTaken(is func() bool) {
+	s.callbacksMu.Lock()
+	defer s.callbacksMu.Unlock()
+	s.taken = is
+}
+
 // SetResolutionCheck lets the publisher verify a previously incomplete
 // placement. A missing check leaves every refusal pending.
 func (s *Sources) SetResolutionCheck(check ResolutionCheck) {
@@ -102,6 +117,12 @@ func (s *Sources) SetReconciler(fn func(context.Context, string) error) {
 	defer s.callbacksMu.Unlock()
 	s.reconcile = fn
 }
+func (s *Sources) othersBuild() bool {
+	s.callbacksMu.RLock()
+	defer s.callbacksMu.RUnlock()
+	return s.taken != nil && s.taken()
+}
+
 func (s *Sources) publisher() PublishFunc {
 	s.callbacksMu.RLock()
 	defer s.callbacksMu.RUnlock()
@@ -181,6 +202,9 @@ func (s *Sources) one(ctx context.Context, name string, args map[string]any) (ma
 	return rows[0], nil
 }
 func (s *Sources) write(ctx context.Context, name string, args map[string]any) error {
+	if err := WritesUnattended(ctx, name); err != nil {
+		return err
+	}
 	text, err := parser.RenderCall("mutation "+name, args)
 	if err != nil {
 		return err
@@ -237,55 +261,62 @@ func (s *Sources) token(ctx context.Context, row map[string]any) (string, error)
 	return s.resolveToken(ctx, row, true)
 }
 func (s *Sources) resolveToken(ctx context.Context, row map[string]any, noteUse bool) (string, error) {
-	id, owner := value(row, "credentialId"), value(row, "ownerUserId")
+	id := value(row, "credentialId")
 	if id == "" {
 		return "", nil
 	}
-	if owner == "" {
-		return "", errors.New("credential_not_found")
-	}
-	token, lastUsed, err := readSourceCredential(ctx, s.engine, id, owner)
+	token, lastUsed, err := readSourceCredential(ctx, s.engine, id, ReadBy(row))
 	if err != nil {
 		return "", err
 	}
 	if last, _ := time.Parse(time.RFC3339Nano, lastUsed); noteUse && time.Since(last) > time.Hour {
-		ownerCtx := auth.ContextWithInternalOrigin(auth.ContextWithUserActor(ctx, owner))
-		if err := s.write(ownerCtx, "touchSourceCredential", map[string]any{"credentialId": id, "lastUsedAt": now()}); err != nil {
+		server, err := asPipeline(ctx)
+		if err != nil {
+			return "", err
+		}
+		if err := s.write(server, "touchSourceCredential", map[string]any{"credentialId": id, "lastUsedAt": now()}); err != nil {
 			return "", err
 		}
 	}
 	return token, nil
 }
 
-// Resolving a source credential is always a fresh read under its owner's actor.
-// The fetcher may record a heartbeat separately. Write guards only read.
-func readSourceCredential(ctx context.Context, runner memql.QueryRunner, rawID, owner string) (token, lastUsed string, err error) {
+// readSourceCredential opens a credential of a person, and of nobody else: one that is not theirs is
+// not found. The instance reads it, always anew. The fetcher may record a heartbeat separately.
+// Write guards only read.
+func readSourceCredential(ctx context.Context, runner memql.QueryRunner, rawID, person string) (token, lastUsed string, err error) {
+	gone := func(code string) error { return endedConnection{why: EndedRevoked, error: errors.New(code)} }
 	id := sourceID(credentialConcept, rawID)
-	if id == "" || owner == "" {
-		return "", "", errors.New("credential_not_found")
+	if id == "" || person == "" {
+		return "", "", gone("credential_not_found")
 	}
-	q, err := parser.RenderCall("query sourceCredentialSealedById", map[string]any{"credentialId": id})
+	q, err := parser.RenderCall("query sourceCredentialSealedById", map[string]any{"credentialId": id, "ownerUserId": canonical(userConcept, person)})
 	if err != nil {
 		return "", "", err
 	}
-	ownerCtx := auth.ContextWithInternalOrigin(auth.ContextWithUserActor(ctx, owner))
-	result, err := runner.Execute(memql.ContextWithFreshRead(ownerCtx), q)
+	server, err := asPipeline(ctx)
 	if err != nil {
-		return "", "", fmt.Errorf("credential_not_found: %w", err)
+		return "", "", err
+	}
+	reading, failures := auth.ContextWithReadFailures(memql.ContextWithFreshRead(server))
+	result, err := runner.Execute(reading, q)
+	if err = cmp.Or(err, failures.Err()); err != nil {
+		auth.NoteReadFailure(ctx, err)
+		return "", "", fmt.Errorf("the connection cannot be read now: %w", err)
 	}
 	if result == nil {
-		return "", "", errors.New("credential_not_found")
+		return "", "", gone("credential_not_found")
 	}
 	rows := memql.MaterializeRows(result.OutputPayload())
 	if len(rows) != 1 {
-		return "", "", errors.New("credential_not_found")
+		return "", "", gone("credential_not_found")
 	}
 	cred := rows[0]
-	if !same(value(cred, "id"), id) || !same(value(cred, "ownerUserId"), owner) || value(cred, "host") != "github.com" {
-		return "", "", errors.New("credential_not_found")
+	if !same(value(cred, "id"), id) || !same(value(cred, "ownerUserId"), person) || value(cred, "host") != "github.com" {
+		return "", "", gone("credential_not_found")
 	}
 	if value(cred, "status") != "active" {
-		return "", "", errors.New("credential_revoked")
+		return "", "", gone("credential_revoked")
 	}
 	token, err = secret.Decrypt(value(cred, "encryptedValue"))
 	if err != nil || token == "" {

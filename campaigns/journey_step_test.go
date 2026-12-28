@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/email"
 )
@@ -82,7 +83,7 @@ func newStepWorld(t *testing.T) *stepWorld {
 // timed puts w on the world's clock.
 func (st *stepWorld) timed(w *Worker) {
 	w.now = st.clock.read
-	w.limiter = newRateLimiter(30, st.clock.read)
+	w.limiter, w.newsletterPace = newRateLimiter(30, st.clock.read), newHourlyLimiter(60, st.clock.read)
 }
 
 // second is another worker over the world's engine, gate and mailer: another
@@ -350,9 +351,10 @@ func TestAJourneyOfAnInactiveOrganizationWaits(t *testing.T) {
 	st.sentAndMovedOn(1)
 }
 
-// TestAProviderRefusalIsRetriedNotSkipped: a throttle spends one attempt and is
-// sent again, no sooner than the provider asked. A retry that still lands
-// inside the provider's wait is refused at the reservation, before anything is
+// TestAProviderRefusalIsRetriedNotSkipped: a throttle spends no attempt and is
+// sent again, no sooner than the provider asked. Newsletters wait as long: the
+// provider counts every email of the instance. A retry that still lands inside
+// the provider's wait is refused at the reservation, before anything is
 // attempted: it spends nothing, leaves the receipt as it was, and waits out
 // what is left.
 func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
@@ -360,17 +362,34 @@ func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
 		st := newStepWorld(t)
 		st.m.answer(postThrottled(10 * time.Minute))
 		st.stepped()
-		if row := st.runRow(); str(row, "status") != "active" || integer(row, "attempts") != 1 || templateTime(row["nextAt"]).Before(st.clock.read().Add(10*time.Minute)) {
-			t.Fatalf("after a throttle that names 10 minutes the run is %v, want one attempt spent and no retry before then", row)
+		if row := st.runRow(); str(row, "status") != "active" || integer(row, "attempts") != 0 || templateTime(row["nextAt"]).Before(st.clock.read().Add(10*time.Minute)) {
+			t.Fatalf("after a throttle that names 10 minutes the run is %v, want no attempt spent and no retry before then", row)
 		}
 		st.clock.later(9 * time.Minute)
+		if st.w.newsletterPace.Allow() {
+			t.Error("a newsletter goes on inside the wait an automation's email was asked for")
+		}
 		st.stepped()
 		if reserves := st.m.callsTo("Reserve"); len(reserves) != 1 {
 			t.Fatalf("the step was tried %d times inside the provider's wait", len(reserves)-1)
 		}
 		st.clock.later(2 * time.Minute)
+		if !st.w.newsletterPace.Allow() {
+			t.Error("a newsletter still waits after the wait")
+		}
 		st.stepped()
 		st.sentAndMovedOn(2)
+	})
+	t.Run("however often the provider asks", func(t *testing.T) {
+		st := newStepWorld(t)
+		for range 5 {
+			st.m.answer(postThrottled(time.Minute))
+			st.stepped()
+			st.untouched("after a throttle")
+			st.clock.later(time.Minute)
+		}
+		st.stepped()
+		st.sentAndMovedOn(6)
 	})
 	t.Run("after the wait the provider keeps", func(t *testing.T) {
 		st := newStepWorld(t)
@@ -386,7 +405,7 @@ func TestAProviderRefusalIsRetriedNotSkipped(t *testing.T) {
 		st.clock.later(2 * time.Minute)
 		st.stepped()
 		row := st.runRow()
-		if st.m.postCount() != 1 || integer(row, "attempts") != 1 || str(row, "lastError") != throttledSendReason {
+		if st.m.postCount() != 1 || integer(row, "attempts") != 0 || str(row, "lastError") != throttledSendReason {
 			t.Fatalf("a retry inside the provider's wait: %d POSTs, run %v; want it refused with no attempt spent", st.m.postCount(), row)
 		}
 		if next, want := templateTime(row["nextAt"]), st.clock.read().Add(time.Minute); !next.Equal(want) {
@@ -933,7 +952,9 @@ func TestALeaverBetweenEnrollmentAndStepIsNeverMailed(t *testing.T) {
 			st.e.setRow("suppression", map[string]any{"id": "v1:campaigns:suppression:" + organizationSuppressionID("self", digest),
 				"accountId": "v1:accounts:account:self", "reason": "unsubscribed", "suppressedAt": templateStored.Format(time.RFC3339Nano), "liftedAt": ""})
 		}},
-		{"no longer the owner's to read", "removed", person("ownerUserId", "v1:identity:user:owner-2")},
+		{"no longer there", "removed", func(st *stepWorld) {
+			st.e.answerPages(func(s sendStatement) bool { return s.name == "recipientById" }, fakeAnswer{})
+		}},
 		{"a member again", "membership renewed", person("joinedAt", stepJoined.Add(24*time.Hour).Format(time.RFC3339Nano))},
 		{"at another address", "address changed", func(st *stepWorld) {
 			person("email", "moved@example.test")(st)
@@ -978,6 +999,61 @@ func TestALeaverBetweenEnrollmentAndStepIsNeverMailed(t *testing.T) {
 			t.Fatalf("a skip wrote a receipt: %v", receipt)
 		}
 	})
+}
+
+// TestAPersonAnotherOfTheOrganizationAddedIsMailed: the automation is the
+// organization's, and so are the people on its list, whoever put them there.
+func TestAPersonAnotherOfTheOrganizationAddedIsMailed(t *testing.T) {
+	st := newStepWorld(t)
+	st.e.change("recipient", "r1", func(row map[string]any) { row["ownerUserId"] = "v1:identity:user:owner-2" })
+	st.stepped()
+	st.sentAndMovedOn(1)
+}
+
+// TestAStepThatCouldNotReadEverythingIsMadeAgain: when the engine could not read
+// something it shows no row for, it says so of the call alone. The step decides nothing
+// from that: the person has not left, the receipt is not missing, the organization is not
+// closed and no attempt is spent. The next pass sends the email, once.
+func TestAStepThatCouldNotReadEverythingIsMadeAgain(t *testing.T) {
+	unread := errors.New("the permissions could not be read")
+	hidden := func(query string, times int) func(*stepWorld) {
+		return func(st *stepWorld) {
+			asked := 0
+			st.e.answerPages(func(s sendStatement) bool {
+				if s.name != query {
+					return false
+				}
+				if asked++; asked != times {
+					return false
+				}
+				auth.NoteReadFailure(s.ctx, unread)
+				return true
+			}, fakeAnswer{})
+		}
+	}
+	for name, lose := range map[string]func(*stepWorld){
+		"the person, as the step begins":         hidden("recipientById", 1),
+		"the person, as the email is made":       hidden("recipientById", 2),
+		"the template":                           hidden("templateById", 1),
+		"the sender":                             hidden("senderIdentityById", 1),
+		"the receipt":                            hidden("campaignSingleSendById", 1),
+		"the organization, as the step begins":   hidden("clientAccountById", 1),
+		"the organization, as the email is made": hidden("clientAccountById", 2),
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := newStepWorld(t)
+			lose(st)
+			if err := st.step(); err == nil {
+				t.Error("the step says nothing of the read that failed")
+			}
+			st.untouched("after a read that failed")
+			if posts := st.m.postCount(); posts != 0 {
+				t.Fatalf("%d emails went out", posts)
+			}
+			st.stepped()
+			st.sentAndMovedOn(1)
+		})
+	}
 }
 
 // TestAPauseThatLandsMidStepSendsNothing: a pause that lands before the POST
@@ -1304,8 +1380,8 @@ func TestARunWriteThatFailsAfterAnAcceptedSendIsReplayedNotResent(t *testing.T) 
 
 // TestAStepsReceiptIsTheKeyItLocks: whichever way the run spells its owner, the
 // receipt a step writes is the one whose key it holds, and every call to the
-// sender carries that receipt's intent. The owner is borrowed as the run spells
-// it, which the receipt keeps.
+// sender carries that receipt's intent. The receipt keeps the owner as the run
+// spells it.
 func TestAStepsReceiptIsTheKeyItLocks(t *testing.T) {
 	for _, owner := range []string{"v1:identity:user:owner-1", "owner-1"} {
 		t.Run(owner, func(t *testing.T) {
@@ -1342,8 +1418,7 @@ func TestAStepsReceiptIsTheKeyItLocks(t *testing.T) {
 }
 
 // A run that names no owner is left as it is, and the node says so: its step's
-// receipt is the owner's, and borrowing nobody would read and write it as
-// whoever runs the step.
+// receipt is kept under a key the owner is part of.
 func TestAStepLeavesARunWithNoOwner(t *testing.T) {
 	st := newStepWorld(t)
 	var logged bytes.Buffer

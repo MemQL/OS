@@ -16,7 +16,15 @@ func TestOSImagesUsePinnedEngineRecipe(t *testing.T) {
 	if err := os.WriteFile(goTool, []byte("#!/bin/sh\n"+askedForTheEngine+" || exit 1\n"+sayTheEngine+"\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	recipe := `image_release_init() { echo "$*"; }
+	// Where the recipe has put the commit whose tests have passed, MemQL Cockpit is
+	// built before any node.
+	source := t.TempDir()
+	writeTree(t, source, map[string]string{"scripts/build-cockpit.sh": `echo "cockpit $GOWORK $GOFLAGS"` + "\n"})
+	system := t.TempDir()
+	if err := os.WriteFile(filepath.Join(system, "uname"), []byte("#!/bin/sh\necho $SYSTEM\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	recipe := `image_release_init() { echo "$*"; image_source=` + source + ` image_go_work=work image_go_flags=flags; }
 release_node() { echo "$*"; }
 image_release_finish() { echo finish; }
 `
@@ -28,14 +36,18 @@ image_release_finish() { echo finish; }
 	stored := t.TempDir()
 	writeTree(t, stored, map[string]string{"go.env": "GOFLAGS=-modfile=/another/go.mod\n"})
 	for _, setting := range []string{"GOFLAGS=", "GOFLAGS=-modfile=/another/go.mod", "GOFLAGS=-overlay=/another/overlay.json", "GOENV=" + stored + "/go.env"} {
-		for _, tc := range []struct{ target, mode string }{{"images", "build"}, {"publish-images", "publish"}} {
+		for _, tc := range []struct{ target, mode, system, cockpit string }{
+			{"images", "build", "Darwin", "\ncockpit work flags"},
+			{"images", "build", "Linux", "\nimages: these are without MemQL Cockpit, which is built on a Mac"},
+			{"publish-images", "publish", "Darwin", ""},
+		} {
 			cmd := exec.Command("make", "-s", "-C", "..", tc.target, "GO="+goTool)
-			cmd.Env = append(os.Environ(), "GOFLAGS=", setting)
+			cmd.Env = append(os.Environ(), "PATH="+system+":"+os.Getenv("PATH"), "SYSTEM="+tc.system, "GOFLAGS=", setting)
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%s with %s: %v: %s", tc.target, setting, err, out)
 			}
-			want := strings.Join([]string{"OS " + tc.mode, "identity ./node identity identity", "api ./node bff bff", "sites ./node - sites", "workbench ./node - workbench ./deploy/workbench-image/Dockerfile", "finish", ""}, "\n")
+			want := strings.Join([]string{"OS " + tc.mode + tc.cockpit, "identity ./node identity identity", "api ./node bff bff", "sites ./node - sites", "workbench ./node - workbench ./deploy/workbench-image/Dockerfile", "finish", ""}, "\n")
 			if string(out) != want {
 				t.Errorf("%s with %s selected the wrong node builds:\n%s", tc.target, setting, out)
 			}
@@ -67,7 +79,7 @@ func TestImagesAreBuiltFromACommitWhoseTestsPass(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			repo, tools := t.TempDir(), t.TempDir()
-			files := readHere(t, append([]string{"Makefile", "scripts/os-images.sh"}, madeOf...)...)
+			files := readHere(t, append([]string{"Makefile", "scripts/os-images.sh", "scripts/build-cockpit.sh"}, madeOf...)...)
 			files["os.mk"] = files["Makefile"]
 			files["Makefile"] = "test:\n\t@echo \"test $$(cat source)\" >> \"$$STEPS\"\n\t@test -z \"$$FAILURE\"\n"
 			files["source"] = "committed"
@@ -91,9 +103,12 @@ func TestImagesAreBuiltFromACommitWhoseTestsPass(t *testing.T) {
 				"go": `#!/bin/sh
 case "$1" in
 list) echo "$FIXTURE_ENGINE" ;;
-build) echo "go build $(cat source)" >> "$STEPS" ;;
+build)
+	for package; do :; done
+	echo "go build $package $(cat source)" >> "$STEPS" ;;
 esac
 `,
+				"uname": "#!/bin/sh\necho Darwin\n",
 				"docker": `#!/bin/sh
 said="docker $1"
 for word in "$@"; do
@@ -117,8 +132,9 @@ echo "$said" >> "$STEPS"
 			}
 			want := "test committed\n"
 			if failure == "" {
+				want += "go build ./cmd/memql-cockpit committed\n"
 				for _, role := range []string{"identity", "api", "sites", "workbench"} {
-					want += "go build committed\ndocker build role=" + role + " tested=" + commit + "\n"
+					want += "go build ./node committed\ndocker build role=" + role + " tested=" + commit + "\n"
 				}
 			}
 			if took, _ := os.ReadFile(steps); string(took) != want {

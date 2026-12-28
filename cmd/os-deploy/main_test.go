@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1045,6 +1046,173 @@ func TestEmailFeedbackReadsTheSecretFromTheEnvironment(t *testing.T) {
 	} {
 		if !strings.Contains(usage, "\n  "+line+"\n") {
 			t.Errorf("the usage has no line %q", line)
+		}
+	}
+}
+
+// TestPeopleCommandsAskForWhatTheyNeed: each command takes a person and a role
+// by name, and works on the instance's main organization unless one is named.
+func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		ops  string // what it asks the instance first
+	}{
+		{[]string{"people"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"people", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
+		{[]string{"person-role", "--person", "ana@example.test", "--role", "member"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
+		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
+		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
+		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"person-roles", "--wholesale", "g1"}, "builtin grantSet {}"},
+		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query searchUsers {}"},
+		{[]string{"my-access"}, "query currentUser {}, builtin myAccounts {}"},
+	} {
+		c, err := parseCommand(tc.args)
+		if err != nil {
+			t.Errorf("%v: %v", tc.args, err)
+			continue
+		}
+		var asked []string
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			account, _ := args["accountId"].(string)
+			asked = append(asked, op+" {"+account+"}")
+			if op == "query currentUser" {
+				return []map[string]any{{"id": "me"}}, nil
+			}
+			return nil, errors.New("refused")
+		}, "")
+		if got := strings.Join(asked, ", "); err == nil || got != tc.ops {
+			t.Errorf("%v asked %s (%v), want %s", tc.args, got, err, tc.ops)
+		}
+	}
+	for _, args := range [][]string{
+		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-remove"}, {"person-link"},
+		{"person-invite", "--email", "ana@example.test"}, {"person-invite", "--role", "member"}, {"my-access", "--account", "self"}, {"owner-access", "--person", "ana", "--state", "yes"}, {"people", "--person", "ana"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: taken", args)
+		}
+	}
+}
+
+// TestAPasskeyLinkIsPrintedOrRefusedInTheInstancesWords: only an answer with an
+// address is a link. A refusal says why, or gives its reference.
+func TestAPasskeyLinkIsPrintedOrRefusedInTheInstancesWords(t *testing.T) {
+	const page = "https://os.example.test/identity/enroll#code=CODE"
+	rows, err := linkResult(&memqlv1.IdentityAdminResult{Ok: true, EnrolmentUrl: page})
+	if err != nil || len(rows) != 1 || rows[0]["link"] != page {
+		t.Errorf("a link: %v, %v", rows, err)
+	}
+	for says, r := range map[string]*memqlv1.IdentityAdminResult{
+		"the instance answered no link":                                   nil,
+		"the instance answered no link ":                                  {Ok: true},
+		"the instance refused: you can manage only people below yourself": {ErrorCode: 7, ErrorMessage: "you can manage only people below yourself", EnrolmentUrl: page},
+		"reference ERR-0123456789abcdef0123456789abcdef":                  {ErrorCode: 13, ErrorId: "ERR-0123456789abcdef0123456789abcdef", ErrorMessage: "inner"},
+	} {
+		if rows, err := linkResult(r); err == nil || rows != nil || !strings.Contains(err.Error()+" ", says) {
+			t.Errorf("%v answered %v, %v; want a refusal that says %q", r, rows, err, says)
+		}
+	}
+}
+
+// TestEmailPeopleWritesAFileOfItsOwnersAlone: an export is a new file nobody
+// else can read, whatever the umask, and none is left when it fails.
+func TestEmailPeopleWritesAFileOfItsOwnersAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "people.jsonl")
+	answer := map[string]any{"reason": "ok", "audienceId": "a1", "name": "Letters", "next": "",
+		"people": []any{map[string]any{"recipientId": "r1", "email": "ada@example.test", "stands": "confirmed"}}}
+	var refused error
+	call := func(context.Context, string, map[string]any) ([]map[string]any, error) {
+		return []map[string]any{answer}, refused
+	}
+	c, err := parseCommand([]string{"email-people", "--audience", "a1", "--file", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed, err := c.perform(t.Context(), call, "")
+	if err != nil || strings.Contains(fmt.Sprint(printed), "ada@") || printed["file"] != path {
+		t.Fatalf("printed %v, %v", printed, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the file is %v, %v; want 0600", info.Mode(), err)
+	}
+	if _, err := readPeople(path); err != nil {
+		t.Errorf("the file is not one email-move would read: %v", err)
+	}
+	if _, err := c.perform(t.Context(), call, ""); err == nil || !strings.Contains(err.Error(), "already there") {
+		t.Errorf("a second export over the first: %v", err)
+	}
+	refused = errors.New("refused")
+	c.values["file"] = path + "2"
+	if _, err := c.perform(t.Context(), call, ""); !errors.Is(err, refused) {
+		t.Errorf("error = %v, want the refusal", err)
+	}
+	if _, err := os.Stat(path + "2"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a failed export left its file: %v", err)
+	}
+	for _, args := range [][]string{
+		{"email-people"}, {"email-people", "--audience", "a1", "--count", "--file", "x"}, {"email-people", "--audience", "a1", "--count", "--stands", "pending"},
+		{"email-people", "--audience", "a1", "--after", "two", "--file", "x"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, args := range [][]string{{"email-people", "--audience", "a1"}, {"email-people", "--audience", "a1", "--count"}, {"email-people", "--audience", "a1", "--stands", "pending", "--after", "two"}} {
+		if _, err := parseCommand(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+// TestNewsletterCommandsCallWhatTheyName: each command reaches its own
+// operation with the options it was given, and none leaves a required one out.
+func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
+	refused := errors.New("refused")
+	for _, c := range []struct {
+		args []string
+		name string
+		want map[string]any
+	}{
+		{[]string{"email-test", "--template", "t1", "--sender", "s1", "--to", "me@example.test"}, "builtin campaignTestEmail",
+			map[string]any{"templateId": "t1", "senderIdentityId": "s1", "to": "me@example.test"}},
+		{[]string{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1"}},
+		{[]string{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", "c1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "confirm": "c1"}},
+		{[]string{"email-add", "--audience", "a1", "--email", "ada@example.test"}, "builtin campaignAddPerson",
+			map[string]any{"audienceId": "a1", "email": "ada@example.test"}},
+		{[]string{"email-add", "--audience", "a1", "--email", "ada@example.test", "--name", "Ada"}, "builtin campaignAddPerson",
+			map[string]any{"audienceId": "a1", "email": "ada@example.test", "displayName": "Ada"}},
+		{[]string{"newsletter-send", "--track", "--template", "t1", "--audience", "a1", "--sender", "s1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "track": true}},
+		{[]string{"newsletter-status", "--id", "n1"}, "query journeyById", map[string]any{"journeyId": "n1"}},
+		{[]string{"email-report", "--account", "self"}, "query templates", nil},
+		{[]string{"email-report", "--account", "self", "--template", "t1"}, "query templateById", map[string]any{"templateId": "t1"}},
+	} {
+		parsed, err := parseCommand(c.args)
+		if err != nil {
+			t.Errorf("%v: %v", c.args, err)
+			continue
+		}
+		var name string
+		var got map[string]any
+		_, err = parsed.perform(t.Context(), func(_ context.Context, called string, args map[string]any) ([]map[string]any, error) {
+			name, got = called, args
+			return nil, refused
+		}, "")
+		if !errors.Is(err, refused) || name != c.name || !maps.Equal(got, c.want) {
+			t.Errorf("%v called %s %v (%v), want %s %v", c.args, name, got, err, c.name, c.want)
+		}
+	}
+	for _, args := range [][]string{
+		{"email-test", "--template", "t1", "--sender", "s1"}, {"newsletter-send", "--template", "t1", "--audience", "a1"},
+		{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", ""}, {"newsletter-status"}, {"email-report"}, {"email-add", "--audience", "a1"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
 		}
 	}
 }

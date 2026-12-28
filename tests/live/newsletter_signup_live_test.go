@@ -257,8 +257,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 
 	// 5. The switch on, a person signs up through the client's form. What a
 	// page could forge beside the form's fields is dropped or stamped over:
-	// the sign-up is the binding's, in the binding's organization and store,
-	// written as the site's owner. The audience asks people to confirm, so
+	// the sign-up is the binding's, in the binding's organization and store, on
+	// the site's owner's record. The audience asks people to confirm, so
 	// the person waits for that, and no consent is recorded yet.
 	if out, said, err := nl.osDeploy(t, ctx, owner, "shopper-forms", "--site", siteID, "--state", "on"); err != nil || out["shopperForms"] != true {
 		t.Fatalf("shopper-forms on printed %v: %v %s", out, err, said)
@@ -277,7 +277,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	if len(signed) != 1 || signed[0]["status"] != "none" || bare(signed[0]["accountId"]) != "self" || bare(signed[0]["audienceId"]) != bare(audience) ||
 		bare(signed[0]["storeId"]) != liveStore || bare(signed[0]["siteId"]) != siteID || signed[0]["consentText"] != sentence ||
 		signed[0]["email"] != "subscriber@example.test" || bare(signed[0]["ownerUserId"]) != bare(site[0]["ownerUserId"]) {
-		t.Fatalf("the sign-up reads back %v, want it none in self, for the binding's audience and store, as the site's owner %v", signed, site[0]["ownerUserId"])
+		t.Fatalf("the sign-up reads back %v, want it none in self, for the binding's audience and store, on the record of the site's owner %v", signed, site[0]["ownerUserId"])
 	}
 	if at, err := instant(signed[0]["consentRevision"]); err != nil || !at.Equal(stamped) {
 		t.Fatalf("the sign-up's consentRevision %v is not the printed revision %s", signed[0]["consentRevision"], revision)

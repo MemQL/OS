@@ -112,7 +112,7 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 
 	// The organization's sender and template, and the host its links open on.
 	run(operator, "", "email-link-key")
-	for resource, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/manage": "execute"} {
+	for resource, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/write": "execute", "app:campaigns/send": "execute", "app:campaigns/set-up": "execute"} {
 		operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
 			"verb": verb, "resourceType": resource, "effect": "allow"}))
 	}

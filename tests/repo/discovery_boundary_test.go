@@ -30,6 +30,21 @@ func TestDiscoveryIndependentOfInterface(t *testing.T) {
 	}
 }
 
+// TestTheInterfaceBringsTheReads: the rights to use the apps are given and
+// declared with the discovery reads, so that a program without an interface has
+// them. The interface's store asks for them too, so it is built from the reads.
+func TestTheInterfaceBringsTheReads(t *testing.T) {
+	cmd := exec.Command("go", "list", "-deps", "./interface/store")
+	cmd.Dir = "../.."
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("what interface/store is built from: %v: %s", err, out)
+	}
+	if !slices.Contains(strings.Fields(string(out)), readsImport) {
+		t.Errorf("interface/store is not built from %s", readsImport)
+	}
+}
+
 // TestTheDiscoveryRuleCatchesWhatItIsFor runs the check on lists of packages
 // that keep the rule and on lists that break it.
 func TestTheDiscoveryRuleCatchesWhatItIsFor(t *testing.T) {

@@ -38,6 +38,7 @@ const FeedbackSecret = "EMAIL_ACS_FEEDBACK"
 
 const (
 	azureDeliveryEvent   = "Microsoft.Communication.EmailDeliveryReportReceived"
+	azureEngagementEvent = "Microsoft.Communication.EmailEngagementTrackingReportReceived"
 	azureValidationEvent = "Microsoft.EventGrid.SubscriptionValidationEvent"
 	// feedbackBodyLimit is the largest batch taken; Event Grid's own is 1 MB.
 	feedbackBodyLimit = 1 << 20
@@ -131,7 +132,23 @@ type DeliveryGate interface {
 type FeedbackOutcomes interface {
 	HoldDelivery(ctx context.Context, report DeliveryReport) (DeliveryGate, error)
 	ApplyDelivery(ctx context.Context, report DeliveryReport) error
+	// ApplyEngagement counts an opened message or a followed link once,
+	// however often either is reported.
+	ApplyEngagement(ctx context.Context, report EngagementReport) error
 }
+
+// EngagementReport is one authenticated report that a message was opened, or
+// that a link of it was followed, matched with the receipt of the send it is
+// about. Link is held for the call alone, never stored.
+type EngagementReport struct {
+	AccountID, DeliveryID, MessageID, Kind, Link string
+}
+
+// The kinds of an EngagementReport.
+const (
+	EngagementOpened  = "opened"
+	EngagementClicked = "clicked"
+)
 
 // feedbackReceiver is the receiver the owner configured, as FeedbackSecret
 // seals it.
@@ -188,6 +205,21 @@ type azureDeliveryData struct {
 	AttemptTime time.Time `json:"deliveryAttemptTimeStamp"`
 }
 
+// azureEngagementData is an engagement report's data. When it happened, and with
+// which program, is never read.
+type azureEngagementData struct {
+	Sender    string `json:"sender"`
+	MessageID string `json:"messageId"`
+	Type      string `json:"engagementType"`
+	Link      string `json:"engagementContext"`
+}
+
+// azureEngagementKind is the receiver's name for an engagement ACS reports, and
+// "" for any other. Its documentation writes them in both cases.
+func azureEngagementKind(kind string) string {
+	return map[string]string{"view": EngagementOpened, "click": EngagementClicked}[strings.ToLower(kind)]
+}
+
 // azureDeliveryStatus is the receiver's name for a status ACS reports, and ""
 // for any other.
 func azureDeliveryStatus(status string) string {
@@ -229,14 +261,14 @@ func sameAzureResource(a, b string) bool {
 // Retry-After: 15, so Event Grid sends the batch again once it is mended.
 // Then the batch: 1 to 5,000 events, Event Grid's largest, at most 1 MiB. A
 // lone SubscriptionValidation event of the configured resource is answered
-// with its code. A Notification is a batch of delivery reports, each taken on
-// its own, as Event Grid answers for a batch as a whole: an event that is not
-// a delivery report of the configured resource, or a report that can never be
-// applied (ErrReportUnmatched), is set aside, logged with a word for its
+// with its code. A Notification is a batch of delivery and engagement reports,
+// each taken on its own, as Event Grid answers for a batch as a whole: an event
+// that is no such report of the configured resource, or a report that can never
+// be applied (ErrReportUnmatched), is set aside, logged with a word for its
 // cause once a minute for each cause on a node, and never sent again; the
-// others are applied in turn (applyDeliveryReport). The answer is 204 once
-// each is recorded or set aside, and 503 with Retry-After: 15 when one is not:
-// the batch sent again applies what it already applied as a no-op.
+// others are applied in turn (applyDeliveryReport, applyEngagement). The answer
+// is 204 once each is recorded or set aside, and 503 with Retry-After: 15 when
+// one is not: the batch sent again applies what it already applied as a no-op.
 func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 	const (
 		invalidHeaders = iota
@@ -363,6 +395,8 @@ func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 		retry := false
 		for _, event := range events {
 			var report azureDeliveryData
+			var engagement azureEngagementData
+			apply := func() error { return s.applyDeliveryReport(ctx, receiver, outcomes, report) }
 			switch {
 			case event.ID == "" || len(event.ID) > 256:
 				aside(asideInvalidEvent)
@@ -370,13 +404,20 @@ func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 			case !sameAzureResource(event.Topic, receiver.Topic):
 				aside(asideForeignEvent)
 				continue
+			case event.EventType == azureEngagementEvent:
+				if json.Unmarshal(event.Data, &engagement) != nil || !azureUUID.MatchString(engagement.MessageID) ||
+					azureEngagementKind(engagement.Type) == "" || azureMailboxDigest(engagement.Sender) == "" {
+					aside(asideInvalidEvent)
+					continue
+				}
+				apply = func() error { return s.applyEngagement(ctx, receiver, outcomes, engagement) }
 			case event.EventType != azureDeliveryEvent || json.Unmarshal(event.Data, &report) != nil || !azureUUID.MatchString(report.MessageID) ||
 				azureDeliveryStatus(report.Status) == "" || azureMailboxDigest(report.Recipient) == "" || azureMailboxDigest(report.Sender) == "" ||
 				report.AttemptTime.IsZero() || report.AttemptTime.After(s.clock().Add(10*time.Minute)):
 				aside(asideInvalidEvent)
 				continue
 			}
-			err := s.applyDeliveryReport(ctx, receiver, outcomes, report)
+			err := apply()
 			if err == nil {
 				continue
 			}
@@ -424,6 +465,45 @@ type receiptsByMessage interface {
 	byMessage(ctx context.Context, account, messageID string) ([]string, error)
 }
 
+// receiptOf finds and reads the one receipt of the configured account that holds
+// the message's id.
+func (s *Service) receiptOf(ctx context.Context, receiver feedbackReceiver, message string) (receiptsByMessage, string, acsOperation, error) {
+	store, ok := s.receipts.(receiptsByMessage)
+	if !ok {
+		return nil, "", acsOperation{}, errReceiptUnavailable
+	}
+	keys, err := store.byMessage(ctx, receiver.AccountID, message)
+	switch {
+	case err != nil:
+		return nil, "", acsOperation{}, err
+	case len(keys) == 0:
+		return nil, "", acsOperation{}, errReceiptMissing
+	case len(keys) > 1:
+		return nil, "", acsOperation{}, errReceiptAmbiguous
+	}
+	op, _, found, err := store.read(ctx, keys[0])
+	if err == nil && !found {
+		err = errReceiptMissing
+	}
+	return store, keys[0], op, err
+}
+
+// applyEngagement hands one engagement report to the outcomes, once its message
+// has a receipt that names the same message, account and sender. The receipt
+// is only read, so no lock is taken.
+func (s *Service) applyEngagement(ctx context.Context, receiver feedbackReceiver, outcomes FeedbackOutcomes, data azureEngagementData) error {
+	_, _, op, err := s.receiptOf(ctx, receiver, data.MessageID)
+	if err != nil {
+		return err
+	}
+	if op.ID != data.MessageID || op.AccountID != receiver.AccountID || op.SenderDigest != azureMailboxDigest(data.Sender) {
+		return errReportMismatch
+	}
+	return outcomes.ApplyEngagement(ctx, EngagementReport{
+		AccountID: receiver.AccountID, DeliveryID: op.DeliveryID, MessageID: op.ID, Kind: azureEngagementKind(data.Type), Link: data.Link,
+	})
+}
+
 // applyDeliveryReport records one report on the receipt of the message it
 // names: the one receipt of the configured account that holds its message id.
 // The outcomes' locks are taken first, then the receipt's, and the receipt is
@@ -438,27 +518,9 @@ type receiptsByMessage interface {
 // before its message is posted, so none will match it later, and the receiver
 // sets it aside, as it does a report outcomes can never apply.
 func (s *Service) applyDeliveryReport(ctx context.Context, receiver feedbackReceiver, outcomes FeedbackOutcomes, data azureDeliveryData) error {
-	store, ok := s.receipts.(receiptsByMessage)
-	if !ok {
-		return errReceiptUnavailable
-	}
-	keys, err := store.byMessage(ctx, receiver.AccountID, data.MessageID)
+	store, key, initial, err := s.receiptOf(ctx, receiver, data.MessageID)
 	if err != nil {
 		return err
-	}
-	switch {
-	case len(keys) == 0:
-		return errReceiptMissing
-	case len(keys) > 1:
-		return errReceiptAmbiguous
-	}
-	key := keys[0]
-	initial, _, found, err := store.read(ctx, key)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return errReceiptMissing
 	}
 	report := DeliveryReport{
 		AccountID: receiver.AccountID, DeliveryID: initial.DeliveryID, Intent: initial.Intent,

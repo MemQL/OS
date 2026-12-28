@@ -327,7 +327,7 @@ type personMove struct {
 // handleMovePerson is campaignMovePerson. In order: the caller must be a
 // signed-in instance owner, as storefrontOwner asks, before anything is read;
 // the record must read; the site must have a newsletter, in whose
-// organization the caller may send and manage email; each run must be of an
+// organization the caller may send and set email up; each run must be of an
 // automation of the newsletter that takes runs, an open one at its step; and
 // the automations a confirmation starts are read. Then the person is decided,
 // fresh, and a dry run answers. The move takes its keys in one hold, and
@@ -353,7 +353,8 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.readNewsletter(ctx); err != nil {
 		return nil, err
 	}
-	for _, require := range []func(context.Context, string) error{w.requireOrganization, w.requireSendAuthority, w.requireManagePart} {
+	setUp := func(ctx context.Context, account string) error { return w.requirePart(ctx, account, setUpPart) }
+	for _, require := range []func(context.Context, string) error{w.requireOrganization, w.requireSendAuthority, setUp} {
 		if err := require(ctx, m.account); err != nil {
 			return nil, m.moveFailed("organization", err)
 		}
@@ -459,7 +460,7 @@ func sameMoveNewsletter(decided, now map[string]any) bool {
 
 // readAutomations reads, as the caller and fresh, the automation each run
 // names, and holds the run to it: an automation of the newsletter's
-// organization, started by its audience, with an owner to write its runs as,
+// organization, started by its audience, with an owner on whose record its runs go,
 // that takes runs (draft, paused or active); and an open run at the step its
 // index names there. Then, of the organization's automations, it keeps those a
 // confirmation in the audience starts that C4's scan runs once they are on:
@@ -479,7 +480,7 @@ func (m *personMove) readAutomations(ctx context.Context) error {
 				return m.moveFailed("automation", err)
 			}
 		}
-		if row == nil || j.OwnerUserID == "" || !sameOrganization(j.AccountID, m.account) || bare(j.Trigger.AudienceID) != m.audience ||
+		if row == nil || j.newsletter() || j.OwnerUserID == "" || !sameOrganization(j.AccountID, m.account) || bare(j.Trigger.AudienceID) != m.audience ||
 			(j.Status != "draft" && j.Status != "paused" && j.Status != "active") {
 			return refusal(path + ".journeyId names no automation of this newsletter that takes runs")
 		}
@@ -530,7 +531,7 @@ func (m *personMove) keys() []string {
 }
 
 // moveConsent is a consent event a move writes: about whom, its kind and time,
-// and whose it is written as.
+// and on whose record it goes.
 type moveConsent struct {
 	recipient, kind, owner string
 	at                     time.Time
@@ -895,18 +896,18 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 // the keys are still held, and on a context the phase's end does not cut
 // (lockedWrite, and pageGateEngine's store for the rest): the organization's
 // opt-out first, as the instance, so nothing here holds the person
-// unprotected; the person, as the newsletter's owner, then read back, fresh,
-// for the join time and digest the instance stored; the sign-up and the
-// consent events; the runs, as each automation's owner, under the ids the
-// scan computes from the stored join time, first each a confirmation starts,
+// unprotected; then, as the app's own work for the organization
+// (forOrganization), the person, on the newsletter's owner's record, read back,
+// fresh, for the join time and digest the instance stored; the sign-up and the
+// consent events; the runs, on each automation's owner's record, under the ids
+// the scan computes from the stored join time, first each a confirmation starts,
 // with C4's enrollment, at the confirmation the instance stored, then the
-// record's; then the status of each row the opt-out reaches, as the row's
-// owner. At the first failure the move stops, saying whether a write before it
-// was made (m.wrote).
+// record's; then the status of each row the opt-out reaches. At the first
+// failure the move stops, saying whether a write before it was made (m.wrote).
 func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision) error {
 	w, p := m.w, m.p
 	held := NewStore(pageGateEngine{Engine: w.store.engine, hold: hold})
-	owner := ownerActorContext(phase, strings.TrimSpace(str(m.binding, "ownerUserId")), m.account)
+	owner := forOrganization(phase, "moves", str(m.binding, "ownerUserId"), m.account)
 	digest := EmailDigest(m.address)
 	if d.suppress != "" {
 		if err := held.RecordOrganizationSuppression(phase, m.account, digest, d.suppress, EmailDomain(m.address), "moved"); err != nil {
@@ -956,7 +957,7 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		m.wrote = true
 	}
 	for _, c := range d.consents {
-		if err := held.RecordConsent(ownerActorContext(phase, c.owner, m.account), c.kind, ConsentRecord{
+		if err := held.RecordConsent(forOrganization(phase, "moves", c.owner, m.account), c.kind, ConsentRecord{
 			EventID: movedConsentID(c.recipient, c.kind, c.at), EmailDigest: digest, Source: "import", RecipientID: c.recipient,
 			AccountID: m.account, OccurredAt: c.at,
 		}); err != nil {
@@ -986,7 +987,7 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 	for _, j := range d.enroll {
 		id := journeyEnrollmentID(j.ID, m.recipientID, joined)
 		journeyOwner := strings.TrimSpace(str(m.journeys[j.ID], "ownerUserId"))
-		if err := w.lockedWrite(ownerActorContext(phase, journeyOwner, m.account), hold, "enrollJourneyRecipient", id, m.account, map[string]any{
+		if err := w.lockedWrite(forOrganization(phase, "moves", journeyOwner, m.account), hold, "enrollJourneyRecipient", id, m.account, map[string]any{
 			"enrollmentId": id, "accountId": accountRef(m.account), "journeyId": j.ID, "recipientId": m.recipientID,
 			"emailDigest": str(person, "emailDigest"), "stepId": j.Steps[0].ID, "enrolledAt": w.nowUTC().Format(time.RFC3339Nano),
 			"triggeredAt": confirmed.UTC().Format(time.RFC3339Nano),
@@ -1011,13 +1012,13 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 			}
 		}
 		journeyOwner := strings.TrimSpace(str(m.journeys[bare(run.JourneyID)], "ownerUserId"))
-		if err := w.lockedWrite(ownerActorContext(phase, journeyOwner, m.account), hold, "moveJourneyEnrollment", id, m.account, values); err != nil {
+		if err := w.lockedWrite(forOrganization(phase, "moves", journeyOwner, m.account), hold, "moveJourneyEnrollment", id, m.account, values); err != nil {
 			return m.moveFailed("run", err)
 		}
 		m.wrote = true
 	}
 	for _, row := range d.optOut {
-		rowOwner := ownerActorContext(phase, strings.TrimSpace(str(row, "ownerUserId")), m.account)
+		rowOwner := forOrganization(phase, "moves", str(row, "ownerUserId"), m.account)
 		if err := held.SetRecipientSubscription(rowOwner, bare(str(row, "id")), d.optedOutAs, d.optedOutAt); err != nil {
 			return m.moveFailed("opt-out", err)
 		}

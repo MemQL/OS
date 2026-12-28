@@ -9,41 +9,13 @@ import (
 )
 
 func init() {
-	save := discovery.Binding{
-		Channel: "builtin", Operation: "campaignSaveAudience",
-		Form:    &discovery.Form{Method: "saveAudience", Resource: managePart, Concept: "v1:campaigns:audience"},
-		Subject: "audience", Intent: "create",
-		Effect: "Create an audience in the current organization.", Shape: "one",
-		Outputs: []string{"audienceId", "status", "saved"},
-		Affects: []string{"audiences", "audienceById"},
-		Inputs:  audienceInputs(discovery.Generated),
-		Check:   audienceWrite, Confirm: true,
-		Variants: func(context.Context, discovery.Request) []discovery.Variant {
-			return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": "new"}}}
-		},
-	}
-	edit := save
-	edit.Intent = "edit"
-	edit.Variants = func(_ context.Context, r discovery.Request) []discovery.Variant {
-		row, ok := r.Facts.(Audience)
-		if !ok {
-			return nil
-		}
-		return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": audienceVersion(row)}}}
-	}
-	edit.Effect = "Update the selected audience. Archiving keeps its history."
-	edit.RequiresRecord = true
-	edit.Inputs = audienceInputs(discovery.Record)
-	edit.Check = func(ctx context.Context, r discovery.Request) bool {
-		return audienceWrite(ctx, r) && selectedAudience(ctx, r)
-	}
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
 		{ID: "linkKeys", Title: "Manage email link keys", Operations: "campaignLinkKey", Check: linkAdministration},
 		{ID: "journeyEditor", Title: "Edit automation triggers and steps", Operations: "campaignSaveJourney", Check: editAutomation},
 		{ID: "enrollments", Title: "Review enrollment history", Operations: "journeyEnrollmentsByStatus", Check: selectedJourney},
 		{ID: "retry", Title: "Review failed enrollments", Operations: "campaignRetryEnrollments", Check: inspectFailures},
 		{ID: "templateHistory", Title: "Review a saved template revision", Operations: "templateAtRevision", Check: selectedTemplate},
-		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: audienceWrite},
+		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: sendingSetup},
 		{ID: "migration", Title: "Review an individual newsletter migration", Operations: "campaignMovePerson", Check: personMigration},
 	},
 		RecordType: "audience", RecordTypes: []string{"audience", "sender", "journey", "template"}, Inspect: inspectCampaign, ID: "campaigns", Domain: "campaigns", Provider: "campaigns", Resource: "app:campaigns",
@@ -75,7 +47,7 @@ func init() {
 				Inputs:  map[string]string{"audienceId": discovery.Record},
 				Outputs: []string{"id", "name", "description", "status", "confirmation"},
 			},
-			save, edit,
+			audienceSave(false), audienceSave(true),
 			{Operation: "audienceRosterSize", Channel: "query", Subject: "audience", Intent: "size", Effect: "Count all people in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "audienceSubscriberCount", Channel: "query", Subject: "audience", Intent: "subscribers", Effect: "Count subscribers in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSendingReadiness", Channel: "builtin", Subject: "delivery", Intent: "check", Effect: "Check whether this organization can send mail.", Shape: "one",
@@ -89,7 +61,7 @@ func init() {
 			senderSave(false), senderSave(true),
 			{Operation: "senderIdentityById", Channel: "query", Subject: "sender", Intent: "read", Effect: "Inspect the selected sender.", Shape: "one", RecordType: "sender", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"senderIdentityId": discovery.Record}, Outputs: []string{"id", "address", "fromName", "replyTo", "status"}},
 			{Operation: "journeyById", Channel: "query", Subject: "journey", Intent: "read", Effect: "Inspect the selected journey and its revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record}, Outputs: []string{"id", "name", "description", "status", "createdAt"}},
-			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person}, Outputs: []string{"count", "atLeast"}},
+			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person, "exitReason": discovery.Person}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSetJourneyState", Channel: "builtin", Subject: "journey", Intent: "change", Effect: "Change this journey at its current revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Confirm: true,
 				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
 			{
@@ -108,13 +80,65 @@ func init() {
 			},
 		}})
 }
+
+// audienceSave is the offer to create an audience, or to edit the selected one.
+// Whoever may not change whom a running series writes to is offered the
+// audience's name and description alone.
+func audienceSave(edit bool) discovery.Binding {
+	save := discovery.Binding{
+		Channel: "builtin", Operation: "campaignSaveAudience",
+		Form:    &discovery.Form{Method: "saveAudience", Resource: writePart, Concept: "v1:campaigns:audience"},
+		Subject: "audience", Intent: "create",
+		Effect: "Create an audience in the current organization.", Shape: "one",
+		Outputs: []string{"audienceId", "status", "saved"},
+		Affects: []string{"audiences", "audienceById"},
+		Inputs:  audienceInputs(discovery.Generated),
+		Check:   audienceWrite, Confirm: true,
+		Variants: func(context.Context, discovery.Request) []discovery.Variant {
+			return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": "new"}}}
+		},
+	}
+	if !edit {
+		return save
+	}
+	save.Intent = "edit"
+	save.Effect = "Update the selected audience. Archiving keeps its history."
+	save.RequiresRecord = true
+	save.Inputs = audienceInputs(discovery.Record)
+	save.Check = func(ctx context.Context, r discovery.Request) bool {
+		return audienceWrite(ctx, r) && selectedAudience(ctx, r)
+	}
+	save.Variants = func(ctx context.Context, r discovery.Request) []discovery.Variant {
+		row, ok := r.Facts.(Audience)
+		if !ok {
+			return nil
+		}
+		v := discovery.Variant{Fixed: map[string]any{"expectedVersion": audienceVersion(row)}}
+		if w, ok := r.Engine.IntegrationByName("campaigns").(*Worker); !ok {
+			return nil
+		} else if err := w.requireAudienceChange(ctx, r.Session.Account.AccountID, row.ID); err != nil {
+			// A read that failed keeps both back too, as the save would.
+			discovery.NoteReadFailure(ctx, err)
+			v.Omit = []string{"confirmation", "status"}
+		}
+		return []discovery.Variant{v}
+	}
+	return save
+}
+
 func audienceInputs(id string) map[string]string {
 	return map[string]string{"expectedVersion": discovery.Fixed, "accountId": discovery.Account, "audienceId": id, "name": discovery.Person, "description": discovery.Person, "confirmation": discovery.Person, "status": discovery.Person}
 }
 func audienceWrite(ctx context.Context, r discovery.Request) bool {
+	return mayChange(ctx, r, writePart)
+}
+func sendingSetup(ctx context.Context, r discovery.Request) bool { return mayChange(ctx, r, setUpPart) }
+
+// mayChange says whether the person may change what part covers in their organization.
+func mayChange(ctx context.Context, r discovery.Request, part string) bool {
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
 	a := r.Session.Account.AccountID
-	return ok && w.requireSendAuthority(ctx, a) == nil && w.requireManagePart(ctx, a) == nil && w.requireOrganization(ctx, a) == nil
+	return ok && w.requireSendAuthority(ctx, a) == nil && w.requirePart(ctx, a, part) == nil && w.requireOrganization(ctx, a) == nil
 }
 
 // The same bare ID can name records in different concepts. Resolve exactly
@@ -177,7 +201,7 @@ func senderSave(edit bool) discovery.Binding {
 		Inputs:  map[string]string{"accountId": discovery.Account, "senderIdentityId": id, "address": discovery.Person, "fromName": discovery.Person, "replyTo": discovery.Person, "status": discovery.Person, "notes": discovery.Person},
 		Outputs: []string{"senderIdentityId", "status", "saved"}, Affects: []string{"senderIdentitiesForAccount", "senderIdentityById", "campaignSendingReadiness"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
-			return (!edit || r.Facts != nil) && audienceWrite(ctx, r)
+			return (!edit || r.Facts != nil) && sendingSetup(ctx, r)
 		}}
 }
 func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Variant {
@@ -186,7 +210,7 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 		return nil
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	if !ok || w.hold == nil || w.requireManagePart(ctx, j.AccountID) != nil || w.requireJourneyOrganization(ctx, j.AccountID) != nil {
+	if !ok || w.hold == nil || w.requirePart(ctx, j.AccountID, sendPart) != nil || w.requireJourneyOrganization(ctx, j.AccountID) != nil {
 		return nil
 	}
 	var choices []discovery.Variant
@@ -195,7 +219,7 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 			continue
 		}
 		if action == "activate" {
-			issues, err := w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
+			issues, err := w.activationIssues(ctx, j)
 			if err != nil || len(issues) > 0 {
 				continue
 			}
@@ -236,7 +260,7 @@ func templateTask(intent string) discovery.Binding {
 		Variants: func(ctx context.Context, r discovery.Request) []discovery.Variant {
 			w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
 			account := r.Session.Account.AccountID
-			if !ok || w.hold == nil || w.requireManagePart(ctx, account) != nil || w.requireOrganization(ctx, account) != nil {
+			if !ok || w.hold == nil || w.requirePart(ctx, account, writePart) != nil || w.requireOrganization(ctx, account) != nil {
 				return nil
 			}
 			if intent == "create" {
@@ -247,6 +271,10 @@ func templateTask(intent string) discovery.Binding {
 			}
 			row, ok := r.Facts.(Template)
 			if !ok || !w.capable(ctx, account, auth.VerbUpdate, auth.ResourceData) {
+				return nil
+			}
+			if err := w.requireTemplateChange(ctx, account, row.ID); err != nil {
+				discovery.NoteReadFailure(ctx, err)
 				return nil
 			}
 			v := discovery.Variant{Fixed: map[string]any{"action": intent, "expectedRevision": row.Revision}, Omit: []string{"purpose"}}
@@ -289,7 +317,7 @@ func linkAdministration(ctx context.Context, r discovery.Request) bool {
 }
 func personMigration(ctx context.Context, r discovery.Request) bool {
 	_, err := linkKeyOwner(ctx)
-	return err == nil && audienceWrite(ctx, r)
+	return err == nil && sendingSetup(ctx, r)
 }
 func selectedTemplate(_ context.Context, r discovery.Request) bool {
 	_, ok := r.Facts.(Template)
@@ -302,12 +330,12 @@ func selectedJourney(_ context.Context, r discovery.Request) bool {
 func editAutomation(ctx context.Context, r discovery.Request) bool {
 	if r.Target.ID != "" {
 		j, ok := r.Facts.(journeyRow)
-		if !ok || j.Status != "draft" && j.Status != "paused" {
+		if !ok || j.newsletter() || j.Status != "draft" && j.Status != "paused" {
 			return false
 		}
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	return ok && w.hold != nil && w.requireManagePart(ctx, r.Session.Account.AccountID) == nil && w.requireJourneyOrganization(ctx, r.Session.Account.AccountID) == nil
+	return ok && w.hold != nil && w.requirePart(ctx, r.Session.Account.AccountID, writePart) == nil && w.requireJourneyOrganization(ctx, r.Session.Account.AccountID) == nil
 }
 func inspectFailures(ctx context.Context, r discovery.Request) bool {
 	j, ok := r.Facts.(journeyRow)
@@ -315,5 +343,5 @@ func inspectFailures(ctx context.Context, r discovery.Request) bool {
 		return false
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	return ok && w.hold != nil && w.requireManagePart(ctx, j.AccountID) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
+	return ok && w.hold != nil && w.requirePart(ctx, j.AccountID, sendPart) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
 }

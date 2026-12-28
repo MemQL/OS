@@ -82,7 +82,7 @@ func (d *door) brandTools() []tool {
 	return []tool{
 		newTool(mcp.Tool{
 			Name: "get_brand", Title: "Get the company's brand", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			Description: "Returns the name, colours and mark of the person's company, for pages you build. A mark is {mediaType, data}: data is the file in standard base64, and mediaType is image/svg+xml, image/png or image/webp.",
+			Description: "Returns the name, colours and mark of the person's company, for pages you build. A mark is {mediaType, data}: data is the file in standard base64, and mediaType is image/svg+xml, image/png or image/webp. It is an uploaded file: put it into an <img> as a data: address, never into the page as markup.",
 		}, d.getBrand),
 	}
 }

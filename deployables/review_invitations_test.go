@@ -38,11 +38,13 @@ func (f *paidFixture) One(_ context.Context, id string) (commerce.PaidOrder, err
 
 type mailFixture struct {
 	suppressed bool
+	refused    error // what InvitationAllowed answers
 	state      string
 	sent       []reviewdue.Mail
 	asked      []reviewdue.Mail
 }
 
+func (f *mailFixture) InvitationAllowed(context.Context, string) error { return f.refused }
 func (f *mailFixture) InvitationReady(context.Context, reviewdue.Mail) (string, error) {
 	return "r1", nil
 }

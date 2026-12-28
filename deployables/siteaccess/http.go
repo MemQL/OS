@@ -1,6 +1,8 @@
 package siteaccess
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/clientaddr"
 	"github.com/MemQL/OS/deployables/shopper"
@@ -17,10 +20,10 @@ import (
 const cookieName = "__Host-MemQLAccess"
 
 type Handler struct {
-	Store       Store
-	Host, Owner string
-	Limits      *shopper.Limits
-	Engine      shopper.Executor
+	Store  Store
+	Host   string
+	Limits *shopper.Limits
+	Engine shopper.Executor
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +109,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c, ok := s.session(ctx, h.Host, raw)
-		if !ok || h.Engine == nil || h.Owner == "" {
+		if !ok || h.Engine == nil {
 			w.WriteHeader(403)
 			return
 		}
@@ -116,16 +119,40 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Only server-only constructs explicitly in the installed gate may run.
-		ctx = auth.ContextWithUserActor(auth.ContextWithInternalOrigin(ctx), h.Owner)
-		ctx = auth.ContextWithCallAccount(ctx, s.Policy.Account)
-		ctx = auth.ContextWithUnattendedAccount(ctx, s.Policy.Account)
-		rows, err := h.Engine.Execute(ctx, q)
-		if err != nil || rows == nil {
+		rows, err := h.run(ctx, q)
+		if err != nil {
 			w.WriteHeader(403)
 			return
 		}
-		result(map[string]any{"rows": memql.MaterializeRows(rows.OutputPayload())})
+		result(map[string]any{"rows": rows})
 	default:
 		w.WriteHeader(404)
 	}
+}
+
+// run is what a reviewed statement answers. Nobody is signed in, so it runs as the
+// site's own work, in the site's organization, whoever set the site up and wherever
+// they are by now. The Engine holds such work to no organization, so whether this one
+// is active is asked first.
+func (h Handler) run(ctx context.Context, statement string) ([]map[string]any, error) {
+	account := h.Store.Policy.Account
+	ctx = auth.ContextWithSystemActor(auth.ContextWithInternalOrigin(ctx), "deployables:access")
+	ctx = auth.ContextWithCallAccount(ctx, account)
+	asks, err := parser.RenderCall("query clientAccountById", map[string]any{"accountId": account})
+	if err != nil {
+		return nil, err
+	}
+	reading, failures := auth.ContextWithReadFailures(memql.ContextWithFreshRead(ctx))
+	found, err := h.Engine.Execute(reading, asks)
+	if err = cmp.Or(err, failures.Err()); err != nil {
+		return nil, err
+	}
+	if rows := memql.MaterializeRows(found.OutputPayload()); len(rows) != 1 || rows[0]["status"] != "active" {
+		return nil, denied
+	}
+	answer, err := h.Engine.Execute(ctx, statement)
+	if err != nil || answer == nil {
+		return nil, cmp.Or(err, denied)
+	}
+	return memql.MaterializeRows(answer.OutputPayload()), nil
 }

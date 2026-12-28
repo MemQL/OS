@@ -40,7 +40,8 @@ type readResult struct {
 	// Each row is written by itself, so that the answer can end after any.
 	Rows []json.RawMessage `json:"rows"`
 	Next string            `json:"next,omitempty"`
-	// Cut says that there were more rows than the answer has room for.
+	// Cut says that there were more rows than the answer has room for. The next page has
+	// them when there is one, and otherwise nothing does.
 	Cut              bool   `json:"cut,omitempty"`
 	ReadAt           string `json:"readAt"`
 	ReadAgainSeconds int    `json:"readAgainSeconds"`
@@ -51,7 +52,7 @@ func (d *door) readTools() []tool {
 	return []tool{
 		newTool(mcp.Tool{
 			Name: "read_data", Title: "Read data", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-			Description: "Runs one read task from describe_app as the person. Returns rows of safe fields, a marker for the next page when there is one, and how soon to read again. When \"cut\" is true, not everything fitted.",
+			Description: "Runs one read task from describe_app as the person. Returns rows of safe fields, \"next\" when there is another page, which you pass as \"after\" to get it, and how soon to read again. When \"cut\" is true, not everything fitted.",
 		}, d.readData),
 	}
 }
@@ -79,6 +80,8 @@ func (d *door) readData(ctx context.Context, r *http.Request, who app.Assistant,
 	if err != nil {
 		return nil, refusalOf(ctx, fmt.Errorf("the answer of %s: %w", o.Mark.Operation, err))
 	}
+	// Whoever knows no next page learns of it by this.
+	out.Cut = read.SaysCut && in.After == "" && out.Next != ""
 	return cut(out), nil
 }
 

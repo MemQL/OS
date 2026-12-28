@@ -126,9 +126,9 @@ func TestJourneySweepRefusesCallers(t *testing.T) {
 }
 
 // Nobody who joined while an automation was off is enrolled, even when a scan
-// names them; one who joined after it was turned on is enrolled once, as the
-// automation's owner and with its key held, and the next pass looks back from
-// that newest enrollment's trigger less 2 minutes.
+// names them; one who joined after it was turned on is enrolled once, on the
+// record of the automation's owner and with its key held, and the next pass
+// looks back from that newest enrollment's trigger less 2 minutes.
 func TestNobodyWhoJoinedWhileAJourneyWasOffIsEnrolled(t *testing.T) {
 	st := newDrainWorld(t)
 	activated := stepStart.Add(-30 * time.Minute)
@@ -151,12 +151,14 @@ func TestNobodyWhoJoinedWhileAJourneyWasOffIsEnrolled(t *testing.T) {
 	want := map[string]any{
 		"enrollmentId": journeyEnrollmentID("j1", "late", late), "journeyId": "j1", "recipientId": "late", "accountId": "v1:accounts:account:self",
 		"emailDigest": EmailDigest("late@example.test"), "stepId": "welcome", "enrolledAt": stepStart.Format(time.RFC3339Nano), "triggeredAt": late.Format(time.RFC3339Nano),
+		"ownerUserId": stepOwner,
 	}
 	if !maps.Equal(got.args, want) {
 		t.Errorf("late was enrolled with %v, want %v", got.args, want)
 	}
-	if got.user != stepOwner || got.synthetic || !slices.Contains(got.held, journeyLock("j1")) {
-		t.Errorf("late was enrolled as %q (synthetic %v) holding %v, want as %s with j1's key held", got.user, got.synthetic, got.held, stepOwner)
+	asTheAppsOwn(t, got, "journeys")
+	if !slices.Contains(got.held, journeyLock("j1")) {
+		t.Errorf("late was enrolled holding %v, want j1's key", got.held)
 	}
 	if row := st.e.row("journeyEnrollment", journeyEnrollmentID("j1", "late", late)); str(row, "ownerUserId") != stepOwner {
 		t.Errorf("late's run is %v, want it owner-1's", row)
@@ -177,9 +179,8 @@ func TestNobodyWhoJoinedWhileAJourneyWasOffIsEnrolled(t *testing.T) {
 	}
 }
 
-// An automation that names no owner enrolls nobody and steps nobody: an
-// enrollment borrows the owner, and borrowing nobody would write as the
-// instance.
+// An automation that names no owner enrolls nobody and steps nobody: its runs
+// and the receipts of its emails are kept on its owner's record.
 func TestAJourneyWithNoOwnerEnrollsNobody(t *testing.T) {
 	st := newDrainWorld(t)
 	st.e.change("journey", "j1", func(row map[string]any) { row["ownerUserId"] = "" })

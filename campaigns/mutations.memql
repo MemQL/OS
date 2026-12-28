@@ -7,9 +7,10 @@
 // organization and the caller's rights there, a revision, the lock that
 // serializes a change.
 //
-// Organization-owned rows stamp ownerUserId from the actor when they are
-// created. Shared edits keep the original owner, and each stored version records
-// its own writer.
+// An organization-owned row is stamped with its owner when it is created: the
+// person who calls, or, for the app's own work, which is in nobody's name, the
+// person on whose record it stays (ownerUserId, campaigns/unattended.go). Shared
+// edits keep the original owner, and each stored version records its own writer.
 
 /// Create an audience in an organization.
 @actor
@@ -104,12 +105,13 @@ mutation recipient addRecipient {
     fields       object
     source       string
     accountId    string!
+    ownerUserId  string
   }
   insert {
     accept { audienceId, email, displayName, fields }
     stamp {
       id: args.recipientId
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       subscriptionStatus: args.subscriptionStatus ?? "subscribed"
       joinedAt: now
       source: args.source ?? "manual"
@@ -325,6 +327,7 @@ mutation consentEvent recordConsentGrant {
     occurredAt   datetime
     recipientId  string
     accountId    string!
+    ownerUserId  string
   }
   insert {
     accept { emailDigest, source, recipientId }
@@ -332,7 +335,7 @@ mutation consentEvent recordConsentGrant {
       // Copied from the recipient's audience by the writer.
       accountId: args.accountId
       id: args.eventId
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       kind: "grant"
       occurredAt: args.occurredAt ?? now
     }
@@ -350,6 +353,7 @@ mutation consentEvent recordConsentWithdraw {
     occurredAt   datetime
     recipientId  string
     accountId    string!
+    ownerUserId  string
   }
   insert {
     accept { emailDigest, source, recipientId }
@@ -357,7 +361,7 @@ mutation consentEvent recordConsentWithdraw {
       // Copied from the recipient's audience by the writer.
       accountId: args.accountId
       id: args.eventId
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       kind: "withdraw"
       occurredAt: args.occurredAt ?? now
     }
@@ -403,10 +407,11 @@ mutation singleSendReceipt recordCampaignSingleSend {
     status enum("attempting", "complete", "failed")!
     result object!
     versionTime datetime!
+    ownerUserId string
   }
   insert {
     accept { accountId, fingerprint, status, result }
-    stamp { id: args.receiptId, ownerUserId: actor.userId, createdAt: args.versionTime }
+    stamp { id: args.receiptId, ownerUserId: args.ownerUserId ?? actor.userId, createdAt: args.versionTime }
   }
 }
 
@@ -417,8 +422,8 @@ mutation singleSendReceipt recordCampaignSingleSend {
 /// VERSION of the same row instead of a second delivery. Each part is hashed before they are joined,
 /// so no separator in an id can make two different pairs collide onto one row.
 ///
-/// ownerUserId is stamped from actor.userId: the writer runs on the authority the send was made
-/// under, so no caller can name a different owner.
+/// ownerUserId is the owner of the automation or the newsletter that the message is of. The send is
+/// the app's own work, in nobody's name, and stays on their record.
 @actor
 @serverOnly
 mutation delivery recordCampaignDelivery {
@@ -438,13 +443,15 @@ mutation delivery recordCampaignDelivery {
     senderIdentityId  string
     templateRevision  datetime
     operationId       string
+    journeyId         string
+    ownerUserId       string
   }
   insert {
-    accept { recipientId, email, status, skipReason, lastError, sentAt, nextAttemptAt, requestId, templateId, senderIdentityId, templateRevision, operationId }
+    accept { recipientId, email, status, skipReason, lastError, sentAt, nextAttemptAt, requestId, templateId, senderIdentityId, templateRevision, operationId, journeyId }
     stamp {
       createdAt: args.versionTime ?? now
       id: hash(hash(args.requestId) + hash(canonicalId(args.recipientId, "recipient")))
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       attempts: args.attempts ?? 0
       // Copied by the writer from the row the message was sent for.
       accountId: args.accountId
@@ -495,10 +502,11 @@ mutation newsletterSignup recordNewsletterSignup {
     consentText string!
     consentRevision datetime!
     requestedAt datetime!
+    ownerUserId string
   }
   insert {
     accept { accountId, newsletterId, siteId, storeId, audienceId, recipientId, email, displayName, emailDigest, submissionId, consentText, consentRevision, requestedAt }
-    stamp { id: args.signupId, ownerUserId: actor.userId, status: args.status ?? "pending", lastError: "" }
+    stamp { id: args.signupId, ownerUserId: args.ownerUserId ?? actor.userId, status: args.status ?? "pending", lastError: "" }
   }
 }
 
@@ -591,10 +599,11 @@ mutation journeyEnrollment enrollJourneyRecipient {
  stepId string!
  enrolledAt datetime!
  triggeredAt datetime!
+ ownerUserId string
  }
  insert {
  accept { accountId, journeyId, recipientId, emailDigest, stepId, enrolledAt, triggeredAt }
- stamp { id: args.enrollmentId, ownerUserId: actor.userId, stepIndex: 0, nextAt: args.enrolledAt, status: "active", attempts: 0, exitReason: "", lastError: "", completedAt: "" }
+ stamp { id: args.enrollmentId, ownerUserId: args.ownerUserId ?? actor.userId, stepIndex: 0, nextAt: args.enrolledAt, status: "active", attempts: 0, exitReason: "", lastError: "", completedAt: "" }
  }
 }
 
@@ -729,12 +738,13 @@ mutation recipient moveRecipient {
     joinedAt            datetime!
     confirmedAt         datetime
     unsubscribedAt      datetime
+    ownerUserId         string
   }
   insert {
     accept { audienceId, email, subscriptionStatus, joinedAt, confirmedAt, unsubscribedAt }
     stamp {
       id: args.recipientId
-      ownerUserId: actor.userId
+      ownerUserId: args.ownerUserId ?? actor.userId
       accountId: args.accountId
       source: "import"
       emailDigest: hash(lower(trim(args.email)))
@@ -765,9 +775,28 @@ mutation journeyEnrollment moveJourneyEnrollment {
  enrolledAt datetime!
  triggeredAt datetime!
  completedAt datetime
+ ownerUserId string
  }
  insert {
  accept { accountId, journeyId, recipientId, emailDigest, stepId, stepIndex, nextAt, status, attempts, enrolledAt, triggeredAt }
- stamp { id: args.enrollmentId, ownerUserId: actor.userId, exitReason: args.exitReason ?? "", lastError: args.lastError ?? "", completedAt: args.completedAt ?? "" }
+ stamp { id: args.enrollmentId, ownerUserId: args.ownerUserId ?? actor.userId, exitReason: args.exitReason ?? "", lastError: args.lastError ?? "", completedAt: args.completedAt ?? "" }
  }
+}
+
+/// Record that a message of a newsletter was opened, or a link of it followed. Reported again, it
+/// changes nothing.
+@actor
+@serverOnly
+@createOnly("ownerUserId", "accountId", "journeyId", "kind")
+mutation newsletterEngagement recordNewsletterEngagement {
+  args {
+    engagementId  string!
+    accountId     string!
+    journeyId     string!
+    kind          enum("opened", "clicked")!
+  }
+  insert {
+    accept { accountId, journeyId, kind }
+    stamp { id: args.engagementId, ownerUserId: actor.userId }
+  }
 }

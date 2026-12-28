@@ -1,0 +1,206 @@
+/* What every page of a company looks like here. The colours are the brand's
+   four and what kit/brand.js mixes from them; these are the neutral ones, until
+   the brand has arrived and where there is none. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f4f4f2, #0d0d0c);
+  --text: light-dark(#1b1b1a, #f3f3f0);
+  --accent: light-dark(#2c2c2a, #e6e6e1);
+  --onAccent: light-dark(#ffffff, #141413);
+  --raised: light-dark(#fcfcfb, #212120);
+  --hover: light-dark(#f0f0ef, #323231);
+  --open: light-dark(#e7e7e6, #484847);
+  --well: light-dark(#eff0ed, #0a0a09);
+  --line: light-dark(#d8d8d6, #3b3b3a);
+  --edge: light-dark(#8a8a88, #757574);
+  --quiet: light-dark(#5d5d5b, #b0b0ae);
+  --accentText: light-dark(#2c2c2a, #e6e6e1);
+  --round: 14px;
+  --quick: 140ms cubic-bezier(.2, .8, .2, 1);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+}
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; font: inherit }
+ul, ol { list-style: none }
+h2 { font-size: 19px; font-weight: 620; letter-spacing: -.012em }
+h3 { font-weight: 600 }
+small { font-size: 13px }
+.quiet, small { color: var(--quiet) }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.name { overflow-wrap: anywhere }
+
+.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.icon[data-icon=resume] { fill: currentColor }
+.icon:is([data-icon=more], [data-icon=alert]) { stroke-width: 2.4 }
+.icon[data-icon=needs_model] { stroke-dasharray: 3.3 2.5 }
+
+/* ── Controls ── */
+
+button, .button, input, select { font: inherit; color: inherit }
+button, .button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 40px; padding: 7px 15px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--raised); color: var(--text);
+  font-weight: 550; text-decoration: none; text-align: start;
+  cursor: pointer; touch-action: manipulation;
+  transition: background var(--quick), border-color var(--quick), opacity var(--quick), box-shadow var(--quick);
+}
+button .icon, .button .icon { width: 18px; height: 18px }
+button:hover:not(:disabled), .button:hover { background: var(--hover) }
+button:disabled { opacity: .55; cursor: default }
+button.token:disabled { opacity: 1 }
+button.main, .button.main { background: var(--accent); border-color: transparent; color: var(--onAccent) }
+button.main:hover:not(:disabled), .button.main:hover { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent) }
+button.plain { border-color: transparent; background: transparent; color: var(--accentText); padding-inline: 9px }
+button.plain:hover:not(:disabled) { background: var(--hover) }
+.icon-button { width: 40px; padding: 0; flex: none; border-color: transparent; background: transparent; color: var(--quiet) }
+.icon-button:hover:not(:disabled) { color: var(--text) }
+:focus { outline: none }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
+input, select {
+  width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--edge); border-radius: 10px; background: var(--background); font-size: 16px;
+}
+select { appearance: none; -webkit-appearance: none; padding-inline-end: 34px; text-overflow: ellipsis; background: linear-gradient(45deg, transparent 50%, currentColor 50%) calc(100% - 18px) 55% / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, currentColor 50%) calc(100% - 13px) 55% / 5px 5px no-repeat var(--background) }
+input::placeholder { color: var(--quiet); opacity: 1 }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.find { position: relative; display: block }
+.find .icon { position: absolute; inset: 0 auto 0 11px; margin-block: auto; color: var(--quiet); pointer-events: none }
+.find input { padding-inline-start: 38px }
+
+/* ── The top of a page ── */
+
+.top { display: flex; align-items: center; gap: 12px; min-height: 44px }
+.mark { height: 38px; max-width: 132px; object-fit: contain }
+.top h1 { font-size: 18px; font-weight: 640; letter-spacing: -.012em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tabs { flex: none; display: flex; gap: 2px; margin-inline-start: 16px }
+.tabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 13px; border-radius: 10px; color: var(--quiet); font-weight: 550; text-decoration: none; transition: color var(--quick), background var(--quick) }
+.tabs a:hover { color: var(--text); background: var(--hover) }
+.tabs a[aria-current] { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent) }
+.fresh { flex: none; margin-inline-start: auto; font-size: 13px; text-align: end; font-variant-numeric: tabular-nums }
+.fresh[data-trouble=true] { color: var(--text) }
+
+/* What a page says when it has nothing to show. */
+.notice { max-width: 46ch; margin: clamp(48px, 16vh, 170px) auto; text-align: center; text-wrap: balance }
+.notice h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em }
+.notice p { margin-top: 10px; color: var(--quiet); font-size: 16px }
+.notice button { margin-top: 22px }
+
+/* Something is on its way. */
+.busy::after { content: ""; display: inline-block; width: 1.2em; text-align: start; animation: busy 1.4s steps(1) infinite }
+@keyframes busy { 0% { content: "" } 25% { content: "." } 50% { content: ".." } 75% { content: "..." } }
+
+/* ── People and groups ── */
+
+.token { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; width: 100%; min-height: 44px; padding: 5px 6px; border: 1px solid transparent; border-radius: 11px; background: transparent; font-weight: 500; text-align: start }
+.token-text { flex: 1; display: flex; flex-direction: column; align-items: start; line-height: 1.25 }
+.token-text > *, .line-1 .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.line-1 { display: flex; gap: 6px; align-items: baseline }
+.line-1 small { flex: none }
+.sign { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--text) 11%, var(--raised)); color: var(--text); font-size: 12px; font-weight: 640; letter-spacing: .01em }
+.sign:not([data-kind=person]) { border-radius: 9px }
+.sign .icon { width: 19px; height: 19px; stroke-width: 1.5 }
+.roster-part + .roster-part { margin-top: 18px }
+.roster-part h3 { padding: 0 6px 5px; color: var(--quiet); font-size: 13px; font-weight: 550 }
+[data-from] { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+[data-from]:hover:not(:disabled) { background: var(--raised); border-color: var(--line) }
+[data-held=true] { opacity: .45 }
+html[data-holding=pick] [data-held=true] { opacity: 1; background: var(--open); border-color: var(--accent) }
+.has { color: var(--accentText); display: grid }
+.has .icon { width: 17px; height: 17px }
+
+/* ── Places ── */
+
+/* A place lies deeper than what is around it, and what is put into it stands
+   out of it again. */
+.bay { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 176px; padding: 12px; border-radius: var(--round); background: var(--well); box-shadow: inset 0 0 0 1px var(--line); transition: background var(--quick), box-shadow var(--quick), opacity var(--quick) }
+.bay h3 { padding: 2px 4px }
+.bay > ul { display: grid; gap: 6px }
+.bay .token { background: var(--raised); box-shadow: 0 1px 2px rgb(0 0 0 / .12), inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent); animation: arrive 220ms cubic-bezier(.2, .8, .2, 1) }
+.bay .icon-button { width: 34px; min-height: 34px; border-radius: 8px }
+@keyframes arrive { from { opacity: 0; transform: scale(.97) } }
+.bay > .quiet { padding: 4px; font-size: 14px }
+.bay > .foot { flex: 1; display: grid; align-items: end; min-height: 48px }
+.bay .hint, .bay .why { align-self: center; padding: 4px 8px; font-size: 14px; line-height: 1.35; color: var(--quiet); text-align: center; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.bay.shut { background: transparent; box-shadow: none; outline: 1px dashed var(--line); outline-offset: -1px }
+.here { width: 100%; min-height: 48px; padding-block: 3px; line-height: 1.3; border: 1.5px dashed var(--accentText); background: transparent; color: var(--text) }
+.here span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere }
+[data-take=yes].bay { background: var(--open); box-shadow: inset 0 0 0 2px var(--accent) }
+[data-take=yes][data-over].bay { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 34%, transparent) }
+[data-over] .here { border-style: solid; background: var(--accent); color: var(--onAccent) }
+[data-take=no].bay, [data-take=none].bay { opacity: .62 }
+[data-take=no][data-over].bay { opacity: 1 }
+
+[data-state=leaving] { opacity: .45 }
+[data-state=waiting] > .sign { position: relative }
+[data-state=waiting] > .sign::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 2px solid var(--accentText); border-inline-start-color: transparent; border-radius: 50%; animation: turn 2.4s linear infinite }
+@keyframes turn { to { rotate: 1turn } }
+
+/* What a person has to approve, in the place it is about. */
+.card { flex-basis: 100%; display: grid; gap: 9px; padding: 9px 3px 3px; font-weight: 400 }
+.card .says { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; text-wrap: pretty }
+.card ul { display: grid; gap: 5px; line-height: 1.35; font-size: 14px; color: var(--quiet); overflow-wrap: anywhere }
+.card .button { width: 100%; padding-inline: 4px; gap: 5px; font-size: 14px }
+.card .button .icon { width: 16px; height: 16px }
+.card .quiet { font-size: 13px }
+.card .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 -4px }
+.card .foot button { font-size: 14px; min-height: 36px; margin-inline-end: -5px }
+
+/* ── In the hand ── */
+
+html[data-holding=drag], html[data-holding=drag] * { cursor: grabbing !important; user-select: none; -webkit-user-select: none }
+.ghost { position: fixed; z-index: 60; margin: 0; pointer-events: none; opacity: 1 !important; background: var(--raised) !important; border: 1px solid var(--accent) !important; box-shadow: 0 14px 30px -8px rgb(0 0 0 / .42), 0 3px 8px rgb(0 0 0 / .18) !important; transition: none !important; will-change: transform }
+
+/* ── A menu ── */
+
+.menu { position: fixed; z-index: 70; display: grid; gap: 1px; min-width: 200px; max-width: min(330px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); overflow: auto; padding: 5px; border-radius: 13px; background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 18px 44px -10px rgb(0 0 0 / .4); animation: arrive 120ms ease-out }
+.menu button { justify-content: space-between; width: 100%; border: 0; background: transparent; font-weight: 500; border-radius: 9px; padding-inline: 11px }
+.menu button:disabled { opacity: 1 }
+.menu button:focus-visible { outline-offset: -2px }
+.menu-text { display: grid; overflow-wrap: anywhere; line-height: 1.3 }
+.menu small { font-weight: 400 }
+.menu-note { padding: 7px 11px 5px; color: var(--quiet); font-size: 13px; overflow-wrap: anywhere }
+
+/* ── The line that says what happened ── */
+
+.say { position: fixed; z-index: 50; inset: auto 16px max(16px, env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; pointer-events: none }
+.say .line { display: flex; align-items: center; gap: 6px 10px; max-width: 620px; min-height: 48px; padding: 5px 7px 5px 17px; border-radius: 13px; color-scheme: dark; background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 16px 40px -12px rgb(0 0 0 / .5); pointer-events: auto; animation: rise 200ms cubic-bezier(.2, .8, .2, 1) }
+.say .line > span { padding-block: 5px; overflow-wrap: anywhere }
+.say .name { display: inline-block; max-width: min(26ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom }
+.say button { flex: none }
+/* The end of the page can still be scrolled out from under it. */
+body:has(.say > .line) main::after { content: ""; display: block; height: 64px }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) } }
+
+/* A finger needs 44 px. What is small for a mouse grows into its margins, so
+   that nothing else moves. */
+@media (pointer: coarse), (max-width: 560px) {
+  button, .button, .tabs a { min-height: 44px }
+  .icon-button, .bay .icon-button { width: 44px; min-height: 44px }
+  .bay .token .icon-button { margin: -4px -6px -4px 0 }
+  .card .foot button { min-height: 44px }
+}
+
+/* Where the keyboard goes on from when what it was on is gone. */
+[data-home]:focus-visible { outline-offset: 1px }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important }
+  .busy::after { content: "..." }
+  [data-state=waiting] > .sign::after { border-color: var(--accentText); border-style: dashed }
+}
+@media (forced-colors: active) {
+  [data-take=yes] { outline: 3px solid Highlight }
+}

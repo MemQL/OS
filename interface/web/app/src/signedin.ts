@@ -8,8 +8,9 @@
 // it waits, Loading is shown in that brand. A look saved on Screens or Your
 // look reads the view again and, when it can be drawn, draws the screen anew
 // in it. Your look and home's cards start a visit of the welcome in the host,
-// which this part saves. The access token is kept here, in memory only, while
-// the person is signed in.
+// which this part saves. After the sign-in that ended the person's earlier
+// access, they read that first, once, on any path (earlieraccess.ts). The
+// access token is kept here, in memory only, while the person is signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import { suggestionProblem } from "./flow/forms";
 import type { View } from "./view";
@@ -25,6 +26,8 @@ import type { Call, Ownership } from "./flow/ownership";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
+import { ADD_PASSKEY_STEPS, addOwnPasskeyFlow } from "./flow/addpasskey";
+import { keepTold, toldFlow, TOLD_STEPS, yetToTell, type ToldKeep } from "./earlieraccess";
 import { LOOK_STEPS, lookFlow, type Examples, type LookName } from "./flow/look";
 import { httpLookNames, kitsIn } from "./http/looks";
 import { signOut as endSession } from "./flow/session";
@@ -52,6 +55,8 @@ export interface SignedInDeps {
   lookNames?: () => Promise<LookName[] | undefined>;
   /** The browser's entry of the welcome and the tab's mark, kept in step with the person's look; without it, the browser is left as it is. */
   keep?: EntryKeep;
+  /** What the browser keeps of what the person was told about their earlier access; without it, each start of the page tells them. */
+  told?: ToldKeep;
   /** The welcome's loads, for picking from its examples on Your look and home; without it, neither offers them. */
   welcome?: WelcomePort;
   /** The generated app module, loaded on demand from this same origin. */
@@ -85,6 +90,16 @@ export function startSignedIn(
     if (stopped) return { ok: false, failure: { kind: "unreachable" } };
     const renewed = await deps.identity.refresh();
     if (stopped) return { ok: false, failure: { kind: "unreachable" } };
+    // The browser may hold somebody else's session by now, signed in in another
+    // tab. What the person is told is theirs alone, and a passkey added there
+    // would let them into the other's account for good: the page ends here, and
+    // the other's session stays. The person themselves goes on, also when they
+    // signed in again and the new session names no time. The time tells the
+    // sessions apart only where the token names nobody.
+    if (renewed.ok && untold !== undefined && (session.person !== undefined ? renewed.value.person !== session.person : renewed.value.earlierAccessEndedAt !== untold)) {
+      out();
+      return { ok: false, failure: { kind: "unreachable" } };
+    }
     if (renewed.ok) token = renewed.value.accessToken;
     return renewed;
   };
@@ -101,6 +116,10 @@ export function startSignedIn(
   let generated: typeof import("./flow/generated") | undefined;
   /** The view of a screen is read within the time a view before sign-in is. */
   const reader = ending(deps.api(() => token, renew, VIEW_TIMEOUT_MS));
+  /** When the person's earlier access ended, until they have read that it did. */
+  let untold = yetToTell(session, deps.told);
+  /** They asked for a passkey there. */
+  let addingPasskey = false;
   // The link is read once, from the hash the page held at load.
   const link = place.pathname === "/sandbox" ? readSandboxLink(place.hash, deps.ownHost) : null;
 
@@ -355,8 +374,12 @@ export function startSignedIn(
     return view;
   };
 
-  /** The screen a path shows, and its steps. */
+  /** The screen a path shows, and its steps. What the person has yet to be told, a step of home, comes before any, and the passkey they ask for there. */
   const screenOf = (path: string) => {
+    if (untold !== undefined) {
+      const at = addingPasskey ? { screen: "identity/add-passkey", steps: ADD_PASSKEY_STEPS } : { screen: "os/home", steps: TOLD_STEPS };
+      return { app: undefined, sandbox: false, screens: false, look: false, ...at };
+    }
     const app = apps.find((a) => a.path === path);
     const sandbox = path === "/sandbox" && link !== null;
     const screens = path === "/screens";
@@ -447,15 +470,16 @@ export function startSignedIn(
     const ownership = deps.identity.ownership;
     // A token lasts minutes and a form can stay open for longer: a call that
     // meets a 401 renews once and is sent once more, as the API's calls are.
-    const ownerCall: Call = async (body) => {
+    const asPerson = async <T>(call: () => Promise<Result<T>>): Promise<Result<T>> => {
       const over = (answer: Result<unknown>) => !answer.ok && answer.failure.kind === "refused" && answer.failure.status === 401;
-      let answer = await ownership!(body, token);
+      let answer = await call();
       if (!over(answer)) return answer;
       const renewed = await renew();
-      answer = renewed.ok ? await ownership!(body, token) : renewed;
+      answer = renewed.ok ? await call() : renewed;
       if (over(answer)) ended();
       return answer;
     };
+    const ownerCall: Call = (body) => asPerson(() => ownership!(body, token));
     const openOwnership = async (initial:Ownership)=>{
       const screen="identity/ownership";
       const loaded=await Promise.all([deps.views!.read(screen),loadOwnership(deps.loadOwnership)]).catch(()=>undefined);
@@ -468,7 +492,30 @@ export function startSignedIn(
       const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")});
       shown={flow,screen,drawing:show(deps.way,host,v,flow,{title:pageTitle})};
     };
-    const flow = app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
+    /** What the person is told, or the passkey they asked for there; what they came for follows. */
+    const tell = (at: string): Flow => {
+      const goOn = when(() => {
+        untold = undefined;
+        keepTold(at, deps.told);
+        open(path);
+      });
+      const { identity, passkey } = deps;
+      if (!passkey) return toldFlow(deps.clock, goOn);
+      if (!addingPasskey) return toldFlow(deps.clock, goOn, when(() => {
+        addingPasskey = true;
+        open(path);
+      }));
+      return addOwnPasskeyFlow({ passkey, clock: deps.clock }, {
+        begin: (label) => asPerson(() => identity.registerBegin("Bearer " + token, label)),
+        finish: async (challengeId, label, credential) => {
+          const kept = await asPerson(() => identity.registerFinish("Bearer " + token, challengeId, label, credential));
+          // With a new passkey, what they were told is behind them: a reload does not say it again.
+          if (kept.ok) keepTold(at, deps.told);
+          return kept;
+        },
+      }, goOn);
+    };
+    const flow = untold !== undefined ? tell(untold) : app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
       ...options, reports:{
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
         remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),

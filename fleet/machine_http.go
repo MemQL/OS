@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/MemQL/Engine/core/clientaddr"
 	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/queue"
 	"io"
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,7 +47,7 @@ func requestBody(b []byte, out any) bool {
 	}
 	for name := range fields {
 		switch name {
-		case "attempt", "progress", "json", "failure", "tokensIn", "tokensOut", "seconds", "model", "version", "state", "models", "wait", "code", "chip", "memory", "system", "name":
+		case "attempt", "progress", "json", "failure", "tokensIn", "tokensOut", "seconds", "model", "version", "state", "models", "wait", "code", "chip", "memory", "system", "name", "proof", "request", "secret", "asked":
 		default:
 			return false
 		}
@@ -67,6 +69,21 @@ func requestBody(b []byte, out any) bool {
 	d.DisallowUnknownFields()
 	return d.Decode(out) == nil
 }
+
+// visitor is who sent a request, for a limit that is each visitor's own: the
+// address that the ingress saw. An IPv6 visitor has a whole network of addresses,
+// and is that network. All whose address nobody knows are one visitor.
+func visitor(r *http.Request) string {
+	from, ok := clientaddr.FromRequest(r)
+	if !ok {
+		return ""
+	}
+	if from = from.Unmap(); from.Is6() {
+		return netip.PrefixFrom(from, 64).Masked().String()
+	}
+	return from.String()
+}
+
 func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -86,15 +103,32 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	b = bytes.TrimSpace(b)
 	path := strings.TrimPrefix(r.URL.Path, "/fleet/v1/")
 	var result any
-	if path == "pair" {
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	switch path {
+	case "pair":
+		// A code can be guessed. So all who come one way share this limit, whatever
+		// a proxy says of them.
 		var v pairing
-		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 		if ip == "" || !requestBody(b, &v) {
 			w.WriteHeader(400)
 			return
 		}
 		result, err = p.pair(r.Context(), ip, v)
-	} else {
+	case "join":
+		var v joinAsk
+		if !requestBody(b, &v) || !v.valid() {
+			w.WriteHeader(400)
+			return
+		}
+		result, err = p.join(r.Context(), visitor(r), v)
+	case "joined":
+		var v joinClaim
+		if !requestBody(b, &v) || !v.valid() {
+			w.WriteHeader(400)
+			return
+		}
+		result, err = p.joined(r.Context(), visitor(r), v)
+	default:
 		if path == "work" {
 			_ = rc.SetWriteDeadline(time.Now().Add(33 * time.Second))
 		}
@@ -111,6 +145,10 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(401)
 		case errors.Is(err, conflict):
 			w.WriteHeader(409)
+		case errors.Is(err, busy):
+			w.WriteHeader(429)
+		case errors.Is(err, notHere):
+			w.WriteHeader(501)
 		default:
 			w.WriteHeader(503)
 		}

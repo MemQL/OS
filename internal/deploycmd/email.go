@@ -355,8 +355,9 @@ const emailPage = 50
 // EmailStatus reads, and only reads, where an organization's email stands:
 // whether it can send, with the instance's connection and link key, its
 // audiences with how many people each holds and how many can be mailed, and
-// its journeys with their runs in each status. Under more it says which list
-// came back a full page, and so may be cut short; an audience, or a journey's
+// its journeys with their runs in each status, and its newsletters, whose runs
+// NewsletterStatus counts. Under more it says which list came back a full page,
+// and so may be cut short; an audience, or a journey's
 // runs, says atLeast when a count of it is a lower bound, past the engine's
 // window. Its readiness also names the organization's link host, and whether
 // the host still serves its site.
@@ -391,15 +392,7 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 		"linkKey": map[string]any{"made": made, "fingerprint": col(linkKey, "fingerprint"), "previous": col(linkKey, "previous"),
 			"readable": readable},
 		"links": map[string]any{"hostname": col(links, "hostname"), "siteId": bareOf(col(links, "siteId")), "serving": serving}}
-	// count answers a count and whether it is a lower bound.
-	count := func(op string, args map[string]any) (int, bool, error) {
-		row, err := single(ctx, c, op, args)
-		if err != nil {
-			return 0, false, err
-		}
-		n, err := number(row, "count")
-		return n, row["atLeast"] == true, err
-	}
+	count := func(op string, args map[string]any) (int, bool, error) { return counted(ctx, c, op, args) }
 	audienceRows, err := c(ctx, "query audiences", map[string]any{"accountId": account})
 	if err != nil {
 		return nil, err
@@ -442,8 +435,27 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 		journeys = append(journeys, map[string]any{"id": id, "name": col(row, "name"), "status": col(row, "status"), "lastError": col(row, "lastError"),
 			"enrollments": enrollments})
 	}
-	return map[string]any{"accountId": account, "readiness": readiness, "audiences": audiences, "journeys": journeys,
-		"more": map[string]any{"audiences": len(audienceRows) >= emailPage, "journeys": len(journeyRows) >= emailPage}}, nil
+	newsletterRows, err := c(ctx, "query newsletters", map[string]any{"accountId": account})
+	if err != nil {
+		return nil, err
+	}
+	newsletters := []map[string]any{}
+	for _, row := range newsletterRows {
+		newsletters = append(newsletters, map[string]any{"id": bareOf(col(row, "id")), "name": col(row, "name"), "status": newsletterWord(col(row, "status")),
+			"started": col(row, "activatedAt"), "lastError": col(row, "lastError")})
+	}
+	return map[string]any{"accountId": account, "readiness": readiness, "audiences": audiences, "journeys": journeys, "newsletters": newsletters,
+		"more": map[string]any{"audiences": len(audienceRows) >= emailPage, "journeys": len(journeyRows) >= emailPage, "newsletters": len(newsletterRows) >= emailPage}}, nil
+}
+
+// counted is a count the instance answered, and whether it is a lower bound.
+func counted(ctx context.Context, c Call, op string, args map[string]any) (int, bool, error) {
+	row, err := single(ctx, c, op, args)
+	if err != nil {
+		return 0, false, err
+	}
+	n, err := number(row, "count")
+	return n, row["atLeast"] == true, err
 }
 
 // number is a whole number the instance answered.

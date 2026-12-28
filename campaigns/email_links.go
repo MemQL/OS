@@ -7,10 +7,11 @@ package campaigns
 //
 // Its token, as the unsubscribe page does: it seals the owner, the person, the
 // account and the mailbox's digest, and the page opens it before it reads,
-// holds, writes or spends anything. The person is read as the owner the token
-// names, in the token's account (ownerActorContext), fresh, and is the token's
-// only when found there at the token's mailbox: a person who has moved to
-// another mailbox or account since the email went is not who it was sent to.
+// holds, writes or spends anything. The person is read as the app's own work for
+// the token's account (forOrganization), fresh, and is the token's only when
+// found there at the token's mailbox: a person who has moved to another mailbox
+// or account since the email went is not who it was sent to. The owner is on the
+// record of what the page writes, and it works when they have left.
 //
 // # GET shows, POST acts
 //
@@ -142,9 +143,9 @@ func (w *Worker) serveLink(rw http.ResponseWriter, r *http.Request, site pageSit
 		defer v.finishChoice()
 		v.ctx, v.store = phase, NewStore(pageGateEngine{Engine: w.store.engine, hold: hold})
 	}
-	// The account the link was sealed for marks the borrow: the token's word,
+	// The work is for the account the link was sealed for: the token's word,
 	// verified above, and the site's account.
-	v.owner = memql.ContextWithFreshRead(ownerActorContext(v.ctx, p.OwnerUserID, p.AccountID))
+	v.owner = memql.ContextWithFreshRead(forOrganization(v.ctx, "links", p.OwnerUserID, p.AccountID))
 	recipient, found, err := v.store.RecipientByID(v.owner, p.RecipientID)
 	if err != nil {
 		v.retry(err)
@@ -188,7 +189,7 @@ type linkVisit struct {
 	site         pageSite
 	page         string
 	ctx          context.Context // the request's, or a POST's phase
-	owner        context.Context // ctx as the token's owner in its account, fresh
+	owner        context.Context // ctx as the app's own work for the token's account, fresh
 	store        *Store
 	finishChoice func()
 	p            LinkPayload
@@ -616,8 +617,8 @@ func (w *Worker) nudgeWaitingEnrollments(ctx context.Context, recipientID string
 // person's and the run's keys, held on a context the request's end does not
 // cut; a request already over takes none, as a choice already over takes none
 // (holdChoice). It reads the run and the automation again there, as the
-// instance, and the person as the run's owner, borrowed exactly as the run
-// stores it, in the automation's account, fresh. A run that has moved on, an
+// instance, and the person as the app's own work for the automation's account
+// (forOrganization), fresh. A run that has moved on, an
 // automation that was archived, a run whose owner is not the automation's, a
 // person no longer subscribed or not the run's, an address a do-not-mail list
 // stops, or a run of an earlier membership is left as it is. A run still
@@ -659,13 +660,11 @@ func (w *Worker) nudgeEnrollment(ctx context.Context, recipientID string, at tim
 	if err != nil {
 		return err
 	}
-	// The owner is borrowed exactly as the run stores it, as the step borrows
-	// it (advanceEnrollment); the bare form serves the comparison alone.
 	owner := strings.TrimSpace(str(run, "ownerUserId"))
 	if journey.Status == "archived" || owner == "" || bare(owner) != journey.OwnerUserID {
 		return nil
 	}
-	recipient, found, err := w.store.RecipientByID(memql.ContextWithFreshRead(ownerActorContext(phase, owner, journey.AccountID)), recipientID)
+	recipient, found, err := w.store.RecipientByID(memql.ContextWithFreshRead(forOrganization(phase, "links", owner, journey.AccountID)), recipientID)
 	if err != nil {
 		return err
 	}

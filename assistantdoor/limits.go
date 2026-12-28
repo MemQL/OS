@@ -22,6 +22,9 @@ const (
 	// sweepEvery is how often the limiter forgets the callers it no longer
 	// holds anything against.
 	sweepEvery = time.Minute
+	// heldAtOnce is how many calls of one caller may wait for their person at the
+	// same time: for a page that is open twice, and a conversation beside it.
+	heldAtOnce = 3
 )
 
 // allowance is how many calls may be made at once, and how many come back in a
@@ -86,10 +89,11 @@ type limiter struct {
 	mu      sync.Mutex
 	callers map[caller]*used
 	swept   time.Time
+	held    map[caller]int // how many calls wait, for each caller who has one
 }
 
 func newLimiter(now func() time.Time) *limiter {
-	return &limiter{now: now, callers: map[caller]*used{}, swept: now()}
+	return &limiter{now: now, callers: map[caller]*used{}, swept: now(), held: map[caller]int{}}
 }
 
 // take says whether person, through that assistant, may make one more call of
@@ -123,6 +127,26 @@ func (l *limiter) take(person, assistant, tool string) (ok bool, retryAfterSecon
 		u.own[tool] = own.spent(u.own[tool], now)
 	}
 	return true, 0, false
+}
+
+// hold takes one of the places a caller has for calls that wait, and says whether
+// there was one. The allowances above count calls as they come in, and not for how
+// long each stays. release gives the place back.
+func (l *limiter) hold(person, assistant string) (release func(), ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	who := caller{person, assistant}
+	if l.held[who] >= heldAtOnce {
+		return func() {}, false
+	}
+	l.held[who]++
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.held[who]--; l.held[who] == 0 {
+			delete(l.held, who)
+		}
+	}, true
 }
 
 func (l *limiter) sweep(now time.Time) {

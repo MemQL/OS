@@ -1,4 +1,7 @@
-package main
+// Package local is a pairing as it is kept on the person's own machine: one
+// folder for each, with its settings, its key or where that is, and whether it
+// is paused. The programs that work for an instance share it.
+package local
 
 import (
 	"encoding/json"
@@ -11,55 +14,61 @@ import (
 	"github.com/MemQL/OS/fleet/machine"
 )
 
-type config struct {
+// Config is what a folder's settings.json holds. It names no key.
+type Config struct {
 	machine.Settings
 	Login   bool `json:"login"`
 	FileKey bool `json:"fileKey"`
+	// What the person calls the machine, and whose fleet it is in, in words.
+	Name  string `json:"name,omitempty"`
+	Fleet string `json:"fleet,omitempty"`
 }
 
-func (s config) account() string { return s.Instance + "/" + s.ID }
+// Account is what the pairing's key is stored under.
+func (s Config) Account() string { return s.Instance + "/" + s.ID }
 
-type vault interface {
+// Vault keeps the key of a pairing.
+type Vault interface {
 	Put(string, string) error
 	Get(string) (string, error)
 	Delete(string) error
 }
 
-var errPrivate = errors.New("Fleet needs a private directory and private files owned by the current user")
+var ErrPrivate = errors.New("Fleet needs a private directory and private files owned by the current user")
 
 func private(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && (info.IsDir() || st.Nlink == 1) && int(st.Uid) == os.Getuid() && info.Mode().Perm()&0077 == 0
 }
 
-func privateDir(dir string) error {
+func PrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return errPrivate
+		return ErrPrivate
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || !private(info) {
-		return errPrivate
+		return ErrPrivate
 	}
 	return nil
 }
 
-func tryLock(dir string) (*os.File, error) {
+func TryLock(dir string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
-		return nil, errPrivate
+		return nil, ErrPrivate
 	}
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || !private(info) {
 		f.Close()
-		return nil, errPrivate
+		return nil, ErrPrivate
 	}
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		f.Close()
-		return nil, errors.New("worker is running")
+		return nil, ErrRunning
 	}
 	return f, nil
 }
-func read(dir, name string) ([]byte, error) {
+func Read(dir, name string) ([]byte, error) {
 	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -67,14 +76,14 @@ func read(dir, name string) ([]byte, error) {
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() > 64<<10 {
-		return nil, errPrivate
+		return nil, ErrPrivate
 	}
 	return io.ReadAll(io.LimitReader(f, 64<<10))
 }
-func write(dir, name string, b []byte, replace bool) error {
+func Write(dir, name string, b []byte, replace bool) error {
 	f, err := os.CreateTemp(dir, ".pending-")
 	if err != nil {
-		return errPrivate
+		return ErrPrivate
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(b)
@@ -83,7 +92,7 @@ func write(dir, name string, b []byte, replace bool) error {
 	}
 	closeErr := f.Close()
 	if err != nil || closeErr != nil {
-		return errPrivate
+		return ErrPrivate
 	}
 	path := filepath.Join(dir, name)
 	if replace {
@@ -94,60 +103,60 @@ func write(dir, name string, b []byte, replace bool) error {
 
 // The explicitly selected development backend binds the key to its
 // original instance and device, even when settings are later edited.
-type fileVault struct{ dir string }
+type FileVault struct{ Dir string }
 type secret struct{ Account, Key string }
 
-func (v fileVault) Put(id, key string) error {
+func (v FileVault) Put(id, key string) error {
 	b, _ := json.Marshal(secret{id, key})
 	defer clear(b)
-	return write(v.dir, "key", b, false)
+	return Write(v.Dir, "key", b, false)
 }
-func (v fileVault) Get(id string) (string, error) {
-	b, err := read(v.dir, "key")
+func (v FileVault) Get(id string) (string, error) {
+	b, err := Read(v.Dir, "key")
 	if err != nil {
 		return "", err
 	}
 	defer clear(b)
 	var k secret
 	if json.Unmarshal(b, &k) != nil || k.Account != id {
-		return "", errPrivate
+		return "", ErrPrivate
 	}
 	return k.Key, nil
 }
-func (v fileVault) Delete(id string) error {
+func (v FileVault) Delete(id string) error {
 	// Never follow a substitute link or change permissions on another file.
-	path := filepath.Join(v.dir, "key")
+	path := filepath.Join(v.Dir, "key")
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return errPrivate
+		return ErrPrivate
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 64<<10 {
-		return errPrivate
+		return ErrPrivate
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) != os.Getuid() || st.Nlink != 1 {
-		return errPrivate
+		return ErrPrivate
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	defer clear(b)
 	var k secret
 	if err != nil || json.Unmarshal(b, &k) != nil || k.Account != id {
-		return errPrivate
+		return ErrPrivate
 	}
 	return os.Remove(path)
 }
 
-func pause(dir string) error { return write(dir, "paused", []byte("paused\n"), true) }
-func paused(dir string) bool {
+func Pause(dir string) error { return Write(dir, "paused", []byte("paused\n"), true) }
+func Paused(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, "paused"))
 	return !errors.Is(err, os.ErrNotExist)
 }
-func resume(dir string) error {
+func Resume(dir string) error {
 	err := os.Remove(filepath.Join(dir, "paused"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

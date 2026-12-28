@@ -37,12 +37,12 @@ type inventoryReader struct {
 	reviews        *sql.DB
 	moderator      string
 	recheckReview  func(context.Context, map[string]any, string, bool) error
-	approves       func(ctx context.Context, person string) error // judges a store's approver
+	judgesApprover func(ctx context.Context, person string) error // judges a store's approver
 	invites        reviewdue.Mailer
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
-	owner          bool // of the account
-	instanceOwner  bool // while somebody else owns the account
+	owner          bool // of the account, or of the instance
+	ownsInstance   bool
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -79,7 +79,7 @@ func (p *publisher) inventoryRead(ctx context.Context, name string, args map[str
 	}
 	result, err := p.engine.Execute(ctx, q)
 	// Some planners go on without what they could not read. The catalogue
-	// must not take that for "no".
+	// must not take that for "no", and nor must a refusal of theirs.
 	discovery.NoteReadFailure(ctx, err)
 	if err != nil || result == nil {
 		return nil, err
@@ -94,11 +94,20 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			return nil, inventoryDenied
 		}
 		ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+		ctx, missing := discovery.Missing(ctx)
 		// Every refusal below, one for a right that is missing first of all, is a
-		// refusal only when everything was read.
+		// refusal only when everything was read. Until a change begins, nothing was
+		// done either, and whoever asked is told to try again. From then on they hear
+		// what it ended with, since it may have been made all the same.
+		begun := false
 		defer func() {
-			if err != nil {
-				err = cmp.Or(discovery.Unread(ctx, failures), err)
+			unread := cmp.Or(discovery.Unread(ctx, failures), missing.Err())
+			switch {
+			case err == nil || unread == nil:
+			case !begun:
+				err = discovery.NotRead(unread)
+			case errors.Is(err, inventoryDenied):
+				err = unread
 			}
 		}()
 		user, err := discovery.Admit(ctx, e, "packages", op)
@@ -113,10 +122,11 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			return nil, inventoryDenied
 		}
 		memberships, err := e.PersonAccounts(ctx, user)
+		discovery.NoteReadFailure(ctx, err)
 		if err != nil {
 			return nil, err
 		}
-		member, _, _ := inventoryMember(memberships, account)
+		member, _ := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
 		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
 			return nil, inventoryDenied
@@ -163,6 +173,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 				data = page
 				if args["operation"] != nil || args["revision"] != nil {
+					begun = true
 					data, err = page.apply(ctx, args, p)
 				}
 			}
@@ -174,6 +185,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				if err := failures.Err(); err != nil {
 					return nil, err
 				}
+				begun = true
 				return p.registerReviewedSource(ctx, fields)
 			})
 		case "details":
@@ -188,6 +200,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 					if err := failures.Err(); err != nil {
 						return nil, err
 					}
+					begun = true
 					data, err = page.apply(ctx, args, p)
 				}
 			}
@@ -257,15 +270,15 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 	return out, nil
 }
 
-// inventoryMember is how the person belongs to the account: as a member of it,
-// as its owner, or as the Instance Owner while somebody else owns it.
-func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner, instanceOwner bool) {
+// inventoryMember is how the person belongs to the account: as a member of it, and
+// as its owner. The Instance Owner is one too while somebody else owns it.
+func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner bool) {
 	for _, m := range memberships {
 		if m.AccountID == account {
-			return true, m.Role == "owner" || m.Role == "organization-owner", m.Role == "instance-owner"
+			return true, m.Role == "owner" || m.Role == "organization-owner" || m.Role == "instance-owner"
 		}
 	}
-	return false, false, false
+	return false, false
 }
 
 func (r inventoryReader) site(ctx context.Context, account, id string) (map[string]any, error) {
@@ -329,13 +342,19 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if r.can != nil && r.can(partPrefix+"sales") && siteText(s, "kind") == "shopify_storefront" && siteText(s, "status") != "archived" {
 		var placements []string
+		// Whether the sales are theirs to see is asked aside. What cannot be read there
+		// takes the sales away and not the page, which then says so.
+		aside, unread := auth.ContextHearingReadFailures(ctx)
 		for _, p := range []struct{ field, name string }{{"binding", "production"}, {"previewBinding", "sandbox"}} {
-			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(ctx, account, id, p.name) {
+			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(aside, account, id, p.name) {
 				placements = append(placements, p.name)
 			}
 		}
 		if len(placements) > 0 {
 			out["reportPlacements"] = placements
+		}
+		if unread.Err() != nil {
+			out["reportUnread"] = true
 		}
 	}
 	sections := []string{"release"}
@@ -350,7 +369,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
-		if r.merchant(ctx, s) {
+		if r.merchant(ctx, account, s) {
 			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
 		}
 	}
@@ -394,9 +413,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			sections = append(sections, "source", "history")
 			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
 				sections = append(sections, "tracking")
-				if r.canRead {
-					sections = append(sections, "sourceConnection")
-				}
+			}
+			if _, ok := r.connectionReview(ctx, s, source[0]); ok {
+				sections = append(sections, "sourceConnection")
 			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
@@ -490,9 +509,9 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // Share the execution policy with the record inspection path. Constructing
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, memberships []memql.PersonAccount) inventoryReader {
-	_, owner, instanceOwner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
-	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, instanceOwner: instanceOwner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
-		if resource == partPrefix+"sales" && !business.Allows(account, user) {
+	_, owner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		if resource == partPrefix+"sales" && !business.Allows(ctx, account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
@@ -500,7 +519,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if e, ok := p.engine.(*memql.MemQLEngine); ok {
 		r.access = r.accessControls(ctx, p, e, account, user)
 	}
-	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(account, user) {
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(ctx, account, user) {
 		if reports, ok := e.IntegrationByName("commerce").(interface {
 			CanReport(context.Context, string, string, string) bool
 		}); ok {
@@ -513,11 +532,11 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()
-		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
-			r.moderator = memql.BareShortId(user)
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data") {
+			r.moderator, r.ownsInstance = memql.BareShortId(user), ac.IsClusterOwner()
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
-				r.approves = func(ctx context.Context, person string) error { return p.approvesReviews(ctx, e, account, person) }
+				r.judgesApprover = func(ctx context.Context, person string) error { return p.approvesReviews(ctx, e, account, person) }
 				r.invites = p.invites
 			}
 		}

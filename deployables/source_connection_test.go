@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,7 +148,7 @@ func TestGeneratedSourceConnection(t *testing.T) {
 		key   string
 		value any
 	}{
-		{site, "status", "archived"}, {source, "ownerUserId", "other"}, {source, "accountId", "other"}, {first, "ownerUserId", "other"}, {second, "status", "revoked"},
+		{site, "status", "archived"}, {source, "accountId", "other"}, {first, "ownerUserId", "other"}, {second, "status", "revoked"},
 	} {
 		old := test.row[test.key]
 		test.row[test.key] = test.value
@@ -154,5 +156,67 @@ func TestGeneratedSourceConnection(t *testing.T) {
 			t.Fatal("unsafe connection read", test.key)
 		}
 		test.row[test.key] = old
+	}
+}
+
+// Whoever may connect a repository that somebody else connected is offered connections of their own
+// alone. The page says that the one in use is somebody else's, and not whose or what it is called.
+// While it works the Instance Owner may change it, and once it has ended a Developer too, who reads
+// why and since when. Afterwards the page is about their own, and whoever added the repository reads
+// that it is somebody else's.
+func TestTheConnectionOfSomebodyElse(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	const pkg, account, at = "v1:deployables:package:project", "v1:accounts:account:self", "2026-12-08T09:00:00Z"
+	const adder, other = "v1:identity:user:adder", "v1:identity:user:other"
+	source := map[string]any{"id": pkg, "sourceKind": "repo", "status": "active", "ownerUserId": adder, "accountId": account, "createdAt": at,
+		"repoUrl": "https://github.com/example/project", "repoRef": "main", "credentialId": registrationCredential + ":private-a", "autoDeploy": true}
+	saved := map[string]map[string]any{}
+	for person, c := range map[string][2]string{adder: {"private-a", "Primary"}, other: {"private-b", "Backup"}} {
+		saved[person] = map[string]any{"id": registrationCredential + ":" + c[0], "host": "github.com", "ownerUserId": person, "status": "active", "label": c[1], "createdAt": at}
+	}
+	site := map[string]any{"id": "v1:deployables:site:web", "kind": "static", "status": "live", "hostname": "web.example", "packageId": pkg, "accountId": account, "createdAt": at}
+	// page is what somebody is shown: its facts, and what it offers. Neither is empty for a page that
+	// they may open.
+	page := func(person string, role auth.Role) (facts, offers string) {
+		t.Helper()
+		ctx := auth.ContextWithClaims(t.Context(), map[string]any{"sub": person})
+		ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: person, Role: role})
+		r := inventoryReader{pipelineReader: true, sourceWriter: true, canRead: true, can: func(string) bool { return true }, read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
+			return map[string][]map[string]any{"siteById": {site}, "packageById": {source}, "sourceRegistrationConnections": {saved[person]}}[name], nil
+		}}
+		v, err := r.section(ctx, account, map[string]any{"siteId": "web", "section": "sourceConnection"})
+		if err != nil {
+			return "", ""
+		}
+		raw, _ := json.Marshal(v)
+		for _, private := range []string{adder, other, "private-"} {
+			if strings.Contains(string(raw), private) {
+				t.Errorf("the page for %s shows %s: %s", person, private, raw)
+			}
+		}
+		return fmt.Sprint(v.Facts), strings.Join(slices.Sorted(maps.Keys(v.changes)), " ")
+	}
+	const theirOwn = "setConnection.0 setConnection.1"
+	if facts, offers := page(other, auth.RoleOwner); offers != theirOwn || !strings.Contains(facts, "Somebody else's") || strings.Contains(facts, "Primary") || strings.Contains(facts, "Ended") {
+		t.Errorf("the Instance Owner reads %q and is offered %q", facts, offers)
+	}
+	if facts, offers := page(other, auth.RoleDeveloper); facts != "" {
+		t.Errorf("a Developer changes a connection that works: %q, %q", facts, offers)
+	}
+	source["connectionEnded"], source["connectionEndedAt"] = "person", "2026-12-08T08:00:00Z"
+	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper} {
+		facts, offers := page(other, role)
+		if offers != theirOwn || !strings.Contains(facts, "no longer has a technical role") || !strings.Contains(facts, "2026-12-08T08:00:00Z") || strings.Contains(facts, "Primary") {
+			t.Errorf("the %s reads %q and is offered %q", role, facts, offers)
+		}
+	}
+	source["connectedBy"], source["credentialId"], source["connectionEnded"], source["connectionEndedAt"] = other, saved[other]["id"], "", ""
+	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper} {
+		if facts, offers := page(other, role); offers != "checkConnection setConnection.0" || !strings.Contains(facts, "Backup") {
+			t.Errorf("the %s who connected it reads %q and is offered %q", role, facts, offers)
+		}
+	}
+	if facts, offers := page(adder, auth.RoleDeveloper); offers != theirOwn || !strings.Contains(facts, "Somebody else's") || strings.Contains(facts, "Backup") {
+		t.Errorf("whoever added it reads %q and is offered %q", facts, offers)
 	}
 }

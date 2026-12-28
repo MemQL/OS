@@ -95,7 +95,7 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 	}
 	v.fact("Review invitations", state)
 	v.fact("Invitations", fmt.Sprintf("%d sent · %d opted out · %d to try again · %d given up · %d unconfirmed", sent, skipped, failed, givenUp, pending))
-	if r.recheckReview == nil || r.invites == nil || !r.canHideReviews(approver, true) {
+	if r.recheckReview == nil || r.invites == nil || r.moderator != approver || !r.canHideReviews(approver, true) {
 		return nil
 	}
 	fields, others := map[string]any{}, v.moderate
@@ -109,6 +109,9 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 		statement, args := reviewStopInvites, []any{f.account, f.site, f.store, r.moderator, version}
 		switch action {
 		case "startInvitations":
+			if err := r.invites.InvitationAllowed(ctx, f.account); err != nil {
+				return err
+			}
 			in, _ := fields["invite"].(inviteSettings)
 			if _, err := r.invites.InvitationReady(ctx, reviewdue.Mail{Owner: personPrefix + r.moderator, Account: f.account, Template: in.template, Sender: in.sender}); err != nil {
 				return err

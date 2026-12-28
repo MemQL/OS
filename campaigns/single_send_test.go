@@ -1,7 +1,6 @@
 package campaigns
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -25,8 +24,8 @@ func replicaPair(t *testing.T) (*sendWorld, *Worker) {
 	return sw, sendWorker(t, sw.e, sw.g, sw.m)
 }
 
-// sendAs sends the step's email under request on w, on owner-1's authority as
-// a step borrows it (journeySendStep).
+// sendAs sends the step's email under request on w, as a step does
+// (journeySendStep).
 func sendAs(t *testing.T, w *Worker, args map[string]any) (map[string]any, error) {
 	t.Helper()
 	nodes, err := journeySendStep(t, w, args, singleSend{})
@@ -132,15 +131,19 @@ func TestSingleSendReceiptAcrossReplicas(t *testing.T) {
 		}
 	})
 
-	t.Run("no send authority", func(t *testing.T) {
+	t.Run("an organization that is not active", func(t *testing.T) {
+		status := func(status string) {
+			sw.e.change("account", "self", func(row map[string]any) { row["status"] = status })
+		}
+		status("archived")
+		defer status("active")
 		calls := len(sw.m.callsTo(""))
-		noRight := sendWorker(t, sw.e, sw.g, sw.m)
-		noRight.capable = func(context.Context, string, string, string) bool { return false }
-		if _, err := sendAs(t, noRight, stepArgs(stepRequest)); !errors.Is(err, errNoSendAuthority) {
-			t.Fatalf("err = %v, want %v", err, errNoSendAuthority)
+		var held sendHeld
+		if _, err := sendAs(t, sw.w, stepArgs(stepRequest)); !errors.As(err, &held) {
+			t.Fatalf("err = %v, want the send held", err)
 		}
 		if after := len(sw.m.callsTo("")); after != calls {
-			t.Errorf("a send with no authority called the sender %d times", after-calls)
+			t.Errorf("a send of a closed organization called the sender %d times", after-calls)
 		}
 	})
 

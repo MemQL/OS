@@ -53,6 +53,7 @@ type newsletterWorld struct {
 	asked       []capabilityAsk
 	capable     func(account, verb, resource string) bool // nil allows everything
 	heldAtWrite [][]string
+	hidden      string // the read, by its prefix, that shows a person nothing; "" for none
 }
 
 func newNewsletterWorld(t *testing.T) *newsletterWorld {
@@ -77,6 +78,9 @@ func newNewsletterWorld(t *testing.T) *newsletterWorld {
 func (nw *newsletterWorld) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
 	if strings.HasPrefix(statement, "mutation ") {
 		nw.heldAtWrite = append(nw.heldAtWrite, newsletterHeld(nw.gate))
+	}
+	if nw.hidden != "" && strings.HasPrefix(statement, nw.hidden) && !runsAsInstance(ctx) {
+		return memql.NewResultWithOutput(nil), nil
 	}
 	return nw.engine.Execute(ctx, statement)
 }
@@ -510,7 +514,7 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		}, sentence: newsletterOwnedDeployable},
 		{name: "no send authority", world: deny(auth.VerbUpdate, auth.ResourceData), forbidden: true, sentence: errNoSendAuthority.Error()},
 		{name: "no read of the deployables", world: deny(auth.VerbRead, "app:deployables"), forbidden: true, sentence: newsletterPermission},
-		{name: "no manage part", world: deny(auth.VerbExecute, managePart), forbidden: true, sentence: errNoManagePart.Error()},
+		{name: "no set-up part", world: deny(auth.VerbExecute, setUpPart), forbidden: true, sentence: errNoPart(setUpPart).Error()},
 		{name: "the site's lock held by someone else", world: func(nw *newsletterWorld) {
 			nw.gate.err = fmt.Errorf("%w: lock wait ended", memql.ErrWriteGateBusy)
 		}, sentence: newsletterLocked},
@@ -522,9 +526,9 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		{name: "the right to send lost while the lock is taken", world: func(nw *newsletterWorld) {
 			nw.gate.taking = func() { deny(auth.VerbUpdate, auth.ResourceData)(nw) }
 		}, forbidden: true, sentence: errNoSendAuthority.Error(), locked: true},
-		{name: "the manage part lost while the lock is taken", world: func(nw *newsletterWorld) {
-			nw.gate.taking = func() { deny(auth.VerbExecute, managePart)(nw) }
-		}, forbidden: true, sentence: errNoManagePart.Error(), locked: true},
+		{name: "the set-up part lost while the lock is taken", world: func(nw *newsletterWorld) {
+			nw.gate.taking = func() { deny(auth.VerbExecute, setUpPart)(nw) }
+		}, forbidden: true, sentence: errNoPart(setUpPart).Error(), locked: true},
 		{name: "enabled absent", call: func(a map[string]any) { delete(a, "enabled") }, sentence: newsletterChooseSignups, locked: true},
 		{name: `enabled "yes"`, call: func(a map[string]any) { a["enabled"] = "yes" }, sentence: newsletterChooseSignups, locked: true},
 		{name: "a sentence of 9 bytes", call: func(a map[string]any) { a["consentText"] = "Yes, sure" }, sentence: newsletterShortConsent, locked: true},

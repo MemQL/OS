@@ -240,7 +240,14 @@ func TestAnEngineErrorNamingARowReachesNoLog(t *testing.T) {
 			func(t *testing.T, logger *slog.Logger, err error) {
 				sw := newSendWorld(t)
 				sw.w.logger = logger
-				sw.e.failWhen(func(s sendStatement) bool { return s.name == "clientAccountById" && s.synthetic }, err)
+				// The first read of the organization asks whether it is active.
+				asked := 0
+				sw.e.failWhen(func(s sendStatement) bool {
+					if s.name == "clientAccountById" {
+						asked++
+					}
+					return s.name == "clientAccountById" && asked == 2
+				}, err)
 				sw.step(stepRequest, singleSend{})
 			}},
 		{"a refused send that cannot be recorded as refused", "campaigns.sendToRecipient: a refused send could not be recorded as refused; the provider's record decides it", "mutation recordCampaignSingleSend",

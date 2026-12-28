@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"strings"
@@ -20,9 +21,15 @@ const (
 
 type keyOperation func(keyAction, string, []byte) ([]byte, error)
 
-// Keychain's zero value uses the local login keychain. There is no silent
-// fallback to a file, command-line argument or environment variable.
-type Keychain struct{ call keyOperation }
+// Keychain's zero value uses the local login keychain, and stores under
+// memql-fleet's name. There is no silent fallback to a file, command-line
+// argument or environment variable.
+type Keychain struct {
+	Service string // the name a program's keys are stored under, as Names has it
+	call    keyOperation
+}
+
+func (k Keychain) service() string { return cmp.Or(k.Service, Fleet.Keys) }
 
 var errKey = errors.New("Fleet Keychain operation failed")
 
@@ -36,7 +43,9 @@ func (k Keychain) perform(op keyAction, id, key string) (string, error) {
 	}
 	call := k.call
 	if call == nil {
-		call = platformKey
+		call = func(op keyAction, id string, data []byte) ([]byte, error) {
+			return platformKey(k.service(), op, id, data)
+		}
 	}
 	data := []byte(key)
 	defer clear(data)

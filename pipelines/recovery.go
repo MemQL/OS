@@ -34,24 +34,27 @@ func ReviewStaleAnalysis(source, run map[string]any) (StaleAnalysis, bool) {
 	return review, true
 }
 
-// ReviewManualAnalysis identifies a person's own parked attempt. Automatic
-// runs also name a person, so both manual flags must be explicit. A matching
-// observation after the attempt is required before offering cancellation.
-func ReviewManualAnalysis(source, run map[string]any, caller string) (AnalysisReview, bool) {
-	const user = "v1:identity:user"
-	review, ok := pendingAnalysis(source, run)
-	requester := sourceID(user, caller)
-	if !ok || requester == "" || requester != sourceID(user, value(source, "ownerUserId")) ||
-		requester != sourceID(user, value(run, "ownerUserId")) || requester != sourceID(user, value(run, "requestedBy")) ||
-		source["autoDeploy"] != false || run["automatic"] != false || strings.HasPrefix(review.DeploymentID, deploymentConcept+":auto-") {
+// ReviewManualAnalysis identifies a parked attempt that was begun by hand, for whoever looks after
+// the source, whoever began it. Automatic runs are on somebody's record too, so both manual flags must
+// be explicit. A matching observation after the attempt is required before offering cancellation.
+func ReviewManualAnalysis(ctx context.Context, source, run map[string]any, caller string) (AnalysisReview, bool) {
+	review, ok := parkedByHand(source, run)
+	requester := sourceID(userConcept, caller)
+	if !ok || requester == "" {
 		return AnalysisReview{}, false
 	}
-	tracking, ok := ReviewSourceTracking(source, caller)
+	tracking, ok := ReviewSourceTracking(ctx, source, caller)
 	if !ok {
 		return AnalysisReview{}, false
 	}
 	review.requester, review.tracking = requester, tracking
 	return review, true
+}
+
+// parkedByHand is an analysis that somebody began and that waits for its confirmation.
+func parkedByHand(source, run map[string]any) (AnalysisReview, bool) {
+	review, ok := pendingAnalysis(source, run)
+	return review, ok && source["autoDeploy"] == false && run["automatic"] == false && !strings.HasPrefix(review.DeploymentID, deploymentConcept+":auto-")
 }
 
 func (review AnalysisReview) Current() bool {
@@ -80,9 +83,9 @@ func pendingAnalysis(source, run map[string]any) (AnalysisReview, bool) {
 	return review, true
 }
 
-func (review AnalysisReview) matches(source, run map[string]any, head string) bool {
+func (review AnalysisReview) matches(ctx context.Context, source, run map[string]any, head string) bool {
 	if review.requester != "" {
-		current, ok := ReviewManualAnalysis(source, run, review.requester)
+		current, ok := ReviewManualAnalysis(ctx, source, run, review.requester)
 		return ok && review == current && review.Current() && head == review.Revision
 	}
 	current, ok := ReviewStaleAnalysis(source, run)
@@ -95,7 +98,7 @@ func (review AnalysisReview) matches(source, run map[string]any, head string) bo
 func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) error {
 	caller, err := auth.RequirePersonSession(ctx)
 	if err != nil || review.PackageID == "" || !s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories") ||
-		(review.requester != "" && sourceID("v1:identity:user", caller) != review.requester) {
+		(review.requester != "" && sourceID(userConcept, caller) != review.requester) {
 		return memql.ErrCapabilityNotHeld
 	}
 	unlock, err := s.gate(ctx, review.PackageID)
@@ -121,7 +124,7 @@ func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) er
 	if err != nil {
 		return err
 	}
-	if !review.matches(row, run, review.Upstream) {
+	if !review.matches(ctx, row, run, review.Upstream) {
 		return memql.ErrRowVersionChanged
 	}
 	// Use the registration and poll checks on the observed revision.
@@ -131,7 +134,7 @@ func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) er
 		return err
 	}
 	defer upstream.close()
-	if !review.matches(row, run, upstream.version) {
+	if !review.matches(ctx, row, run, upstream.version) {
 		return memql.ErrRowVersionChanged
 	}
 	if !s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories") {

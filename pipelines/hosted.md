@@ -1,7 +1,8 @@
 # Reviewed pipeline attempts
 
-The hosted queue is optional. It connects the source owner's generated tracking
-view to a separately operated job runner. The API has no cluster credentials.
+The hosted queue is optional. It connects the generated tracking view of whoever
+[looks after a source](../deployables/management.md#who-looks-after-a-repository)
+to a separately operated job runner. The API has no cluster credentials.
 It cannot select a cluster or tell the operator to run an arbitrary command.
 The operator reviews the source and image before allowing dispatch.
 

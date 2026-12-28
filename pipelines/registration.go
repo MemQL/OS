@@ -102,7 +102,7 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 			create["credentialId"] = source.credentialID
 		}
 		absent := memql.ContextWithRowVersionFence(ctx, packageConcept, source.packageID, time.Time{})
-		if err := s.write(withCheckedRegistration(absent, source, ac.UserId), "createPackage", create); err != nil {
+		if err := s.write(withCheckedRegistration(absent, source, ac.UserId, ac.UserId), "createPackage", create); err != nil {
 			if memql.IsRowVersionChanged(err) {
 				return nil, fmt.Errorf("%w: package unavailable for registration", memql.ErrInvalidArgument)
 			}

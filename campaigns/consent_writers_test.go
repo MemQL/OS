@@ -55,7 +55,7 @@ func TestEveryConsentKindHasAWriter(t *testing.T) {
 }
 
 // TestTheUnsubscribeEndpointAppendsAWithdrawEvent -- the person's own act,
-// one_click, written as the owner the token carries, under an id the person
+// one_click, on the record of the owner the token carries, under an id the person
 // and their membership decide, so a repeat finds it. The opt-out and the
 // person's state are what stop the mail: a withdraw that cannot be written is
 // a warning, and the next POST writes it alone.
@@ -70,8 +70,9 @@ func TestTheUnsubscribeEndpointAppendsAWithdrawEvent(t *testing.T) {
 	if len(withdraws) != 1 || str(withdraws[0].args, "eventId") != id || str(withdraws[0].args, "source") != "one_click" {
 		t.Fatalf("withdraws = %v, want one, one_click, under %s", withdraws, id)
 	}
-	if withdraws[0].user != stepOwner {
-		t.Errorf("the withdraw was written as %q, want the token's owner %q", withdraws[0].user, stepOwner)
+	asTheAppsOwn(t, withdraws[0], "links")
+	if withdraws[0].args["ownerUserId"] != stepOwner {
+		t.Errorf("the withdraw is on the record of %v, want the token's owner %q", withdraws[0].args["ownerUserId"], stepOwner)
 	}
 	if e.row("consentEvent", id) == nil {
 		t.Error("no withdraw is stored under its id")

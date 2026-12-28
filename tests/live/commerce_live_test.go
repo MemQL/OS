@@ -75,16 +75,15 @@ func TestCommerceLive(t *testing.T) {
 		}
 		return rows[0]
 	}
-	if _, err := owner.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args)); err == nil {
-		t.Fatal("implicit owner sales")
-	}
 	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
 	id, _ := me[0]["id"].(string)
 	if id == "" {
 		t.Fatal("missing signed-in id")
 	}
-	grant := fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+strings.TrimPrefix(id, "v1:identity:user:"))))
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	// Whoever owns the instance is never on the list, and reads the sales all along.
+	reader := func(person string) string {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+memql.BareShortId(person))))
+	}
 	checkWorkflows(t, ctx, owner, fm{"app": "deployables"}, "deployables.registration")
 	if a := discoveryRead(t, ctx, owner, "appForMe", fm{"app": "deployables"}); strings.Contains(a, "deployableSource") || strings.Contains(a, "connection") || strings.Contains(a, "repoUrl") {
 		t.Error("source credentials or command in discovery")
@@ -183,11 +182,11 @@ func TestCommerceLive(t *testing.T) {
 	checkWorkflows(t, ctx, viewer, fm{"app": "deployables"}, "!deployables.registration")
 	// A matching business reader alone cannot bypass the operational grant.
 	viewerID := viewer.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"].(string)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+strings.TrimPrefix(viewerID, "v1:identity:user:")))))
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader(viewerID))
 	reject(viewer)
 	checkPlacements(viewer, "null")
 	discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "commerce"})
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
 	viewerSite := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "deployables", "recordId": "shop"})
 	if !strings.Contains(viewerSite, "deployableHealth") || !strings.Contains(viewerSite, "visitors") || strings.Contains(viewerSite, `"requests"`) || strings.Contains(viewerSite, "history-") {
 		t.Error("viewer reporting options incorrect")
@@ -224,9 +223,12 @@ func TestCommerceLive(t *testing.T) {
 	}
 	reject(viewer)
 	reject(dev)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader("developer-one"))
+	if r := dev.mustRows(t, ctx, name, call(t, "builtin "+name, args)); len(r) != 1 || r[0]["state"] != "ready" {
+		t.Fatal("a developer on the list is refused")
+	}
+	reject(viewer)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
-	reject(owner)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
 	args["product"] = "other"
 	reject(owner)
 	delete(args, "product")
@@ -239,12 +241,12 @@ func TestCommerceLive(t *testing.T) {
 	if !discoverySales("sandbox") {
 		t.Fatal("new binding missing from discovery")
 	}
-	reject(dev)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader("developer-one"))
+	checkPlacements(dev, `["production","sandbox"]`)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
-	checkPlacements(owner, "null")
-	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "production"})
-	reject(owner)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	checkPlacements(dev, "null")
+	discoveryDenied(t, ctx, dev, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "production"})
+	reject(dev)
 	checkPlacements(owner, `["production","sandbox"]`)
 	for _, placement := range []string{"production", "sandbox"} {
 		args["placement"] = placement
@@ -276,7 +278,7 @@ func TestCommerceLive(t *testing.T) {
 	}
 
 	// A separate Organization Owner may report without control of the instance.
-	// Neither owner inherits the independent reader grant.
+	// They do not inherit the independent reader grant. The Instance Owner needs none.
 	// Membership and the reader list alone were insufficient above. Supply
 	// the app permission explicitly before separating the roles.
 	salesGrant := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", fm{"subjectKind": "user", "subjectId": "viewer-one", "verb": "execute", "resourceType": "app:deployables/sales", "effect": "allow"}))[0]
@@ -286,8 +288,7 @@ func TestCommerceLive(t *testing.T) {
 	// Recheck the operational grant independently of the reader list.
 	viewer.signIn(t, ctx, identity, "granted")
 	viewer.connect(t, ctx, api)
-	viewerGrant := fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+memql.BareShortId(viewerID))))
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", viewerGrant)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader(viewerID))
 	if !strings.Contains(discoveryRead(t, ctx, viewer, "myApps", nil), `"id":"commerce"`) {
 		t.Error("missing app after both grants")
 	}
@@ -299,15 +300,20 @@ func TestCommerceLive(t *testing.T) {
 	if strings.Contains(discoveryRead(t, ctx, viewer, "appForMe", fm{"app": "commerce", "recordId": "shop", "placement": "production"}), name) {
 		t.Error("offered report for an unreadable store")
 	}
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
 	actor := memql.BareShortId(id)
 	if err := node.Engine().StartOwnership(ctx, actor, ""); err != nil {
 		t.Fatal(err)
 	}
 	owner.signIn(t, ctx, identity, "separate")
 	owner.connect(t, ctx, api)
-	reject(owner)
-	discoveryDenied(t, ctx, owner, "appForMe", fm{"app": "commerce"})
+	stillReads := func() {
+		t.Helper()
+		if read()["state"] != "ready" || !discoverySales("production") {
+			t.Fatal("the Instance Owner lost the sales")
+		}
+	}
+	stillReads()
 	recipient := "developer-one"
 	proof := strings.Repeat("a", 64)
 	for _, r := range []memql.OwnershipRequest{
@@ -322,7 +328,7 @@ func TestCommerceLive(t *testing.T) {
 	dev.connect(t, ctx, api)
 	reject(dev)
 	discoveryDenied(t, ctx, dev, "appForMe", fm{"app": "commerce"})
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+recipient))))
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader(recipient))
 	checkPlacements(dev, `["production"]`)
 	if !strings.Contains(discoveryRead(t, ctx, dev, "appForMe", fm{"app": "commerce", "recordId": "shop", "placement": "production"}), name) {
 		t.Error("organization reader cannot discover authorized report")
@@ -330,8 +336,8 @@ func TestCommerceLive(t *testing.T) {
 	if r := dev.mustRows(t, ctx, name, call(t, "builtin "+name, args)); len(r) != 1 || r[0]["state"] != "ready" {
 		t.Fatal("organization reader denied")
 	}
-	reject(owner)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
 	reject(dev)
 	checkPlacements(dev, "null")
+	stillReads()
 }

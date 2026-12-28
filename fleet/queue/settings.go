@@ -1,8 +1,6 @@
 package queue
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"math"
 	"regexp"
 	"slices"
@@ -46,7 +44,8 @@ func (s Settings) copy() Settings {
 
 var modelID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,179}$")
 
-func validName(s string) bool {
+// ValidName is whether a machine can be called that.
+func ValidName(s string) bool {
 	return len(s) <= 120 && strings.TrimSpace(s) != "" && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 func (s Settings) valid() bool {
@@ -119,7 +118,7 @@ func validOffers(models []Offer) bool {
 func (q *Queue) PairNamed(a Actor, id Agent, name string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if !validName(name) || id.Account != a.Account || id.ID == "" || q.agents[id] != nil || !q.can(a, Machines) {
+	if !ValidName(name) || id.Account != a.Account || id.ID == "" || q.agents[id] != nil || !q.can(a, Machines) {
 		return false
 	}
 	q.agents[id] = &machineState{owner: a, name: name}
@@ -140,7 +139,7 @@ func (q *Queue) Offer(id Agent, name string, models []Offer) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m := q.agents[id]
-	if !q.enabled(m) || (name == "" && m.name == "") || (name != "" && !validName(name)) || !validOffers(models) {
+	if !q.enabled(m) || (name == "" && m.name == "") || (name != "" && !ValidName(name)) || !validOffers(models) {
 		return false
 	}
 	if name != "" {
@@ -228,22 +227,10 @@ func (q *Queue) smallerAvailable(c *call, candidate Size, now time.Time) bool {
 // Rename changes only the operator label. The machine cannot replace it
 // while advertising a new model list.
 func (q *Queue) Rename(a Actor, id Agent, name string) bool {
-	return q.RenameReviewed(a, id, name, "")
-}
-
-// LabelVersion changes when the editable machine label changes.
-func LabelVersion(name string) string {
-	sum := sha256.Sum256([]byte(name))
-	return hex.EncodeToString(sum[:])
-}
-
-// RenameReviewed checks the label in the same critical section as the write.
-// An empty expectation preserves callers that do not use a review.
-func (q *Queue) RenameReviewed(a Actor, id Agent, name, expected string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m := q.agents[id]
-	if m == nil || m.owner != a || m.revoked || !validName(name) || !q.can(a, Machines) || expected != "" && LabelVersion(m.name) != expected {
+	if m == nil || m.owner != a || m.revoked || !ValidName(name) || !q.can(a, Machines) {
 		return false
 	}
 	m.name = name

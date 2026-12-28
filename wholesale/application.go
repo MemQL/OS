@@ -33,6 +33,8 @@ const (
 	// OpenApplicationNotWrittenLine is the line a post from an address with an
 	// open application on the store leaves for the store's people.
 	OpenApplicationNotWrittenLine = "wholesale: an application from an address with an open application on this store was not written"
+	// submitConstruct is the builtin that takes a post.
+	submitConstruct = "wholesaleSubmitApplication"
 )
 
 // packDescriptions are what a guide shows of the application's own fields.
@@ -43,9 +45,9 @@ var packDescriptions = map[string]string{
 }
 
 // applicationForm is the form a visitor posts on the store's site. Its
-// construct is the submit builtin, which the shopper surface runs as the
-// site's owner with the post's three fields, the details of the fields its
-// store declares and its four stamps.
+// construct is the submit builtin, which the shopper surface runs as nobody
+// with the post's three fields, the details of the fields its store declares
+// and its four stamps.
 func applicationForm() shopper.Form {
 	own := Surface(fields.Pack)
 	for i := range own {
@@ -54,7 +56,7 @@ func applicationForm() shopper.Form {
 	return shopper.Form{
 		App:            Domain,
 		Name:           "application",
-		Construct:      "wholesaleSubmitApplication",
+		Construct:      submitConstruct,
 		Kind:           shopper.KindBuiltin,
 		Fields:         own,
 		ExtraFields:    extraFields,
@@ -88,6 +90,7 @@ func (*notAccepting) Unwrap() error {
 // mutation cannot read the store's settings, the site or the store's other
 // applications. The builtin decides, and the app's own mutation writes.
 func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ctx, owner := onRecordOf(ctx)
 	storeID := bareID(trimmed(args["storeId"]))
 	if storeID == "" {
 		return nil, errors.New("wholesale: storeId is required; it is stamped from the binding the submission arrived through")
@@ -112,16 +115,12 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 		return nil, errors.New("wholesale: submissionId is required; the shopper surface mints one per post, " +
 			"and the application is written at it")
 	}
-	owner := ""
-	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
-		owner = userRef(ac.UserId)
-	}
 	if owner == "" {
-		return nil, errors.New("wholesale: an application is written as the site owner, and this call carries no actor")
+		return nil, errors.New("wholesale: an application stays on the record of the site's owner, and this call carries no actor")
 	}
-	// The builtin carries no capability, so any signed-in caller reaches it.
-	// A store takes an application only as the shopper surface brings it, and
-	// every other call is refused as a closed store refuses it.
+	// The builtin carries no capability, so any caller reaches it. A store takes
+	// an application only as the shopper surface brings it, and every other call
+	// is refused as a closed store refuses it.
 	account := trimmed(args["accountId"])
 	siteID := bareID(trimmed(args["siteId"]))
 	if err := p.storefrontAdmits(ctx, siteID, storeID, account, owner); err != nil {
@@ -188,7 +187,7 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 		return nil, err
 	}
 	if taken != nil {
-		return p.existingSubmission(ctx, applicationID)
+		return p.existingSubmission(ctx, applicationID, storeID)
 	}
 	// One open application per address on a store. A post from an address
 	// with one writes nothing and is answered as an accepted one, so nobody
@@ -213,11 +212,29 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 		// the fence refuses the loser, or the guard does when the winner was
 		// committed before the loser's read. Either is answered as a taken id.
 		if lostTheRow(err) {
-			return p.existingSubmission(ctx, applicationID)
+			return p.existingSubmission(ctx, applicationID, storeID)
 		}
 		return nil, err
 	}
 	return acceptedReceipt(applicationID, storeID, company)
+}
+
+// onRecordOf answers as whom a post is taken, and on whose record its
+// application stays.
+//
+// A visitor is nobody. What their post needs read and written the app does as
+// itself, so that a store takes applications whoever set its site up, and after
+// they have left; and it holds each step to that site, its store and its
+// organization, as the app sees every row. The application stays on the record of
+// the site's owner. Anybody else who reaches the builtin acts as themself.
+func onRecordOf(ctx context.Context) (context.Context, string) {
+	if site, ok := shopper.FormSite(ctx, submitConstruct); ok {
+		return checks(ctx), userRef(site.OwnerUserID)
+	}
+	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
+		return ctx, userRef(ac.UserId)
+	}
+	return ctx, ""
 }
 
 // How long a post may read, and then write, under its lock. PostgreSQL ends a
@@ -255,17 +272,17 @@ func acceptedReceipt(applicationID, storeID, company string) ([]memorynodes.Memo
 }
 
 // existingSubmission answers a post at an id already taken. A repeat is the
-// same post again, so a caller who can read the application is answered its
-// id and nothing is written; a caller who cannot is told only that the id is
-// taken.
-func (p *Provider) existingSubmission(ctx context.Context, applicationID string) ([]memorynodes.MemoryNode, error) {
+// same post again, to the same store, so a caller who can read the application
+// is answered its id and nothing is written; a caller who cannot is told only
+// that the id is taken.
+func (p *Provider) existingSubmission(ctx context.Context, applicationID, storeID string) ([]memorynodes.MemoryNode, error) {
 	row, err := p.one(ctx, "applicationById", map[string]any{"applicationId": applicationID})
-	if err != nil || row == nil {
+	if err != nil || row == nil || bareID(trimmed(row["storeId"])) != storeID {
 		return nil, fmt.Errorf("wholesale: application id %q is already taken", applicationID)
 	}
 	return receipt("wholesale:application:accepted", map[string]any{
 		"applicationId": applicationID,
-		"storeId":       bareID(trimmed(row["storeId"])),
+		"storeId":       storeID,
 		"existing":      true,
 	})
 }
@@ -307,12 +324,13 @@ func formatNoun(format string) string {
 //   - the store's settings are tied to an account, and the site is of it;
 //   - the account it carries is that site's, and not empty, or a direct
 //     caller could write an application of no account into the store;
-//   - the caller is that site's owner, whose authority the shopper surface
-//     borrows.
+//   - the application is to stay on the record of that site's owner, so nobody
+//     else calls for themself;
+//   - the account is active.
 //
-// The site is read as the system: the judgement is of the site, not of who
-// can read it.
-func (p *Provider) storefrontAdmits(ctx context.Context, siteID, storeID, account, caller string) error {
+// The site and the account are read as the system: the judgement is of them, not
+// of who can read them.
+func (p *Provider) storefrontAdmits(ctx context.Context, siteID, storeID, account, owner string) error {
 	if siteID == "" {
 		return errNotAccepting
 	}
@@ -332,7 +350,14 @@ func (p *Provider) storefrontAdmits(ctx context.Context, siteID, storeID, accoun
 	if tied == "" || siteAccount != tied {
 		return errNotAccepting
 	}
-	if bareID(account) == "" || bareID(account) != siteAccount || userRef(trimmed(site["ownerUserId"])) != userRef(caller) {
+	if bareID(account) == "" || bareID(account) != siteAccount || userRef(trimmed(site["ownerUserId"])) != owner {
+		return errNotAccepting
+	}
+	organization, err := p.one(checks(ctx), "clientAccountById", map[string]any{"accountId": accountRef(account)})
+	if err != nil {
+		return err
+	}
+	if trimmed(organization["status"]) != "active" {
 		return errNotAccepting
 	}
 	return nil

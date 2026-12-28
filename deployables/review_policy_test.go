@@ -61,8 +61,8 @@ func TestReviewApproverIsJudged(t *testing.T) {
 	var judged []string
 	page := func() *operationPage {
 		r := inventoryReader{moderator: "head", owner: true, can: func(string) bool { return true },
-			recheckReview: func(context.Context, map[string]any, string, bool) error { return nil },
-			approves:      func(_ context.Context, person string) error { judged = append(judged, person); return refused }}
+			recheckReview:  func(context.Context, map[string]any, string, bool) error { return nil },
+			judgesApprover: func(_ context.Context, person string) error { judged = append(judged, person); return refused }}
 		v := &operationPage{Revision: "read", changes: map[string]operation{}}
 		r.reviewPolicy(v, site, reviewFilter{}, false, "", "")
 		return v

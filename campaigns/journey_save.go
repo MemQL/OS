@@ -24,7 +24,8 @@ import (
 // journey is the drain's.
 
 // journeyTrigger is when a journey starts: when somebody joins its audience,
-// or when they confirm.
+// or when they confirm. A newsletter's is newsletterKind: it starts once, for
+// the people it was confirmed for (newsletter_send.go).
 type journeyTrigger struct {
 	Kind       string `json:"kind"`
 	AudienceID string `json:"audienceId"`
@@ -45,6 +46,11 @@ type journeyStep struct {
 	// field stays in its own range.
 	Minutes     int `json:"minutes,omitempty"`
 	TimeoutDays int `json:"timeoutDays,omitempty"`
+	// A newsletter's step alone keeps the revision of its template and the
+	// sender as they were confirmed; an automation's save refuses both.
+	TemplateRevision string `json:"templateRevision,omitempty"`
+	SentAs           string `json:"sentAs,omitempty"`
+	Tracked          bool   `json:"tracked,omitempty"`
 }
 
 // wait is how long a wait step holds a person before their next step.
@@ -203,6 +209,19 @@ func (w *Worker) journeyByID(ctx context.Context, id string) (map[string]any, er
 	return rows[0], nil
 }
 
+// activationIssues is what keeps a stored journey from being turned on. A
+// newsletter's draft is turned on by the call that confirms it, and its email
+// and sender were judged there: each send asks again.
+func (w *Worker) activationIssues(ctx context.Context, j journeyRow) ([]JourneyIssue, error) {
+	if !j.newsletter() {
+		return w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
+	}
+	if j.Status == "draft" {
+		return []JourneyIssue{{Text: newsletterNotSaved}}, nil
+	}
+	return []JourneyIssue{}, nil
+}
+
 // journeyIssues is what keeps a journey of the organization accountID from
 // being turned on, read as the caller: never nil, empty when nothing does. A
 // step naming a transactional template is refused (errTransactionalTemplate).
@@ -318,13 +337,13 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 		return nil, errors.New("automation coordination is unavailable")
 	}
 	// Before the lock, the caller must be able to send in the organization and
-	// to manage its email, so that somebody who may not costs no lock: the
+	// to write its automations, so that somebody who may not costs no lock: the
 	// automation's lock is every drain step's. Under it both are asked again,
 	// with whether the organization is active.
 	if err = w.requireSendAuthority(ctx, account); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, account); err != nil {
+	if err = w.requirePart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
@@ -335,7 +354,7 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 	if err = w.requireJourneyOrganization(ctx, account); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, account); err != nil {
+	if err = w.requirePart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
 	prior, err := w.journeyByID(ctx, id)
@@ -348,6 +367,9 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 	if prior != nil {
 		if !sameOrganization(account, str(prior, "accountId")) {
 			return nil, refusal("an automation cannot change organizations")
+		}
+		if isNewsletter(prior) {
+			return nil, refusal(newsletterNotSaved)
 		}
 		status = str(prior, "status")
 		if status == "active" {
@@ -376,6 +398,8 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 		mutation = "updateJourney"
 	} else if argString(args, "expectedRevision") != "" {
 		return nil, errJourneyChanged
+	} else if err = w.requireNew(ctx, account, "journeyById", "journeyId", id); err != nil {
+		return nil, err
 	}
 	issues, err := w.journeyIssues(ctx, account, d)
 	if err != nil {
@@ -411,7 +435,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		return nil, errors.New(selectAutomation)
 	}
 	// The automation is read before its lock for its organization, where the
-	// caller must be able to send and to manage its email, so that somebody who
+	// caller must hold the right and the part to send, so that somebody who
 	// may not costs no lock: the automation's lock is every drain step's. Under
 	// the lock it is read again, and what it is then decides, with both asked
 	// again and whether the organization is active.
@@ -425,7 +449,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if err = w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, str(row, "accountId")); err != nil {
+	if err = w.requirePart(ctx, str(row, "accountId"), sendPart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
@@ -446,7 +470,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if err = w.requireJourneyOrganization(ctx, j.AccountID); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, j.AccountID); err != nil {
+	if err = w.requirePart(ctx, j.AccountID, sendPart); err != nil {
 		return nil, err
 	}
 	if j.Status == "archived" {
@@ -463,8 +487,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only a draft or paused automation can be turned on.")
 		}
-		issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
-		if err != nil {
+		if issues, err = w.activationIssues(ctx, j); err != nil {
 			return nil, err
 		}
 		if len(issues) > 0 {

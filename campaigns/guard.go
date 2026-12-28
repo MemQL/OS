@@ -76,9 +76,8 @@ type guarded struct {
 
 // checkWrite admits a write only when the app made it, for this mutation and
 // row, with internal origin; for a suppression, only as the instance. Any other
-// row stays in the one account its permit names, an owner-made row asks for the
-// manage part there, and every row it names must be readable and in that
-// account.
+// row stays in the one account its permit names, an owner-made row asks for its
+// part there, and every row it names must be readable and in that account.
 func checkWrite(ctx context.Context, g guarded) error {
 	if !g.Permitted || g.Permit.mutation != g.Mutation || g.Permit.id != bare(g.ID) {
 		return denied
@@ -103,10 +102,26 @@ func checkWrite(ctx context.Context, g guarded) error {
 	if prior := bare(str(g.Prior, "accountId")); prior != "" && prior != account {
 		return invalid("campaigns rows cannot move between organizations")
 	}
-	if class == ownerMade && !g.Holds(account, managePart) {
+	if class == ownerMade && !g.Holds(account, partOf(g)) {
 		return denied
 	}
 	return checkReferences(ctx, g, account)
+}
+
+// partOf is the part an owner-made row asks of its writer. A series is written
+// with one part and switched on or off with another, and a newsletter is a
+// series that only sending makes.
+func partOf(g guarded) string {
+	switch g.Concept {
+	case "v1:campaigns:journey":
+		if g.Mutation == "setJourneyStatus" || isNewsletter(g.Row) {
+			return sendPart
+		}
+		return writePart
+	case "v1:campaigns:audience", "v1:campaigns:template":
+		return writePart
+	}
+	return setUpPart
 }
 
 // reference is a field of a row that names another row, and how that row is

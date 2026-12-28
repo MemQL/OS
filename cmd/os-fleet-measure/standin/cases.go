@@ -100,9 +100,14 @@ func Build(files fs.FS) ([]measure.Case, error) {
 					}
 					continue
 				}
-				gate := "@requiresCapability(\"execute\", \"app:campaigns/manage\")"
-				if op == "campaignSendingReadiness" {
+				gate := "@requiresCapability(\"execute\", \"app:campaigns/write\")"
+				switch op {
+				case "campaignSendingReadiness":
 					gate = "@requiresCapability(\"read\", \"app:campaigns\")"
+				case "campaignSaveSender":
+					gate = "@requiresCapability(\"execute\", \"app:campaigns/set-up\")"
+				case "campaignSetJourneyState", "campaignRetryEnrollments":
+					gate = "@requiresCapability(\"execute\", \"app:campaigns/send\")"
 				}
 				re := regexp.MustCompile("(?m)^" + regexp.QuoteMeta(gate) + "\\n@description[^\\n]+\\nbuiltin " + op + " \\{([^}]*)\\}")
 				match := re.FindSubmatch(writes)

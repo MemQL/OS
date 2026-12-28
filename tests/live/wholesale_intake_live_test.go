@@ -4,9 +4,9 @@ package live
 
 // wholesale_intake_live_test.go -- the wholesale application form on a fresh
 // instance. A visitor's post on a live storefront, and on its sandbox, is
-// written as the site's owner once the store's applications are open, and
-// answered as the form's pages expect; every way around the form is refused
-// and writes nothing.
+// written by the app, on the site's owner's record, once the store's
+// applications are open, and answered as the form's pages expect; every way
+// around the form is refused and writes nothing.
 
 import (
 	"context"
@@ -161,16 +161,14 @@ func TestWholesaleIntakeLive(t *testing.T) {
 
 	// 1. The owner opens the live store's applications through its site. A
 	// post of the three fields from the site's own page lands on the thank-you
-	// page, written as the site's owner on borrowed authority: the owner reads
-	// it, and the instance holds it with the owner and the account canonical,
-	// the store and the site bare.
+	// page, written by the app for the site's organization on the owner's record:
+	// the owner reads it, and the instance holds it with the owner and the account
+	// canonical, the store and the site bare.
 	openStore(liveStore, true)
 	checkWorkflows(t, ctx, owner, fm{"app": "wholesale", "recordId": memql.BareShortId(liveStore)}, "wholesale.intake", "!wholesale.reveal")
 	const first = "buyer@example.test"
 	if a := post(host, application(first)); a.code != http.StatusSeeOther || a.header.Get("Location") != thanks {
-		t.Fatalf("step 1: the first post answered %d to %q (%q): the site owner's borrowed authority did not write the "+
-			"application, and writing it as the instance (memql.ContextAsInstance) instead is the instance owner's decision",
-			a.code, a.header.Get("Location"), a.body)
+		t.Fatalf("step 1: the first post answered %d to %q (%q): the application was not written", a.code, a.header.Get("Location"), a.body)
 	}
 	read := owner.mustRows(t, ctx, "applicationsForStore", call(t, "query applicationsForStore", map[string]any{"storeId": liveStore}))
 	if len(read) != 1 || read[0]["companyName"] != "Example Co" || read[0]["applicantName"] != "Ada Example" ||
@@ -187,6 +185,16 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	sections := func(section string) map[string]any {
 		return generated("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})
+	}
+	// A developer helps run the instance. They decide nothing in the shop, with every right
+	// that a merchant has.
+	operator := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		rows := developer.mustRows(t, ctx, name, call(t, "builtin "+name, args))
+		if len(rows) != 1 {
+			t.Fatal("missing generated result")
+		}
+		return rows[0]
 	}
 	if rows := fmt.Sprint(sections("stores")["facts"]); !strings.Contains(rows, liveStore+".myshopify.com") {
 		t.Fatal("unavailable store")
@@ -222,11 +230,26 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		}
 		return raw
 	}
-	if strings.Contains(available(owner, review), "deployableChange.") {
+	merchants := []struct{ verb, resource string }{{"read", "app:wholesale"}, {"execute", "app:deployables/reviews"}, {"update", "data"}, {"read", "data"}, {"execute", "app:deployables/wholesale"}, {"create", "data"}}
+	allow := func(person string) {
+		t.Helper()
+		for _, part := range merchants {
+			g := generated("grantSet", map[string]any{"subjectKind": "user", "subjectId": person, "verb": part.verb, "resourceType": part.resource, "effect": "allow"})
+			if g["ok"] != true {
+				t.Fatal("review grant unavailable", part.resource)
+			}
+		}
+	}
+	allow("developer-one")
+	if strings.Contains(available(developer, review), "deployableChange.") {
 		t.Error("cluster operator inherited merchant decision")
 	}
-	if records := generated("deployableSection", review)["records"].([]any); len(records) != 0 {
+	if records := operator("deployableSection", review)["records"].([]any); len(records) != 0 {
 		t.Fatal("cluster operator offered a decision")
+	}
+	// Whoever owns the instance decides as a merchant does.
+	if !strings.Contains(available(owner, review), "deployableChange.approve") || !strings.Contains(fmt.Sprint(generated("deployableSection", review)["records"]), "approve") {
+		t.Error("whoever owns the instance is offered no decision")
 	}
 	person := func(op string, a map[string]any) map[string]any {
 		rows := member.mustRows(t, ctx, op, call(t, "builtin "+op, a))
@@ -265,15 +288,13 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if rows, facts := fmt.Sprint(waiting["records"]), fmt.Sprint(waiting["facts"]); !strings.Contains(rows, "4 of 5") || !strings.Contains(rows, "Waiting") || strings.Contains(rows, "Reader") || strings.Contains(rows, "feedback") || !strings.Contains(facts, "1 waiting") || !strings.Contains(facts, "1 total") {
 		t.Fatal("queue counts or scoped projection")
 	}
-	if panel := generated("deployableSection", item); len(panel["records"].([]any)) != 0 {
+	if panel := operator("deployableSection", item); len(panel["records"].([]any)) != 0 {
 		t.Fatal("operator can moderate")
 	}
-	for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"execute", "app:deployables/reviews"}, {"update", "data"}, {"read", "data"}, {"execute", "app:deployables/wholesale"}, {"create", "data"}} {
-		g := generated("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": part.verb, "resourceType": part.resource, "effect": "allow"})
-		if g["ok"] != true {
-			t.Fatal("review grant unavailable", part.resource)
-		}
+	if panel := generated("deployableSection", item); !strings.Contains(fmt.Sprint(panel["records"]), "publishReview") {
+		t.Fatal("whoever owns the instance cannot moderate")
 	}
+	allow("user-one")
 	membership := map[string]any{"groupId": "acct-self", "userId": "user-one"}
 	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
 	member.signIn(t, ctx, identity, "merchant")
@@ -288,7 +309,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		defer resp.Body.Close()
 		data, e := io.ReadAll(resp.Body)
 		if e != nil || resp.StatusCode != 200 || strings.Contains(string(data), "Private feedback") || strings.Contains(string(data), "actor") || strings.Contains(string(data), "Example feedback") != want {
-			t.Fatal("review publication", resp.StatusCode, want)
+			t.Fatalf("review publication: %d %s, want the review: %v", resp.StatusCode, data, want)
 		}
 	}
 	published(false)
@@ -463,7 +484,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", drift)); err == nil {
 		t.Fatal("stale review task anchor")
 	}
-	checkReviewManagement(t, ctx, db, siteID, member, person, sections, func(op string, args map[string]any) bool {
+	checkReviewManagement(t, ctx, db, siteID, member, person, func(section string) map[string]any {
+		return operator("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})
+	}, func(op string, args map[string]any) bool {
 		_, err := member.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, args))
 		return err != nil
 	})
@@ -494,17 +517,18 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		}
 	}
 	for _, section := range []string{"accessPending", "wholesaleWork", "reviewWork"} {
-		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})); err == nil {
+		if _, err := developer.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})); err == nil {
 			t.Fatal("operator received merchant queue", section)
 		}
+		sections(section)
 	}
-	for _, who := range []*livePerson{member, owner} {
+	for _, who := range []*livePerson{member, owner, developer} {
 		target := fm{"app": "deployables", "recordId": siteID, "section": "applications"}
 		raw := discoveryRead(t, ctx, who, "appForMe", target)
-		if strings.Contains(raw, "searchKey") || strings.Contains(raw, first) || strings.Contains(raw, `"name":"stage"`) != (who == member) {
+		if strings.Contains(raw, "searchKey") || strings.Contains(raw, first) || strings.Contains(raw, `"name":"stage"`) != (who != developer) {
 			t.Error("private filter or unscoped merchant stages")
 		}
-		if who == member {
+		if who != developer {
 			for _, state := range []string{"ready", "approved", "rejected", "revoked"} {
 				if !strings.Contains(raw, "\""+state+"\"") {
 					t.Error("missing merchant filter", state)
@@ -518,7 +542,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	checkStage := func(stage string, n int) {
 		a := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "stage": stage}
-		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", a)); err == nil {
+		if _, err := developer.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", a)); err == nil {
 			t.Fatal("operator received merchant filter")
 		}
 		page := person("deployableSection", a)
@@ -572,8 +596,11 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// grant after a review invalidates the existing confirmation.
 	displayScope := fm{"accountId": "self", "siteId": siteID, "section": "reviewSettings"}
 	canHide := func() bool { return strings.Contains(available(member, displayScope), "deployableChange.hideReviews") }
-	if canHide() || strings.Contains(available(owner, displayScope), "deployableChange.hideReviews") {
+	if canHide() || strings.Contains(available(developer, displayScope), "deployableChange.hideReviews") {
 		t.Fatal("unapproved review controls")
+	}
+	if !strings.Contains(available(owner, displayScope), "deployableChange.hideReviews") {
+		t.Fatal("whoever owns the instance cannot hide reviews")
 	}
 	publish := generated("grantSet", fm{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})
 	if publish["ok"] != true {
@@ -599,7 +626,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			}
 			return v
 		}
-		checkReviewPrivacy(t, ctx, db, siteID, described, generated, func(args map[string]any) bool {
+		checkReviewPrivacy(t, ctx, db, siteID, described, generated, operator, func(args map[string]any) bool {
 			_, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
 			return e != nil
 		})
@@ -1048,6 +1075,6 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
 	member.signIn(t, ctx, identity, "merchant")
 	member.connect(t, ctx, api)
-	exerciseWholesaleProgram(t, ctx, member, siteID, fieldsID, person, generated)
+	exerciseWholesaleProgram(t, ctx, member, siteID, fieldsID, person, operator)
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
 }

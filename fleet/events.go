@@ -85,7 +85,7 @@ func (e *events) Order() int                          { return 80 }
 func (e *events) IsRunning() bool                     { return e.running.Load() }
 
 func (p *provider) maintain(ctx context.Context) error {
-	for _, stmt := range []string{"DELETE FROM fleet_invite WHERE expires<=$1 OR failures>=5", "DELETE FROM fleet_throttle WHERE expires<=$1"} {
+	for _, stmt := range []string{"DELETE FROM fleet_invite WHERE expires<=$1 OR failures>=5", "DELETE FROM fleet_throttle WHERE expires<=$1", "DELETE FROM fleet_expected WHERE expires<=$1"} {
 		if _, err := p.db.ExecContext(ctx, stmt, p.now()); err != nil {
 			return unavailable
 		}

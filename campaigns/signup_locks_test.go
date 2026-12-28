@@ -216,7 +216,7 @@ func TestNothingSlowRunsWhileASignupHoldsItsLocks(t *testing.T) {
 	allowed := []string{
 		"query siteById", "query newsletterForSite", "query newsletterSignupById", "query suppressionByDigest",
 		"query suppressionForOrganization", "query recipientInAudienceByDigest", "query audienceRosterSize",
-		"query audienceById", "query newsletterConsentById",
+		"query audienceById", "query newsletterConsentById", "query clientAccountById",
 		"mutation recordConsentGrant", "mutation addRecipient", "mutation recordNewsletterSignup",
 	}
 	locked := func(e *signupEngine) []string {

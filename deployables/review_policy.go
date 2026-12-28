@@ -6,6 +6,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // review_policy.go -- whether a store's published reviews show, and who of its
@@ -39,7 +40,7 @@ func (r inventoryReader) reviewPolicy(v *operationPage, site map[string]any, f r
 	if r.recheckReview == nil || !named && !(r.owner && r.canHideReviews(r.moderator, true)) {
 		return
 	}
-	if named && !display {
+	if named && r.moderator == approver && !display {
 		v.change(site, "showReviews", "Show published reviews", "Serve the published reviews of this store on its website, now and from here on.", "", nil)
 	}
 	fields := map[string]any{}
@@ -48,7 +49,7 @@ func (r inventoryReader) reviewPolicy(v *operationPage, site map[string]any, f r
 		statement, args := reviewShow, []any{f.account, f.site, f.store, r.moderator, version}
 		if action == "setApprover" {
 			person := siteText(fields, "person")
-			if err := r.approves(ctx, person); err != nil {
+			if err := r.judgesApprover(ctx, person); err != nil {
 				return err
 			}
 			statement, args = reviewApprover, append(args, person)
@@ -69,7 +70,7 @@ func (r inventoryReader) reviewPolicy(v *operationPage, site map[string]any, f r
 
 // approvesReviews judges the person named as a store's approver, not the
 // caller, by what deciding asks of anybody: a member of the organization with
-// its rights to moderate and publish, who does not run the instance.
+// its rights to moderate and publish, who does not only help run the instance.
 func (p *publisher) approvesReviews(ctx context.Context, e *memql.MemQLEngine, account, person string) error {
 	instance, err := memql.ContextAsInstance(memql.ContextWithFreshRead(ctx), "system:deployables:reviews")
 	if err != nil {
@@ -97,11 +98,11 @@ func (p *publisher) approvesReviews(ctx context.Context, e *memql.MemQLEngine, a
 }
 
 // reviewStanding is what the reviews of an organization ask of the person ctx
-// carries: a member, never an operator of the instance, with its rights to
+// carries: a member, not somebody who only helps run the instance, with its rights to
 // moderate and, for the store's policy and records, to publish.
 func reviewStanding(ctx context.Context, e *memql.MemQLEngine, account, user string, publish bool) error {
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || auth.IsClusterOperator(ac.Role) {
+	if !ok || ac == nil || discovery.HelpsRunInstance(ac.Role, account) {
 		return inventoryDenied
 	}
 	memberships, err := e.PersonAccounts(ctx, user)

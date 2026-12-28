@@ -276,7 +276,7 @@ func ReviewExport(ctx context.Context, c Call, siteID string) (string, map[strin
 		return "", nil, err
 	}
 	if !offers(page, "exportReviews") {
-		return "", nil, errors.New("the export is not open to you: it needs the instance's export switch and the store's named approver")
+		return "", nil, errors.New("the export is not open to you: it needs the instance's export switch, and the store's named approver or the Instance Owner")
 	}
 	row, err := r.apply(ctx, "reviewSettings", "", "exportReviews", col(page, "revision"), nil)
 	if err != nil {
@@ -375,7 +375,7 @@ func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSetting
 		// A display that is as asked needs no change, and is offered none.
 		if in.Display == "" || in.Display != displayOf(page) {
 			if !offers(page, operation) {
-				return nil, errors.New("that change is not open to you: the store's named approver shows and hides the reviews, and that person or the organization's owner names the approver. The approver also starts and stops the invitations, which one website of a store sends. Both need the reviews and publish parts, and the instance's changes turned on")
+				return nil, errors.New("that change is not open to you: the store's named approver shows and hides the reviews (the Instance Owner can hide them too), and that person or the organization's owner names the approver. The approver also starts and stops the invitations, which one website of a store sends. Both need the reviews and publish parts, and the instance's changes turned on")
 			}
 			if _, err := r.apply(ctx, section, "", operation, col(page, "revision"), more); err != nil {
 				if operation == "setApprover" {

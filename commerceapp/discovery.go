@@ -16,7 +16,7 @@ func init() {
 		Resource: "app:deployables",
 		Purpose:  "Review sales for authorized website placements.",
 		Check: func(ctx context.Context, r discovery.Request) bool {
-			if !access.Allows(r.Session.Account.AccountID, r.Session.Person) {
+			if !access.Allows(ctx, r.Session.Account.AccountID, r.Session.Person) {
 				return false
 			}
 			f, ok := r.Engine.DiscoverableFunction(ctx, "commerceStatistics")

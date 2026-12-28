@@ -20,7 +20,7 @@ func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
 		t.Fatal("MEMQL_LINTER is unset: run `make test`, which builds today's linter and names it here")
 	}
 	const toml = "memql = \"1.0\"\nedition = \"2026\"\n"
-	const note = "@belongsTo(cluster)\nconcept note {\n  title string\n}\n"
+	const note = "@belongsTo(cluster)\nconcept note {\n  title string\n  keeperId string\n}\n"
 	// A copy of one of the engine's own queries, under a name given here.
 	copyOf := func(name string) string {
 		return "use accounts.concepts.{ account }\nuse accounts.shapes.{ clientAccountFull }\n\n" +
@@ -65,6 +65,14 @@ func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
 			map[string]string{"app/memql.toml": toml, "app/concepts.memql": note,
 				"app/queries.memql": "use app.concepts.{ nosuchconcept }\n"},
 			"the linter found errors", "nosuchconcept"},
+		// The new engine has a key that today's has not. The linter reads a copy
+		// without it, and refuses any other that it does not know.
+		{"a rule with the key that only the new engine has",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": strings.Replace(note, "concept", "@serverWritten\n@rowAuthz(owner=\"keeperId\", gatedQueries)\nconcept", 1) + "// gatedQueries\n"},
+			"", "OK: 1 file(s) loaded"},
+		{"a rule with a key that neither has",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": strings.Replace(note, "concept", "@serverWritten\n@rowAuthz(owner=\"keeperId\", nosuchkey)\nconcept", 1)},
+			"the linter found errors", "nosuchkey"},
 		{"no language line",
 			map[string]string{"app/concepts.memql": note},
 			"the linter found errors", "declares no language line"},

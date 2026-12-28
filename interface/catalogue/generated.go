@@ -214,6 +214,7 @@ func (a readModel) contents() screen.Contents {
 			Figures: &screen.Piece{ID: "producttrend", Label: "Product trend", Empty: "Product readings unavailable."},
 			Actions: []screen.Action{action("reportback", "Back to store statistics", "primary"), refresh, home}},
 		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to statistics", "primary"), home}},
-		{ID: "problem", Title: "Unable to load", Notices: []screen.Notice{{ID: "server", Tone: "problem", Text: "Check the current state before trying again."}, {ID: "unreachable", Tone: "problem", Text: "Check your connection."}, {ID: "refused", Tone: "problem", Text: "Access is unavailable in this account."}}, Actions: []screen.Action{action("load", "Try again", "primary"), home}},
+		{ID: "problem", Title: "Unable to load", Notices: []screen.Notice{{ID: "server", Tone: "problem", Text: "Check the current state before trying again."}, {ID: "unreachable", Tone: "problem", Text: "Check your connection."}, {ID: "refused", Tone: "problem", Text: "Access is unavailable in this account."},
+			{ID: "address-not-shown", Tone: "problem", Text: "Sign in once by email or with your work account first: until then you can't change a " + strings.ToLower(a.Record) + "."}}, Actions: []screen.Action{action("load", "Try again", "primary"), home}},
 	}}
 }

@@ -46,6 +46,10 @@ var routes = func() map[string]route {
 	project("campaigns", "template reader", "template summaries in the current organization", "templatesForAccount", "templates")
 	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
+	add("campaigns", "newsletter manager", "one email sent once to a list after a look, set by os-deploy", restricted, "campaignSendNewsletter campaignTestEmail")
+	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters deliveryCounts newsletterEngagementCounts")
+	add("campaigns", "campaigns reader", "a list's people and where each stands, shown by os-deploy", restricted, "campaignPeople")
+	add("campaigns", "newsletter manager", "one person added to a list by hand, who still confirms, set by os-deploy", restricted, "campaignAddPerson")
 
 	project("deployables", "site reader", "active account inventory", "deployableInventory", "sitesInAccount")
 	project("deployables", "site reader", "selected site and its package", "deployableDetails", "siteById packageById")
@@ -81,7 +85,10 @@ var routes = func() map[string]route {
 
 	add("fleet", "application", "SDK ticket lifecycle with private request and result", backing, "fleetAsk fleetAnswer fleetCancel")
 	add("fleet", "machine owner", "one-use device pairing", protected, "fleetPairCode")
-	add("fleet", "machine owner with lending grant", "verified sharing recipients", protected, "fleetShare")
+	add("fleet", "machine owner with lending grant", "all of a machine's sharing at once, by a direct call; fleetLend and fleetUnlend change one share", backing, "fleetShare")
+	add("fleet", "machine owner", "the end of all of a machine's sharing, by a direct call; fleetUnlend takes back one share", backing, "fleetPrivate")
+	add("fleet", "machine owner or fleet manager", "removal by a direct call, as Fleet's guide has it; fleetRemove is the task", backing, "fleetRevoke fleetManageRevoke")
+	add("fleet", "machine owner or fleet manager", "the words a person approves with their passkey; the change is fleetLend or fleetRemove", backing, "fleetLendSays fleetRemoveSays")
 
 	add("identity", "signed-in person", "their own list of customers", restricted, "accounts accountById createAccount archiveAccount updateAccount")
 	add("identity", "account token issuer", "scoped token management", protected, "accountTokenById accountTokensForAccount createAccountTokenIdentity revokeAccountTokenIdentity")
@@ -97,6 +104,7 @@ var routes = func() map[string]route {
 	add("identity", "account administrator", "membership and group policy", restricted, "groupById groupsAll groupsBrowse groupsForAccount groupsForUser membersOfGroup groupArchive groupCreate groupMemberAdd groupMemberRemove groupPeople groupUpdate transferRowOwnership")
 	add("identity", "directory administrator", "principal directory and governed edits", restricted, "setUserDisplayName createUser searchUsers userById userCount userDisplayById")
 	add("identity", "access administrator", "invitation, enrolment link and request review", restricted, "accessRequestById invitationById pendingAccessRequests pendingEnrolmentLinks pendingUserInvitations")
+	add("identity", "manager of an account's people", "one invitation made, asked about or called off as whoever asks, its link in no answer; People has the tasks", restricted, "personInvite personInviteCheck personInvitationCallOff")
 	add("identity", "applicant", "public request with abuse controls", protected, "createAccessRequest")
 	add("identity", "instance administrator", "cluster configuration", restricted, "clusterSettingsCurrent")
 	add("identity", "instance administrator", "registered sign-in clients and the origins each is allowed", restricted, "registeredOAuthClients")
@@ -112,6 +120,8 @@ var routes = func() map[string]route {
 	add("pipelines", "repository manager", "checked source and secret references", protected, "packageRegisterSource sourceCredentialRevoke")
 	add("pipelines", "credential service", "sourceCredentialRevoke", backing, "revokeSourceCredential")
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
+	add("people", "manager of a company's people", "the words of a change that its person approves", backing, "peopleSetRoleSays peopleGroupAddSays peopleGroupRenameSays peopleGroupArchiveSays peopleInviteSays")
+
 	add("work", "account owner", "everybody's work in the account, by a direct call", "for an account's owner, not for an assistant", "workAccount")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
 	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
@@ -155,8 +165,15 @@ func gap(domain, op, reason string) Gap {
 // Contextual operations require proof from another flow. Never advertise
 // them as free-standing actions, including to the installation owner.
 var contextual = map[string]string{
+	"campaigns/campaignAddPerson":               "audience.people",
+	"campaigns/campaignPeople":                  "audience.people",
+	"campaigns/campaignSendNewsletter":          "newsletters.send",
+	"campaigns/campaignTestEmail":               "newsletters.send",
 	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
 	"campaigns/consentStatus":                   "subscriber.consentHistory",
+	"campaigns/deliveryCounts":                  "newsletters.results",
+	"campaigns/newsletterEngagementCounts":      "newsletters.results",
+	"campaigns/newsletters":                     "newsletters.results",
 	"campaigns/newsletterConsentById":           "subscriber.consentRecord",
 	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",
 	"campaigns/recipientById":                   "subscriber.verifiedRecipient",
@@ -184,6 +201,9 @@ var contextual = map[string]string{
 	"identity/groupMemberRemove":                "groups.members",
 	"identity/groupPeople":                      "groups.members",
 	"identity/transferRowOwnership":             "directory.transfer",
+	"identity/personInvite":                     "people.invite",
+	"identity/personInviteCheck":                "people.invite",
+	"identity/personInvitationCallOff":          "people.callOff",
 	"wholesale/wholesaleSetTeam":                "intake.team",
 	"wholesale/wholesaleTeamById":               "intake.team",
 	"wholesale/applicationNoticeById":           "applications.notices",

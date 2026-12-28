@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -253,5 +254,122 @@ func TestRecordTypeIsTheAppsOwn(t *testing.T) {
 	}
 	if got := RecordType("nothing"); got != "" {
 		t.Errorf("record type %q of an app nobody registered", got)
+	}
+}
+
+// A task the person has to confirm can be offered as an action that they approve
+// with their passkey, and as nothing else.
+func TestAConfirmedTaskIsOfferedOnlyWithATouch(t *testing.T) {
+	for _, c := range []struct {
+		what    string
+		offered Offered
+		kept    bool
+	}{
+		{"an action with a touch", Offered{Action: &OfferedAction{Touch: "demoThingsSays"}}, true},
+		{"an action without one", Offered{Action: &OfferedAction{}}, false},
+	} {
+		emptyRegistry(t)
+		a := offeringApp()
+		a.Tasks[0].Confirm, a.Tasks[0].Offered = true, &c.offered
+		if why := refusal(a); (why == "") != c.kept {
+			t.Errorf("%s: %q", c.what, why)
+		}
+		if c.kept && Marks()[0].Offered.Action.Touch != "demoThingsSays" {
+			t.Errorf("%s: the mark does not say what words the touch", c.what)
+		}
+	}
+}
+
+// What words a touch runs before the person has approved anything. Named after a
+// task, it would make that task's change with nobody asked.
+func TestNoTaskWordsATouch(t *testing.T) {
+	for _, touch := range []string{"demoShare", "demoRename"} {
+		emptyRegistry(t)
+		a := offeringApp()
+		a.Tasks = append(a.Tasks,
+			Binding{Channel: "builtin", Operation: "demoShare", Subject: "thing", Intent: "share", Effect: "Share it.",
+				Offered: &Offered{Action: &OfferedAction{Touch: touch}}},
+			Binding{Channel: "builtin", Operation: "demoRename", Subject: "thing", Intent: "rename", Effect: "Rename it."})
+		if why := refusal(a); !strings.Contains(why, "demoShare.share") || !strings.Contains(why, `"`+touch+`"`) {
+			t.Errorf("a touch worded by %s: %q", touch, why)
+		}
+	}
+}
+
+// Another form of the same operation takes the same inputs. Without the touch it
+// would be the way round it, and with another one the person would read other
+// words for the same call.
+func TestTheFormsOfAnOperationHaveOneTouch(t *testing.T) {
+	quick := Binding{Channel: "builtin", Operation: "demoShare", Subject: "thing", Intent: "quick", Effect: "Share it at once."}
+	touched := func(by string) *Offered { return &Offered{Action: &OfferedAction{Touch: by}} }
+	for what, c := range map[string]struct {
+		offered *Offered
+		why     string
+	}{
+		"no touch":      {touched(""), "touch"},
+		"another touch": {touched("demoQuickSays"), "touch"},
+		"a read":        {&Offered{Read: &OfferedRead{Fields: []OfferedField{{"label", "What it is called."}}}}, "touch"},
+		"the same":      {touched("demoShareSays"), ""},
+	} {
+		for _, first := range []bool{true, false} {
+			emptyRegistry(t)
+			a := offeringApp()
+			share := Binding{Channel: "builtin", Operation: "demoShare", Subject: "thing", Intent: "share", Effect: "Share it.", Confirm: true, Offered: touched("demoShareSays")}
+			quick.Offered = c.offered
+			if a.Tasks = append(a.Tasks, quick, share); !first {
+				a.Tasks = append(offeringApp().Tasks, share, quick)
+			}
+			why := refusal(a)
+			if c.why == "" && why != "" || c.why != "" && (!strings.Contains(why, "demoShare.") || !strings.Contains(why, c.why)) {
+				t.Errorf("%s, listed first %v: %q", what, first, why)
+			}
+		}
+	}
+}
+
+// What an app refuses by a code of its own can be told in its own words: as a refusal
+// that the door has, and in one sentence.
+func TestARefusalOfAnAppsOwnIsWhole(t *testing.T) {
+	kept := OfferedRefusal{Code: "thing_kept", As: NeedsPerson, Says: "This one is kept, so you have to do it yourself, signed in."}
+	for what, c := range map[string]struct {
+		refusals []OfferedRefusal
+		why      string
+	}{
+		"one": {[]OfferedRefusal{kept}, ""},
+		"two": {[]OfferedRefusal{kept, {"thing_busy", TryAgain, "Others are changing this one just now."}}, ""},
+		"one of each kind": {[]OfferedRefusal{kept, {"thing_busy", TryAgain, "Others are changing this one just now."}, {"name_taken", WrongInput, "Another one has this name."},
+			{"thing_alone", NotPossible, "This is the only one, so it stays."}}, ""},
+		"none by name":                  {[]OfferedRefusal{{"", NeedsPerson, kept.Says}}, "code"},
+		"one that is named twice":       {[]OfferedRefusal{kept, kept}, `"thing_kept"`},
+		"one that means something else": {[]OfferedRefusal{{"thing_kept", "stale_offer", kept.Says}}, `"stale_offer"`},
+		"one that says nothing":         {[]OfferedRefusal{{"thing_kept", TryAgain, ""}}, "sentence"},
+		"one that says two things":      {[]OfferedRefusal{{"thing_kept", TryAgain, "It is kept. Try again."}}, "sentence"},
+	} {
+		emptyRegistry(t)
+		a := offeringApp()
+		a.Tasks[0].Offered = &Offered{Action: &OfferedAction{Refusals: c.refusals}}
+		if why := refusal(a); (why == "") != (c.why == "") || !strings.Contains(why, c.why) {
+			t.Errorf("%s: %q", what, why)
+		} else if c.why == "" {
+			Marks()[0].Offered.Action.Refusals[0].Says = "Something else."
+			if !slices.Equal(Marks()[0].Offered.Action.Refusals, c.refusals) || c.refusals[0].Says != kept.Says {
+				t.Errorf("%s: the mark has %+v", what, Marks()[0].Offered.Action.Refusals)
+			}
+		}
+	}
+}
+
+// Operations are what an app's words are held against, so none is left out: a task
+// that is not offered makes its change too, and so does a protected workflow.
+func TestOperationsAreThoseOfTasksAndProtectedWorkflows(t *testing.T) {
+	emptyRegistry(t)
+	a := offeringApp()
+	a.Tasks = append(a.Tasks, Binding{Channel: "builtin", Operation: "demoRename", Subject: "thing", Intent: "rename", Effect: "Rename it."})
+	Register(a)
+	b := a
+	b.ID, b.Tasks, b.Protected = "other", nil, []Protected{{Operations: "demoSeal demoOpen"}, {Operations: "demoBurn"}}
+	apps[b.ID], order = b, append(order, b.ID) // what it protects would need a route
+	if got, want := Operations(), []string{"demoThings", "demoRename", "demoSeal", "demoOpen", "demoBurn"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the operations are %q, want %q", got, want)
 	}
 }

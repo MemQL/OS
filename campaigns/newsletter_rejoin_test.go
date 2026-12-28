@@ -118,11 +118,11 @@ func TestExpiredSignupStartsOneNewMembershipAcrossReplicas(t *testing.T) {
 			if held := restarts[0].held; !slices.Equal(held, slices.Sorted(slices.Values(keys))) {
 				t.Errorf("the restart ran while the gate held %v, want the site's, the audience's, the person's and the mailbox's keys %v", held, keys)
 			}
-			// Written as the site's owner, in the account the post states.
+			// The app's own work, in the organization of the post's site.
 			p, permitted := restarts[0].ctx.Value(permitKey{}).(permit)
-			if restarts[0].user != "v1:identity:user:owner-1" || !restarts[0].internal || !permitted ||
+			if restarts[0].user != "system:campaigns:signups" || !restarts[0].synthetic || !restarts[0].internal || !permitted ||
 				p != (permit{mutation: "restartRecipientMembership", id: fx.recipient, account: "self"}) {
-				t.Errorf("the restart ran as %q with internal origin %v and the permit %+v (%v), want owner-1, internal origin and the permit in self",
+				t.Errorf("the restart ran as %q with internal origin %v and the permit %+v (%v), want the app itself, internal origin and the permit in self",
 					restarts[0].user, restarts[0].internal, p, permitted)
 			}
 			// Each post took the four keys at once, in the order every

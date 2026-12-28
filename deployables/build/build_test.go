@@ -10,9 +10,12 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/OS/deployables/packages"
@@ -133,8 +136,8 @@ func TestPrebuiltOnlyReadsDirectoriesInTheSubmittedTree(t *testing.T) {
 		"elsewhere/index.html": {Data: []byte("separate output")},
 	}
 	plan := packages.DeployableReport{Name: "web", Path: "web", Output: "dist", Prebuilt: true}
-	if _, err := Build(t.Context(), "run", tree, plan); err == nil {
-		t.Fatal("prebuilt accepted a linked output directory")
+	if _, err := Build(t.Context(), "run", tree, plan); !errors.Is(err, packages.ErrUnbuildable) {
+		t.Fatalf("prebuilt accepted a linked output directory: %v", err)
 	}
 }
 
@@ -177,13 +180,68 @@ func TestScheduledAndForwardedBuildsShareTheWorkbenchSlot(t *testing.T) {
 		return map[string][]byte{"index.html": []byte(dep.Name)}, nil
 	}
 	run := w.localBuild
+	if w.taken() {
+		t.Fatal("the slot is taken before anybody builds")
+	}
 	out, err := run(t.Context(), "automatic", source, plan)
 	if err != nil || string(out["index.html"]) != "web" {
 		t.Fatalf("scheduled build: %s, %v", out["index.html"], err)
 	}
+	if w.taken() {
+		t.Fatal("the slot is taken after the build")
+	}
 	w.active <- struct{}{}
+	if !w.taken() {
+		t.Fatal("the slot is free during a build")
+	}
 	if _, err := run(t.Context(), "automatic", source, plan); !errors.Is(err, ErrWorkerBusy) {
 		t.Fatalf("second build accepted while the worker is busy: %v", err)
 	}
 	<-w.active
+}
+
+// A build says whether it is the version itself that cannot be built. A Docker that fails, or a
+// build that is cut off, says nothing of the version.
+func TestOnlyABuildThatFailsItselfIsTheVersionsFault(t *testing.T) {
+	// The stand-in runs the script here instead of in a container, or fails as Docker does. The tar of
+	// a Mac pads what it compresses, so gzip does that.
+	bin, workspace := t.TempDir(), t.TempDir()
+	docker := `#!/bin/sh
+test "$1" = run || exit 0
+eval "$DOCKER_FAILS"
+while [ "$1" != -c ]; do shift; done
+script=$(printf %s "$2" | sed "s#/workspace#$WORKSPACE#; s#/tmp/home#$WORKSPACE/home#; s#tar -czf - .#tar -cf - . | gzip#")
+shift 2
+exec /bin/sh -c "$script" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(docker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, c := range []struct {
+		name, command, dockerFails string
+		built, unbuildable         bool
+	}{
+		{"a build", "mkdir dist && echo page > dist/index.html", "", true, false},
+		{"a build whose command fails", "exit 1", "", false, true},
+		{"a build whose command is not there", "no-such-command", "", false, true},
+		{"a build that leaves no output", "true", "", false, true},
+		{"a build that leaves no page", "mkdir dist", "", false, true},
+		{"a build that leaves a link", "mkdir dist && echo page > dist/index.html && ln -s index.html dist/link", "", false, true},
+		{"no answer from Docker", "", "exit 1", false, false},
+		{"no image", "", "exit 125", false, false},
+		{"a build that is cut off", "", "kill -9 $$", false, false},
+		{"a build that does not end", "", "exec sleep 60", false, true},
+	} {
+		if c.name == "a build that does not end" {
+			defer func(limit time.Duration) { buildTimeout = limit }(buildTimeout)
+			buildTimeout = time.Second
+		}
+		t.Setenv("WORKSPACE", filepath.Join(workspace, strings.ReplaceAll(c.name, " ", "-")))
+		t.Setenv("DOCKER_FAILS", c.dockerFails)
+		files, err := runIsolated(t.Context(), fstest.MapFS{"web/source": {Data: []byte("source")}}, packages.DeployableReport{Name: "web", Path: "web", Command: c.command, Output: "dist"})
+		if (err == nil) != c.built || errors.Is(err, packages.ErrUnbuildable) != c.unbuildable || c.built && string(files["index.html"]) != "page\n" {
+			t.Errorf("%s: %v, %v", c.name, files, err)
+		}
+	}
 }

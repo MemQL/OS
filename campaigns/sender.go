@@ -66,7 +66,7 @@ func (w *Worker) handleSaveSender(ctx context.Context, args map[string]any, _ in
 	if err := w.requireSendAuthority(ctx, account); err != nil {
 		return nil, err
 	}
-	if err := w.requireManagePart(ctx, account); err != nil {
+	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(ctx, "campaign-sender:"+id, errSenderLocked)
@@ -83,6 +83,9 @@ func (w *Worker) handleSaveSender(ctx context.Context, args map[string]any, _ in
 	}
 
 	if !found {
+		if err := w.requireNew(ctx, account, "senderIdentityById", "senderIdentityId", id); err != nil {
+			return nil, err
+		}
 		values := map[string]any{"senderIdentityId": id, "address": address, "fromName": fromName, "accountId": accountRef(account)}
 		if replyTo != "" {
 			values["replyTo"] = replyTo

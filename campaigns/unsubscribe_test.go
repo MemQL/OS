@@ -369,9 +369,10 @@ func TestPostUnsubscribesAndSuppressesTheAccount(t *testing.T) {
 		t.Errorf("the subscription write is %v, want r1 unsubscribed at the worker's clock", subscription.args)
 	}
 	for _, s := range writes[1:] {
-		if s.user != stepOwner || s.synthetic || s.account != "self" {
-			t.Errorf("%s ran as %q (instance %v) in %q, want the token's owner, %q, in self", s.name, s.user, s.synthetic, s.account, stepOwner)
-		}
+		asTheAppsOwn(t, s, "links")
+	}
+	if withdraw.args["ownerUserId"] != stepOwner {
+		t.Errorf("the withdraw is on the record of %v, want the token's owner, %q", withdraw.args["ownerUserId"], stepOwner)
 	}
 	if status := str(e.row("recipient", "r1"), "subscriptionStatus"); status != "unsubscribed" {
 		t.Errorf("r1 is %q, want unsubscribed", status)
@@ -411,9 +412,7 @@ func TestUnsubscribeWithNoResolvableRecipientStillSuppressesTheMailbox(t *testin
 // and people press the button twice. Every POST answers the same page, and
 // what was written stays written once: no suppression while an unlifted one
 // stands, whatever its reason, no withdraw whose id is stored, no recipient
-// write for a person already unsubscribed. The second POST reads the
-// withdraw the first wrote as the owner the token carries, spelled as the
-// rows spell it.
+// write for a person already unsubscribed.
 func TestARepeatedOneClickWritesOnce(t *testing.T) {
 	w, e, _, _ := pageWorker(t)
 	token := unsubscribeToken(t, "r1", "self", linkSecretA)
@@ -445,12 +444,13 @@ func TestARepeatedOneClickWritesOnce(t *testing.T) {
 		t.Fatalf("the withdraw was looked for %d times, want once a POST", len(reads))
 	}
 	for _, s := range reads {
-		if s.user != stepOwner || !s.fresh {
-			t.Errorf("the withdraw was looked for as %q (fresh %v), want the token's owner as it carries it, %q, fresh", s.user, s.fresh, stepOwner)
+		asTheAppsOwn(t, s, "links")
+		if !s.fresh {
+			t.Error("the withdraw was not looked for fresh")
 		}
 	}
 	if owner := str(e.row("consentEvent", withdrawID("r1", pageJoined)), "ownerUserId"); owner != stepOwner {
-		t.Errorf("the withdraw's writer is %q, want %q", owner, stepOwner)
+		t.Errorf("the withdraw is on the record of %q, want %q", owner, stepOwner)
 	}
 
 	// An opt-out that blocks every message is never replaced by an
@@ -605,11 +605,11 @@ func TestUnsubscribeFailurePagesSkipTheNameRead(t *testing.T) {
 	}
 }
 
-// TestAStepsUnsubscribeLinkActsAsItsOwner -- the link a journey's step sends
-// carries the owner as the step borrowed it, spelled as the rows spell it, and
-// the page borrows that owner exactly as the link carries it: it reads the
-// person and writes their consent and state as that owner, never re-spelled.
-func TestAStepsUnsubscribeLinkActsAsItsOwner(t *testing.T) {
+// TestAStepsUnsubscribeLinkKeepsItsOwnerOnTheRecord -- the link a journey's step
+// sends carries the run's owner, spelled as the rows spell it, and the page
+// keeps the person's withdraw on that owner's record. What it reads and writes is
+// the app's own work for the link's organization.
+func TestAStepsUnsubscribeLinkKeepsItsOwnerOnTheRecord(t *testing.T) {
 	w, e, _, _ := pageWorker(t)
 	m := newFakeMailer()
 	w.mail = m
@@ -630,12 +630,12 @@ func TestAStepsUnsubscribeLinkActsAsItsOwner(t *testing.T) {
 		t.Fatalf("the step's link: %d %s", rr.Code, rr.Body)
 	}
 	for _, s := range e.statements("")[sentStatements:] {
-		if s.synthetic {
-			continue
+		if !s.synthetic {
+			t.Errorf("%s ran as %q, want the app itself", s.name, s.user)
 		}
-		if s.user != stepOwner || s.account != "self" {
-			t.Errorf("%s ran as %q in %q, want the step's owner as its link carries it, %q, in self", s.name, s.user, s.account, stepOwner)
-		}
+	}
+	if owner := str(e.row("consentEvent", withdrawID("r1", pageJoined)), "ownerUserId"); owner != stepOwner {
+		t.Errorf("the withdraw is on the record of %q, want %q", owner, stepOwner)
 	}
 	if status := str(e.row("recipient", "r1"), "subscriptionStatus"); status != "unsubscribed" {
 		t.Errorf("r1 is %q, want unsubscribed", status)

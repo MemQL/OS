@@ -106,30 +106,39 @@ func (d *downloadedSource) close() {
 	}
 }
 
-func (s *Sources) checkRegistration(ctx context.Context, source registrationSource, ownerID string) error {
+// checkRegistration checks a source that somebody sets up, with a connection of theirs.
+func (s *Sources) checkRegistration(ctx context.Context, source registrationSource, person string) error {
 	row := map[string]any{
 		"id":           source.packageID,
 		"repoUrl":      "https://github.com/" + source.repo.owner + "/" + source.repo.name,
 		"repoRef":      source.ref,
-		"ownerUserId":  ownerID,
+		"ownerUserId":  person,
 		"credentialId": source.credentialID,
 	}
-	d, err := s.inspectUpstream(ctx, row, false)
+	d, err := s.inspectWith(ctx, row, false)
 	if err == nil {
 		d.close()
 	}
 	return err
 }
 
-// A platform repo qualifies by its canonical identity and the caller's own
-// provider grant. Other repositories must pass the project check on every
-// observation, including a poll of a previously seen revision.
+// inspectUpstream reads a source as it is set up, with its connection, whoever asks.
 func (s *Sources) inspectUpstream(ctx context.Context, row map[string]any, noteCredentialUse bool) (*downloadedSource, error) {
+	if err := s.connectionStands(ctx, row); err != nil {
+		return nil, err
+	}
+	return s.inspectWith(ctx, row, noteCredentialUse)
+}
+
+// A platform repo qualifies by its canonical identity and the provider grant of
+// whoever connected it. Other repositories must pass the project check on every
+// observation, including a poll of a previously seen revision.
+func (s *Sources) inspectWith(ctx context.Context, row map[string]any, noteCredentialUse bool) (*downloadedSource, error) {
 	repo, err := githubRepository(value(row, "repoUrl"))
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authorizePlatformRepository(ctx, repo, value(row, "ownerUserId"), value(row, "credentialId")); err != nil {
+	if err := s.authorizePlatformRepository(ctx, repo, ReadBy(row), value(row, "credentialId")); err != nil {
 		return nil, err
 	}
 	token, err := s.resolveToken(ctx, row, noteCredentialUse)
@@ -138,7 +147,7 @@ func (s *Sources) inspectUpstream(ctx context.Context, row map[string]any, noteC
 	}
 	version, err := repo.head(ctx, s.client, value(row, "repoRef"), token)
 	if err != nil {
-		return nil, err
+		return nil, turnedAway(err)
 	}
 	if isPlatformRepository(repo) {
 		return &downloadedSource{version: version}, nil
@@ -172,7 +181,7 @@ func (s *Sources) storeDownload(ctx context.Context, row map[string]any, d *down
 		if !isPlatformRepository(repo) {
 			return nil, errors.New("source snapshot missing")
 		}
-		if err = s.authorizePlatformRepository(ctx, repo, value(row, "ownerUserId"), value(row, "credentialId")); err != nil {
+		if err = s.authorizePlatformRepository(ctx, repo, ReadBy(row), value(row, "credentialId")); err != nil {
 			return nil, err
 		}
 		token, err := s.token(ctx, row)

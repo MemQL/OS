@@ -8,6 +8,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/program"
 )
@@ -19,16 +20,21 @@ type merchantReview struct {
 	events []string
 }
 
-// An intake manager or cluster operator is not a merchant by virtue of that role.
+// Neither an intake manager nor whoever helps run the instance is a merchant by virtue of that
+// role. Whoever owns the instance is, in its own organization.
 func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, decision bool) (*merchantReview, error) {
 	engine, ok := p.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return nil, denied
 	}
+	called := ctx
 	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	ctx = discovery.Asking(ctx)
+	// Whoever makes the change hears of what was not read, and not only that it is denied.
+	defer func() { discovery.PassOn(called, discovery.Unread(ctx, failures)) }()
 	person, err := auth.RequirePersonSession(ctx)
 	ac, _ := auth.AccessFromContext(ctx)
-	if err != nil || ac == nil || ac.Synthetic || auth.IsClusterOperator(ac.Role) {
+	if err != nil || ac == nil || ac.Synthetic {
 		return nil, denied
 	}
 	id, _ := args["applicationId"].(string)
@@ -46,13 +52,14 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 			account, site, store = trimmed(app["accountId"]), trimmed(app["siteId"]), trimmed(app["storeId"])
 		}
 	}
-	if account == "" || site == "" || store == "" || !engine.MayAccessAccountContent(ctx, account) || !p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) || !p.capable(ctx, account, "read", "app:deployables") || !p.capable(ctx, account, "read", "app:wholesale") || !p.capable(ctx, account, "execute", decisions.Part) {
+	if account == "" || site == "" || store == "" || discovery.HelpsRunInstance(ac.Role, account) || !engine.MayAccessAccountContent(ctx, account) || !p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) || !p.capable(ctx, account, "read", "app:deployables") || !p.capable(ctx, account, "read", "app:wholesale") || !p.capable(ctx, account, "execute", decisions.Part) {
 		return nil, denied
 	}
 	if bound, ok := auth.SessionAccountFromContext(ctx); ok && bound.Account != bareID(account) {
 		return nil, denied
 	}
 	memberships, err := engine.PersonAccounts(ctx, person)
+	discovery.NoteReadFailure(ctx, err)
 	if err != nil {
 		return nil, denied
 	}
@@ -88,6 +95,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	}
 	review, err := program.Read(scope, id, state, position, func(stream string) ([]map[string]any, error) {
 		rows, _, err := p.rows(memql.ContextWithCursor(auth.ContextWithInternalOrigin(ctx), ""), "wholesaleProgramEvents", map[string]any{"streamId": stream})
+		discovery.NoteReadFailure(ctx, err)
 		return rows, err
 	})
 	if err != nil || failures.Err() != nil {

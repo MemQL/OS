@@ -459,6 +459,38 @@ test("home: each card is an invitation of its own words, with Start, Not now, Yo
   }
 });
 
+test("home: a recovery key that waits is said instead of a card, with the time from which it works; one that is missing is still said after Not now", async () => {
+  const opensAt = "2026-05-06T07:08:09Z";
+  const answers = (recoveryKey: object) => ({ myAccounts: rows({ accounts: [{ accountId: "self", name: "Example Organization", primary: true, role: "owner" }], sessionAccountId: "self", recoveryKey }) });
+  const waits: [object, string][] = [
+    [{ opensAt, own: true, owns: "instance" }, "Your recovery key was used."],
+    [{ opensAt, own: false, owns: "instance" }, "The other owner's recovery key was used."],
+    [{ opensAt, own: false, owns: "" }, "Somebody's recovery key was used."],
+  ];
+  for (const [said, words] of waits) {
+    const page = signedInAt("/", instanceApi(fakeOwnLook({ card: "first" }), answers(said)), welcomeLoads().port);
+    try {
+      await until(`home is drawn (${words})`, () => page.host.dataset.step === "home");
+      ok(noticeText(page.host).startsWith(words), `the notice: ${noticeText(page.host)}`);
+      same(factValue(page.host, "Recovery key works from"), new Date(opensAt).toLocaleString(), "the time");
+      same(action(page.host, "start"), undefined, "no card");
+    } finally {
+      page.stop();
+    }
+  }
+  const page = signedInAt("/", instanceApi(fakeOwnLook({ card: "first" }), answers({ missing: true })), welcomeLoads().port);
+  try {
+    await until("the card is drawn", () => page.host.dataset.step === "first");
+    page.clock.advance(PAUSE_MS);
+    action(page.host, "not-now")!.click();
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(noticeText(page.host).startsWith("You have no recovery key."), `the notice: ${noticeText(page.host)}`);
+    same(factValue(page.host, "Recovery key works from"), null, "no time");
+  } finally {
+    page.stop();
+  }
+});
+
 test("home: the first card runs the first visit's steps, the check-in card a check-in; each saves, comes back home, and Not now puts the card off", async () => {
   // Not now on the card.
   {

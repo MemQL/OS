@@ -2,13 +2,20 @@ package pipelines
 
 import (
 	"context"
+	"database/sql/driver"
+	"io"
+	"strings"
 
 	"github.com/MemQL/Engine/component/memql"
 )
 
-// RoundTripFunc and RepositoryArchive stand in for GitHub in the tests that need
-// the declarations of the websites, as they do in this package's own.
-type RoundTripFunc = roundTripFunc
+// RoundTripFunc and RepositoryArchive stand in for GitHub, and FreeLocks for the
+// database, in the tests that need the declarations of the websites, as they do in
+// this package's own.
+type (
+	RoundTripFunc = roundTripFunc
+	FreeLocks     = freeLocks
+)
 
 var RepositoryArchive = repositoryArchive
 
@@ -26,7 +33,7 @@ func Rechecks(ctx context.Context, e *memql.MemQLEngine, person, source, site st
 	if err != nil {
 		return nil, nil, err
 	}
-	tracked, _ := ReviewSourceTracking(row, person)
+	tracked, _ := ReviewSourceTracking(ctx, row, person)
 	pipeline := func(site string) func(context.Context) error {
 		return func(ctx context.Context) error {
 			return s.recheckTracking(ctx, tracked, HostedTarget{Package: source, Account: value(row, "accountId")}, person, site, packageVersion(built))
@@ -36,4 +43,36 @@ func Rechecks(ctx context.Context, e *memql.MemQLEngine, person, source, site st
 		"a new connection": func(ctx context.Context) error { return s.connectionAccess(ctx, person, row, true) },
 		"a pipeline":       pipeline(site),
 	}, pipeline("v1:deployables:site:gone"), nil
+}
+
+// freeLocks stands in for a database on which every lock is free, and whose sessions have no
+// limit.
+type freeLocks struct{ driver.Conn }
+
+func (freeLocks) Connect(context.Context) (driver.Conn, error) { return freeLocks{}, nil }
+func (freeLocks) Driver() driver.Driver                        { return nil }
+func (freeLocks) Close() error                                 { return nil }
+func (freeLocks) Begin() (driver.Tx, error)                    { return freeLocks{}, nil }
+func (freeLocks) Commit() error                                { return nil }
+func (freeLocks) Rollback() error                              { return nil }
+func (freeLocks) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(query, "pg_advisory_xact_lock") {
+		return &oneNumber{1, false}, nil
+	}
+	return &oneNumber{0, false}, nil
+}
+
+type oneNumber struct {
+	n    int64
+	read bool
+}
+
+func (*oneNumber) Columns() []string { return []string{"n"} }
+func (*oneNumber) Close() error      { return nil }
+func (r *oneNumber) Next(out []driver.Value) error {
+	if r.read {
+		return io.EOF
+	}
+	r.read, out[0] = true, r.n
+	return nil
 }

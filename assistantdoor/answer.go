@@ -25,6 +25,9 @@ type refusal struct {
 	RetryAfterSeconds int      `json:"retryAfterSeconds,omitempty"`
 	// Work is where a refused action is on record.
 	Work *workIDs `json:"work,omitempty"`
+	// undecided is whether nobody could say yet whether the person approves what was
+	// asked. The same call may ask again, and there is nothing to record of this one.
+	undecided bool
 }
 
 func (r *refusal) Error() string { return "refused: " + r.Code }
@@ -36,6 +39,9 @@ var refusalMessages = map[string]string{
 	"stale_offer":        "This changed since it was last described.",
 	"needs_confirmation": "This needs you, signed in.",
 	"try_again":          "This cannot be done just now. Try again shortly.",
+	"waiting":            "This waits for you to approve it with your passkey. Ask again to see whether you have.",
+	"declined":           "You declined this, and nothing was changed.",
+	"approval_ended":     "This approval cannot be used, or not any longer. It may have been used already, or what would happen has changed: read again before you ask for the change again.",
 }
 
 // refuse makes the refusal of a code. inputs are the names of the inputs at
