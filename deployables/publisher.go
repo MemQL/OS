@@ -81,7 +81,7 @@ func init() {
 		}
 		s.SetPublisher(p.publish)
 		s.SetTaken(taken)
-		s.SetResolutionCheck(p.resolvedStore)
+		s.SetResolutionCheck(p.resolved)
 		s.SetReconciler(p.reconcile)
 		return wireHealth(w, p, nil)
 	})
@@ -319,6 +319,10 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 	}
 	out := make([]map[string]any, 0, len(stages))
 	for _, s := range stages {
+		if s.archived {
+			out = append(out, s.leftOut())
+			continue
+		}
 		result := map[string]any{"name": s.plan.Name}
 		if s.skip {
 			result["refusal"] = packages.Problem{Code: "deployable_skipped", Scope: s.plan.Name, Message: "Skipped in this deployment."}

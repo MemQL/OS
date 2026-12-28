@@ -2,12 +2,27 @@ package deployables
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/storefront"
 	"github.com/MemQL/OS/discovery"
 )
+
+// resolved says whether what kept a build from one website is settled, so that
+// the next one may go on by itself.
+func (p *publisher) resolved(ctx context.Context, pkg, account string, plan packages.DeployableReport, outcome map[string]any) bool {
+	if refusal, _ := outcome["refusal"].(map[string]any); refusal["code"] != leftInTheArchive {
+		return p.resolvedStore(ctx, pkg, account, plan, outcome)
+	}
+	// A website that was left out stops the others as little the next time. One that is back
+	// waits until somebody confirms a build with it.
+	rows, err := p.rows(ctx, "sitesForPackage", map[string]any{"packageId": pkg})
+	return err == nil && slices.ContainsFunc(rows, func(site map[string]any) bool {
+		return siteText(site, "packageDeployableName") == plan.Name && siteText(site, "status") == "archived"
+	})
+}
 
 // Registration can only happen after the first candidate exists. A store
 // warning on that run is resolved only by a connected preview store on the

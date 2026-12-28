@@ -26,6 +26,7 @@ import (
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/pipelines"
 )
 
 var websitePermissions = []string{"build", "publish", "domains", "access", "store", "archive"}
@@ -661,6 +662,152 @@ func TestThePageOffersABuildWithATestingStore(t *testing.T) {
 		}
 		if said, _ := json.Marshal(v); strings.Contains(string(said), "myshopify.com") {
 			t.Errorf("%s the page names a store: %s", what, said)
+		}
+	}
+}
+
+// anArchive are the websites of one repository, of which docs is in the archive.
+func anArchive() (web, docs map[string]any) {
+	row := func(name, status string) map[string]any {
+		return map[string]any{"id": "v1:deployables:site:" + name, "packageId": "v1:deployables:package:p1", "packageDeployableName": name, "kind": packages.KindStatic, "accountId": self, "hostname": name + ".apps.example", "status": status, "createdAt": "2026-12-27T10:00:00Z"}
+	}
+	return row("web", "live"), row("docs", "archived")
+}
+
+// An archived website stops no build of the others from its repository. A run leaves it out and
+// says so, whether places decide or not.
+func TestARunLeavesArchivedWebsitesOut(t *testing.T) {
+	const pkg = "v1:deployables:package:p1"
+	web, docs := anArchive()
+	docs["accountId"], docs["kind"] = "v1:accounts:account:closed", packages.KindSPA // whatever it was
+	plans := []packages.DeployableReport{{Name: "docs", Kind: packages.KindStatic}, {Name: "web", Kind: packages.KindStatic}}
+	for _, places := range []bool{false, true} {
+		undo := auth.SetPlacesDecide(places)
+		prepare := func(automatic bool, placements map[string]any, rows ...map[string]any) ([]siteStage, error) {
+			return prepareStages(pkg, self, "apps.example", automatic, plans, placements, rows, func(account, _ string) bool { return account == self })
+		}
+		for _, automatic := range []bool{false, true} {
+			stages, err := prepare(automatic, nil, web, docs)
+			if err != nil || len(stages) != 2 || !stages[0].skip || stages[1].skip {
+				t.Fatalf("places %v, automatic %v: %v, %+v", places, automatic, err, stages)
+			}
+			w := &writtenDown{}
+			p := &publisher{engine: w, capable: func(_ context.Context, account, _, _ string) bool { return account == self }, active: func(context.Context, string) error { return nil }}
+			stages[1].ref = "blob://sites/web/v1/"
+			out, err := p.stageAll(t.Context(), pipelines.Run{PackageID: pkg, AccountID: self, Automatic: automatic}, stages)
+			if err != nil || len(w.calls) != 1 || strings.Contains(w.calls[0], "docs") || len(out) != 2 {
+				t.Fatalf("places %v: %v, %v after %q", places, err, out, w.calls)
+			}
+			note, _ := out[0]["refusal"].(packages.Problem)
+			if note.Code != "deployable_archived" || note.Scope != "docs" || !strings.Contains(note.Message, "archived") || note.Fatal || out[0]["candidateRef"] != nil || out[0]["siteId"] != nil || out[1]["refusal"] != nil {
+				t.Errorf("places %v: the run says %v", places, out)
+			}
+		}
+		web["status"] = "archived"
+		if _, err := prepare(false, nil, web, docs); err == nil {
+			t.Errorf("places %v: a run of archived websites alone", places)
+		}
+		web["status"] = "live"
+		if _, err := prepare(false, map[string]any{"web": map[string]any{"skip": true}}, web, docs); err == nil {
+			t.Errorf("places %v: a run with nothing to stage", places)
+		}
+		if _, err := prepare(false, map[string]any{"docs": map[string]any{"reviewedSite": reviewedSite(docs)}}, web, docs); err == nil {
+			t.Errorf("places %v: an archived website was reviewed to be staged", places)
+		}
+		// What a failed run says of each of them.
+		stages, _ := prepare(false, map[string]any{"web": map[string]any{"reviewedSite": reviewedSite(web)}}, web, docs)
+		if len(stages) == 2 {
+			stages[1].ref = "blob://sites/web/v1/"
+			left := []map[string]any{{"name": "docs", "refusal": packages.Problem{Code: "deployable_archived"}}}
+			if out := failedStages(left, stages, self, false); len(out) != 2 || out[1]["refusal"].(packages.Problem).Code != "stage_unconfirmed" {
+				t.Errorf("places %v: a failed run says %v", places, out)
+			}
+		}
+		undo()
+	}
+}
+
+// The next automatic build goes on while the website stays in the archive. Once it is back, one
+// is confirmed first, since nobody approved it for that website.
+func TestALeftOutWebsiteDoesNotStopTheNextBuild(t *testing.T) {
+	_, docs := anArchive()
+	p := &publisher{engine: &writtenDown{sites: []map[string]any{docs}}}
+	outcome := map[string]any{"name": "docs", "refusal": map[string]any{"code": "deployable_archived", "scope": "docs"}}
+	settled := func(code string) bool {
+		outcome["refusal"].(map[string]any)["code"] = code
+		return p.resolved(t.Context(), "v1:deployables:package:p1", self, packages.DeployableReport{Name: "docs", Kind: packages.KindStatic}, outcome)
+	}
+	if !settled("deployable_archived") {
+		t.Error("it stops the next build")
+	}
+	if settled("deployable_skipped") {
+		t.Error("one that somebody left out is settled")
+	}
+	docs["status"] = "live"
+	if settled("deployable_archived") {
+		t.Error("it is back, and the next build goes there by itself")
+	}
+}
+
+// The page offers the build of the others and says what is left out. A website that is no longer
+// in the repository doesn't count.
+func TestThePageBuildsBesideAnArchivedWebsite(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_DOMAIN", "apps.example")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	const pkg, commit = "v1:deployables:package:p1", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	web, docs := anArchive()
+	_, gone := anArchive()
+	gone["id"], gone["packageDeployableName"], gone["hostname"] = "v1:deployables:site:gone", "gone", "gone.apps.example"
+	spec := func(name string) any { return map[string]any{"name": name, "kind": "static", "output": "dist"} }
+	run := map[string]any{"id": "v1:deployables:packageDeployment:run", "createdAt": "2026-12-27T11:00:00Z", "packageId": pkg, "accountId": self, "status": "awaiting_confirm", "sourceVersion": commit,
+		"report": map[string]any{"ok": true, "sourceVersion": commit, "deployables": []any{spec("docs"), spec("web")}}}
+	rows := []map[string]any{web, docs, gone}
+	r := inventoryReader{canRead: true, can: func(part string) bool {
+		return ticked("build")(context.Background(), self, auth.VerbExecute, part)
+	}, read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
+		return map[string][]map[string]any{"siteById": {web}, "packageById": {{"id": pkg, "accountId": self, "createdAt": "2026-12-27T09:00:00Z"}}, "packageDeploymentById": {run}, "sitesForPackage": rows}[name], nil
+	}}
+	page := func() (*operationPage, string) {
+		t.Helper()
+		v, err := r.section(member(nil), self, map[string]any{"siteId": "web", "section": "history", "selection": "run"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		said, _ := json.Marshal(v)
+		return v, string(said)
+	}
+	first, said := page()
+	places, _ := first.changes["build"].fields["placements"].(map[string]any)
+	if len(places) != 2 || places["docs"].(map[string]any)["skip"] != true || len(places["docs"].(map[string]any)) != 1 || places["web"].(map[string]any)["reviewedSite"] != reviewedSite(web) {
+		t.Fatalf("the build places %v", places)
+	}
+	if !strings.Contains(said, "docs is archived and is left out") || strings.Contains(said, "gone") {
+		t.Errorf("the page says %s", said)
+	}
+	docs["createdAt"] = "2026-12-27T12:00:00Z"
+	if next, _ := page(); next.Revision == first.Revision {
+		t.Error("the page stands though the archived website changed")
+	}
+	web["status"] = "archived"
+	if v, _ := page(); len(v.changes["build"].fields) != 0 {
+		t.Error("a build of archived websites alone")
+	}
+	web["status"], gone["status"] = "live", "live"
+	if v, _ := page(); len(v.changes["build"].fields) != 0 {
+		t.Error("a build beside a website of which the manifest says nothing")
+	}
+	gone["status"] = "archived"
+	// Afterwards it says what became of each, also when the archived one is back.
+	version := "v" + strings.Repeat("1", 64)
+	web["candidateRef"] = "blob://sites/web/" + version + "/"
+	run["status"] = "succeeded"
+	run["deployables"] = []any{map[string]any{"name": "docs", "refusal": map[string]any{"code": "deployable_archived"}},
+		map[string]any{"name": "web", "siteId": web["id"], "hostname": web["hostname"], "version": version, "candidateRef": web["candidateRef"]}}
+	for _, status := range []string{"archived", "disabled"} {
+		docs["status"] = status
+		if _, said := page(); !strings.Contains(said, "1 of 1 sandboxes match") || !strings.Contains(said, "It was archived, so it was left out.") {
+			t.Errorf("when docs is %s the run says %s", status, said)
 		}
 	}
 }

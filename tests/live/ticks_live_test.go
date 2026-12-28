@@ -536,8 +536,8 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 		"deployables": []any{fm{"siteId": siteKind + ":" + site.id, "name": name, "bundleRef": site.fields["bundleRef"], "candidateRef": site.fields["candidateRef"]}},
 		"report": fm{"sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
 			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
-	tried, code, analysis := w.waitsWithAStore(t)
-	own, sources = append(own, tried, analysis), append(sources, code)
+	tried, shelf, code, analysis := w.waitsWithAStore(t)
+	own, sources = append(own, tried, shelf, analysis), append(sources, code)
 	// Two websites in the archive, one of which was live.
 	for name, was := range map[string]string{putAway: "disabled", putAwayLive: "live"} {
 		shelved := w.holds(aDevelopers, siteKind, name)
@@ -574,14 +574,16 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 	w.writesDown(t)
 }
 
-// waitsWithAStore is a website with a store to try it with, its source, whose manifest names that
-// store, and an analysis of that which waits to be confirmed.
-func (w *ticking) waitsWithAStore(t *testing.T) (site, source, run *held) {
+// waitsWithAStore is a website with a store to try it with, an archived one of the same source,
+// that source, whose manifest names the store, and an analysis of it which waits to be confirmed.
+func (w *ticking) waitsWithAStore(t *testing.T) (site, shelved, source, run *held) {
 	t.Helper()
 	site, source, run = w.holds(aDevelopers, siteKind, triedInAStore), w.holds(aDevelopers, packageKind, "source of the "+triedInAStore), w.holds(aDevelopers, deploymentKind, "analysis of the "+triedInAStore)
+	shelved = w.holds(aDevelopers, siteKind, "archived website beside the "+triedInAStore)
 	w.filled(site)
+	w.filled(shelved)
 	w.filled(run)
-	files := map[string]string{"web/dist/index.html": "To try", "memql-package.yaml": fmt.Sprintf("formatVersion: 1\nname: sample\ndeployables: [{name: shop, path: web, kind: shopify_storefront, testing: {binding: {store: %v}}}]",
+	files := map[string]string{"web/dist/index.html": "To try", "docs/dist/index.html": "Not built", "memql-package.yaml": fmt.Sprintf("formatVersion: 1\nname: sample\ndeployables: [{name: docs, path: docs, kind: static}, {name: shop, path: web, kind: shopify_storefront, testing: {binding: {store: %v}}}]",
 		w.filled(w.of("store for trying", aDevelopers)).fields["domain"])}
 	from, tree := &sourceUpstream{commits: map[string][]byte{}}, fstest.MapFS{}
 	from.advance(t, aCommit, files)
@@ -600,8 +602,9 @@ func (w *ticking) waitsWithAStore(t *testing.T) (site, source, run *held) {
 		t.Fatal(err)
 	}
 	maps.Copy(site.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "shop"})
+	maps.Copy(shelved.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "docs", "kind": "static", "status": "archived"})
 	maps.Copy(run.fields, fm{"packageId": packageKind + ":" + source.id, "status": "awaiting_confirm", "finishedAt": nil, "deployables": []any{}, "snapshotArtifactId": "blob://" + snapshot, "report": report})
-	return site, source, run
+	return site, shelved, source, run
 }
 
 // got is what somebody gets who asks: what the answer comes to, all that it tells, and whether

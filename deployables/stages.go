@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,16 @@ type siteStage struct {
 	prior, binding, previewBinding map[string]any
 	note                           string
 	skip, reviewed                 bool
+	archived                       bool // its website is in the archive, so it is skipped
 }
+
+// leftOut is what a run says of an archived website that it left out. It names no website, only
+// what the manifest calls it: a later look for what a run staged must not find this one.
+func (s siteStage) leftOut() map[string]any {
+	return map[string]any{"name": s.plan.Name, "refusal": packages.Problem{Code: leftInTheArchive, Scope: s.plan.Name, Message: "Its website is archived, so it was left out."}}
+}
+
+const leftInTheArchive = "deployable_archived"
 
 func sameSiteID(a, b string) bool {
 	return a != "" && b != "" && memql.BareShortId(a) == memql.BareShortId(b)
@@ -42,6 +52,7 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 		byName[name] = row
 	}
 	seen, hosts := map[string]bool{}, map[string]bool{}
+	archived := "" // the first that is left out for that, and not because somebody asked for it
 	stages := make([]siteStage, 0, len(plans))
 	for _, plan := range plans {
 		if seen[plan.Name] {
@@ -85,6 +96,16 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 			}
 			s.reviewed = true
 		}
+		// An archived website is left out, and stops none of the others.
+		if s.archived = siteText(s.prior, "status") == "archived"; s.archived {
+			if s.reviewed {
+				return nil, errors.New("reviewed destination changed")
+			}
+			if !s.skip && archived == "" {
+				archived = plan.Name
+			}
+			s.skip = true
+		}
 		if s.skip {
 			stages = append(stages, s)
 			continue
@@ -94,7 +115,7 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 			s.siteID = siteText(s.prior, "id")
 			s.hostname = siteText(s.prior, "hostname")
 			s.account = siteText(s.prior, "accountId")
-			if s.siteID == "" || siteText(s.prior, "kind") != plan.Kind || siteText(s.prior, "status") == "archived" || host != "" && host != s.hostname || acct != "" && !sameSiteID(acct, s.account) {
+			if s.siteID == "" || siteText(s.prior, "kind") != plan.Kind || host != "" && host != s.hostname || acct != "" && !sameSiteID(acct, s.account) {
 				return nil, fmt.Errorf("placement does not match existing site for %q", plan.Name)
 			}
 		} else {
@@ -128,6 +149,9 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 		if !seen[name] {
 			return nil, fmt.Errorf("unknown deployable placement %q", name)
 		}
+	}
+	if archived != "" && !slices.ContainsFunc(stages, func(s siteStage) bool { return !s.skip }) {
+		return nil, fmt.Errorf("placement does not match existing site for %q", archived)
 	}
 	return stages, nil
 }
