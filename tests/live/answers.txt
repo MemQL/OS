@@ -1264,13 +1264,13 @@ brandOutputRead | a client's | refused: capability_not_held (no access to brand 
 brandOutputRead | a closed client's | refused: capability_not_held (no access to brand kits in this account) | Owner, Developer
 campaignActiveJourneys |  | refused: the server alone asks this | everybody
 campaignAddPerson | theirs | makes recipient: this one | Owner, a Member allowed Campaigns
-campaignAddPerson | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignAddPerson | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignAddPerson | another Developer's, a Member's, the Organization Owner's, the Instance Owner's | makes recipient: theirs | Owner, a Member allowed Campaigns
 campaignAddPerson | a client's person's | makes recipient: theirs in a client | the Owner in Client[M]
 campaignAddPerson | a client's person's | says refused | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignAddPerson | a closed client's person's | says refused | Owner, a Member allowed Campaigns
 campaignConfigureNewsletter | theirs | makes newsletterBinding: this one | Owner, a Member allowed Campaigns
-campaignConfigureNewsletter | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignConfigureNewsletter | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
 campaignConfigureNewsletter | another Developer's, a Member's, the Organization Owner's, the Instance Owner's | makes newsletterBinding: theirs | Owner, a Member allowed Campaigns
 campaignConfigureNewsletter | a client's person's | makes newsletterBinding: theirs in a client | the Owner in Client[M]
 campaignConfigureNewsletter | a client's person's | refused: choose an organization-owned deployable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
@@ -1288,7 +1288,7 @@ campaignLinkKey |  | says link_key_exists | Owner
 campaignLinkKey, a new one |  | changes globalSecret: the organization's; makes globalSecret: the organization's | Owner
 campaignLinkKey, a new one |  | refused: capability_not_held (execute app:campaigns/link-key) | everybody but Owner
 campaignMovePerson | theirs, another Developer's, a Member's | makes recipient: this one | Owner
-campaignMovePerson | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignMovePerson | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
 campaignMovePerson | any | refused: capability_not_held (moving people needs a signed-in instance owner) | a Member allowed Campaigns
 campaignMovePerson | the Organization Owner's | makes recipient: theirs | Owner[O]
 campaignMovePerson | the Organization Owner's | makes recipient: this one | Owner[DAMV-]
@@ -1306,65 +1306,65 @@ campaignPeople | a client's person's | shows audience: this one; shows recipient
 campaignPeople | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignRetireJourney |  | refused: the server alone asks this | everybody
 campaignRetryEnrollments | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journeyEnrollment: this one | Owner, a Member allowed Campaigns
-campaignRetryEnrollments | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignRetryEnrollments | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignRetryEnrollments | a client's person's | changes journeyEnrollment: this one | the Owner in Client[M]
 campaignRetryEnrollments | a client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignRetryEnrollments | a closed client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns
 campaignRunJourney |  | refused: the server alone asks this | everybody
 campaignSaveAudience, a new one | the organization's | makes audience: theirs | Owner, a Member allowed Campaigns
-campaignSaveAudience, a new one | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveAudience, a new one | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveAudience, a new one | a client's | makes audience: theirs in a client | the Owner in Client[M]
 campaignSaveAudience, a new one | a client's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveAudience, a new one | a client's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveAudience, a new one | a closed client's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveAudience, one that is there | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes audience: this one | Owner, a Member allowed Campaigns
-campaignSaveAudience, one that is there | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveAudience, one that is there | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveAudience, one that is there | a client's person's | changes audience: this one | the Owner in Client[M]
 campaignSaveAudience, one that is there | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveAudience, one that is there | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveAudience, one that is there | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveJourney, a new one | theirs | makes journey: this one | Owner, a Member allowed Campaigns
-campaignSaveJourney, a new one | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveJourney, a new one | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveJourney, a new one | another Developer's | makes journey: theirs | Owner, a Member allowed Campaigns
 campaignSaveJourney, a new one | a client's person's | makes journey: theirs in a client | the Owner in Client[M]
 campaignSaveJourney, a new one | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSaveJourney, a new one | a closed client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, a Member allowed Campaigns
 campaignSaveJourney, one that is there | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journey: this one | Owner, a Member allowed Campaigns
-campaignSaveJourney, one that is there | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveJourney, one that is there | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveJourney, one that is there | a client's person's | changes journey: this one | the Owner in Client[M]
 campaignSaveJourney, one that is there | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSaveJourney, one that is there | a closed client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, a Member allowed Campaigns
 campaignSaveSender, a new one | the organization's | makes senderIdentity: theirs | Owner, a Member allowed Campaigns
-campaignSaveSender, a new one | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveSender, a new one | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
 campaignSaveSender, a new one | a client's | makes senderIdentity: theirs in a client | the Owner in Client[M]
 campaignSaveSender, a new one | a client's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveSender, a new one | a client's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveSender, a new one | a closed client's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveSender, one that is there | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes senderIdentity: this one | Owner, a Member allowed Campaigns
-campaignSaveSender, one that is there | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveSender, one that is there | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
 campaignSaveSender, one that is there | a client's person's | changes senderIdentity: this one | the Owner in Client[M]
 campaignSaveSender, one that is there | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveSender, one that is there | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveSender, one that is there | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveTemplate, a new one | the organization's | makes template: theirs | Owner, a Member allowed Campaigns
-campaignSaveTemplate, a new one | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveTemplate, a new one | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveTemplate, a new one | a client's | makes template: theirs in a client | the Owner in Client[M]
 campaignSaveTemplate, a new one | a client's | refused: capability_not_held (template write permission is required in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveTemplate, a new one | a client's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveTemplate, a new one | a closed client's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveTemplate, one that is there | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes template: this one | Owner, a Member allowed Campaigns
-campaignSaveTemplate, one that is there | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveTemplate, one that is there | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveTemplate, one that is there | a client's person's | changes template: this one | the Owner in Client[M]
 campaignSaveTemplate, one that is there | a client's person's | refused: capability_not_held (template write permission is required in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveTemplate, one that is there | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveTemplate, one that is there | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveTemplate, published | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, a Member allowed Campaigns
-campaignSaveTemplate, published | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSaveTemplate, published | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveTemplate, published | a client's person's | is answered | the Owner in Client[M]
 campaignSaveTemplate, published | a client's person's | refused: capability_not_held (template write permission is required in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveTemplate, published | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveTemplate, published | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
-campaignSendNewsletter | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSendNewsletter | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignSendNewsletter | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | shows audience: this one; shows template: this one | Owner, a Member allowed Campaigns
 campaignSendNewsletter | a client's person's | says refused | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSendNewsletter | a client's person's | shows audience: this one; shows template: this one | the Owner in Client[M]
@@ -1377,22 +1377,22 @@ campaignSendingReadiness | a client's person's | refused: capability_not_held (c
 campaignSendingReadiness | a client's person's | shows site: this one | the Owner in Client[M], a Developer in Client
 campaignSendingReadiness | a closed client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignSetJourneyState, on | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journey: this one | Owner, a Member allowed Campaigns
-campaignSetJourneyState, on | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSetJourneyState, on | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignSetJourneyState, on | a client's person's | changes journey: this one | the Owner in Client[M]
 campaignSetJourneyState, on | a client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSetJourneyState, on | a closed client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns
 campaignSetJourneyState, paused | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journey: this one | Owner, a Member allowed Campaigns
-campaignSetJourneyState, paused | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSetJourneyState, paused | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignSetJourneyState, paused | a client's person's | changes journey: this one | the Owner in Client[M]
 campaignSetJourneyState, paused | a client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSetJourneyState, paused | a closed client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns
 campaignSetJourneyState, put away | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journey: this one | Owner, a Member allowed Campaigns
-campaignSetJourneyState, put away | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSetJourneyState, put away | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignSetJourneyState, put away | a client's person's | changes journey: this one | the Owner in Client[M]
 campaignSetJourneyState, put away | a client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignSetJourneyState, put away | a closed client's person's | refused: automation is not readable | Owner, a Member allowed Campaigns
 campaignSetLinkHost | theirs, another Developer's, a Member's, the Instance Owner's, the organization's | changes emailLinks: the Organization Owner's | Owner, a Member allowed Campaigns
-campaignSetLinkHost | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignSetLinkHost | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
 campaignSetLinkHost | theirs in no account, nobody's, a closed client's person's, a closed client's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSetLinkHost | the Organization Owner's | is answered | Owner, a Member allowed Campaigns
 campaignSetLinkHost | a client's person's | is answered | the Owner in Client[M]
@@ -1408,7 +1408,7 @@ campaignSubscribe | the Organization Owner's | refused: newsletter signups are u
 campaignSubscribe | the Instance Owner's | makes newsletterSignup: theirs; makes recipient: theirs | Owner
 campaignSubscribe | the Instance Owner's | refused: newsletter signups are unavailable for this deployable | everybody but Owner
 campaignTestEmail | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | makes sendOperation: the organization's; shows senderIdentity: this one | Owner, a Member allowed Campaigns
-campaignTestEmail | any | refused: capability_not_held (execute app:campaigns/manage) | everybody but Owner, a Member allowed Campaigns
+campaignTestEmail | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
 campaignTestEmail | a client's person's | makes sendOperation: a client's; shows senderIdentity: this one | the Owner in Client[M]
 campaignTestEmail | a client's person's | says refused | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignTestEmail | a closed client's person's | says refused | Owner, a Member allowed Campaigns
@@ -3789,8 +3789,8 @@ effectiveAccessForSubject | the Instance Owner's | refused: access_subject_outra
 effectiveCapabilitiesForActor |  | holds create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role; lacks read group | Owner, Developer, Admin
 effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | Owner, Developer
 effectiveCapabilitiesForActor |  | holds create data, delete data, execute app:fleet/machines, read app:fleet, update data | Owner, Developer, Admin, Member
-effectiveCapabilitiesForActor |  | holds execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:campaigns/manage, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | Owner
-effectiveCapabilitiesForActor |  | holds execute app:campaigns/manage by name, read app:campaigns by name | a Member allowed Campaigns
+effectiveCapabilitiesForActor |  | holds execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:campaigns/send, execute app:campaigns/set-up, execute app:campaigns/write, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | Owner
+effectiveCapabilitiesForActor |  | holds execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Member allowed Campaigns
 effectiveCapabilitiesForActor |  | holds execute app:fleet/inference, execute app:interface, execute app:people/manage, read app:deployables, read app:interface, read app:people, read app:work, read data | everybody
 effectiveCapabilitiesForActor |  | holds read app:campaigns | Owner, Developer, but not a Developer denied Campaigns
 effectiveCapabilitiesForActor |  | holds read app:example by name; shows grant: the organization's | Owner, a badge of the Owner
@@ -3799,8 +3799,8 @@ effectiveCapabilitiesForActor |  | holds read group; lacks create admission, cre
 effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
 effectiveCapabilitiesForActor |  | lacks create data, delete data, execute app:fleet/machines, read app:fleet, update data | Viewer, Client, Closed client
 effectiveCapabilitiesForActor |  | lacks execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | everybody but Owner
-effectiveCapabilitiesForActor |  | lacks execute app:campaigns/manage | everybody but Owner, a Developer denied Campaigns, a Member allowed Campaigns
-effectiveCapabilitiesForActor |  | lacks execute app:campaigns/manage by name, read app:campaigns by name | a Developer denied Campaigns
+effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Developer denied Campaigns
+effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send, execute app:campaigns/set-up, execute app:campaigns/write | everybody but Owner, a Developer denied Campaigns, a Member allowed Campaigns
 effectiveCapabilitiesForActor |  | lacks read app:campaigns | everybody but Owner, Developer, a Member allowed Campaigns
 effectiveCapabilitiesForActor |  | lacks read construct | everybody but Admin
 effectiveCapabilitiesForActor |  | names: a client | Client, the Owner in Client[M], a Developer in Client

@@ -7,6 +7,16 @@ of the screens that use them. A command-line tool, a storefront and MemQL
 Interface can use the same operations. Access depends on the caller, the
 account and the permissions each operation requires.
 
+An app also says what those permissions are, with `auth.RegisterPermissions`
+in the package that links it into a node, as
+[Campaigns](campaigns/permissions.go) does: the app's name, whether it is
+core, licensed or an instance's own, and for each permission its words, who it
+is for, whether it is money and the rights it opens. Every right on an `app:`
+resource that the app asks for, or gives to a role, belongs to one permission.
+A node does not start where one is missing, or where a permission opens a
+right that nothing asks for or gives. This holds for an app of another
+repository too.
+
 The [OS node](node/main.go) includes ten MemQL Headless Apps.
 
 | App | What it does |
