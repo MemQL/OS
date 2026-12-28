@@ -142,8 +142,9 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "setWholesaleTeam", Outlasts: true, Handler: p.setTeam},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 		{Name: "notifyTeam", Handler: p.notifyTeam},
-		{Name: "setWholesaleEmails", Handler: p.setEmails},
-		{Name: "sendApplicantEmail", Handler: p.sendEmail},
+		// Both leave email, with its private links, to go after the caller's session.
+		{Name: "setWholesaleEmails", Outlasts: true, Handler: p.setEmails},
+		{Name: "sendApplicantEmail", Outlasts: true, Handler: p.sendEmail},
 		{Name: "mailApplicants", Handler: p.mailApplicants},
 		{Name: "syncAccess", Handler: p.syncAccess},
 		{Name: "readTerms", Handler: shopper.AnswersVisitors(p.readTerms)},

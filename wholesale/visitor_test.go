@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,5 +155,20 @@ func TestAVisitorsApplicationIsNotDecidedByWhatCouldNotBeRead(t *testing.T) {
 		if row := e.only(t, "createApplicationRow").args; row["details"] == nil || row["sealedDetails"] == nil {
 			t.Errorf("stored without what the visitor answered: %v", row)
 		}
+	}
+}
+
+// The team and the applicants are written to long after whoever chose it has
+// gone, so the engine first asks whether the caller may leave something that lasts.
+func TestWhatKeepsWritingIsAskedAboutItsCaller(t *testing.T) {
+	var lasting []string
+	for _, c := range providerOn(open(t)).Capabilities() {
+		if c.Outlasts {
+			lasting = append(lasting, c.Name)
+		}
+	}
+	slices.Sort(lasting)
+	if want := []string{"sendApplicantEmail", "setWholesaleEmails", "setWholesaleTeam"}; !slices.Equal(lasting, want) {
+		t.Errorf("asked about their caller: %v, want %v", lasting, want)
 	}
 }
