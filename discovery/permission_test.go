@@ -150,11 +150,12 @@ func TestWithPlacesNobodyIsAHelper(t *testing.T) {
 	}
 }
 
-// theSwitch is a reading of whether places decide.
-var theSwitch = regexp.MustCompile(`\bPlacesDecide\b|\bPlacesEnv\b|MEMQL_PLACES`)
+// theSwitch is a reading of whether places decide, or of somebody's place itself, which tells the
+// same.
+var theSwitch = regexp.MustCompile(`\b(PlacesDecide|PlacesEnv|PlaceOnCall|NamesAPlace|PlaceOf|StoredRole|InstalledStandingSource|RoleManager|RoleMember)\b|MEMQL_PLACES`)
 
 // Whether places decide is read in ByPlace and nowhere else in the apps, so that it can be found
-// and taken out.
+// and taken out. Package discoverytest is for tests, and puts back what it finds.
 func TestOnePlaceReadsTheSwitch(t *testing.T) {
 	var found []string
 	read := 0
@@ -163,7 +164,7 @@ func TestOnePlaceReadsTheSwitch(t *testing.T) {
 			return err
 		}
 		if name := entry.Name(); entry.IsDir() {
-			if name == "node_modules" || path != ".." && strings.HasPrefix(name, ".") {
+			if name == "node_modules" || name == "discoverytest" || path != ".." && strings.HasPrefix(name, ".") {
 				return filepath.SkipDir
 			}
 			return nil

@@ -7,11 +7,13 @@ package live
 // nothing else. They get through each call of that permission. A member with every other tick of
 // the team does not, nor does one with nothing ticked. A Manager gets through but for money.
 //
-// The calls stand in enough, by hand. How each is asked, and about which records, is what
-// answers_live_test.go has for the same call, and so are the stand-ins for GitHub, the mail
-// service and the stores.
+// Somebody gets through who gets all that the Owner gets of the same call, field by field, but
+// for the few things in allowed. The calls stand in ticks_table_live_test.go, by hand. How each
+// is asked, and about which records, is what answers_live_test.go has for the same call, and so
+// are the stand-ins for GitHub, the mail service and the stores.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -37,6 +39,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -50,170 +53,6 @@ func about(whose string, texts ...string) (out []use) {
 	}
 	return out
 }
-
-// archives is a statement that archives a website. No call does that, and the right is asked
-// where the record is written.
-const archives = "a website is archived"
-
-// enough are the calls that each permission is enough for. Where two stand together, the call
-// takes both. Not here are the mutations of a website and of a store that state no right of their
-// own, which are the Owner's, and what everybody does with a record of their own.
-var enough = map[string][]use{
-	"branding/see": about(theOrgs, "brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead"),
-	"branding/change": about(theOrgs, "brandKitCreate", "brandKitUpdate", "brandKitSetPalette", "brandKitSelectDefault", "brandKitDelete", "brandAssetUpload", "brandAssetDelete",
-		"interfaceAppearanceSet", "interfaceVersionGenerate", "interfaceDefaultSelect"),
-
-	"campaigns/see": about(aDevelopers, "audiences", "audienceById", "audienceRosterSize", "audienceSubscriberCount", "templates", "templatesForAccount", "templateById", "templateAtRevision",
-		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById", "journeyEnrollmentCounts", "deliveryCounts",
-		"newsletterEngagementCounts", "campaignSendingReadiness"),
-	"campaigns/write": append(about(theOrgs, "campaignSaveTemplate, a new one", "campaignSaveAudience, a new one"),
-		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveAudience, one that is there",
-			"campaignSaveJourney, a new one", "campaignSaveJourney, one that is there", "campaignAddPerson")...),
-	// A series that is on sends this template.
-	"campaigns/send + campaigns/write": about(aDevelopers, "campaignSaveTemplate, one that is there"),
-	"campaigns/send": about(aDevelopers, "campaignSetJourneyState, on", "campaignSetJourneyState, paused", "campaignSetJourneyState, put away", "campaignRetryEnrollments",
-		"campaignTestEmail", "campaignSendNewsletter"),
-	"campaigns/set-up": append(about(theOrgs, "campaignSaveSender, a new one"),
-		about(aDevelopers, "campaignSaveSender, one that is there", "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
-
-	"commerce/sales": about(aDevelopers, "commerceStatistics"),
-
-	"deployables/see": append(about(theOrgs, "deployableInventory", "sitesInAccount"),
-		about(aDevelopers, "deployableHealth, requests", "deployableHealth, visitors", "deployableHealth, history-visitors",
-			"deployableSection, release", "deployableSection, source", "deployableSection, history", "deployableSection, history, one",
-			"packageById", "packageDeployments", "packageDeploymentById", "packagesTrackingRepos", "siteById", "siteByHostname", "sitesForPackage", "sitesBoundToStore")...),
-	"deployables/build": slices.Concat(about(aDevelopers, "packageDeploy", "sitePreviewOpen", "siteSandboxAuthorizeBrowser", "setSiteCandidate", "updateSiteSandboxSettings", "revokeSitePreviewGrant",
-		"deployableChange, release: recoverSandbox", "deployableChange, settings: configureTest", "deployableChange, source: analyze"),
-		about(aMembers, "deployableChange, history, one: recoverBuild"), about(theOrgOwners, "deployableChange, history, one: cancelAnalysis")),
-	"deployables/publish": append(about(aDevelopers, "packagePublishSiteVersion, promoted", "packagePublishSiteVersion, live", "promoteSiteCandidate", "updateSiteStatus, off", "updateSiteStatus, on",
-		"deployableChange, release: pause", "deployableChange, release: promote", "deployableChange, release when it is off: resume",
-		"deployableChange, settings: configure", "deployableChange, settings: close", "deployableChange, settings when it is off: open"),
-		about(aMembers, "deployableChange, history, one: restore")...),
-	"deployables/domains": append(about(aDevelopers, "customDomainAdd", "deployableChange, domains: addDomain"),
-		about(theOrgs, "customDomainDNSGuidance", "removeCustomDomain", "customDomainsForSite", "customDomainById", "deployableChange, domains: remove")...),
-	"deployables/access": about("", "deployableSection, siteAccess, one closed part", "deployableSection, siteAccess, one pass", "deployableChange, siteAccess: issueAccess",
-		"deployableChange, siteAccess: issueGuest", "deployableChange, siteAccess: accessExpiry", "deployableChange, siteAccess: rotateAccess", "deployableChange, siteAccess: revokeAccess"),
-	"deployables/store": append(about(theOrgs, "storeById", "storeByDomain", "storeChoices", "shopifyStorefrontStoreEnsure", "shopifyStorefrontTokenSet",
-		"bindSiteStoreIfUnbound", "bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest"),
-		about(aDevelopers, "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
-	"deployables/archive": about(aDevelopers, archives),
-
-	// What is there to place, and placing it.
-	"deployables/build + pipelines/connect": append(about(theOrgs, "deployableSource"), about(aDevelopers, "deployablePlacement, one: analyze")...),
-
-	"reviews/decide": about(aDevelopers, "deployableSection, reviews", "deployableSection, reviewWork", "deployableSection, waitingReviews", "deployableSection, publishedReviews",
-		"deployableSection, declinedReviews", "deployableSection, removedReviews", "deployableSection, reviewFollowup",
-		"deployableChange, reviews, one: removeReview", "deployableChange, reviews, one: escalate", "deployableChange, reviewWork, one: publishReview",
-		"deployableChange, reviewWork, one: declineReview", "deployableChange, reviewWork, one: askToFix", "deployableChange, reviewWork, one: escalate",
-		"deployableChange, reviewFollowup, one: resolveFollowup", "deployableChange, reviewSettings: hideReviews"),
-
-	"wholesale/see": about(aDevelopers, "applicationById", "applicationsForStore", "wholesaleSettingsById", "wholesaleTeamById", "applicationDecisionById",
-		"applicationNoticesForStore", "applicationNoticeById"),
-	"wholesale/decide": about(aDevelopers, "wholesaleRecordDecision, yes", "wholesaleRecordDecision, no", "wholesaleUpdateProgram",
-		"deployableChange, applications, one: approve", "deployableChange, applications, one: reject", "deployableChange, applications, one approved: revoke",
-		"deployableChange, applications, one approved: grantVerified", "deployableChange, applications, one approved: prepareGrant",
-		"deployableChange, wholesale: enableFollowUp", "deployableChange, wholesale: publishTerms", "deployableChange, wholesale: publishMapPolicy", "deployableChange, wholesale: publishPriceSheet"),
-	"wholesale/reveal": about(aDevelopers, "wholesaleRevealApplicationField"),
-	"wholesale/set-up": about(aDevelopers, "wholesaleSetSettings", "wholesaleSetTeam", "deployableChange, wholesale: close"),
-
-	"fleet/see": about("", "fleetMachines", "fleetChanges"),
-	// Of machines of their own somebody has only those that fleet/add lets them have.
-	"fleet/use": append(about("", "fleetAsk, any machine"), about(theirs, "fleetAnswer", "fleetCancel")...),
-	"fleet/add": append(about("", "fleetPairCode", "fleetExpect", "fleetExpected"),
-		about(theirs, "fleetPause", "fleetRevoke", "fleetPrivate", "fleetRename", "fleetUnlend", "fleetRemove", "fleetRemoveSays")...),
-	"fleet/lend":   append(about("", "fleetRecipients"), about(theirs, "fleetShare", "fleetLend", "fleetLendSays")...),
-	"fleet/manage": append(about("", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
-
-	"pipelines/see": about("", "listPlatformRepositories"),
-	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke"), about(theOrgs, "createPackage", "packageRegisterSource"),
-		about(aDevelopers, "setPackageAutoDeploy", "packageSetAutoDeploy", "deployableChange, source: automation", "deployableChange, tracking: checkSource",
-			"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection"),
-		about(theInstOwners, "deployableChange, tracking: restoreSource")),
-
-	"settings/automations": about("", "automationGraph"),
-}
-
-// notYet are the calls that a permission is not yet enough for, by whom of the two who have it
-// is refused: the member, the Manager or both. One that works has to go from here.
-var notYet = map[string]map[string][]string{
-	"branding/change": {
-		"both": {"brandKitCreate", "brandKitUpdate", "brandKitSetPalette", "brandKitSelectDefault",
-			"brandKitDelete", "brandAssetUpload", "brandAssetDelete", "interfaceAppearanceSet",
-			"interfaceVersionGenerate", "interfaceDefaultSelect"},
-	},
-	"branding/see": {
-		"both": {"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList",
-			"brandOutputRead"},
-	},
-	"campaigns/see": {
-		"both": {"campaignSendingReadiness"},
-	},
-	"campaigns/set-up": {
-		"both":   {"campaignMovePerson"},
-		"member": {"campaignSetLinkHost", "campaignConfigureNewsletter"},
-	},
-	"commerce/sales": {
-		"member": {"commerceStatistics"},
-	},
-	"deployables/access": {
-		"both": {"deployableSection, siteAccess, one closed part", "deployableSection, siteAccess, one pass", "deployableChange, siteAccess: issueAccess", "deployableChange, siteAccess: issueGuest",
-			"deployableChange, siteAccess: accessExpiry", "deployableChange, siteAccess: rotateAccess", "deployableChange, siteAccess: revokeAccess"},
-	},
-	"deployables/archive": {
-		"both": {"a website is archived"},
-	},
-	"deployables/build": {
-		"both": {"sitePreviewOpen", "siteSandboxAuthorizeBrowser", "revokeSitePreviewGrant", "deployableChange, release: recoverSandbox",
-			"deployableChange, history, one: recoverBuild", "deployableChange, history, one: cancelAnalysis"},
-	},
-	"deployables/build + pipelines/connect": {
-		"both": {"deployableSource", "deployablePlacement, one: analyze"},
-	},
-	"deployables/domains": {
-		"both": {"customDomainDNSGuidance", "removeCustomDomain", "customDomainsForSite", "customDomainById",
-			"deployableChange, domains: remove"},
-	},
-	"deployables/publish": {
-		"both": {"deployableChange, settings: configure", "deployableChange, settings: close", "deployableChange, settings when it is off: open", "deployableChange, history, one: restore"},
-	},
-	"deployables/see": {
-		"both": {"deployableHealth, history-visitors"},
-	},
-	"deployables/store": {
-		"both": {"shopifyStorefrontStoreEnsure", "shopifyStorefrontTokenSet", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet"},
-		"member": {"storeById", "storeByDomain", "storeChoices", "bindSiteStoreIfUnbound",
-			"bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest", "updateSitePreviewBinding"},
-	},
-	"fleet/lend": {
-		"member": {"fleetRecipients", "fleetLend", "fleetLendSays"},
-	},
-	"pipelines/connect": {
-		"both": {"createPackage", "packageRegisterSource", "setPackageAutoDeploy", "packageSetAutoDeploy",
-			"deployableChange, source: automation", "deployableChange, tracking: checkSource", "deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection",
-			"deployableChange, tracking: restoreSource"},
-	},
-	"reviews/decide": {
-		"both": {"deployableSection, reviewWork", "deployableChange, reviews, one: removeReview", "deployableChange, reviews, one: escalate", "deployableChange, reviewWork, one: publishReview",
-			"deployableChange, reviewWork, one: declineReview", "deployableChange, reviewWork, one: askToFix", "deployableChange, reviewWork, one: escalate", "deployableChange, reviewFollowup, one: resolveFollowup",
-			"deployableChange, reviewSettings: hideReviews"},
-		"member": {"deployableSection, reviews", "deployableSection, waitingReviews", "deployableSection, publishedReviews", "deployableSection, declinedReviews",
-			"deployableSection, removedReviews", "deployableSection, reviewFollowup"},
-	},
-	"wholesale/decide": {
-		"both": {"deployableChange, applications, one: approve", "deployableChange, applications, one: reject", "deployableChange, applications, one approved: revoke", "deployableChange, applications, one approved: grantVerified",
-			"deployableChange, applications, one approved: prepareGrant", "deployableChange, wholesale: enableFollowUp", "deployableChange, wholesale: publishTerms", "deployableChange, wholesale: publishMapPolicy",
-			"deployableChange, wholesale: publishPriceSheet"},
-		"member": {"wholesaleRecordDecision, yes", "wholesaleRecordDecision, no", "wholesaleUpdateProgram"},
-	},
-	"wholesale/set-up": {
-		"member": {"wholesaleSetSettings", "wholesaleSetTeam", "deployableChange, wholesale: close"},
-	},
-}
-
-// refusesThem are the rules by which somebody is refused for who they are. Any other reason is
-// about what was asked, or about the instance, and proves nothing. A list of which the Owner
-// gets something is empty for them.
-var refusesThem = regexp.MustCompile(`^(capability_not_held( \(.*\))?|their role writes no records|it is not theirs to write|the Instance Owner alone writes it|gets nothing|counts none)$`)
 
 func TestATickIsEnoughLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
@@ -233,59 +72,208 @@ func TestATickIsEnoughLive(t *testing.T) {
 	for _, name := range inOrder(enough) {
 		members[name] = w.withTicks(t, strings.Split(name, " + ")...)
 	}
-	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther}, slices.Collect(maps.Values(members))))
+	// Whoever is asked about a repository of their own has one.
+	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members))), 7)
 
 	some := regexp.MustCompile(os.Getenv("TICKS_WHAT")) // a pattern that has it ask only some of them
 	asked, reasons := 0, map[string]bool{}
+	refused := func(name, text, who string, got got) {
+		t.Helper()
+		if !refusesThem.MatchString(got.no) {
+			t.Errorf("%s: %s, asked by %s: %s %v", name, text, who, got.no, got.facts)
+		}
+		reasons[got.no] = true
+	}
 	for _, name := range inOrder(enough) {
 		if !some.MatchString(name) {
 			continue
 		}
 		permissions := strings.Split(name, " + ")
 		money := slices.ContainsFunc(permissions, func(p string) bool { return registered(t, p).Money == auth.IsMoney })
-		began := time.Now()
+		began, owners := time.Now(), map[string]got{}
 		for _, one := range enough[name] {
+			asked++
 			is := w.gets(t, w.owner, one, nil)
-			if strings.HasSuffix(name, "/see") { // what else can be done there is for other permissions
-				is.facts = slices.DeleteFunc(is.facts, func(f fact) bool { return strings.HasPrefix(f.Does, "offers ") })
-			}
+			owners[one.text] = is
 			if is.no != "" {
 				t.Errorf("%s: %s, asked by the Owner: %s", name, one.text, is.no)
 				continue
 			}
+			if says, listed := writesNothing[one.text]; is.wrote == (listed || w.onlyReads(one)) {
+				t.Errorf("%s: %s, asked by the Owner, writes something: %v, and the table has it otherwise %s: %v", name, one.text, is.wrote, says, is.facts)
+			}
+			part := moneyIn[one.text]
+			if part != "" && !is.tells(part) {
+				t.Errorf("%s: %s tells the Owner no %s: %v", name, one.text, part, is.facts)
+			}
 			for who, p := range map[string]*livePerson{"member": members[name], "Manager": manager} {
-				got := w.gets(t, p, one, is.facts)
-				through := got.no == ""
-				if who == "Manager" && money {
-					if through || !refusesThem.MatchString(got.no) {
-						t.Errorf("%s: %s is money, and the Manager gets %s %v", name, one.text, got.no, got.facts)
-					}
+				w.money = money && who == "member"
+				got := w.gets(t, p, one, &is)
+				w.money = false
+				if part != "" && got.tells(part) && (who == "Manager" || !money) {
+					t.Errorf("%s: %s tells the %s %s, which is money", name, one.text, who, part)
+				}
+				if who == "Manager" && money && part == "" {
+					refused(name, one.text, "the Manager, and it is money", got)
 					continue
 				}
-				if waits := slices.Contains(notYet[name][who], one.text) || slices.Contains(notYet[name]["both"], one.text); through == waits {
-					t.Errorf("%s: %s, asked by the %s with it, and it is not yet enough: %v. They get %s %v, and the Owner %v", name, one.text, who, waits, got.no, got.facts, is.facts)
+				if want := waitsFor(name, one.text, who); got.no != want {
+					t.Errorf("%s: %s, asked by the %s with it: %q, and it waits with %q. They get %v, and the Owner %v", name, one.text, who, got.no, want, got.facts, is.facts)
 				}
 			}
-			if got := w.gets(t, nothing, one, is.facts); !refusesThem.MatchString(got.no) {
-				t.Errorf("%s: %s, asked by a member with nothing: %s %v", name, one.text, got.no, got.facts)
-			} else {
-				reasons[got.no] = true
-			}
-			asked++
+			refused(name, one.text, "a member with nothing", w.gets(t, nothing, one, &is))
 		}
 		for _, without := range permissions {
 			w.ticks(t, everyOther, slices.DeleteFunc(slices.Clone(theTeams), func(p string) bool { return p == without || needs(t, p, without) }))
 			for _, one := range enough[name] {
-				if got := w.gets(t, everyOther, one, nil); !refusesThem.MatchString(got.no) {
-					t.Errorf("%s: %s, asked by a member with every other tick than %s: %s %v", name, one.text, without, got.no, got.facts)
-				} else {
-					reasons[got.no] = true
+				is := owners[one.text]
+				got := w.gets(t, everyOther, one, &is)
+				if part := moneyIn[one.text]; part != "" && without == "commerce/sales" && got.tells(part) {
+					t.Errorf("%s: %s tells somebody without %s of %s", name, one.text, without, part)
+				}
+				if partly[one.text][without] != "" && strings.HasPrefix(got.no, lessThan) {
+					continue
+				}
+				refused(name, one.text, "a member with every other tick than "+without, got)
+			}
+		}
+		// What one of them has used up is no longer there for the others, and they are refused for
+		// nothing.
+		for _, one := range enough[name] {
+			if is := owners[one.text]; is.no == "" {
+				if last := w.gets(t, w.owner, one, &is); last.no != "" {
+					t.Errorf("%s: %s, asked by the Owner once more: %s %v, and at first %v", name, one.text, last.no, last.facts, is.facts)
 				}
 			}
 		}
 		t.Logf("%s: %d calls in %v", name, len(enough[name]), time.Since(began).Round(time.Millisecond))
 	}
+	if asked == 0 {
+		t.Errorf("no permission here is called %q", some)
+	}
+	for i, one := range allowed {
+		if !w.used[i] && !one.sometimes && some.String() == "" {
+			t.Errorf("nobody lacks %q of %q any more: take it out of allowed", one.what, one.calls)
+		}
+	}
 	t.Logf("%d calls. Refused by: %q", asked, inOrder(reasons))
+}
+
+// waitsFor is why this call does not yet work for the member or the Manager who has the
+// permission, or "" where it does.
+func waitsFor(name, text, who string) string {
+	for _, one := range notYet[name] {
+		if slices.Contains(one.calls, text) {
+			return cmp.Or(one.both, map[string]string{"member": one.member, "Manager": one.manager}[who])
+		}
+	}
+	return ""
+}
+
+// onlyReads says whether a call is one that changes nothing for anybody.
+func (w *ticking) onlyReads(one use) bool {
+	name, _, _ := strings.Cut(one.text, ", ")
+	return one.text != archives && w.callNamed(name).FunctionKind == "query" || slices.Contains(readers, name) && !strings.Contains(one.text, ": ")
+}
+
+// Every use that a client can make of a call of the apps stands in the table, or in one of the
+// lists of what is not there, with the reason. This needs no instance.
+func TestEveryUseHasItsPermission(t *testing.T) {
+	functions := discoverytest.Instance(t, auth.RoleOwner, false, "").Functions().Snapshot()
+	everyTick(t, enough)
+	stands, uses := map[string]bool{}, map[string]bool{archives: true}
+	for name, all := range enough {
+		for _, permission := range strings.Split(name, " + ") {
+			registered(t, permission)
+		}
+		for _, one := range all {
+			if stands[one.text] && moneyIn[one.text] == "" {
+				t.Errorf("%s stands twice in the table", one.text)
+			}
+			stands[one.text] = true
+		}
+	}
+	for text := range askedHere {
+		uses[text] = true
+	}
+	left, out := map[string]bool{}, map[string]string{}
+	for reason, texts := range notHere {
+		for _, text := range texts {
+			if out[text] != "" || reason == "" {
+				t.Errorf("%s is left out twice, or without a reason", text)
+			}
+			out[text] = reason
+		}
+	}
+	w := &answering{}
+	for _, key := range inOrder(functions) {
+		fn := functions[key]
+		name := fn.Name[strings.LastIndex(fn.Name, ".")+1:]
+		if !fn.Enabled || fn.ServerOnly {
+			continue
+		}
+		app, _, _ := strings.Cut(strings.TrimPrefix(fn.Origin, "unified:"), "/")
+		for _, way := range w.asksOf(fn) {
+			text := name
+			if way.what != "" {
+				text += ", " + way.what
+			}
+			uses[text] = true
+			reason := cmp.Or(out[text], out[name])
+			if left[text], left[name] = true, true; stands[text] == (reason != "") {
+				t.Errorf("%s, of %s: in the table %v, left out because %q. It has to be one of the two", text, app, stands[text], reason)
+			}
+		}
+	}
+	for text := range out {
+		if !left[text] {
+			t.Errorf("%s is left out, and is no use of a call", text)
+		}
+	}
+	for text := range stands {
+		if !uses[text] {
+			t.Errorf("the table has %s, and nobody can ask that", text)
+		}
+	}
+	known := func(list, text string) {
+		t.Helper()
+		if !stands[text] {
+			t.Errorf("%s has %s, which is not in the table", list, text)
+		}
+	}
+	for text := range writesNothing {
+		known("writesNothing", text)
+	}
+	for text := range moneyIn {
+		known("moneyIn", text)
+	}
+	for text := range partly {
+		known("partly", text)
+	}
+	for _, one := range allowed {
+		if one.why == "" || len(one.calls) == 0 {
+			t.Errorf("allowed has %q without a reason or a call", one.what)
+		}
+		for _, text := range one.calls {
+			known("allowed", text)
+		}
+	}
+	seen := map[string]bool{}
+	for name, later := range notYet {
+		for _, one := range later {
+			for _, reason := range []string{one.both, one.member, one.manager} {
+				if reason != "" && !refusesThem.MatchString(reason) && alsoThem[reason] == "" && !strings.HasPrefix(reason, lessThan) || strings.Contains(reason, "it was written") {
+					t.Errorf("notYet has %q for %q, which is no reason about a person", reason, one.calls)
+				}
+			}
+			for _, text := range one.calls {
+				if seen[name+text] || one.both+one.member+one.manager == "" || !slices.ContainsFunc(enough[name], func(one use) bool { return one.text == text }) {
+					t.Errorf("notYet has %s, %s twice, without a reason or without a question", name, text)
+				}
+				seen[name+text] = true
+			}
+		}
+	}
 }
 
 // registered is a permission as its app declares it.
@@ -325,22 +313,17 @@ func everyTick(t *testing.T, calls map[string][]use) (all []string) {
 			t.Errorf("%s has no call here: add those that it is enough for", name)
 		}
 	}
-	for name, later := range notYet {
-		for who, texts := range later {
-			for _, text := range texts {
-				if !slices.ContainsFunc(calls[name], func(one use) bool { return one.text == text }) || !slices.Contains([]string{"member", "Manager", "both"}, who) {
-					t.Errorf("notYet has %s, %s for %q, and there is no such question", name, text, who)
-				}
-			}
-		}
-	}
 	return all
 }
 
-// ticking is an instance where places decide. hosted is its sign-in node that sends letters.
+// ticking is an instance where places decide. hosted is its sign-in node that sends letters,
+// confirms what the Owner was last told to confirm a newsletter with, and used which of the
+// allowed differences there were. money says that whoever is asked may see the money in it.
 type ticking struct {
 	*answering
-	hosted string
+	hosted, confirms string
+	money            bool
+	used             map[int]bool
 }
 
 // newTicking starts an instance where places decide, with its Owner. Its parts are those of
@@ -348,7 +331,7 @@ type ticking struct {
 // and client companies.
 func newTicking(t *testing.T, ctx context.Context) *ticking {
 	t.Helper()
-	w := &ticking{answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
+	w := &ticking{used: map[int]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
 		why: &reasons{t: t, by: map[string]string{}, read: map[string]int64{}}}}
 	// The setting is read once in a process, and other tests here have nodes without places.
 	t.Setenv(auth.PlacesEnv, "on")
@@ -466,12 +449,11 @@ func (w *ticking) ticks(t *testing.T, p *livePerson, permissions []string) {
 
 // furnishesTicks puts into the instance what everybody is asked about: records of three people
 // of the team, of the Owner and of nobody, and a machine, a request and a connection to GitHub
-// of each who is asked.
-func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson) {
+// of each who is asked. The first few of them have repositories of their own too, with a website and
+// with an analysis that waits.
+func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources int) {
 	t.Helper()
-	// A connection to GitHub works while whoever it is of may connect one. The questions about
-	// machines lend one to somebody by their id.
-	const lentTo = "somemember"
+	// A connection to GitHub works while whoever it is of may connect one.
 	w.people[theInstOwners], w.people[theOrgOwners], w.people[aDevelopers] = w.owner, w.withTicks(t, "pipelines/connect"), w.withTicks(t, "pipelines/connect")
 	w.people[aMembers] = enrolAs(t, w.ctx, w.signIn, w.owner, lentTo, "viewer")
 	w.people[aMembers].id = lentTo
@@ -497,15 +479,50 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson) {
 	time.Sleep(time.Until(w.still))
 	w.makeRecords(t, []string{aDevelopers, aMembers, theOrgOwners, theInstOwners, theOrgs})
 	w.does(t, w.owner, "builtin fleetModelUse", fm{"size": "small", "model": aModel, "chosen": true})
-	var connections []*held
-	for _, p := range askers {
+	var own, sources []*held
+	for i, p := range askers {
+		if w.people[p.id] != nil {
+			continue
+		}
 		w.people[p.id] = p
-		connections = append(connections, w.holds(p.id, credentialKind, ""))
-		w.addsMachine(t, p.id, queue.Actor{Account: "self", Person: p.id})
+		own = append(own, w.holds(p.id, credentialKind, ""))
+		if i >= withSources {
+			w.addsMachine(t, p.id, queue.Actor{Account: "self", Person: p.id})
+			continue
+		}
+		own = append(own, w.holds(p.id, siteKind, ""), w.holds(p.id, deploymentKind, ""), w.holds(p.id, deploymentKind, "analysis that waits"))
+		sources = append(sources, w.holds(p.id, packageKind, ""), w.holds(p.id, packageKind, waiting))
 	}
-	w.stores(t, connections)
+	for _, p := range askers[:withSources] {
+		run := w.records["analysis that waits"][p.id]
+		w.filled(run)
+		maps.Copy(run.fields, fm{"packageId": packageKind + ":" + w.records[waiting][p.id].id, "status": "awaiting_confirm", "finishedAt": nil, "deployables": []any{},
+			"snapshotArtifactId": "blob://packages/snapshots/" + packageKind + ":" + w.records[waiting][p.id].id + "/" + aCommit + ".tar.gz"})
+	}
+	// A website whose two stores nobody has connected yet, with a source and a build that name
+	// them, and an email that no series sends.
+	site, source, build := w.holds(aDevelopers, siteKind, storeless), w.holds(aDevelopers, packageKind, "source of the "+storeless), w.holds(aDevelopers, deploymentKind, "build of the "+storeless)
+	w.filled(site)
+	w.filled(build)
+	delete(site.fields, "binding")
+	delete(site.fields, "previewBinding")
+	site.fields["packageId"] = packageKind + ":" + source.id
+	name := site.fields["packageDeployableName"]
+	maps.Copy(build.fields, fm{"packageId": packageKind + ":" + source.id,
+		"deployables": []any{fm{"siteId": siteKind + ":" + site.id, "name": name, "bundleRef": site.fields["bundleRef"], "candidateRef": site.fields["candidateRef"]}},
+		"report": fm{"sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
+			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
+	email := w.holds(aDevelopers, "v1:campaigns:template", unsent)
+	w.filled(email)
+	email.fields["status"] = "draft"
+	own = append(own, site, build, email)
+	sources = append(sources, source)
+	w.stores(t, append(own, sources...))
+	for _, p := range askers[:withSources] {
+		w.makesTheRest(t, []string{p.id})
+	}
 	// Each machine is lent to everybody and to one person, so that there is something to change.
-	for _, p := range askers {
+	for _, p := range slices.CompactFunc(slices.Clone(askers), func(a, b *livePerson) bool { return a == b }) {
 		one := w.records[aMachine][p.id].id
 		var payload []byte
 		if err := w.db.QueryRowContext(w.ctx, `SELECT payload FROM fleet_machine WHERE id = $1`, one).Scan(&payload); err != nil {
@@ -521,21 +538,31 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson) {
 	w.writesDown(t)
 }
 
-// got is what somebody gets who asks: what the answer comes to, or why it is no.
+// got is what somebody gets who asks: what the answer comes to, all that it tells, and whether
+// something was written, or why it is no.
 type got struct {
 	no    string
 	facts []fact
+	all   map[string]bool
+	wrote bool
 }
 
-// gets has somebody ask one thing, and has everything stand as before. What counts is what the
-// Owner gets of the same: the record in question, each change, and what is offered there.
-// Without that it is enough that something is answered, and that it tells something where it
-// tells the Owner something.
-func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners []fact) got {
+func (g got) tells(what string) bool {
+	return slices.ContainsFunc(inOrder(g.all), func(one string) bool { return strings.Contains(one, what) })
+}
+
+// lessThan begins what somebody lacks who is answered, and not all that the Owner is.
+const lessThan = "less than the Owner: "
+
+// gets has somebody ask one thing, and has everything stand as before. What the Owner gets of
+// the same is what it is measured by.
+func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 	t.Helper()
 	w.people[theirs] = p
-	for _, kind := range []string{credentialKind, aMachine, aRequested} {
-		w.records[kind][theirs] = w.records[kind][p.id]
+	for _, kind := range []string{credentialKind, aMachine, aRequested, siteKind, packageKind, deploymentKind, waiting} {
+		if delete(w.records[kind], theirs); w.records[kind][p.id] != nil {
+			w.records[kind][theirs] = w.records[kind][p.id]
+		}
 	}
 	at := w.marks(t)
 	answer := w.answers(t, p, one)
@@ -544,21 +571,23 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners []fact) got 
 	}
 	clear(w.missing)
 	changes := w.written(t, at)
-	is := got{facts: w.comesTo(t, answer, slices.DeleteFunc(slices.Clone(changes), func(c change) bool { return c.what == "session_account" }))}
+	is := got{facts: w.comesTo(t, answer, slices.DeleteFunc(slices.Clone(changes), func(c change) bool { return c.what == "session_account" })), all: map[string]bool{}}
 	w.putBack(t, at, changes)
 	for i, f := range is.facts {
-		if f.Whose == p.id {
+		if other := w.people[f.Whose]; f.Whose == p.id || other == p && one.whose == theirs {
 			is.facts[i].Whose = theirs
+		} else if other != nil && other.id == f.Whose {
+			is.facts[i].Whose = "somebody else's"
 		}
-	}
-	matters := func(f fact) bool {
+		f = is.facts[i]
+		is.all[strings.TrimSpace(f.Does+" "+f.Whose)] = true
+		for field := range strings.SplitSeq(f.With, ", ") {
+			if field != "" {
+				is.all[f.Does+" "+f.Whose+": "+field] = true
+			}
+		}
 		does, _, _ := strings.Cut(f.Does, " ")
-		return slices.Contains([]string{"changes", "makes", "ends", "offers"}, does) || does == "shows" && f.Whose == one.whose
-	}
-	var wrote bool
-	for _, f := range is.facts {
-		does, _, _ := strings.Cut(f.Does, " ")
-		wrote = wrote || slices.Contains([]string{"changes", "makes", "ends"}, does) && f.Does != "ends the connection"
+		is.wrote = is.wrote || slices.Contains([]string{"changes", "makes", "ends"}, does) && f.Does != "ends the connection"
 		if why, refused := strings.CutPrefix(f.Does, refuses); refused {
 			is.no = why
 		} else if code, says := strings.CutPrefix(f.Does, "says "); says && code != "yes" {
@@ -567,19 +596,95 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners []fact) got 
 			is.no = f.Does
 		}
 	}
-	for _, f := range owners {
-		if is.no == "" && matters(f) && !slices.ContainsFunc(is.facts, func(g fact) bool { return g.Does == f.Does && g.Whose == f.Whose }) {
-			is.no = "less than the Owner: " + f.Does + " " + f.Whose
+	if answer.body != "" {
+		var body any
+		mustJSON(t, []byte(answer.body), &body)
+		tellsOf("", body, is.all)
+	}
+	if is.no == "" && owners != nil {
+		if lacks := w.lacks(one, is, *owners); len(lacks) > 0 {
+			is.no = lessThan + strings.Join(lacks, "; ")
 		}
 	}
-	empty := func(facts []fact) bool { return len(facts) == 1 && facts[0].Does == "is answered" }
-	if is.no == "" && len(owners) > 0 && !empty(owners) && empty(is.facts) {
-		is.no = "less than the Owner: nothing is told"
+	if is.no == "invalid argument" && strings.HasPrefix(one.text, "fleetLend") && !strings.Contains(w.asks(p, "fleetRecipients", "builtin fleetRecipients()").body, lentTo) {
+		is.no = "whom they lend it to is not shown to them"
 	}
-	if is.no != "" && wrote {
+	if is.no != "" && is.wrote {
 		is.no += ", and it was written"
 	}
 	return is
+}
+
+// lacks is in what an answer is otherwise than the Owner's, but for what is allowed. What the
+// answer tells besides is said where nothing else is otherwise.
+func (w *ticking) lacks(one use, is, owners got) []string {
+	var out, tells []string
+	found := func(what string) {
+		at := slices.IndexFunc(allowed, func(may allowance) bool { return slices.Contains(may.calls, one.text) && may.what.MatchString(what) })
+		if part := moneyIn[one.text]; at >= 0 && !(w.money && strings.Contains(what, part)) {
+			w.used[at] = true
+		} else if strings.Contains(what, "tells ") {
+			tells = append(tells, what)
+		} else {
+			out = append(out, what)
+		}
+	}
+	for _, what := range inOrder(owners.all) {
+		if !is.all[what] && what != "is answered" {
+			found(what)
+		}
+	}
+	for _, what := range inOrder(is.all) {
+		// Of somebody or something else more can be there, as the Owner's own is not another's. And
+		// where something is not told, there is nothing instead of it.
+		if !owners.all[what] && !strings.HasPrefix(what, "names ") && !strings.HasPrefix(what, "shows ") && what != "is answered" && !toldNothing.MatchString(what) {
+			found("it has " + what)
+		}
+	}
+	if len(out) == 0 {
+		return tells
+	}
+	return out
+}
+
+var toldNothing = regexp.MustCompile(`^tells .* (null|none|empty|false|0)$`)
+
+// tellsOf is all that an answer tells, by where it stands: of a word that word, of a number
+// whether it is one, and of any other text that there is one, since most of those are different
+// each time.
+func tellsOf(at string, value any, is map[string]bool) {
+	says := func(what string) { is["tells "+at+" "+what] = true }
+	switch value := value.(type) {
+	case nil:
+		says("null")
+	case bool:
+		says(fmt.Sprint(value))
+	case float64:
+		says(map[bool]string{true: "a number", false: "0"}[value != 0])
+	case string:
+		switch {
+		case value == "":
+			says("empty")
+		case aWord.MatchString(value):
+			says(value)
+		default:
+			says("a text")
+		}
+	case []any:
+		if len(value) == 0 {
+			says("none")
+		}
+		for _, one := range value {
+			tellsOf(at+"[]", one, is)
+		}
+	case map[string]any:
+		for name, one := range value {
+			if aHeldWord.MatchString(name) || aLongID.MatchString(name) || strings.Contains(name, "@") {
+				name = "…"
+			}
+			tellsOf(strings.TrimPrefix(at+"."+name, "."), one, is)
+		}
+	}
 }
 
 // answers has somebody ask it.
@@ -591,6 +696,25 @@ func (w *ticking) answers(t *testing.T, p *livePerson, one use) answered {
 	}
 	name, what, _ := strings.Cut(one.text, ", ")
 	fn := w.callNamed(name)
+	if own, here := askedHere[one.text]; here {
+		args := maps.Clone(own.args)
+		if args["confirm"] != nil { // what the newsletter would be says what confirms it
+			delete(args, "confirm")
+			var plan struct {
+				Data []map[string]struct{ Payload struct{ Confirm string } }
+			}
+			if answer := w.asks(p, name, w.statement(t, p, fn, ask{args: args}, one.whose)); answer.body != "" {
+				mustJSON(t, []byte(answer.body), &plan)
+			}
+			for _, one := range plan.Data {
+				for _, is := range one {
+					w.confirms = cmp.Or(is.Payload.Confirm, w.confirms)
+				}
+			}
+			args["confirm"] = w.confirms
+		}
+		return w.asks(p, name, w.statement(t, p, fn, ask{args: args, page: own.page}, one.whose))
+	}
 	ways := w.asksOf(fn)
 	at := slices.IndexFunc(ways, func(way ask) bool {
 		return way.what == what && (way.about == nil || one.whose == "" || slices.Contains(way.about, one.whose))
