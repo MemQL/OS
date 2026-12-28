@@ -304,9 +304,18 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if status != "archived" {
 				v.change(s, "archive", "Archive website", "Visitors will no longer find this website. Its versions, settings, stores and domains are kept, and it can be brought back.", "builtin siteArchive", map[string]any{"siteId": full})
 			} else {
+				was, err := r.read(auth.ContextWithInternalOrigin(ctx), "siteArchivedFrom", map[string]any{"siteId": full})
+				if err != nil || len(was) != 1 {
+					return nil, inventoryDenied
+				}
 				note := "Bring this website back as it was before it was archived."
-				if !can("publish") {
-					note = "Bring this website back. If it was live, it comes back off, and somebody who may put websites live turns it on."
+				switch siteText(was[0], "archivedFrom") {
+				case "live":
+					if !can("publish") {
+						note = "Bring this website back. It was live, and it comes back off. Somebody who may put websites live turns it on."
+					}
+				case "": // archived before that was kept
+					note = "Bring this website back. It comes back off, since nobody knows whether it was live."
 				}
 				v.change(s, "bringBack", "Bring website back", note, "builtin siteRestore", map[string]any{"siteId": full})
 			}

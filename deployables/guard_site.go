@@ -139,7 +139,11 @@ func siteRequirements(prior, row map[string]any) []requirement {
 		need("deleted", "retire")
 	}
 	if changed("bundleRef") && (!creating || strings.TrimSpace(text(row, "bundleRef")) != "") {
-		need("bundleRef", "deploy", "publish")
+		if discovery.NeedsDataRight() {
+			need("bundleRef", "deploy", "publish")
+		} else {
+			need("bundleRef", "publish") // it is what visitors get
+		}
 	}
 	if changed("candidateRef") && (!creating || strings.TrimSpace(text(row, "candidateRef")) != "") {
 		if changed("bundleRef") && text(row, "candidateRef") == "" {

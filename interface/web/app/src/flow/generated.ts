@@ -554,6 +554,7 @@ export function generatedFlow(
           }
           if (reply.status !== "active") return fail("failed");
         }
+        let said: Item | undefined; // what a change says of itself
         const args: Record<string, string> = { accountId };
         if (page !== "inventory" && !placing) args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
@@ -582,6 +583,9 @@ export function generatedFlow(
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
             return fail(why(change));
+          const { message } = change.rows[0];
+          if (typeof message === "string" && message)
+            said = { id: ":said", label: commands.get(operation)?.label ?? "", note: message, off: ["explore"] };
           const download = model.downloads?.find(d => d.operation === operation && d.section === section);
           if (download) {
             const data = change.rows[0].document;
@@ -686,6 +690,7 @@ export function generatedFlow(
           }
           const items: Item[] = [];
           if (page === "details") {
+            if (said) items.push(said);
             placements=report.placements.map(p=>p.id).filter(p=>Array.isArray(row.reportPlacements)&&row.reportPlacements.includes(p));
             for (const s of model.sections) if (s.id !== model.placement.section && Array.isArray(row.sections) && row.sections.includes(s.id)) {
               availableSections.add(s.id);

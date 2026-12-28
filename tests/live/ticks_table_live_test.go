@@ -306,7 +306,7 @@ var notYet = map[string][]waits{
 	"deployables/domains": {
 		{both: "the Instance Owner alone writes it",
 			calls: []string{"removeCustomDomain"},
-			later: "it states no right of its own. Whoever has the permission removes one on the website's page"},
+			later: "it asks for the right, and then the record's own rule refuses, until records follow a permission. Whoever has the permission removes one on the website's page"},
 		{both: "gets nothing",
 			calls: []string{"customDomainsForSite", "customDomainById"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},

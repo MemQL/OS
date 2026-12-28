@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -79,6 +80,7 @@ func TestEachChangeOfAWebsiteTakesItsPermission(t *testing.T) {
 		"taking it offline":      {"publish", was, with("status", "disabled")},
 		"its settings":           {"publish", was, with("settings", map[string]any{"a": "b"})},
 		"its store":              {"store", was, with("binding", map[string]any{"storeId": "s1"})},
+		"another version live":   {"publish", was, with("bundleRef", "b2")},
 		"archiving it":           {"archive", was, archived},
 		"bringing it back, off":  {"archive", archived, map[string]any{"accountId": self, "status": "disabled", "archivedFrom": "live", "bundleRef": "b1"}},
 		"bringing a draft back":  {"archive", archived, map[string]any{"accountId": self, "status": "draft", "archivedFrom": "live", "bundleRef": "b1"}},
@@ -111,7 +113,16 @@ func TestEachChangeOfAWebsiteTakesItsPermission(t *testing.T) {
 func TestThePageAsksBeforeTheInstanceWrites(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	page := &operationPage{account: self}
-	for name, permission := range ownersWrites {
+	pairs := map[string]string{
+		"mutation updateSiteSettings":     "publish",
+		"mutation updateSiteShopperForms": "publish",
+		"mutation updateSiteBundle":       "publish",
+		"mutation removeCustomDomain":     "domains",
+	}
+	if !maps.Equal(ownersWrites, pairs) {
+		t.Errorf("the instance writes %v", ownersWrites)
+	}
+	for name, permission := range pairs {
 		asked := 0
 		counting := func(may asks) *publisher {
 			return &publisher{capable: func(ctx context.Context, account, verb, resource string) bool {
@@ -226,6 +237,21 @@ func TestAGuardAsksForDomainsFirst(t *testing.T) {
 			t.Errorf("places %v: %v", places, err)
 		}
 		restore()
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	was := map[string]any{"accountId": self, "siteId": "s1", "hostname": "a.example.org", "token": "t0", "status": "live"}
+	for _, c := range []struct {
+		permission, account string
+		want                error
+	}{{"domains", self, nil}, {"publish", self, memql.ErrCapabilityNotHeld}, {"domains", "v1:accounts:account:other", memql.ErrCapabilityNotHeld}} {
+		prior, row := maps.Clone(was), maps.Clone(was)
+		prior["accountId"], row["accountId"], row["status"] = c.account, c.account, "removing"
+		w := discoverytest.Write(&memql.GuardedWrite{Prior: prior}, row, func(account, verb, resource string) bool {
+			return ticked(c.permission)(context.Background(), account, verb, resource)
+		})
+		if err := guardCustomDomain(member(nil), w); !errors.Is(err, c.want) {
+			t.Errorf("with %s in self, an address of %s is taken down: %v", c.permission, c.account, err)
+		}
 	}
 }
 
@@ -463,13 +489,17 @@ func TestArchivingAndBringingBack(t *testing.T) {
 // The page offers it to whoever has the permission, and says what bringing back comes to.
 func TestThePageOffersTheArchive(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	was := "" // what it was before it was archived, where that is known
 	page := func(status string, permissions ...string) *operationPage {
 		site := newArchive(status).site
 		r := inventoryReader{canRead: true, can: func(part string) bool {
 			return ticked(permissions...)(context.Background(), self, auth.VerbExecute, part)
-		}, read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
-			if name == "siteById" {
+		}, read: func(ctx context.Context, name string, _ map[string]any) ([]map[string]any, error) {
+			switch {
+			case name == "siteById":
 				return []map[string]any{site}, nil
+			case name == "siteArchivedFrom" && auth.OriginFromContext(ctx).IsInternal():
+				return []map[string]any{{"id": site["id"], "archivedFrom": was}}, nil
 			}
 			return nil, nil
 		}}
@@ -502,11 +532,20 @@ func TestThePageOffersTheArchive(t *testing.T) {
 		t.Error("an archived one is not offered to be brought back alone")
 	}
 	for _, c := range []struct {
+		was         string
 		permissions []string
 		says        bool
-	}{{[]string{"archive"}, true}, {[]string{"archive", "publish"}, false}} {
-		if note := noted("archived", c.permissions...); strings.Contains(note, "comes back off") != c.says {
-			t.Errorf("with %v the page says %q", c.permissions, note)
+	}{
+		{"live", []string{"archive"}, true},
+		{"live", []string{"archive", "publish"}, false},
+		{"disabled", []string{"archive"}, false},
+		{"draft", []string{"archive", "publish"}, false},
+		{"", []string{"archive"}, true},
+		{"", []string{"archive", "publish"}, true},
+	} {
+		was = c.was
+		if note := noted("archived", c.permissions...); note == "" || strings.Contains(note, "comes back off") != c.says {
+			t.Errorf("one that was %q: with %v the page says %q", c.was, c.permissions, note)
 		}
 	}
 	for _, status := range []string{"live", "archived"} {

@@ -243,6 +243,39 @@ func TestAStoreThatCannotBeReadIsAskedForAgain(t *testing.T) {
 	}
 }
 
+// A store that is changed takes the permission where it is. One that moves takes it on both sides.
+func TestTheGuardOfAStoreAsksWhereItIs(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	const own, other = "v1:accounts:account:self", "v1:accounts:account:other"
+	in := func(part string, accounts ...string) func(account, verb, resource string) bool {
+		return func(account, verb, resource string) bool {
+			return verb == auth.VerbExecute && resource == "app:deployables/"+part && slices.Contains(accounts, account)
+		}
+	}
+	for what, c := range map[string]struct {
+		from, to string
+		holds    func(account, verb, resource string) bool
+		want     bool
+	}{
+		"a new one":                          {"", own, in("store", own), true},
+		"a new one of no account yet":        {"", "", in("store", "self"), true},
+		"a change":                           {own, own, in("store", own), true},
+		"a change, with another permission":  {own, own, in("publish", own), false},
+		"another account's":                  {other, other, in("store", own), false},
+		"a move, with both":                  {own, other, in("store", own, other), true},
+		"a move, without where it goes":      {own, other, in("store", own), false},
+		"a move, without where it came from": {other, own, in("store", own), false},
+	} {
+		w := &memql.GuardedWrite{}
+		if c.from != "" {
+			w.Prior = map[string]any{"accountId": c.from}
+		}
+		if got := mayChangeStores(person(nil), discoverytest.Write(w, map[string]any{"accountId": c.to}, c.holds)); got != c.want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+}
+
 func TestTheGuardOfAStoreAsksFirst(t *testing.T) {
 	for _, places := range []bool{false, true} {
 		restore := auth.SetPlacesDecide(places)

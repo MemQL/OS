@@ -13,12 +13,14 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
@@ -411,4 +413,16 @@ func CallOf(user string, role auth.Role, account string, claims map[string]any) 
 func AssistantIn(role auth.Role, account string) context.Context {
 	return auth.ContextWithAssistantSession(CallIn(role, account, map[string]any{"class": "assistant"}),
 		auth.AssistantCaller{UserID: Person, SessionID: "s1", Label: "helper", Account: account})
+}
+
+// Write is w as the Engine hands it to a guard: with the row that is to be stored, by somebody
+// who holds what holds says. The Engine alone can set either, so this fills its own fields.
+func Write(w *memql.GuardedWrite, row map[string]any, holds func(account, verb, resource string) bool) *memql.GuardedWrite {
+	set := func(name string, value any) {
+		field := reflect.ValueOf(w).Elem().FieldByName(name)
+		reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(value))
+	}
+	set("row", row)
+	set("organizationCapable", holds)
+	return w
 }
