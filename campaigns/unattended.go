@@ -80,8 +80,8 @@ var partWrites = map[string]map[string]bool{
 //     and its automation, read again under the run's keys;
 //   - the move of a person from another instance (personMove.write): the
 //     newsletter's binding, each automation and each row that it changes, read
-//     again under the move's keys. The caller was judged as an instance owner who
-//     may send and manage email there.
+//     again under the move's keys. The caller was judged as one who may move
+//     people (mayMovePeople) and set email up there.
 //
 // A new caller is named here.
 func forOrganization(ctx context.Context, part, owner, account string) context.Context {

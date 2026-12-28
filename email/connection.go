@@ -2,8 +2,8 @@ package email
 
 // connection.go -- the owner's builtin, which checks the instance's one ACS
 // connection and seals it as two instance secrets. Only a signed-in cluster
-// owner connects. The connection is checked with one signed POST to
-// emails:send, of an empty object, which sends no mail: only the resource's
+// owner connects, or where places decide whoever has the permission for it. The
+// connection is checked with one signed POST to emails:send, of an empty object, which sends no mail: only the resource's
 // refusal of it, 400 BadRequest, which it gives only to a request signed with
 // its key, passes. Then the endpoint and the key are sealed under the master
 // key and written over the rows that hold them now, under one hold, which keeps
@@ -26,10 +26,16 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/core/id"
+	"github.com/MemQL/OS/discovery"
 )
 
 // connectionHold is the gate a connection is checked and written under.
 const connectionHold = "email:connection"
+
+var (
+	errNotConnectionOwner     = fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)
+	errNoConnectionPermission = fmt.Errorf("%w: the permission for the mail connection is required", memql.ErrCapabilityNotHeld)
+)
 
 // connectionOwner is the signed-in cluster owner a connection is made as. A
 // synthetic actor, the instance's own included, and an owner with no user are
@@ -37,15 +43,34 @@ const connectionHold = "email:connection"
 // badge at a shared terminal and a program that runs for a person are refused
 // first, whatever role they act with, because what is sealed here lasts longer
 // than either.
-func connectionOwner(ctx context.Context) (*auth.AccessContext, error) {
+//
+// Where places decide it is whoever has the permission email/connection, in a
+// session of their own: no token of theirs either. Only the Owner is shown and may
+// write the instance's secrets, so writer, which finds and writes these rows, is the
+// instance then. This is the one check before those writes.
+func (s *Service) connectionOwner(ctx context.Context) (person string, writer context.Context, err error) {
 	if err := auth.MayChangeAuthority(ctx); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return nil, fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)
+	if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+		return "", nil, errNotConnectionOwner
 	}
-	return ac, nil
+	err = errNotConnectionOwner
+	if !discovery.ByPlace(ac.IsClusterOwner, func() bool {
+		if _, err = auth.RequirePersonSession(ctx); err == nil && !discovery.Permitted(ctx, s.rights, "self", "email/connection") {
+			err = errNoConnectionPermission
+		}
+		return err == nil
+	}) {
+		return "", nil, err
+	}
+	err = nil
+	discovery.ByPlace(func() bool { writer = ctx; return true }, func() bool {
+		writer, err = memql.ContextAsInstance(ctx, "system:email:connection")
+		return err == nil
+	})
+	return ac.UserId, writer, err
 }
 
 // connect is the builtin's handler, the capability setConnection: its one node
@@ -69,16 +94,16 @@ func (s *Service) connect(ctx context.Context, args map[string]any, _ int) ([]me
 // EMAIL_ACS_ACCESS_KEY, each sealed under the master key. It answers {reason,
 // endpoint, fingerprint}: "ok" with the endpoint stored and the key's
 // fingerprint, or a refusal's reason alone, with nothing stored. An error is a
-// caller who is not the owner, or a hold, lookup, seal or write that failed;
+// caller who may not connect, or a hold, lookup, seal or write that failed;
 // none carries the key.
 func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string) (map[string]any, error) {
-	ac, err := connectionOwner(ctx)
+	person, writer, err := s.connectionOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// Every lookup reads fresh: a connection another node wrote a moment ago is
 	// written over, never beside.
-	ctx = memql.ContextWithFreshRead(ctx)
+	writer = memql.ContextWithFreshRead(writer)
 	sender, err := NewACSSender(ACSConfig{Endpoint: endpoint, AccessKey: accessKey})
 	switch {
 	case errors.Is(err, errEndpointInvalid):
@@ -117,7 +142,7 @@ func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string)
 	keyRow := &stored{name: AccessKeySecret, value: accessKey}
 	rows := []*stored{{name: EndpointSecret, value: sender.cfg.Endpoint}, keyRow}
 	for _, row := range rows {
-		ids, err := s.find(ctx, row.name)
+		ids, err := s.find(writer, row.name)
 		if err != nil {
 			return nil, err
 		}
@@ -138,9 +163,9 @@ func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string)
 		return nil, err
 	}
 	for _, row := range rows {
-		if _, err := s.call(ctx, "mutation setGlobalSecret", map[string]any{
+		if _, err := s.call(writer, "mutation setGlobalSecret", map[string]any{
 			"id": row.id, "name": row.name, "encryptedValue": row.sealed, "fingerprint": row.fingerprint,
-			"kind": "vendor_api_key", "addedBy": ac.UserId,
+			"kind": "vendor_api_key", "addedBy": person,
 		}); err != nil {
 			return nil, err
 		}

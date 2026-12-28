@@ -17,6 +17,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery"
 )
 
 // newsletterLockPrefix begins the key of every newsletter lock.
@@ -62,14 +63,32 @@ func (w *Worker) newsletterRow(ctx context.Context, query, key, value string) (m
 // newsletterSite reads a site for its binding, and the organization that owns
 // it: a site with no organization or no owner takes no newsletter. In that
 // organization the caller must be able to send and to read its deployables.
+//
+// Where places decide, whoever sets sending up there may, whether or not they are
+// shown its websites. So the instance reads the site, and they are told of none in
+// an organization where they may not.
 func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]any, string, error) {
-	site, err := w.newsletterRow(ctx, "siteById", "siteId", siteID)
+	reading, err := asInstanceByPlace(ctx, "newsletters")
+	if err != nil {
+		return nil, "", err
+	}
+	site, err := w.newsletterRow(reading, "siteById", "siteId", siteID)
 	if err != nil {
 		return nil, "", err
 	}
 	account := bare(str(site, "accountId"))
 	if site == nil || account == "" || str(site, "ownerUserId") == "" {
 		return nil, "", errNewsletterOwned
+	}
+	if !discovery.NeedsDataRight() {
+		asking, failures := auth.ContextHearingReadFailures(ctx)
+		err := w.requirePart(asking, account, setUpPart)
+		if unread := discovery.Unread(ctx, failures); unread != nil {
+			discovery.PassOn(ctx, unread)
+		} else if err != nil {
+			return nil, "", errNewsletterOwned
+		}
+		return site, account, err
 	}
 	if err := w.requireSendAuthority(ctx, account); err != nil {
 		return nil, "", err
@@ -354,7 +373,7 @@ func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, site
 	if !templateTime(row["createdAt"]).Equal(templateTime(args["consentRevision"])) {
 		return nil, errSignupChanged
 	}
-	if err := w.requireSendAuthority(ctx, str(row, "accountId")); errors.Is(err, memql.ErrInvalidArgument) {
+	if err := w.requireWork(ctx, str(row, "accountId"), writePart); errors.Is(err, memql.ErrInvalidArgument) {
 		return nil, errSignupUnavailable // the organization is not active
 	} else if err != nil {
 		return nil, err

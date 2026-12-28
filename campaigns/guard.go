@@ -32,7 +32,7 @@ func invalid(message string) error {
 // guardWrite runs on every write to a campaigns row, a direct insert as well as
 // a named mutation: the engine calls it with the row as it will be stored. Its
 // reads are the writer's own, on a fresh snapshot, so a row the writer cannot
-// read is one it cannot name.
+// read is one it cannot name, but for a website where places decide.
 func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 	p, permitted := ctx.Value(permitKey{}).(permit)
 	ac, _ := auth.AccessFromContext(ctx)
@@ -51,6 +51,14 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 			query, err := parser.RenderCall("query "+op, args)
 			if err != nil {
 				return nil, err
+			}
+			// Where places decide, whoever sets sending up names a website without
+			// being shown it. Their part was asked before this (checkWrite), and the
+			// website is held to the row's organization after it.
+			if op == "siteById" {
+				if ctx, err = asInstanceByPlace(ctx, "guard"); err != nil {
+					return nil, err
+				}
 			}
 			res, err := w.Engine.Execute(memql.ContextWithFreshRead(ctx), query)
 			if err != nil {

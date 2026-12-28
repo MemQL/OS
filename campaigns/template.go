@@ -249,7 +249,7 @@ func (w *Worker) saveUnderLock(ctx context.Context, req templateRequest, issues 
 	if len(rows) > 0 {
 		verb = auth.VerbUpdate
 	}
-	if w.capable == nil || !w.capable(ctx, req.accountID, verb, auth.ResourceData) {
+	if !w.holdsDataRight(ctx, req.accountID, verb) {
 		return nil, errTemplateNeedsWrite
 	}
 	if len(rows) == 0 {
@@ -269,8 +269,7 @@ func (w *Worker) lockTemplate(ctx context.Context, templateID string) (gateHold,
 // the organization's data cannot save any template in it. Which of the two it
 // is decides under the lock.
 func (w *Worker) mayWriteTemplates(ctx context.Context, accountID string) bool {
-	return w.capable != nil && (w.capable(ctx, accountID, auth.VerbCreate, auth.ResourceData) ||
-		w.capable(ctx, accountID, auth.VerbUpdate, auth.ResourceData))
+	return w.holdsDataRight(ctx, accountID, auth.VerbCreate, auth.VerbUpdate)
 }
 
 // createTemplate saves a template nobody has saved yet, as a draft.

@@ -40,8 +40,10 @@ var enough = map[string][]use{
 	"campaigns/send + campaigns/write": about(aDevelopers, "campaignSaveTemplate, one that is there"),
 	"campaigns/send": about(aDevelopers, "campaignSetJourneyState, on", "campaignSetJourneyState, paused", "campaignSetJourneyState, put away", "campaignRetryEnrollments",
 		"campaignTestEmail", "campaignSendNewsletter", "campaignSendNewsletter, confirmed"),
+	// And sends from this sender.
+	"campaigns/send + campaigns/set-up": about(aDevelopers, "campaignSaveSender, one that is there"),
 	"campaigns/set-up": append(about(theOrgs, "campaignSaveSender, a new one"),
-		about(aDevelopers, "campaignSaveSender, one that is there", "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
+		about(aDevelopers, "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
 
 	"commerce/sales":                   about(aDevelopers, "commerceStatistics"),
 	"commerce/sales + deployables/see": about(aDevelopers, "deployableDetails"),
@@ -234,8 +236,6 @@ var refusesThem = regexp.MustCompile(`^(capability_not_held( \(.*\))?|organizati
 
 // alsoThem are further reasons with which a call waits, and what about the person each means.
 var alsoThem = map[string]string{
-	"campaigns: mutation setEmailLinks: …: write refused by the concept's guard: invalid argument: siteId is unavailable": "a website of the organization is not shown to them",
-	"choose an organization-owned deployable":                                    "a store of the organization is not shown to them",
 	"no custom domain … that you can read":                                       "an address of the organization is not shown to them",
 	"whom they lend it to is not shown to them":                                  "who is on the team is not shown to them",
 	"wholesale: a store's wholesale settings are set by the cluster's operators": "a member is none of these",
@@ -261,18 +261,6 @@ var notYet = map[string][]waits{
 	"branding/see": {
 		{both: "capability_not_held (no access to brand kits in this account)",
 			calls: []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead"}},
-	},
-	"campaigns/see": {
-		{both: "capability_not_held (campaign send requires write permission in this organization)",
-			calls: []string{"campaignSendingReadiness"}},
-	},
-	"campaigns/set-up": {
-		{member: "campaigns: mutation setEmailLinks: …: write refused by the concept's guard: invalid argument: siteId is unavailable",
-			calls: []string{"campaignSetLinkHost"}},
-		{member: "choose an organization-owned deployable",
-			calls: []string{"campaignConfigureNewsletter"}},
-		{both: "capability_not_held (moving people needs a signed-in instance owner)",
-			calls: []string{"campaignMovePerson"}},
 	},
 	"commerce/sales": {
 		{member: "capability_not_held",

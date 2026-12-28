@@ -17,6 +17,6 @@ func init() {
 		auth.Permission{ID: "set-up", Says: "Set up sending", For: auth.ForTeam, Money: auth.NotMoney, Needs: "see",
 			Opens: opens(auth.VerbExecute, setUpPart)},
 		auth.Permission{ID: "link-key", Says: "The key for links in emails", For: auth.ForOwnerAndManager, Money: auth.NotMoney, Needs: "see",
-			Opens: opens(auth.VerbExecute, "app:campaigns/link-key")},
+			Opens: opens(auth.VerbExecute, linkKeyPart)},
 	)
 }

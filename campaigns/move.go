@@ -1,6 +1,6 @@
 package campaigns
 
-// move.go -- campaignMovePerson: a signed-in instance owner moves one person
+// move.go -- campaignMovePerson: whoever may (mayMovePeople) moves one person
 // of another instance's newsletter into a site's newsletter, as that instance
 // held them: the membership with its status and times, the sign-up with the
 // sentence and revision they agreed to, their consent events, an opt-out, and
@@ -35,6 +35,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // movedSubmission is a moved sign-up's submissionId: never minted by the
@@ -324,8 +325,17 @@ type personMove struct {
 	wrote                 bool
 }
 
-// handleMovePerson is campaignMovePerson. In order: the caller must be a
-// signed-in instance owner, as storefrontOwner asks, before anything is read;
+// mayMovePeople says whether the caller is somebody who can move people: a
+// signed-in instance owner, as storefrontOwner asks, or where places decide
+// anybody who is signed in, of whom the set-up part is then asked.
+func mayMovePeople(ctx context.Context) bool {
+	ac, ok := auth.AccessFromContext(ctx)
+	return ok && ac != nil && !ac.Synthetic && strings.TrimSpace(ac.UserId) != "" &&
+		discovery.ByPlace(ac.IsClusterOwner, func() bool { return true })
+}
+
+// handleMovePerson is campaignMovePerson. In order: the caller must be somebody
+// who can move people (mayMovePeople), before anything is read;
 // the record must read; the site must have a newsletter, in whose
 // organization the caller may send and set email up; each run must be of an
 // automation of the newsletter that takes runs, an open one at its step; and
@@ -335,7 +345,7 @@ type personMove struct {
 // the automations whose keys it holds are no longer those whose runs it may
 // write, decides again and writes.
 func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	if ac, ok := auth.AccessFromContext(ctx); !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+	if !mayMovePeople(ctx) {
 		return nil, errMoveOwner
 	}
 	p, err := parseMovedPerson(args["person"])
@@ -652,6 +662,13 @@ type moveDecision struct {
 // reaches takes it instead of the record's own withdrawal and opt-out.
 func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 	w, p := m.w, m.p
+	// The queries of a run show it to the instance owner and the instance alone, and
+	// where places decide the caller need not be that owner. What is read with them
+	// is of the automations that the caller's own reads named (readAutomations).
+	runs, err := asInstanceByPlace(ctx, "moves")
+	if err != nil {
+		return moveDecision{}, m.moveFailed("run", err)
+	}
 	members, err := w.store.MailboxMembers(ctx, m.audience, m.address)
 	if err != nil {
 		return moveDecision{}, m.moveFailed("mailbox", err)
@@ -784,7 +801,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				break
 			}
 			if d.own != nil {
-				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(run.JourneyID, m.recipientID, joined)})
+				existing, err := w.store.serverRows(runs, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(run.JourneyID, m.recipientID, joined)})
 				if err != nil {
 					return moveDecision{}, m.moveFailed("run", err)
 				}
@@ -836,7 +853,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 			// before them and waits for a pass. A run triggered before the look-back
 			// never becomes the newest. The automation's key is held, so no
 			// enrollment moves the look-back meanwhile.
-			since, err := w.enrollSince(ctx, j)
+			since, err := w.enrollSince(runs, j)
 			if err != nil {
 				return moveDecision{}, m.moveFailed("run", err)
 			}
@@ -844,7 +861,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				continue
 			}
 			if d.own != nil {
-				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(j.ID, m.recipientID, joined)})
+				existing, err := w.store.serverRows(runs, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(j.ID, m.recipientID, joined)})
 				if err != nil {
 					return moveDecision{}, m.moveFailed("run", err)
 				}

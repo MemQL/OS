@@ -278,13 +278,13 @@ func templateTask(intent string) discovery.Binding {
 				return nil
 			}
 			if intent == "create" {
-				if r.Target.ID != "" || !w.capable(ctx, account, auth.VerbCreate, auth.ResourceData) {
+				if r.Target.ID != "" || !w.holdsDataRight(ctx, account, auth.VerbCreate) {
 					return nil
 				}
 				return []discovery.Variant{{Fixed: map[string]any{"action": "save"}, Omit: []string{"expectedRevision"}, Choices: map[string][]any{"purpose": {purposeMarketing, purposeTransactional}}}}
 			}
 			row, ok := r.Facts.(Template)
-			if !ok || !w.capable(ctx, account, auth.VerbUpdate, auth.ResourceData) {
+			if !ok || !w.holdsDataRight(ctx, account, auth.VerbUpdate) {
 				return nil
 			}
 			if err := w.requireTemplateChange(ctx, account, row.ID); err != nil {
@@ -326,12 +326,15 @@ func templateTask(intent string) discovery.Binding {
 }
 
 func linkAdministration(ctx context.Context, r discovery.Request) bool {
-	_, err := linkKeyOwner(ctx)
-	return err == nil && r.Session.Account.Primary
+	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+	if !ok || !r.Session.Account.Primary {
+		return false
+	}
+	_, _, err := w.linkKeyOwner(ctx)
+	return err == nil
 }
 func personMigration(ctx context.Context, r discovery.Request) bool {
-	_, err := linkKeyOwner(ctx)
-	return err == nil && sendingSetup(ctx, r)
+	return mayMovePeople(ctx) && sendingSetup(ctx, r)
 }
 func selectedTemplate(_ context.Context, r discovery.Request) bool {
 	_, ok := r.Facts.(Template)

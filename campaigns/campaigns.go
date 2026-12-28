@@ -38,6 +38,8 @@ const (
 	appResource = "app:campaigns"
 
 	writePart, sendPart, setUpPart = "app:campaigns/write", "app:campaigns/send", "app:campaigns/set-up"
+
+	linkKeyPart = "app:campaigns/link-key"
 )
 
 // rowClass is who makes a concept's rows, which decides what the guard asks of a
