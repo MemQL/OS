@@ -278,6 +278,9 @@ func (w *Worker) createTemplate(ctx context.Context, hold gateHold, req template
 	if req.expected != "" || req.action != "save" {
 		return nil, errTemplateNotFound
 	}
+	if err := w.requireNew(ctx, req.accountID, "templateById", "templateId", req.templateID); err != nil {
+		return nil, err
+	}
 	revision := w.revisionAfter(time.Time{})
 	values := templateFields{name: req.name, content: req.content, purpose: req.purpose}.values(req.templateID, revision)
 	values["accountId"] = accountRef(req.accountID)
@@ -372,9 +375,7 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 // whether it does. A newsletter keeps the words it was confirmed with, and holds
 // its emails too while the template is archived or transactional.
 //
-// The template's lock does not keep a series from being turned on meanwhile. A
-// save that crosses one leaves the template a draft or archived, so the series
-// waits, and publishing it again is asked here.
+// The template's lock does not cover the switch of a series.
 func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID string) error {
 	return w.requireRunningChange(ctx, account, errTemplateRunning, func(j journeyRow) bool {
 		return slices.ContainsFunc(j.Steps, func(s journeyStep) bool { return bare(s.TemplateID) == templateID })

@@ -398,6 +398,8 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 		mutation = "updateJourney"
 	} else if argString(args, "expectedRevision") != "" {
 		return nil, errJourneyChanged
+	} else if err = w.requireNew(ctx, account, "journeyById", "journeyId", id); err != nil {
+		return nil, err
 	}
 	issues, err := w.journeyIssues(ctx, account, d)
 	if err != nil {

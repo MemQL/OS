@@ -485,13 +485,21 @@ func TestASavedJourneyIsWrittenUnderItsLock(t *testing.T) {
 	if len(lent) != 1 || lent[0].Done() != nil {
 		t.Errorf("the lock was taken on a context the caller's leaving ends")
 	}
+	looked := 0
 	for _, read := range sw.engine.statements("query ") {
 		if strings.HasPrefix(read.statement, "query clientAccountById") {
 			continue // read as the instance (TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization)
 		}
+		if strings.HasPrefix(read.statement, "query journeyById") && runsAsInstance(read.ctx) && memql.FreshReadFromContext(read.ctx) {
+			looked++ // whether one is stored (requireNew)
+			continue
+		}
 		if !memql.FreshReadFromContext(read.ctx) || auth.OriginFromContext(read.ctx).IsInternal() || callerUserID(read.ctx) != "owner-1" {
 			t.Errorf("%.40s was not a fresh read as the caller", read.statement)
 		}
+	}
+	if looked != 1 {
+		t.Errorf("the instance looked %d times for a stored journey, want once", looked)
 	}
 
 	sw.engine.setRow(storedJourneyRow("j1", "self", "paused", nil))

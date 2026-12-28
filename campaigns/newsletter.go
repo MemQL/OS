@@ -174,6 +174,11 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 		prior != nil && !stored.Equal(templateTime(args["expectedRevision"])) {
 		return nil, errNewsletterChanged
 	}
+	if prior == nil {
+		if err := w.requireNew(ctx, account, "newsletterForSite", "siteId", siteID); err != nil {
+			return nil, err
+		}
+	}
 	values["versionTime"] = w.revisionAfter(stored).Format(time.RFC3339Nano)
 	if err := w.lockedWrite(ctx, hold, "configureNewsletter", newsletterID(siteID), account, values); err != nil {
 		return nil, err

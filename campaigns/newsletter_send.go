@@ -359,6 +359,9 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 	if row != nil {
 		mutation = "updateJourney"
 	} else {
+		if err := w.requireNew(ctx, account, "journeyById", "journeyId", id); err != nil {
+			return nil, err
+		}
 		values["accountId"] = accountRef(account)
 	}
 	if err := w.journeyWrite(ctx, hold, mutation, account, values); err != nil {

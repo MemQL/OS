@@ -499,7 +499,7 @@ func TestANewsletterThatCannotGoSaysWhy(t *testing.T) {
 	}
 }
 
-func TestANewsletterNeedsTheRightsToSendAndToManage(t *testing.T) {
+func TestANewsletterNeedsTheRightsToSend(t *testing.T) {
 	for _, missing := range []error{errNoSendAuthority, errNoPart(sendPart)} {
 		sg := newSendingWorld(t)
 		confirm := str(sg.ask(""), "confirm")

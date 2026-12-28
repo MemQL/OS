@@ -103,6 +103,9 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 	}
 
 	if !found {
+		if err := w.requireNew(ctx, account, "audienceById", "audienceId", id); err != nil {
+			return nil, err
+		}
 		values := map[string]any{"audienceId": id, "name": name, "accountId": accountRef(account)}
 		if description != "" {
 			values["description"] = description
@@ -163,6 +166,8 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 // the people of the audience, a newsletter that is still going out included.
 // Whether the audience asks for confirmation decides whom such a series writes
 // to next, and archiving or restoring it whether anyone can join.
+//
+// The list's lock does not cover the switch of a series.
 func (w *Worker) requireAudienceChange(ctx context.Context, account, audienceID string) error {
 	return w.requireRunningChange(ctx, account, errAudienceRunning, func(j journeyRow) bool {
 		return bare(j.Trigger.AudienceID) == audienceID

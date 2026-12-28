@@ -85,6 +85,35 @@ func (w *Worker) requirePart(ctx context.Context, account, part string) error {
 	return nil
 }
 
+// errNoRead is requireNew's refusal of a caller who may not read the app there.
+var errNoRead = forbidden("campaign read permission is required in this organization")
+
+// errNotNew is requireNew's refusal of an id. It says neither whose the record
+// under it is nor that there is one.
+var errNotNew = refusal("This cannot be saved under this id.")
+
+// requireNew asks, before a record is made, that none is stored under its id.
+// The caller must hold the app's read in the organization, and then the instance
+// looks, with query by its argument key. A look that fails refuses with its
+// failure. It is asked under the lock the record is then written under.
+func (w *Worker) requireNew(ctx context.Context, account, query, key, id string) error {
+	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbRead, appResource) {
+		return errNoRead
+	}
+	instance, err := asInstance(ctx, "records")
+	if err != nil {
+		return err
+	}
+	rows, err := w.store.rows(instance, query, map[string]any{key: bare(id)})
+	if err != nil {
+		return err
+	}
+	if len(rows) > 0 {
+		return errNotNew
+	}
+	return nil
+}
+
 // requireOrganization says whether the organization is one the caller may use
 // at all: it is active, and the engine shows it to them (it answers nothing
 // about one they are not in). It reads as the caller.

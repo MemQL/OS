@@ -101,7 +101,7 @@ func TestCampaignRightsLive(t *testing.T) {
 	// "email" gives it. Alone it opens nothing in Campaigns.
 	grant("create", "data")
 	grant("update", "data")
-	grant("read", "app:campaigns")
+	endReading := grant("read", "app:campaigns")
 	refused("saving a template with no part of Campaigns", "campaignSaveTemplate", template("rights-new-email", "save", "", "Mine."))
 
 	// Writing alone.
@@ -144,7 +144,7 @@ func TestCampaignRightsLive(t *testing.T) {
 	}
 
 	// Writing and sending.
-	grant("execute", "app:campaigns/send")
+	endSending := grant("execute", "app:campaigns/send")
 	if saved := does(writer, "campaignSaveTemplate", template("rights-running-email", "save", running, "Other words.")); saved["status"] != "draft" {
 		t.Errorf("saving a template that a running series sends answered %v", saved)
 	}
@@ -169,8 +169,17 @@ func TestCampaignRightsLive(t *testing.T) {
 	refused("saving a sender", "campaignSaveSender", fm{"senderIdentityId": sender, "accountId": "self", "address": "other@example.test", "fromName": "News"})
 
 	// Setting up alone.
+	endSending()
 	grant("execute", "app:campaigns/set-up")
 	if saved := does(writer, "campaignSaveSender", fm{"senderIdentityId": sender, "accountId": "self", "address": "other@example.test", "fromName": "News"}); saved["saved"] != true {
 		t.Errorf("saving a sender answered %v", saved)
+	}
+
+	// Without the right to read, no record is saved, one that is stored included.
+	endReading()
+	refused("saving a sender without reading", "campaignSaveSender", fm{"senderIdentityId": sender, "accountId": "self", "address": "third@example.test", "fromName": "News"})
+	refused("making a sender without reading", "campaignSaveSender", fm{"senderIdentityId": "rights-new-sender", "accountId": "self", "address": "third@example.test", "fromName": "News"})
+	if stored := owner.mustRows(t, ctx, "senderIdentityById", call(t, "query senderIdentityById", fm{"senderIdentityId": sender})); len(stored) != 1 || stored[0]["address"] != "other@example.test" {
+		t.Errorf("the sender is stored as %v", stored)
 	}
 }

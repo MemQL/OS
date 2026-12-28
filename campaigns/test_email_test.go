@@ -177,7 +177,7 @@ func TestATestEmailSaysWhyItIsNotSent(t *testing.T) {
 	}
 }
 
-func TestATestEmailNeedsTheRightToSendAndToManage(t *testing.T) {
+func TestATestEmailNeedsTheRightsToSend(t *testing.T) {
 	for _, denied := range []error{errNoSendAuthority, errNoPart(sendPart)} {
 		sw := newSendWorld(t)
 		sw.w.capable = withoutRight(denied)

@@ -73,6 +73,9 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 		return reply, nil
 	}
 	id := newsletterRecipientID(newsletterSignupID(audience.ID, address))
+	if err := w.requireNew(locks.phase, account, "recipientById", "recipientId", id); err != nil {
+		return nil, locks.fail(err)
+	}
 	if err := locks.write(func(ctx context.Context) error {
 		return w.store.AddRecipient(ctx, id, audience.ID, address, name, "manual", account, "pending", nil)
 	}); err != nil {

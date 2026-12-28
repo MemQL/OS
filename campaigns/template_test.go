@@ -83,6 +83,11 @@ type savingEngine struct {
 	refuse map[string]error
 	// unread answers a query, by name, with an error.
 	unread map[string]error
+	// unreadAsInstance is unread for the instance alone.
+	unreadAsInstance map[string]error
+	// hidden are the rows, by canonical id, that no person is shown. The instance
+	// is shown every row.
+	hidden map[string]bool
 	// holds answers the guard whether a person holds a part in an account; nil
 	// holds every part. The instance holds every part, as holdsFor answers.
 	holds func(account, part string) bool
@@ -176,6 +181,9 @@ func (e *savingEngine) Execute(ctx context.Context, statement string) (*memql.Ex
 	if err := e.unread[name]; err != nil {
 		return nil, err
 	}
+	if err := e.unreadAsInstance[name]; err != nil && runsAsInstance(ctx) {
+		return nil, err
+	}
 	var rows []any
 	switch name {
 	case "activeJourneys":
@@ -190,7 +198,9 @@ func (e *savingEngine) Execute(ctx context.Context, statement string) (*memql.Ex
 		}
 	case "templateById", "senderIdentityById", "audienceById", "journeyById", "recipientById", "journeyEnrollmentById":
 		for _, row := range e.byID(name, args) {
-			rows = append(rows, row)
+			if !e.hidden[str(row, "id")] || runsAsInstance(ctx) {
+				rows = append(rows, row)
+			}
 		}
 	case "failedEnrollmentsForJourney":
 		rows = e.failedEnrollments(args)
@@ -220,10 +230,8 @@ func (e *savingEngine) keep(ctx context.Context, mutation string, args map[strin
 	}
 	id := "v1:campaigns:" + write.concept + ":" + str(args, write.id)
 	prior := e.rows[id]
-	switch {
-	case write.creates && prior != nil:
-		return fmt.Errorf("%s: %s already exists", mutation, id)
-	case !write.creates && prior == nil:
+	// The app's own insert onto a stored row writes over it, as in the engine.
+	if !write.creates && prior == nil {
 		return fmt.Errorf("%s: no %s to update", mutation, id)
 	}
 	row := maps.Clone(prior)

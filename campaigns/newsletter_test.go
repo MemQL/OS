@@ -53,6 +53,7 @@ type newsletterWorld struct {
 	asked       []capabilityAsk
 	capable     func(account, verb, resource string) bool // nil allows everything
 	heldAtWrite [][]string
+	hidden      string // the read, by its prefix, that shows a person nothing; "" for none
 }
 
 func newNewsletterWorld(t *testing.T) *newsletterWorld {
@@ -77,6 +78,9 @@ func newNewsletterWorld(t *testing.T) *newsletterWorld {
 func (nw *newsletterWorld) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
 	if strings.HasPrefix(statement, "mutation ") {
 		nw.heldAtWrite = append(nw.heldAtWrite, newsletterHeld(nw.gate))
+	}
+	if nw.hidden != "" && strings.HasPrefix(statement, nw.hidden) && !runsAsInstance(ctx) {
+		return memql.NewResultWithOutput(nil), nil
 	}
 	return nw.engine.Execute(ctx, statement)
 }
