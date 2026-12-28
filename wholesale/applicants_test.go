@@ -207,8 +207,13 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	case "suppressionForOrganization":
 	case "wholesaleReadTerms", "wholesaleAcceptTerms", "wholesaleReadPriceSheet":
 		d.calls = append(d.calls, recordedCall{stmt, ctx})
-		run := map[string]func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error){"wholesaleReadTerms": d.p.readTerms,
-			"wholesaleAcceptTerms": d.p.acceptTerms, "wholesaleReadPriceSheet": d.p.readPriceSheet}[call.Name]
+		// The handler as it is registered: a read reaches its visitor only when that says so.
+		var run func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error)
+		for _, c := range d.p.Capabilities() {
+			if "wholesale"+strings.ToUpper(c.Name[:1])+c.Name[1:] == call.Name {
+				run = c.Handler
+			}
+		}
 		nodes, err := run(ctx, call.Args, 0)
 		if err != nil {
 			return nil, err

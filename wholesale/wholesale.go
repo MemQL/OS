@@ -146,8 +146,8 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "sendApplicantEmail", Handler: p.sendEmail},
 		{Name: "mailApplicants", Handler: p.mailApplicants},
 		{Name: "syncAccess", Handler: p.syncAccess},
-		{Name: "readTerms", Handler: p.readTerms},
+		{Name: "readTerms", Handler: shopper.AnswersVisitors(p.readTerms)},
 		{Name: "acceptTerms", Handler: p.acceptTerms},
-		{Name: "readPriceSheet", Handler: p.readPriceSheet},
+		{Name: "readPriceSheet", Handler: shopper.AnswersVisitors(p.readPriceSheet)},
 	}
 }
