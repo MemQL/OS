@@ -53,9 +53,9 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 		return nil, err
 	}
 	// The engine asks the builtin's part of the caller's session role only, and
-	// the guard asks none of the instance's resets below: the manage part in the
+	// the guard asks none of the instance's resets below: the send part in the
 	// automation's own organization is asked here, before any run is looked for.
-	if err = w.requireManagePart(ctx, j.AccountID); err != nil {
+	if err = w.requirePart(ctx, j.AccountID, sendPart); err != nil {
 		return nil, err
 	}
 	if j.Status == "archived" {
@@ -64,7 +64,7 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 	// The runs are read and reset as the instance: they are the journey
 	// owner's rows, not the caller's, and the caller has been judged by their
 	// own read of the automation, their right to send in its organization and
-	// their manage part there.
+	// their send part there.
 	system, err := asInstance(ctx, "journeys")
 	if err != nil {
 		return nil, err

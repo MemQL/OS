@@ -359,7 +359,7 @@ func TestPersonRolesSetsTheThreeRolesUp(t *testing.T) {
 	grants := map[string][]string{
 		"wholesale": {"read app:wholesale", "execute app:deployables/wholesale", "create data"},
 		"reviews":   {"execute app:deployables/reviews", "update data"},
-		"email":     {"read app:campaigns", "execute app:campaigns/manage", "create data", "update data"},
+		"email":     {"read app:campaigns", "execute app:campaigns/write", "execute app:campaigns/send", "execute app:campaigns/set-up", "create data", "update data"},
 	}
 	// One person with both owner roles: everything, and a second run makes no more groups.
 	f := anOrganization()
@@ -416,16 +416,17 @@ func TestPersonRolesSetsTheThreeRolesUp(t *testing.T) {
 // else that person was granted.
 func TestOwnerAccess(t *testing.T) {
 	// Never a right to write data: an owner has that already.
-	all := []string{"read app:wholesale", "execute app:deployables/wholesale", "execute app:deployables/reviews", "read app:campaigns", "execute app:campaigns/manage"}
+	all := []string{"read app:wholesale", "execute app:deployables/wholesale", "execute app:deployables/reviews", "read app:campaigns", "execute app:campaigns/write", "execute app:campaigns/send", "execute app:campaigns/set-up"}
 	f := anOrganization()
 	f.me, f.actor, f.runs = "host", "", true
 	out, err := OwnerAccess(context.Background(), f.call, "boss@example.test", true)
 	if err != nil || out["id"] != "boss" || out["open"] != true || !reflect.DeepEqual(f.grants, map[string][]string{"boss": all}) {
 		t.Errorf("%v, %v: granted %v", out, err, f.grants)
 	}
-	f.grants["boss"] = []string{"read app:wholesale", "read app:fleet", "update data", "read app:campaigns"}
+	// The right that was one before it was three ends too, where it is still stored.
+	f.grants["boss"] = []string{"read app:wholesale", "read app:fleet", "update data", "read app:campaigns", "execute app:campaigns/manage"}
 	out, err = OwnerAccess(context.Background(), f.call, "boss@example.test", false)
-	if want := []string{"revoke 0", "revoke 3"}; err != nil || out["open"] != false || !reflect.DeepEqual(f.changes, want) {
+	if want := []string{"revoke 0", "revoke 3", "revoke 4"}; err != nil || out["open"] != false || !reflect.DeepEqual(f.changes, want) {
 		t.Errorf("%v, %v: did %q, want %q", out, err, f.changes, want)
 	}
 	// It is for whoever owns the organization, by their address or their id.

@@ -59,12 +59,12 @@ func commandReply(kind string, reply map[string]any, err error) ([]memorynodes.M
 	return resultNode(kind, reply)
 }
 
-// requireEmailManager asks what turning an automation on asks: the campaigns
-// manage part and the right to send in the organization, and then that it is
-// active. An Admin of the organization reads none of its account's row, so its
-// status is read as the instance, after the caller's own rights are.
-func (w *Worker) requireEmailManager(ctx context.Context, account string) error {
-	if err := w.requireManagePart(ctx, account); err != nil {
+// requireEmailPart asks what turning an automation on asks: a part of the app
+// and the right to send in the organization, and then that it is active. An
+// Admin of the organization reads none of its account's row, so its status is
+// read as the instance, after the caller's own rights are.
+func (w *Worker) requireEmailPart(ctx context.Context, account, part string) error {
+	if err := w.requirePart(ctx, account, part); err != nil {
 		return err
 	}
 	return w.requireJourneyOrganization(ctx, account)
@@ -96,7 +96,7 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 		return nil, refusal("There is no email template " + bare(templateID) + ".")
 	}
 	account := tmpl.AccountID
-	if err := w.requireEmailManager(ctx, account); err != nil {
+	if err := w.requireEmailPart(ctx, account, sendPart); err != nil {
 		return nil, err
 	}
 	if tmpl.Transactional() {

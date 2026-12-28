@@ -341,7 +341,7 @@ func TestNewslettersLive(t *testing.T) {
 	const byTheInstance = "the instance refused or could not complete the operation"
 	refused(viewer, byTheInstance, "email-people", "--audience", news, "--count")
 	refused(viewer, byTheInstance, shown...)
-	for _, part := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/manage"}} {
+	for _, part := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/write"}, {"execute", "app:campaigns/send"}, {"execute", "app:campaigns/set-up"}} {
 		if granted := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{
 			"subjectKind": "user", "subjectId": "viewer-one", "verb": part.verb, "resourceType": part.resource, "effect": "allow"})); len(granted) != 1 || granted[0]["ok"] != true {
 			t.Fatalf("grantSet answered %v", granted)

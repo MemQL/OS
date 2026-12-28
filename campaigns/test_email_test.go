@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/OS/email"
 )
@@ -51,10 +52,13 @@ func commandAnswer(t *testing.T, nodes []memorynodes.MemoryNode) map[string]any 
 }
 
 // withoutRight is a caller's rights with one missing: the right to send, or
-// the manage part.
+// the part of the app that errNoPart names.
 func withoutRight(missing error) func(context.Context, string, string, string) bool {
 	return func(_ context.Context, _, _, resource string) bool {
-		return (resource == managePart) != errors.Is(missing, errNoManagePart)
+		if resource == auth.ResourceData {
+			return !errors.Is(missing, errNoSendAuthority)
+		}
+		return !errors.Is(missing, errNoPart(resource))
 	}
 }
 
@@ -174,7 +178,7 @@ func TestATestEmailSaysWhyItIsNotSent(t *testing.T) {
 }
 
 func TestATestEmailNeedsTheRightToSendAndToManage(t *testing.T) {
-	for _, denied := range []error{errNoSendAuthority, errNoManagePart} {
+	for _, denied := range []error{errNoSendAuthority, errNoPart(sendPart)} {
 		sw := newSendWorld(t)
 		sw.w.capable = withoutRight(denied)
 		if _, err := sw.testEmail(testEmailArgs()); !errors.Is(err, denied) {

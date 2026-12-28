@@ -46,7 +46,7 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 		return nil, refusal("There is no audience " + bare(audienceID) + ".")
 	}
 	account := audience.AccountID
-	if err := w.requireEmailManager(ctx, account); err != nil {
+	if err := w.requireEmailPart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
 	if w.hold == nil {

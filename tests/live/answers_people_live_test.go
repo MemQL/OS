@@ -74,14 +74,14 @@ func askers() (out []asker) {
 		asker{name: "a removed Member", like: "Member[-]", stray: true, comes: func(t *testing.T, w *answering) *livePerson { return w.leaves(t, "user") }},
 		asker{name: "a Developer denied Campaigns", like: "Developer[D]", comes: func(t *testing.T, w *answering) *livePerson {
 			p := w.joins(t, "asker", "developer", "developer")
-			for _, right := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/manage"}} {
+			for _, right := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/write"}, {"execute", "app:campaigns/send"}, {"execute", "app:campaigns/set-up"}} {
 				w.does(t, w.owner, "builtin grantSet", fm{"subjectKind": "user", "subjectId": p.id, "verb": right.verb, "resourceType": right.resource, "effect": "deny"})
 			}
 			return p
 		}},
 		asker{name: "a Member allowed Campaigns", like: "Member[M]", comes: func(t *testing.T, w *answering) *livePerson {
 			p := w.joins(t, "asker", "user", "member")
-			for _, right := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/manage"}} {
+			for _, right := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/write"}, {"execute", "app:campaigns/send"}, {"execute", "app:campaigns/set-up"}} {
 				w.does(t, w.owner, "builtin grantSet", fm{"subjectKind": "user", "subjectId": p.id, "verb": right.verb, "resourceType": right.resource, "effect": "allow"})
 			}
 			return p

@@ -11,7 +11,7 @@ import (
 func init() {
 	save := discovery.Binding{
 		Channel: "builtin", Operation: "campaignSaveAudience",
-		Form:    &discovery.Form{Method: "saveAudience", Resource: managePart, Concept: "v1:campaigns:audience"},
+		Form:    &discovery.Form{Method: "saveAudience", Resource: writePart, Concept: "v1:campaigns:audience"},
 		Subject: "audience", Intent: "create",
 		Effect: "Create an audience in the current organization.", Shape: "one",
 		Outputs: []string{"audienceId", "status", "saved"},
@@ -43,7 +43,7 @@ func init() {
 		{ID: "enrollments", Title: "Review enrollment history", Operations: "journeyEnrollmentsByStatus", Check: selectedJourney},
 		{ID: "retry", Title: "Review failed enrollments", Operations: "campaignRetryEnrollments", Check: inspectFailures},
 		{ID: "templateHistory", Title: "Review a saved template revision", Operations: "templateAtRevision", Check: selectedTemplate},
-		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: audienceWrite},
+		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: sendingSetup},
 		{ID: "migration", Title: "Review an individual newsletter migration", Operations: "campaignMovePerson", Check: personMigration},
 	},
 		RecordType: "audience", RecordTypes: []string{"audience", "sender", "journey", "template"}, Inspect: inspectCampaign, ID: "campaigns", Domain: "campaigns", Provider: "campaigns", Resource: "app:campaigns",
@@ -112,9 +112,15 @@ func audienceInputs(id string) map[string]string {
 	return map[string]string{"expectedVersion": discovery.Fixed, "accountId": discovery.Account, "audienceId": id, "name": discovery.Person, "description": discovery.Person, "confirmation": discovery.Person, "status": discovery.Person}
 }
 func audienceWrite(ctx context.Context, r discovery.Request) bool {
+	return mayChange(ctx, r, writePart)
+}
+func sendingSetup(ctx context.Context, r discovery.Request) bool { return mayChange(ctx, r, setUpPart) }
+
+// mayChange says whether the person may change what part covers in their organization.
+func mayChange(ctx context.Context, r discovery.Request, part string) bool {
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
 	a := r.Session.Account.AccountID
-	return ok && w.requireSendAuthority(ctx, a) == nil && w.requireManagePart(ctx, a) == nil && w.requireOrganization(ctx, a) == nil
+	return ok && w.requireSendAuthority(ctx, a) == nil && w.requirePart(ctx, a, part) == nil && w.requireOrganization(ctx, a) == nil
 }
 
 // The same bare ID can name records in different concepts. Resolve exactly
@@ -177,7 +183,7 @@ func senderSave(edit bool) discovery.Binding {
 		Inputs:  map[string]string{"accountId": discovery.Account, "senderIdentityId": id, "address": discovery.Person, "fromName": discovery.Person, "replyTo": discovery.Person, "status": discovery.Person, "notes": discovery.Person},
 		Outputs: []string{"senderIdentityId", "status", "saved"}, Affects: []string{"senderIdentitiesForAccount", "senderIdentityById", "campaignSendingReadiness"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
-			return (!edit || r.Facts != nil) && audienceWrite(ctx, r)
+			return (!edit || r.Facts != nil) && sendingSetup(ctx, r)
 		}}
 }
 func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Variant {
@@ -186,7 +192,7 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 		return nil
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	if !ok || w.hold == nil || w.requireManagePart(ctx, j.AccountID) != nil || w.requireJourneyOrganization(ctx, j.AccountID) != nil {
+	if !ok || w.hold == nil || w.requirePart(ctx, j.AccountID, sendPart) != nil || w.requireJourneyOrganization(ctx, j.AccountID) != nil {
 		return nil
 	}
 	var choices []discovery.Variant
@@ -236,7 +242,7 @@ func templateTask(intent string) discovery.Binding {
 		Variants: func(ctx context.Context, r discovery.Request) []discovery.Variant {
 			w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
 			account := r.Session.Account.AccountID
-			if !ok || w.hold == nil || w.requireManagePart(ctx, account) != nil || w.requireOrganization(ctx, account) != nil {
+			if !ok || w.hold == nil || w.requirePart(ctx, account, writePart) != nil || w.requireOrganization(ctx, account) != nil {
 				return nil
 			}
 			if intent == "create" {
@@ -247,6 +253,10 @@ func templateTask(intent string) discovery.Binding {
 			}
 			row, ok := r.Facts.(Template)
 			if !ok || !w.capable(ctx, account, auth.VerbUpdate, auth.ResourceData) {
+				return nil
+			}
+			if err := w.requireTemplateChange(ctx, account, row.ID); err != nil {
+				discovery.NoteReadFailure(ctx, err)
 				return nil
 			}
 			v := discovery.Variant{Fixed: map[string]any{"action": intent, "expectedRevision": row.Revision}, Omit: []string{"purpose"}}
@@ -289,7 +299,7 @@ func linkAdministration(ctx context.Context, r discovery.Request) bool {
 }
 func personMigration(ctx context.Context, r discovery.Request) bool {
 	_, err := linkKeyOwner(ctx)
-	return err == nil && audienceWrite(ctx, r)
+	return err == nil && sendingSetup(ctx, r)
 }
 func selectedTemplate(_ context.Context, r discovery.Request) bool {
 	_, ok := r.Facts.(Template)
@@ -307,7 +317,7 @@ func editAutomation(ctx context.Context, r discovery.Request) bool {
 		}
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	return ok && w.hold != nil && w.requireManagePart(ctx, r.Session.Account.AccountID) == nil && w.requireJourneyOrganization(ctx, r.Session.Account.AccountID) == nil
+	return ok && w.hold != nil && w.requirePart(ctx, r.Session.Account.AccountID, writePart) == nil && w.requireJourneyOrganization(ctx, r.Session.Account.AccountID) == nil
 }
 func inspectFailures(ctx context.Context, r discovery.Request) bool {
 	j, ok := r.Facts.(journeyRow)
@@ -315,5 +325,5 @@ func inspectFailures(ctx context.Context, r discovery.Request) bool {
 		return false
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-	return ok && w.hold != nil && w.requireManagePart(ctx, j.AccountID) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
+	return ok && w.hold != nil && w.requirePart(ctx, j.AccountID, sendPart) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
 }

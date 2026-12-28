@@ -327,7 +327,7 @@ type personMove struct {
 // handleMovePerson is campaignMovePerson. In order: the caller must be a
 // signed-in instance owner, as storefrontOwner asks, before anything is read;
 // the record must read; the site must have a newsletter, in whose
-// organization the caller may send and manage email; each run must be of an
+// organization the caller may send and set email up; each run must be of an
 // automation of the newsletter that takes runs, an open one at its step; and
 // the automations a confirmation starts are read. Then the person is decided,
 // fresh, and a dry run answers. The move takes its keys in one hold, and
@@ -353,7 +353,8 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.readNewsletter(ctx); err != nil {
 		return nil, err
 	}
-	for _, require := range []func(context.Context, string) error{w.requireOrganization, w.requireSendAuthority, w.requireManagePart} {
+	setUp := func(ctx context.Context, account string) error { return w.requirePart(ctx, account, setUpPart) }
+	for _, require := range []func(context.Context, string) error{w.requireOrganization, w.requireSendAuthority, setUp} {
 		if err := require(ctx, m.account); err != nil {
 			return nil, m.moveFailed("organization", err)
 		}

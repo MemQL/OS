@@ -12,7 +12,7 @@ package live
 // sends a new confirmation; no node logs a link's token. A post on the site's
 // testing address joins the testing list and is mailed nothing. A developer
 // is refused the binding's save until the owner grants them the campaigns
-// manage part, and then saves the binding and the link host after the owner.
+// set-up part, and then saves the binding and the link host after the owner.
 
 import (
 	"bytes"
@@ -159,7 +159,7 @@ func TestEmailLive(t *testing.T) {
 
 	// The sign-in and API nodes, one sites node, A, the owner, and a
 	// developer, who becomes a second manager in step 3 once the owner grants
-	// them the campaigns manage part: only the owner's role holds it, and an
+	// them the campaigns set-up part: only the owner's role holds it, and an
 	// instance has one owner. No workbench runs, so no schedule fires: the
 	// test sweeps on A as the schedule would.
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
@@ -468,17 +468,17 @@ func TestEmailLive(t *testing.T) {
 	}
 
 	// (A second manager.) Before the owner grants the developer the
-	// campaigns manage part, the developer's save of the binding, with
+	// campaigns set-up part, the developer's save of the binding, with
 	// another sentence, is refused, and the binding keeps its revision.
 	// Granted it, the developer saves both rows the owner saved: the binding,
 	// at a new revision, which the form sends from here on, and the link
 	// host. Internal origin, with which the app makes both writes, skips the
 	// Engine's row authorization (@rowAuthz); what admits them is the
-	// campaigns guard's check of the manage part in the row's account. This
+	// campaigns guard's check of the set-up part in the row's account. This
 	// set-up serves the site at one host alone, so the link host is the same
 	// again and nothing is written: saved is false, and it is said only once
 	// setLinkHost has asked for the organization, the right to send there and
-	// the manage part.
+	// the set-up part.
 	changed := filepath.Join(t.TempDir(), "consent.txt")
 	writeFile(changed, "Yes, email me the newsletter. I can unsubscribe anytime.\n")
 	rebind := func() (map[string]any, string, error) {
@@ -494,10 +494,10 @@ func TestEmailLive(t *testing.T) {
 		t.Fatalf("after the developer's refused save, newsletterForSite answers %v, want the revision %v", rows, bound["revision"])
 	}
 	granted := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{
-		"subjectKind": "user", "subjectId": "developer-one", "verb": "execute", "resourceType": "app:campaigns/manage", "effect": "allow",
+		"subjectKind": "user", "subjectId": "developer-one", "verb": "execute", "resourceType": "app:campaigns/set-up", "effect": "allow",
 	}))
 	if len(granted) != 1 || granted[0]["ok"] != true {
-		t.Fatalf("grantSet answered %v, want the developer granted the campaigns manage part", granted)
+		t.Fatalf("grantSet answered %v, want the developer granted the campaigns set-up part", granted)
 	}
 	rebound, why, err := rebind()
 	if err != nil || empty(rebound["revision"]) || rebound["revision"] == bound["revision"] || rebound["enabled"] != true || rebound["testingAudienceId"] != bare(trial) {

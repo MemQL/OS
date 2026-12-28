@@ -136,7 +136,7 @@ func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	const makerID = "developer-one"
 	maker := enrol(t, ctx, identity, owner, "developer")
 	maker.connect(t, ctx, api)
-	for right, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/manage": "execute"} {
+	for right, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/write": "execute", "app:campaigns/send": "execute", "app:campaigns/set-up": "execute"} {
 		owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", fm{"subjectKind": "user", "subjectId": makerID, "verb": verb, "resourceType": right, "effect": "allow"}))
 	}
 	nl := newsletterLive{binary: binary, api: api, node: bff, owner: owner, ownerID: fmt.Sprint(owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), people: []*livePerson{owner, maker}}

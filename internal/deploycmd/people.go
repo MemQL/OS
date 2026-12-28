@@ -33,8 +33,12 @@ type appRole struct {
 var appRoles = []appRole{
 	{"wholesale", "Wholesale only", []string{"read app:wholesale", "execute app:deployables/wholesale", "create data"}, true},
 	{"reviews", "Reviews only", []string{"execute app:deployables/reviews", "update data"}, true},
-	{"email", "Email only", []string{"read app:campaigns", "execute app:campaigns/manage", "create data", "update data"}, false},
+	{"email", "Email only", []string{"read app:campaigns", "execute app:campaigns/write", "execute app:campaigns/send", "execute app:campaigns/set-up", "create data", "update data"}, false},
 }
+
+// endedToo is what a role gave before, which may still be stored for somebody:
+// closing the apps to them ends it with the rest.
+var endedToo = []string{"execute app:campaigns/manage"}
 
 const roleNames = "the roles are admin, developer, member and viewer, or one or more of wholesale, reviews and email with commas between them"
 
@@ -610,6 +614,7 @@ func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string
 		if err != nil {
 			return nil, err
 		}
+		pairs = append(pairs, endedToo...)
 		for _, g := range held {
 			if col(g, "effect") != "allow" || !slices.Contains(pairs, col(g, "verb")+" "+col(g, "resourceType")) {
 				continue

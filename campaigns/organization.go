@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -9,8 +10,8 @@ import (
 
 // organization.go -- the organization a change or a send is for: whether two
 // rows are in the same one, whether the caller may use it at all, whether the
-// caller may send in it and manage its email, and whether it is active, which its
-// automations' sends wait for.
+// caller may send in it and holds a part of the app there, and whether it is
+// active, which its automations' sends wait for.
 
 // sameOrganization reports whether two account ids name one organization.
 // Authorization to read two organizations never authorizes mailing one with
@@ -45,8 +46,10 @@ func (forbidden) Is(target error) bool { return target == memql.ErrCapabilityNot
 // that answers a refusal by what it is reads it without reading its text.
 var errNoSendAuthority = forbidden("campaign send requires write permission in this organization")
 
-// errNoManagePart is requireManagePart's refusal.
-var errNoManagePart = forbidden("campaign manage permission is required in this organization")
+// errNoPart is requirePart's refusal: it names the part that is missing.
+func errNoPart(part string) error {
+	return forbidden("campaign " + strings.TrimPrefix(part, appResource+"/") + " permission is required in this organization")
+}
 
 // errOrganizationClosed is requireOrganization's refusal.
 var errOrganizationClosed = refusal("organization is not active or accessible")
@@ -69,15 +72,15 @@ func (w *Worker) requireSendAuthority(ctx context.Context, account string) error
 	return nil
 }
 
-// requireManagePart asks the caller's manage part in the organization. Every
-// builtin of the app asks it too, but the engine asks it of the caller's
-// session role alone, whatever organization the call is for. The guard asks it
-// again of a person's write of an owner-made row there, and of no write the
-// instance makes: a change written as the instance (a retry's reset of a run)
-// has this check alone.
-func (w *Worker) requireManagePart(ctx context.Context, account string) error {
-	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbExecute, managePart) {
-		return errNoManagePart
+// requirePart asks one part of the app of the caller in the organization:
+// writePart, sendPart or setUpPart. The builtin asks it too, but the engine asks
+// it of the caller's session role alone, whatever organization the call is for.
+// The guard asks it again of a person's write of an owner-made row there, and of
+// no write the instance makes: a change written as the instance (a retry's reset
+// of a run) has this check alone.
+func (w *Worker) requirePart(ctx context.Context, account, part string) error {
+	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbExecute, part) {
+		return errNoPart(part)
 	}
 	return nil
 }

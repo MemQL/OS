@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -155,6 +156,35 @@ func TestTheCatalogueOffersForANewsletterWhatItsHandlerDoes(t *testing.T) {
 		}
 		if editAutomation(ownerCall(), r) {
 			t.Errorf("a %s newsletter is offered the editor of an automation", status)
+		}
+	}
+}
+
+// What the catalogue offers for a template that a running series sends is what
+// campaignSaveTemplate takes: nothing from whoever may write and not send.
+func TestTheCatalogueOffersNoChangeOfWhatARunningSeriesSends(t *testing.T) {
+	for _, tc := range []struct {
+		status string // the series'
+		sends  bool   // the person may send too
+		want   bool
+	}{{"active", false, false}, {"active", true, true}, {"paused", false, true}} {
+		sw := newSaveWorld(t)
+		sw.engine.setRow(storedJourneyRow("j1", "self", tc.status, map[string]any{"steps": []any{sendStep("hello", "t1", "news")}}))
+		sw.capable = func(_, _, resource string) bool { return tc.sends || resource != sendPart }
+		engine, err := memql.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.RegisterIntegration(sw.w); err != nil {
+			t.Fatal(err)
+		}
+		r := discovery.Request{Engine: engine, Facts: Template{ID: "t1", AccountID: "self", Status: "draft", Revision: templateStored.Format(time.RFC3339Nano)},
+			Session: memql.DiscoverySession{Account: memql.PersonAccount{AccountID: "self"}},
+			Target:  discovery.Target{ID: "t1", Kind: "template"}}
+		for _, intent := range []string{"save", "archive", "classify"} {
+			if offered := len(templateTask(intent).Variants(ownerCall(), r)) > 0; offered != tc.want {
+				t.Errorf("%s, with a series that is %s, sends %v: offered %v, want %v", intent, tc.status, tc.sends, offered, tc.want)
+			}
 		}
 	}
 }

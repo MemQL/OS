@@ -95,14 +95,14 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 		return nil, errNewsletterSite
 	}
 	// Before the lock, the caller must be able to send in the site's
-	// organization, read its deployables and manage its email, so that
+	// organization, read its deployables and set up its email, so that
 	// somebody who may not costs no lock. Under it the site is read and asked
 	// again.
 	_, account, err := w.newsletterSite(ctx, siteID)
 	if err != nil {
 		return nil, err
 	}
-	if err := w.requireManagePart(ctx, account); err != nil {
+	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(ctx, newsletterLock("site", siteID), errNewsletterLocked)
@@ -114,7 +114,7 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	if err != nil {
 		return nil, err
 	}
-	if err := w.requireManagePart(ctx, account); err != nil {
+	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	prior, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)

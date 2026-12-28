@@ -276,7 +276,7 @@ func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, sen
 	if !found {
 		return nil, refusal("There is no email template " + bare(templateID) + ".")
 	}
-	if err := w.requireEmailManager(ctx, tmpl.AccountID); err != nil {
+	if err := w.requireEmailPart(ctx, tmpl.AccountID, sendPart); err != nil {
 		return nil, err
 	}
 	id := newsletterJourneyID(tmpl.AccountID, tmpl.ID)
@@ -336,7 +336,7 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 		return nil, refusal(newsletterVoid)
 	}
 	account := tmpl.AccountID
-	if err := w.requireEmailManager(ctx, account); err != nil {
+	if err := w.requireEmailPart(ctx, account, sendPart); err != nil {
 		return nil, err
 	}
 	plan, err := w.planNewsletter(ctx, tmpl, audienceID, senderID, tracked)

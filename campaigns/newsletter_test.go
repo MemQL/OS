@@ -510,7 +510,7 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		}, sentence: newsletterOwnedDeployable},
 		{name: "no send authority", world: deny(auth.VerbUpdate, auth.ResourceData), forbidden: true, sentence: errNoSendAuthority.Error()},
 		{name: "no read of the deployables", world: deny(auth.VerbRead, "app:deployables"), forbidden: true, sentence: newsletterPermission},
-		{name: "no manage part", world: deny(auth.VerbExecute, managePart), forbidden: true, sentence: errNoManagePart.Error()},
+		{name: "no set-up part", world: deny(auth.VerbExecute, setUpPart), forbidden: true, sentence: errNoPart(setUpPart).Error()},
 		{name: "the site's lock held by someone else", world: func(nw *newsletterWorld) {
 			nw.gate.err = fmt.Errorf("%w: lock wait ended", memql.ErrWriteGateBusy)
 		}, sentence: newsletterLocked},
@@ -522,9 +522,9 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		{name: "the right to send lost while the lock is taken", world: func(nw *newsletterWorld) {
 			nw.gate.taking = func() { deny(auth.VerbUpdate, auth.ResourceData)(nw) }
 		}, forbidden: true, sentence: errNoSendAuthority.Error(), locked: true},
-		{name: "the manage part lost while the lock is taken", world: func(nw *newsletterWorld) {
-			nw.gate.taking = func() { deny(auth.VerbExecute, managePart)(nw) }
-		}, forbidden: true, sentence: errNoManagePart.Error(), locked: true},
+		{name: "the set-up part lost while the lock is taken", world: func(nw *newsletterWorld) {
+			nw.gate.taking = func() { deny(auth.VerbExecute, setUpPart)(nw) }
+		}, forbidden: true, sentence: errNoPart(setUpPart).Error(), locked: true},
 		{name: "enabled absent", call: func(a map[string]any) { delete(a, "enabled") }, sentence: newsletterChooseSignups, locked: true},
 		{name: `enabled "yes"`, call: func(a map[string]any) { a["enabled"] = "yes" }, sentence: newsletterChooseSignups, locked: true},
 		{name: "a sentence of 9 bytes", call: func(a map[string]any) { a["consentText"] = "Yes, sure" }, sentence: newsletterShortConsent, locked: true},

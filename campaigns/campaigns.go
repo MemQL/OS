@@ -32,17 +32,22 @@ import (
 var tree embed.FS
 
 // appResource is the app's read, which every organization-owned row asks in its
-// account. managePart is the part an owner's change to the sending setup asks.
-const appResource, managePart = "app:campaigns", "app:campaigns/manage"
+// account. The three parts are what a change asks there: to write the emails,
+// lists and series, to send them, and to set up who they come from and where.
+const (
+	appResource = "app:campaigns"
+
+	writePart, sendPart, setUpPart = "app:campaigns/write", "app:campaigns/send", "app:campaigns/set-up"
+)
 
 // rowClass is who makes a concept's rows, which decides what the guard asks of a
 // write beyond its permit, internal origin and one account.
 type rowClass int
 
 const (
-	// ownerMade rows are an organization's sending setup, saved by its owner:
-	// a write asks for the manage part in the row's account, which the instance
-	// holds.
+	// ownerMade rows are an organization's emails, lists, series and sending
+	// setup: a write asks for the row's part (partOf) in its account, which the
+	// instance holds.
 	ownerMade rowClass = iota
 	// visitorMade rows are written for the people who sign up, follow a link or
 	// are mailed, by the app's own work (forOrganization) or by whoever adds a

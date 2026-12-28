@@ -173,7 +173,7 @@ func TestDiscoveryActionsLive(t *testing.T) {
 	if _, err := developer.queries.ExecuteNamed(ctx, "fleetSettings", call(t, "builtin fleetSettings", nil)); err == nil {
 		t.Fatal("revoked settings still readable")
 	}
-	undo = grant("app:campaigns/manage")
+	undo = grant("app:campaigns/write")
 	local := args("save", "")
 	local["templateId"] = "delegated"
 	if discovered(t, ctx, developer, base)[op+".create"].ID == "" {

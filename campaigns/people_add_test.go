@@ -147,7 +147,7 @@ func TestWhoIsNotAddedByHand(t *testing.T) {
 }
 
 func TestAddingByHandNeedsTheRightsAndTheLocks(t *testing.T) {
-	for _, missing := range []error{errNoSendAuthority, errNoManagePart} {
+	for _, missing := range []error{errNoSendAuthority, errNoPart(writePart)} {
 		sw := addingWorld(t)
 		sw.w.capable = withoutRight(missing)
 		if _, err := sw.add(nil); !errors.Is(err, missing) {

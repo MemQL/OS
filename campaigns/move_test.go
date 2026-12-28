@@ -287,7 +287,7 @@ func (e *sendEngine) allRows(concept string) map[string]map[string]any {
 }
 
 // Only a signed-in instance owner moves anybody: nobody, a developer who
-// holds the manage part, an owner with no user, a synthetic owner and the
+// holds the set-up part, an owner with no user, a synthetic owner and the
 // instance itself are refused before anything is read.
 func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), "system:campaigns:move")
@@ -297,7 +297,7 @@ func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
 	as := func(ac *auth.AccessContext) context.Context { return auth.ContextWithAccess(context.Background(), ac) }
 	for name, ctx := range map[string]context.Context{
 		"no access":                             context.Background(),
-		"a developer who holds the manage part": as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
+		"a developer who holds the set-up part": as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
 		"an owner with no user":                 as(&auth.AccessContext{Role: auth.RoleOwner}),
 		"a synthetic owner":                     as(&auth.AccessContext{UserId: "owner-1", Role: auth.RoleOwner, Synthetic: true}),
 		"the instance":                          instance,

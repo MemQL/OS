@@ -2,7 +2,11 @@
 seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }
 @description("Developer can use email campaigns in an authorized account.")
 seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }
-@description("Owner can save senders, audiences, templates and journeys in an authorized account.")
-seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }
+@description("Owner can write templates, audiences and journeys in an authorized account.")
+seed capability cap-owner-execute-app-campaigns-write { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/write" predefined: true }
+@description("Owner can send newsletters and turn journeys on or off in an authorized account.")
+seed capability cap-owner-execute-app-campaigns-send { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/send" predefined: true }
+@description("Owner can set up senders, link hosts and newsletter forms in an authorized account.")
+seed capability cap-owner-execute-app-campaigns-set-up { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/set-up" predefined: true }
 @description("Owner can make and rotate the instance's link key.")
 seed capability cap-owner-execute-app-campaigns-link-key { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/link-key" predefined: true }

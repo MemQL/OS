@@ -81,7 +81,9 @@ func TestCampaignsRowContract(t *testing.T) {
 	for _, want := range []string{
 		`seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }`,
 		`seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }`,
-		`seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-write { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/write" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-send { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/send" predefined: true }`,
+		`seed capability cap-owner-execute-app-campaigns-set-up { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/set-up" predefined: true }`,
 		linkKeyRow,
 	} {
 		if !slices.Contains(seeds, want) {
@@ -107,37 +109,39 @@ func TestCampaignsRowContract(t *testing.T) {
 	}
 }
 
-// The owner's builtins run for who holds the campaigns manage part, the link
-// key's for who holds its own part, and readiness for who may read the app;
+// The owner's builtins run for who holds their part of campaigns, write, send or
+// set-up, the link key's for who holds its own part, and readiness for who may read the app;
 // each takes the arguments its handler reads, and says what it does.
 func TestCampaignsBuiltinContracts(t *testing.T) {
 	const (
-		manage  = `@requiresCapability("execute", "app:campaigns/manage")`
+		write   = `@requiresCapability("execute", "app:campaigns/write")`
+		send    = `@requiresCapability("execute", "app:campaigns/send")`
+		setUp   = `@requiresCapability("execute", "app:campaigns/set-up")`
 		linkKey = `@requiresCapability("execute", "app:campaigns/link-key")`
 	)
 	for _, tc := range []struct{ name, capability, requires, body string }{
-		{"campaignSaveTemplate", "saveTemplate", manage,
+		{"campaignSaveTemplate", "saveTemplate", write,
 			"templateId string! accountId string! name string! content object! expectedRevision string action string purpose string"},
-		{"campaignSaveSender", "saveSender", manage,
+		{"campaignSaveSender", "saveSender", setUp,
 			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
-		{"campaignSaveAudience", "saveAudience", manage,
+		{"campaignSaveAudience", "saveAudience", write,
 			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived") expectedVersion string`},
-		{"campaignSaveJourney", "saveJourney", manage,
+		{"campaignSaveJourney", "saveJourney", write,
 			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
-		{"campaignSetJourneyState", "setJourneyState", manage,
+		{"campaignSetJourneyState", "setJourneyState", send,
 			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string!`},
-		{"campaignRetryEnrollments", "retryEnrollments", manage,
+		{"campaignRetryEnrollments", "retryEnrollments", send,
 			"journeyId string! enrollmentIds []string"},
 		{"campaignLinkKey", "linkKey", linkKey,
 			"rotate bool"},
-		{"campaignSetLinkHost", "setLinkHost", manage,
+		{"campaignSetLinkHost", "setLinkHost", setUp,
 			"accountId string! siteId string! hostname string!"},
-		{"campaignConfigureNewsletter", "configureNewsletter", manage,
+		{"campaignConfigureNewsletter", "configureNewsletter", setUp,
 			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
-		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
-		{"campaignTestEmail", "testEmail", manage, "templateId string! senderIdentityId string! to string!"},
-		{"campaignSendNewsletter", "sendNewsletter", manage, "templateId string! audienceId string! senderIdentityId string! confirm string track bool"},
-		{"campaignAddPerson", "addPerson", manage, "audienceId string! email string! displayName string"},
+		{"campaignMovePerson", "movePerson", setUp, "siteId string! person object! dryRun bool"},
+		{"campaignTestEmail", "testEmail", send, "templateId string! senderIdentityId string! to string!"},
+		{"campaignSendNewsletter", "sendNewsletter", send, "templateId string! audienceId string! senderIdentityId string! confirm string track bool"},
+		{"campaignAddPerson", "addPerson", write, "audienceId string! email string! displayName string"},
 		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)

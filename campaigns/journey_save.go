@@ -337,13 +337,13 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 		return nil, errors.New("automation coordination is unavailable")
 	}
 	// Before the lock, the caller must be able to send in the organization and
-	// to manage its email, so that somebody who may not costs no lock: the
+	// to write its automations, so that somebody who may not costs no lock: the
 	// automation's lock is every drain step's. Under it both are asked again,
 	// with whether the organization is active.
 	if err = w.requireSendAuthority(ctx, account); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, account); err != nil {
+	if err = w.requirePart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
@@ -354,7 +354,7 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 	if err = w.requireJourneyOrganization(ctx, account); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, account); err != nil {
+	if err = w.requirePart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
 	prior, err := w.journeyByID(ctx, id)
@@ -433,7 +433,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		return nil, errors.New(selectAutomation)
 	}
 	// The automation is read before its lock for its organization, where the
-	// caller must be able to send and to manage its email, so that somebody who
+	// caller must hold the right and the part to send, so that somebody who
 	// may not costs no lock: the automation's lock is every drain step's. Under
 	// the lock it is read again, and what it is then decides, with both asked
 	// again and whether the organization is active.
@@ -447,7 +447,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if err = w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, str(row, "accountId")); err != nil {
+	if err = w.requirePart(ctx, str(row, "accountId"), sendPart); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
@@ -468,7 +468,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if err = w.requireJourneyOrganization(ctx, j.AccountID); err != nil {
 		return nil, err
 	}
-	if err = w.requireManagePart(ctx, j.AccountID); err != nil {
+	if err = w.requirePart(ctx, j.AccountID, sendPart); err != nil {
 		return nil, err
 	}
 	if j.Status == "archived" {
