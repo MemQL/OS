@@ -16,7 +16,9 @@ import (
 // the one that it is in, which not everything that describes a website names.
 func (r inventoryReader) merchant(ctx context.Context, account string, site map[string]any) bool {
 	ac, _ := auth.AccessFromContext(ctx)
-	return r.wholesale && r.canCreate && ac != nil && !ac.Synthetic && !discovery.HelpsRunInstance(ac.Role, account) && r.can != nil && r.can(decisions.Part) && site["status"] != "archived"
+	return r.wholesale && ac != nil && !ac.Synthetic && discovery.ByPlace(func() bool {
+		return r.canCreate && !discovery.HelpsRunInstance(ac.Role, account)
+	}, func() bool { return true }) && r.can != nil && r.can(decisions.Part) && site["status"] != "archived"
 }
 
 var merchantEvents = map[string]struct{ label, recorded, note string }{

@@ -1,0 +1,170 @@
+package main
+
+// page_gate_test.go -- which permission each part of a website's page takes where places
+// decide, and each change that is made there, written down a second time. Two calls do them
+// all (clientCalls), so the calls gate doesn't see it when one is new.
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables"
+	"github.com/MemQL/OS/discovery/discoverytest"
+)
+
+// pageTakes has by part of the page what it takes, and then each permission with the changes
+// that take it.
+var pageTakes = map[string][]string{
+	"release":       {"deployables/see", "deployables/publish: pause resume promote", "deployables/archive: archive bringBack", "deployables/build: recoverSandbox"},
+	"settings":      {"deployables/see", "deployables/publish: configure open close", "deployables/build: configureTest"},
+	"stores":        {"deployables/store", "deployables/store: bind bindTest registerTestStore"},
+	"domains":       {"deployables/see", "deployables/domains: addDomain remove"},
+	"siteAccess":    {"deployables/access", "deployables/access: issueAccess issueGuest rotateAccess accessExpiry revokeAccess"},
+	"source":        {"deployables/see", "deployables/build: analyze", "pipelines/connect: automation"},
+	"history":       {"deployables/see", "deployables/publish: restore", "deployables/build: build recoverBuild cancelAnalysis", "deployables/build + pipelines/connect: discardAnalysis"},
+	"buildSettings": {"deployables/build"},
+	"tracking": {"pipelines/connect", "pipelines/connect: checkSource archiveSource restoreSource runPipeline rerunPipeline rerunFailedPipeline cancelPipeline " +
+		"notifyRead notifyAll notifyIssues notifyOff notifyEmail notifyStopEmail notifyDiscord notifyStopDiscord"},
+	"sourceConnection": {"pipelines/connect", "pipelines/connect: checkConnection setConnection"},
+
+	"reviews":          {"reviews/decide", onAReview + " eraseReviewer"},
+	"reviewWork":       {"reviews/decide", onAReview},
+	"waitingReviews":   {"reviews/decide", onAReview},
+	"publishedReviews": {"reviews/decide", onAReview},
+	"declinedReviews":  {"reviews/decide", onAReview},
+	"removedReviews":   {"reviews/decide", onAReview},
+	"reviewFollowup":   {"reviews/decide", onAReview},
+	"reviewLog":        {"reviews/decide"},
+	"reviewSettings":   {"reviews/decide", "reviews/decide: hideReviews exportReviews"},
+
+	"applications":  {"wholesale/see", onAnApplication},
+	"wholesaleWork": {"wholesale/decide", onAnApplication},
+	"accessPending": {"wholesale/decide", onAnApplication},
+	"accessFailed":  {"wholesale/decide", onAnApplication},
+	"wholesale": {"wholesale/see", "wholesale/set-up: open close",
+		"wholesale/decide: publishTerms publishMapPolicy publishPriceSheet requireTerms requireSignedTerms waiveTerms enableFollowUp disableFollowUp"},
+}
+
+const (
+	onAReview       = "reviews/decide: publishReview declineReview askToFix escalate removeReview resolveFollowup"
+	onAnApplication = "wholesale/decide: approve reject revoke grantVerified grantFailed grantRetry removalVerified removalFailed removalRetry " +
+		"recordTerms recordSignedTerms recordFollowUp followUpFailed prepareGrant prepareRemoval prepareTermsNotice prepareApprovalNotice " +
+		"prepareRejectionNotice prepareRevocationNotice withdrawTask suppressNotice"
+)
+
+func TestEachPartOfAPageTakesItsPermission(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	want, calls := map[string][]string{}, map[string]bool{}
+	for part, lines := range pageTakes {
+		want["deployableSection, "+part] = lines[:1]
+		for _, line := range lines[1:] {
+			permissions, changes, _ := strings.Cut(line, ": ")
+			for change := range strings.FieldsSeq(changes) {
+				want["deployableChange, "+part+": "+change] = strings.Split(permissions, " + ")
+			}
+		}
+	}
+	registered := map[string]bool{}
+	for _, app := range auth.Permissions() {
+		for _, p := range app.Permissions {
+			registered[app.App+"/"+p.ID] = true
+		}
+	}
+	takes := deployables.PageTakes()
+	for _, line := range slices.Sorted(maps.Keys(takes)) {
+		if !slices.Equal(takes[line], want[line]) {
+			t.Errorf("%s takes %v, and here %v", line, takes[line], want[line])
+		}
+		for _, permission := range takes[line] {
+			if !registered[permission] {
+				t.Errorf("%s takes %s, which no app declares", line, permission)
+			}
+		}
+		call, _, _ := strings.Cut(line, ", ")
+		calls[call] = true
+	}
+	for line := range want {
+		if takes[line] == nil {
+			t.Errorf("%s: no line in the app", line)
+		}
+	}
+	for _, call := range []string{"deployableSection", "deployableChange"} {
+		if !calls[call] || clientCalls["deployables "+call] == "" {
+			t.Errorf("%s is not among the calls", call)
+		}
+	}
+}
+
+// Both calls ask that permission first. Until then nobody learns whether there is such a
+// website: one that is there and one that is not are refused alike.
+func TestAPageAsksBeforeItReads(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	takes, permissions := deployables.PageTakes(), map[string]bool{}
+	for _, some := range takes {
+		for _, permission := range some {
+			permissions[permission] = true
+		}
+	}
+	all := slices.Sorted(maps.Keys(permissions))
+	needs := map[string]string{} // the permission that another one needs
+	for _, app := range auth.Permissions() {
+		for _, p := range app.Permissions {
+			if p.Needs != "" {
+				needs[app.App+"/"+p.ID] = app.App + "/" + p.Needs
+			}
+		}
+	}
+	person := func(permission string) string { return "without-" + strings.ReplaceAll(permission, "/", "-") }
+	rows := append(discoverytest.OnTheTeam("with-all", auth.PlaceMember, append(all, "pipelines/see")...),
+		discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{"accountId": "v1:accounts:account:self", "hostname": "web.example.test", "status": "live"}})
+	for _, permission := range all {
+		others := slices.DeleteFunc(slices.Clone(append(all, "pipelines/see")), func(p string) bool { return p == permission || needs[p] == permission })
+		rows = append(rows, discoverytest.OnTheTeam(person(permission), auth.PlaceMember, others...)...)
+	}
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", rows...)
+	discoverytest.Plugin(t, engine, "packages")
+	handlers := map[string]func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error){}
+	for _, c := range engine.IntegrationByName("packages").Capabilities() {
+		handlers[c.Name] = c.Handler
+	}
+	ask := func(ctx context.Context, line, site string) error {
+		call, rest, _ := strings.Cut(line, ", ")
+		section, change, _ := strings.Cut(rest, ": ")
+		args := map[string]any{"accountId": "self", "siteId": site, "section": section}
+		if call == "deployableChange" {
+			args["operation"], args["revision"] = change, "r"
+			_, err := handlers["change"](ctx, args, 0)
+			return err
+		}
+		_, err := handlers["section"](ctx, args, 0)
+		return err
+	}
+	as := func(who string) context.Context { return discoverytest.CallOf(who, auth.RoleMember, "self", nil) }
+	for _, line := range slices.Sorted(maps.Keys(takes)) {
+		for _, permission := range takes[line] {
+			there, none := ask(as(person(permission)), line, "web"), ask(as(person(permission)), line, "none")
+			if !errors.Is(there, memql.ErrCapabilityNotHeld) || !strings.Contains(there.Error(), "this takes the permission") || none == nil || there.Error() != none.Error() {
+				t.Errorf("%s with all but %s: %v, and of a website that is not there: %v", line, permission, there, none)
+			}
+		}
+		if err := ask(as("with-all"), line, "none"); !errors.Is(err, memql.ErrCapabilityNotHeld) || strings.Contains(err.Error(), "permission") {
+			t.Errorf("%s with everything, of a website that is not there: %v", line, err)
+		}
+	}
+	for _, line := range []string{"deployableSection, nothing", "deployableChange, release: nothing", "deployableChange, release: close", "deployableChange, reviewLog: escalate"} {
+		if err := ask(as("with-all"), line, "web"); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s has no line, and is answered %v", line, err)
+		}
+	}
+	discoverytest.NeverRefused(t, "a part of a page", as("with-all"), func(ctx context.Context) error {
+		return discoverytest.Told(ctx, func(ctx context.Context) error { return ask(ctx, "deployableSection, domains", "web") })
+	})
+}

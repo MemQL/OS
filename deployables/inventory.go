@@ -40,6 +40,7 @@ type inventoryReader struct {
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool // of the account, or of the instance
 	ownsInstance   bool
+	leads          bool // where places decide, the Owner or a Manager
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -125,8 +126,24 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		}
 		member, _ := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
-		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
+		if !member || !e.MayAccessAccountContent(ctx, account) {
 			return nil, inventoryDenied
+		}
+		// Where places decide each part of a page, and each change, asks its own permission.
+		ofPage := !discovery.NeedsDataRight() && (op == "section" || op == "change")
+		if !ofPage && !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
+			return nil, inventoryDenied
+		}
+		if ofPage {
+			change := siteText(args, "operation")
+			if op == "section" {
+				change = ""
+			} else if change == "" {
+				return nil, inventoryDenied
+			}
+			if err := p.pageOpens(ctx, account, siteText(args, "section"), change); err != nil {
+				return nil, err
+			}
 		}
 		if err := failures.Err(); err != nil {
 			return nil, err
@@ -310,6 +327,18 @@ func (r inventoryReader) site(ctx context.Context, account, id string) (map[stri
 	}
 	return rows[0], nil
 }
+
+// pageSite is the website of a page. Where places decide the page has asked for its own
+// permission, which need not be the one to see websites. So the instance reads it, by its id
+// and in the account that was asked about.
+func (r inventoryReader) pageSite(ctx context.Context, account, id string) (map[string]any, error) {
+	reading, err := asInstanceByPlace(ctx, "page")
+	if err != nil {
+		return nil, err
+	}
+	return r.site(reading, account, id)
+}
+
 func (r inventoryReader) one(ctx context.Context, account, id, metric string) (map[string]any, error) {
 	s, err := r.site(ctx, account, id)
 	if err != nil {
@@ -373,7 +402,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 	}
 	sections := []string{"release"}
-	if os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil {
+	if (os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil) && discovery.ByPlace(func() bool { return true }, func() bool { return r.can != nil && r.can(partPrefix+"access") }) {
 		sections = append(sections, "siteAccess")
 	}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
@@ -549,8 +578,12 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()
-		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data") {
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && discovery.ByPlace(func() bool {
+			return !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data")
+		}, func() bool { return !ac.Synthetic }) {
 			r.moderator, r.ownsInstance = memql.BareShortId(user), ac.IsClusterOwner()
+			// This right is the Owner's and the Manager's where places decide, and no tick gives it.
+			r.leads = !discovery.NeedsDataRight() && p.capable(ctx, "", auth.VerbCreate, "construct")
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
 			}

@@ -229,7 +229,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	if err != nil {
 		return nil, err
 	}
-	s, err := r.site(ctx, account, id)
+	s, err := r.pageSite(ctx, account, id)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +423,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			revision = append(revision, rev)
 		}
 		caller, ok := auth.AccessFromContext(ctx)
-		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
+		if ok && caller != nil && discovery.ByPlace(func() bool { return auth.IsClusterOperator(caller.Role) }, func() bool { return true }) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
 			v.change(program, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Close wholesale intake", false: "Open wholesale intake"}[open], "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", "builtin wholesaleSetSettings", map[string]any{"storeId": store, "siteId": id, "applicationsOpen": !open})
 		}
 	case "stores":

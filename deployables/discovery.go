@@ -125,7 +125,7 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	facts.storefront = data["status"] != "archived" && data["kind"] == "shopify_storefront"
 	facts.sandbox = reader.preview && sites.SandboxHost(siteText(data, "hostname")) != "" && (data["status"] == "draft" || data["status"] == "live") && data["sandbox"] != "Unavailable" && data["sandbox"] != "" && data["sandbox"] != nil
 	if req.Target.Section != "" {
-		if !slices.Contains(sections, req.Target.Section) {
+		if !slices.Contains(sections, req.Target.Section) || !discovery.NeedsDataRight() && p.pageOpens(ctx, full, req.Target.Section, "") != nil {
 			return nil
 		}
 		if _, ok := req.Engine.DiscoverableFunction(ctx, "deployableSection"); !ok {
