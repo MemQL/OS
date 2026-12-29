@@ -16,6 +16,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -27,12 +28,15 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/uptrace/bun/driver/pgdriver"
 
+	"github.com/MemQL/Engine/component/auth"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -304,14 +308,39 @@ func claimOwnerAt(t *testing.T, ctx context.Context, signIn, origin, email strin
 func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, role string) *livePerson {
 	t.Helper()
 	id := role + "-one"
-	owner.mustRows(t, ctx, "createUser", fmt.Sprintf(`mutation createUser(userId: %q, displayName: %q, primaryEmail: %q, role: %q)`,
-		id, role, role+"@example.test", role))
+	createsUser(t, ctx, owner, id, role, role+"@example.test", role)
 	p := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
 	if status, body := p.register(t, signIn, "Enrolment "+enrolmentCode(t, ctx, owner, id)); status != http.StatusOK {
 		t.Fatalf("the enrolment of %s: %d %s", role, status, body)
 	}
 	p.signIn(t, ctx, signIn, role)
 	return p
+}
+
+// createsUser has the owner write down somebody new. Where places decide nobody has a title: a
+// Developer and an Admin are Managers there, and everybody else is a member with nothing ticked. No
+// call names a Manager yet, so that is written into their record.
+func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name, address, role string) {
+	t.Helper()
+	manager := auth.PlacesDecide() && slices.Contains([]string{"developer", "admin"}, role)
+	if auth.PlacesDecide() {
+		role = "viewer"
+	}
+	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}))
+	if !manager {
+		return
+	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	done, err := db.ExecContext(ctx, `INSERT INTO "`+theRecords+`" (id, "createdAt", "createdBy", concept, type, schema, payload, provenance)
+		SELECT DISTINCT ON (id) id, now(), "createdBy", concept, type, schema, payload || '{"place": "manager"}', provenance FROM "`+theRecords+`"
+		WHERE concept = $1 AND id = $2 ORDER BY id, "createdAt" DESC`, userKind, userKind+":"+id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := done.RowsAffected(); n != 1 {
+		t.Fatalf("%d records of %s", n, id)
+	}
 }
 
 // enrolmentCode is the code of a link that the owner asks for and that adds a
@@ -342,6 +371,13 @@ func enrolmentCode(t *testing.T, ctx context.Context, owner *livePerson, id stri
 func giveRole(t *testing.T, ctx context.Context, owner *livePerson, id, role string) {
 	t.Helper()
 	giveRoleIn(t, ctx, owner, "self", id, role)
+}
+
+// mayToo has the Owner say what a member may do: these permissions, with those that they need, and
+// nothing else.
+func mayToo(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {
+	t.Helper()
+	owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", map[string]any{"userId": id, "permissions": append([]string{}, permissions...)}))
 }
 
 // giveRoleIn gives a person a role in one account.

@@ -31,12 +31,14 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/wholesale"
 	"github.com/MemQL/OS/wholesale/fields"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 func TestWholesaleIntakeLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "wholesale intake"))

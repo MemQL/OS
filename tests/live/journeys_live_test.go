@@ -44,6 +44,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/campaigns"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -209,6 +210,7 @@ func (f *journeysACS) operationsTo(address string) []string {
 const uncertainLive = "The previous send may have reached the provider. It is not sent again until the provider says whether it accepted it."
 
 func TestJourneysLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)

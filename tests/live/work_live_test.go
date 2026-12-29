@@ -32,6 +32,7 @@ import (
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 
 	"github.com/MemQL/OS/work"
@@ -55,6 +56,7 @@ func init() {
 }
 
 func TestWorkLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "the work record on two nodes"))

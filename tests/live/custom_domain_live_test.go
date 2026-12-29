@@ -34,6 +34,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -41,6 +42,7 @@ import (
 var shortID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func TestCustomDomainLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "custom domains"))

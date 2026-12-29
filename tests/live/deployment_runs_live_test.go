@@ -27,10 +27,12 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 func TestDeploymentRunsLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	dsn := dbtest.EmptyDatabase(t, "who follows a run")

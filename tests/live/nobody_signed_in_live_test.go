@@ -41,6 +41,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -110,6 +111,7 @@ func subjectsOf(letters []sentMail) string {
 }
 
 func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -433,6 +435,7 @@ func aVisitorDoesNothingElse(t *testing.T, ctx context.Context, db *sql.DB, node
 }
 
 func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)

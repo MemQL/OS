@@ -33,6 +33,7 @@ import (
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
@@ -88,6 +89,7 @@ func gzippedSize(t *testing.T, b []byte) int {
 }
 
 func TestInterfaceShellLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	sites, api := os.Getenv("LIVE_SITES_HTTP"), os.Getenv("LIVE_API_HTTP")
@@ -453,7 +455,7 @@ func (pg thePage) signIn(label string, p *pagePerson, path, authorization string
 // person of the role, as the owner's screen does.
 func enrolment(t *testing.T, ctx context.Context, owner *livePerson, id, role string) string {
 	t.Helper()
-	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": id, "primaryEmail": id + "@example.test", "role": role}))
+	createsUser(t, ctx, owner, id, id, id+"@example.test", role)
 	return enrolmentCode(t, ctx, owner, id)
 }
 

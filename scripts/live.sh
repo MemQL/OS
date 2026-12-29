@@ -34,9 +34,7 @@ work=""; db=""; pids=()
 function fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 function cleanup() {
-    local pid
-    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true; done
-    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true; done
+    stop_nodes
     [[ -n "$db" ]] && docker rm -f "$db" "$db-answers" >/dev/null 2>&1 || true
     if [[ -n "$work" && -z "${LIVE_KEEP_LOGS:-}" ]]; then rm -r "$work"; else printf 'Logs kept in %s\n' "$work" >&2; fi
 }
@@ -74,6 +72,38 @@ function start_node() {
     done
     tail -n 40 "$work/$type.log" >&2
     fail "the $type node did not answer 200 at /readyz"
+}
+
+# start_nodes starts the script's own nodes on the database that MEMQL_DATABASE_DSN names.
+function start_nodes() {
+    # The page people use, at os.<domain>, calls the sign-in node from its own
+    # address.
+    MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS="https://os.test" start_node os-identity identity "$BASE"
+    export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
+    export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
+    # Fleet is on for these two alone: a test that starts nodes of its own says
+    # so for each.
+    MEMQL_FLEET=on start_node os-bff bff "$((BASE + 3))"
+    start_workbench_live
+    MEMQL_FLEET=on MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
+    export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
+}
+
+# The tests on the script's own nodes about what only an instance has where roles decide: groups,
+# grants, titles and client accounts. They have nodes with MEMQL_PLACES=off, on a database beside
+# the first. A test with nodes of its own says there how they decide.
+readonly BY_ROLE='TestPeopleLive|TestMemberAndViewerLive|TestCampaignRightsLive|TestAssistantDoorLive|TestAssistantActionLive|TestFleetCockpitLive|TestFleetAndPeopleLive|TestSiteSettingsCasesLive'
+
+# in_database <statement> has the database run it, with its own program where it is ours.
+function in_database() {
+    if [[ -n "$db" ]]; then docker exec "$db" psql -q -U memql -d memql -c "$1"; else psql -q "$MEMQL_DATABASE_DSN" -c "$1"; fi
+}
+
+function stop_nodes() {
+    local pid
+    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true; done
+    pids=()
 }
 
 # What everybody gets (tests/live/answers_live_test.go) is asked of some fifty instances, each with
@@ -127,17 +157,7 @@ function main() {
         return
     fi
 
-    # The page people use, at os.<domain>, calls the sign-in node from its own
-    # address.
-    MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS="https://os.test" start_node os-identity identity "$BASE"
-    export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
-    export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
-    # Fleet is on for these two alone: a test that starts nodes of its own says
-    # so for each.
-    MEMQL_FLEET=on start_node os-bff bff "$((BASE + 3))"
-    start_workbench_live
-    MEMQL_FLEET=on MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
-    export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
+    start_nodes
     printf 'Sign-in, API, workbench and sites nodes answer 200 at /readyz\n' >&2
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
@@ -152,7 +172,7 @@ function main() {
     # together they take 19 to 24 minutes, the longer the busier the machine is.
     # Go gives a package ten.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip '^(TestAnswersLive|TestATickIsEnoughLive)$' -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip "^(TestAnswersLive|TestATickIsEnoughLive|$BY_ROLE)\$" -run "$pattern" ./tests/live || status=$?
     # This one changes one website more than thirty times a minute. The automation
     # that follows would be stopped as one that goes in circles, and a program
     # reads that limit when it starts.
@@ -163,6 +183,16 @@ function main() {
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?
+    local by_role
+    by_role="$("${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -Ex "$BY_ROLE" | paste -sd '|' -)" || true
+    if [[ -n "$by_role" ]]; then
+        stop_nodes
+        in_database 'CREATE DATABASE by_role'
+        MEMQL_DATABASE_DSN="$(sed -E 's#(//[^/]*/)[^?]*#\1by_role#' <<<"$MEMQL_DATABASE_DSN")"
+        export MEMQL_PLACES=off MEMQL_DATABASE_DSN
+        start_nodes
+        "${GO:-go}" test -tags live -count=1 -timeout 30m -v -run "^($by_role)\$" ./tests/live || status=$?
+    fi
     return "$status"
 }
 

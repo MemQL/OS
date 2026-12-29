@@ -172,7 +172,7 @@ func TestEmailSendingLive(t *testing.T) {
 
 	// 2. The sign-in, workbench and API nodes, and the connection, made with
 	// os-deploy email-connection and the key in MEMQL_ACS_ACCESS_KEY. An
-	// enrolled developer is refused with no request made. The owner's run prints
+	// enrolled member is refused with no request made. The owner's run prints
 	// one JSON object, connected: ACS saw one POST, of an empty object it
 	// refused, and took none. No output holds the key.
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
@@ -182,7 +182,7 @@ func TestEmailSendingLive(t *testing.T) {
 	bff, _, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	developer := enrol(t, ctx, identity, owner, "developer")
+	member := enrol(t, ctx, identity, owner, "viewer")
 	accessKey := base64.StdEncoding.EncodeToString(key)
 	refused := slices.Clone(key)
 	refused[len(refused)-1] ^= 0xff // a key the resource refuses, whose fingerprint differs
@@ -201,11 +201,11 @@ func TestEmailSendingLive(t *testing.T) {
 		}
 		return stdout.String(), err
 	}
-	if _, err := connectAs(developer, accessKey); err == nil {
-		t.Fatal("an enrolled developer connected the instance")
+	if _, err := connectAs(member, accessKey); err == nil {
+		t.Fatal("an enrolled member connected the instance")
 	}
 	if requests := acs.requests(); len(requests) != 0 {
-		t.Fatalf("the developer's refused connection made the requests %v, want none", requests)
+		t.Fatalf("the member's refused connection made the requests %v, want none", requests)
 	}
 	out, err := connectAs(owner, accessKey)
 	if err != nil {

@@ -32,6 +32,7 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -92,6 +93,7 @@ var ownerCalls = []struct {
 }
 
 func TestOwnerRolesLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	apps, _ := filepath.Glob("*/memql.toml")
 	for _, file := range apps {
 		asked := false

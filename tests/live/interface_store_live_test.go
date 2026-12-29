@@ -29,10 +29,12 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 
 	_ "github.com/MemQL/OS/branding"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/store"
 )
 
 func TestInterfaceStoreLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "the interface store on fresh nodes"))

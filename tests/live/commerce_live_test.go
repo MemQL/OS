@@ -17,9 +17,11 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	commerce "github.com/MemQL/OS/commerceapp"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestCommerceLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_FLEET", "")

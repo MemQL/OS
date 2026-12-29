@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // What the environment can say to this test: ANSWERS_WRITE=1 has it write the file anew.
@@ -39,6 +40,7 @@ import (
 // questions; it then prints their answers, and holds them against nothing. ANSWERS_RAW is a
 // folder into which it writes what each of them sent and got, word for word.
 func TestAnswersLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	who, into := os.Getenv("ANSWERS_ASKER"), os.Getenv("ANSWERS_INTO")
 	some := os.Getenv("ANSWERS_WHO")+os.Getenv("ANSWERS_WHAT") != ""
 	what, people := regexp.MustCompile(os.Getenv("ANSWERS_WHAT")), regexp.MustCompile(os.Getenv("ANSWERS_WHO"))

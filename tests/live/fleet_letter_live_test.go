@@ -29,9 +29,11 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestFleetWaitsForTheLetterLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	const mia = "mia@example.test"
@@ -154,6 +156,12 @@ func sendsLetters(t *testing.T, ctx context.Context, letters signInMailbox, owne
 	if err := connection.Run(); err != nil {
 		t.Fatal("the mail is not connected")
 	}
+	return startsLetters(t, ctx)
+}
+
+// startsLetters starts a sign-in node that sends letters over the mail that the instance has.
+func startsLetters(t *testing.T, ctx context.Context) string {
+	t.Helper()
 	for setting, value := range map[string]string{"MEMQL_DEPLOY_PROVIDER": "kubernetes", "MEMQL_IDENTITY_MX_VALIDATION_ENABLED": "false", "MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS": lettersPage,
 		"MEMQL_IDENTITY_BROWSER_PROVIDER": "email", "MEMQL_IDENTITY_BROWSER_ORIGIN": lettersPage, "MEMQL_IDENTITY_BROWSER_FROM": "login@example.test", "MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT": "https://" + liveACSHost} {
 		t.Setenv(setting, value)

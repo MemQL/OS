@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/fleet"
 	"github.com/uptrace/bun/driver/pgdriver"
 	"io"
@@ -27,6 +28,7 @@ import (
 type fm = map[string]any
 
 func TestFleetLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	dsn := dbtest.EmptyDatabase(t, "Fleet fresh instance")

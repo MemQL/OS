@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 
 	"github.com/MemQL/Engine/component/database/dbtest"
@@ -29,6 +30,7 @@ import (
 )
 
 func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	const mia, host = "mia@example.test", "desk.example.test"

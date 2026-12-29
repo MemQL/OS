@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 type storefrontProbeFixture struct {
@@ -46,6 +47,7 @@ func (f storefrontProbeFixture) RoundTrip(r *http.Request) (*http.Response, erro
 // Exercise the shipped operator program as an external process with only
 // an endpoint and a signed-in person's token. The nodes own all server keys.
 func TestDeployCommandLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)

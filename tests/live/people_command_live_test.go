@@ -24,6 +24,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/wholesale"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -34,6 +35,7 @@ import (
 // decision on a wholesale application, a published review and a saved audience,
 // each asked for over the connection the person had open all along.
 func TestPeopleCommandLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)

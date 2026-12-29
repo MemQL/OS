@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 
 	// The shared reads, served apart from any interface.
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/discovery/reads"
 )
 
@@ -54,6 +55,7 @@ func navigationScope(t *testing.T, raw string) string {
 }
 
 func TestAppDiscoveryLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "discovery"))
@@ -334,6 +336,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 }
 
 func TestDiscoverySwitchLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "switch"))
@@ -445,6 +448,7 @@ func identityEntries(t *testing.T, ctx context.Context, p *livePerson) string {
 // the instance's own. An entry is shown to whom all its steps are open, and to
 // nobody else. A client's account shows what is a person's own.
 func TestIdentityStepsLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "identity steps"))

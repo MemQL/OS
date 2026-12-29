@@ -43,6 +43,7 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale"
 	"github.com/uptrace/bun/driver/pgdriver"
@@ -90,6 +91,7 @@ func (f *noticeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestWholesaleNoticeLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
