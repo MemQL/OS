@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -153,6 +154,24 @@ func TestWhoGetsThemLive(t *testing.T) {
 	})
 	if !strings.Contains(again.body, `"retried":0`) || !strings.Contains(again.body, `"unconfirmed":1`) {
 		t.Errorf("a run whose email may have gone, started again: %s %s", again.refused, again.body)
+	}
+
+	// Why a series failed was kept with an address in it. A pass of the schedule takes it out.
+	series, reason := first("v1:campaigns:journey"), func(address string) string {
+		return "campaigns.sendToRecipient: email: permanent failure (status 400): no mailbox <" + address + ">"
+	}
+	kept, _ := json.Marshal(fm{"lastError": reason("somebody@example.test")})
+	w.runs(t, `UPDATE "`+theRecords+`" SET payload = payload || $1::jsonb WHERE id = $2`, string(kept), "v1:campaigns:journey:"+series.id)
+	schedule, err := memql.ContextAsInstance(ctx, "system:people-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.nodes[0].Engine().Execute(auth.ContextWithInternalOrigin(schedule), "builtin campaignJourneySweep()"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.asks(without, "journeyById", call(t, "query journeyById", fm{"journeyId": series.id})); !strings.Contains(got.body, "no mailbox") ||
+		!strings.Contains(got.body, "[address]") || strings.Contains(got.body, "somebody@") {
+		t.Errorf("a series goes on saying whom it could not reach: %s %s", got.refused, got.body)
 	}
 
 	// What is done with an address says the same whoever it is of.
