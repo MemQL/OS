@@ -140,7 +140,7 @@ var planned = map[string]map[string]string{
 	"reviewTestStore":      {"stores": "registerTestStore"},
 	"accessPage":           {"siteAccess": "issueAccess issueGuest rotateAccess accessExpiry revokeAccess"},
 	"populateConnection":   {"sourceConnection": "checkConnection setConnection"},
-	"sourceTracking":       {"tracking": "checkSource archiveSource restoreSource"},
+	"sourceTracking":       {"tracking": "automation checkSource archiveSource restoreSource"},
 	"hostedPipeline":       {"tracking": "runPipeline rerunPipeline rerunFailedPipeline cancelPipeline"},
 	"pipelineNotifications": {"tracking": "notifyRead notifyAll notifyIssues notifyOff notifyEmail notifyStopEmail " +
 		"notifyDiscord notifyStopDiscord"},

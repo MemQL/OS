@@ -70,8 +70,10 @@ var enough = map[string][]use{
 		about(aDevelopers, "deployableSection, stores", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
 	"deployables/archive": about(aDevelopers, "siteArchive", "siteRestore", "siteRestore, one that was live", "deployableChange, release: archive", "deployableChange, release in the archive: bringBack"),
 
+	// Both are on a page of Deployables that takes seeing websites.
+	"deployables/see + pipelines/connect": append(about(theOrgs, "deployableSource"), about(aDevelopers, "deployableChange, source: automation")...),
 	// What is there to place, and placing it.
-	"deployables/build + pipelines/connect": slices.Concat(about(theOrgs, "deployableSource", "deployablePlacement, all"),
+	"deployables/build + pipelines/connect": slices.Concat(about(theOrgs, "deployablePlacement, all"),
 		about(theirs, "deployablePlacement, one", "deployablePlacement, one: checkConnection", "deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis"),
 		about(aDevelopers, "deployablePlacement, one: analyze", "deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended",
 			"deployablePlacement, one whose connection has ended: setConnection")),
@@ -105,7 +107,7 @@ var enough = map[string][]use{
 
 	"pipelines/see": about("", "listPlatformRepositories"),
 	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "createPackage", "packageRegisterSource"),
-		about(aDevelopers, "deployableSection, tracking", "setPackageAutoDeploy", "packageSetAutoDeploy", "deployableChange, source: automation", "deployableChange, tracking: checkSource",
+		about(aDevelopers, "deployableSection, tracking", "setPackageAutoDeploy", "packageSetAutoDeploy", "deployableChange, tracking: automation", "deployableChange, tracking: checkSource",
 			"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection"),
 		about(theInstOwners, "deployableChange, tracking: restoreSource")),
 
@@ -128,6 +130,7 @@ var askedHere = map[string]ask{
 	"deployableChange, release: archive":                         {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "release", "operation": "archive", "revision": "{revision}"}, page: "deployableSection"},
 	"deployableChange, release in the archive: bringBack":        {args: fm{"accountId": "{account}", "siteId": "{" + putAway + "}", "section": "release", "operation": "bringBack", "revision": "{revision}"}, page: "deployableSection"},
 	"deployableChange, history, one with a testing store: build": {args: fm{"accountId": "{account}", "siteId": "{" + triedInAStore + "}", "section": "history", "selection": "{analysis of the " + triedInAStore + "}", "operation": "build", "revision": "{revision}"}, page: "deployableSection"},
+	"deployableChange, tracking: automation":                     {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "tracking", "operation": "automation", "revision": "{revision}"}, page: "deployableSection"},
 	"fleetSettings, changing them":                               {args: fm{"limits": fm{"perPerson": 7}}},
 	"deployablePlacement, one: checkSource":                      {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
 	"deployablePlacement, one: cancelAnalysis":                   {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
@@ -199,6 +202,9 @@ const (
 	byPages  = "each of these pages goes by the permission for what is on it"
 	byAction = "each action goes by the permission for it"
 	bySetUp  = "opening and closing a store takes wholesale/set-up"
+
+	whoseToken    = "everybody is shown their own GitHub connections and nobody else's"
+	anOwnersToken = "shows sourceCredential the Instance Owner's"
 )
 
 var allowed = []allowance{
@@ -207,6 +213,9 @@ var allowed = []allowance{
 		"offers reviews", "offers reviewWork", "offers reviewFollowup", "offers waitingReviews", "offers publishedReviews", "offers declinedReviews", "offers removedReviews", "offers reviewLog", "offers reviewSettings",
 		"offers applications", "offers wholesale", "offers wholesaleWork", "offers accessPending", "offers accessFailed",
 		tellsIn+"sections[] settings", tellsIn+"sections[] domains", tellsIn+"sections[] stores", tellsIn+"sections[] tracking", tellsIn+"sections[] reviews", tellsIn+"sections[] applications", tellsIn+"sections[] wholesale", tellsIn+"sections[] a text"),
+	aMemberMay("deployableSource", "placing a repository takes deployables/build besides", "they canPlace", tellsIn+"canPlace true"),
+	{call: "deployableSource", why: whoseToken, parts: []string{anOwnersToken, anOwnersToken + ": id", anOwnersToken + ": label"}},
+	{call: "deployablePlacement, one whose connection has ended", why: whoseToken, parts: []string{anOwnersToken}},
 	aMemberMay("deployableInventory", "a repository is connected with pipelines/connect", "they canRegister", tellsIn+"canRegister true"),
 
 	aMemberMay(aRelease, byLive, "offers pause", "offers promote"),
@@ -275,31 +284,10 @@ var notYet = map[string][]waits{
 		{both: "capability_not_held (no access to brand kits in this account)",
 			calls: []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead"}},
 	},
-	"commerce/sales + deployables/see": {
-		{manager: "less than the Owner: offers sourceConnection; offers tracking; tells data[].….payload.sections[] tracking",
-			calls: []string{"deployableDetails"}},
-	},
 	"deployables/build": {
 		{both: "it is not theirs to write",
 			calls: []string{"revokeSitePreviewGrant"},
 			later: "somebody else's pass to a sandbox is ended by whoever has it"},
-		{both: "capability_not_held",
-			calls: []string{"deployableChange, history, one: cancelAnalysis"},
-			later: "an analysis is part of a repository, which pipelines/connect is for"},
-	},
-	"deployables/build + pipelines/connect": {
-		{both: "capability_not_held",
-			calls: []string{"deployableSource", "deployablePlacement, one: analyze", "deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended: setConnection"}},
-		{both: "less than the Owner: shows package somebody else's; shows package somebody else's: id; shows package somebody else's: label; shows package somebody else's: note",
-			calls: []string{"deployablePlacement, all"},
-			later: "a repository is still shown by who connected it"},
-		{both: "less than the Owner: offers setConnection",
-			calls: []string{"deployablePlacement, one"},
-			later: "which connection reads a repository still goes by who added it"},
-		{both: "organization_forbidden (you cannot change data in the existing organization)",
-			calls: []string{"deployablePlacement, one: checkConnection", "deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis"}},
-		{both: "less than the Owner: offers setConnection; shows sourceCredential the Instance Owner's; shows sourceCredential theirs; tells data[].….payload.records[].id a text; tells data[].….payload.records[].label a text; tells data[].….payload.records[].note a text",
-			calls: []string{"deployablePlacement, one whose connection has ended"}},
 	},
 	"deployables/domains": {
 		{both: "the Instance Owner alone writes it",
@@ -308,14 +296,6 @@ var notYet = map[string][]waits{
 		{both: "gets nothing",
 			calls: []string{"customDomainsForSite", "customDomainById"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-	},
-	"deployables/see": {
-		{manager: "less than the Owner: they canRegister; tells data[].….payload.canRegister true",
-			calls: []string{"deployableInventory"}},
-		{manager: "less than the Owner: offers sourceConnection; offers tracking; tells data[].….payload.sections[] tracking",
-			calls: []string{"deployableDetails"}},
-		{manager: "less than the Owner: offers automation; tells data[].….payload.records[].id automation",
-			calls: []string{"deployableSection, source"}},
 	},
 	"deployables/store": {
 		{member: "gets nothing",
@@ -331,17 +311,12 @@ var notYet = map[string][]waits{
 			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
 	},
 	"pipelines/connect": {
-		{member: "capability_not_held", manager: "less than the Owner: offers setConnection",
-			calls: []string{"deployableSection, sourceConnection"}},
-		{member: "capability_not_held", manager: "organization_forbidden (you cannot change data in the existing organization)",
-			calls: []string{"deployableChange, sourceConnection: checkConnection"}},
 		{member: "organization_forbidden (this app is not available to you in this organization)", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
-			calls: []string{"createPackage", "packageRegisterSource"}},
-		{both: "capability_not_held",
-			calls: []string{"deployableSection, tracking", "deployableChange, source: automation", "deployableChange, tracking: checkSource",
-				"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection", "deployableChange, tracking: restoreSource"}},
+			calls: []string{"createPackage"},
+			later: "the record is of Deployables and the action of repositories, so it waits until records follow a permission. packageRegisterSource adds one"},
 		{member: "it is not theirs to write", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
-			calls: []string{"setPackageAutoDeploy", "packageSetAutoDeploy"}},
+			calls: []string{"setPackageAutoDeploy"},
+			later: "the record is of Deployables and the action of repositories, so it waits until records follow a permission. packageSetAutoDeploy does it"},
 	},
 }
 

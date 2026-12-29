@@ -34,7 +34,7 @@ var pageTakes = map[string][]string{
 	"source":        {"deployables/see", "deployables/build: analyze", "pipelines/connect: automation"},
 	"history":       {"deployables/see", "deployables/publish: restore", "deployables/build: build recoverBuild cancelAnalysis", "deployables/build + pipelines/connect: discardAnalysis"},
 	"buildSettings": {"deployables/build"},
-	"tracking": {"pipelines/connect", "pipelines/connect: checkSource archiveSource restoreSource runPipeline rerunPipeline rerunFailedPipeline cancelPipeline " +
+	"tracking": {"pipelines/connect", "pipelines/connect: automation checkSource archiveSource restoreSource runPipeline rerunPipeline rerunFailedPipeline cancelPipeline " +
 		"notifyRead notifyAll notifyIssues notifyOff notifyEmail notifyStopEmail notifyDiscord notifyStopDiscord"},
 	"sourceConnection": {"pipelines/connect", "pipelines/connect: checkConnection setConnection"},
 
@@ -291,7 +291,10 @@ func TestWhoeverHasAPartGetsAListToStartFrom(t *testing.T) {
 		discoverytest.OnTheTeam("decides", auth.PlaceMember, "wholesale/see", "wholesale/decide"),
 		discoverytest.OnTheTeam("connects", auth.PlaceMember, "pipelines/see", "pipelines/connect"),
 		discoverytest.OnTheTeam("nothing", auth.PlaceMember, "people/see"),
-		[]discoverytest.Row{site("a-plain", "self", nil), site("b-shop", "self", store), site("c-shop", "self", store)})
+		[]discoverytest.Row{site("a-plain", "self", nil), site("b-shop", "self", store), site("c-shop", "self", store),
+			site("d-built", "self", map[string]any{"packageId": "v1:deployables:package:built"}),
+			{Kind: "v1:deployables:package", ID: "built", Fields: map[string]any{"accountId": "v1:accounts:account:self", "name": "built", "sourceKind": "repo",
+				"repoUrl": "https://github.com/example/built", "repoRef": "main", "autoDeploy": false, "status": "active", "ownerUserId": "v1:identity:user:sees"}}})
 	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", rows...)
 	discoverytest.Plugin(t, engine, "packages")
 	as := func(who string) context.Context { return discoverytest.CallOf(who, auth.RoleMember, "self", nil) }
@@ -307,8 +310,8 @@ func TestWhoeverHasAPartGetsAListToStartFrom(t *testing.T) {
 		"wholesale": {shop("b-shop", "wholesale", "applications"), shop("c-shop", "wholesale", "applications")},
 		"decides": {shop("b-shop", "wholesale", "applications", "wholesaleWork", "accessPending", "accessFailed"),
 			shop("c-shop", "wholesale", "applications", "wholesaleWork", "accessPending", "accessFailed")},
-		// The parts about a repository still take deployables/build besides.
-		"connects": {},
+		// Somebody else added the repository.
+		"connects": {shop("d-built", "tracking", "sourceConnection")},
 	} {
 		got, err := list(as(who), nil)
 		records, _ := got["records"].([]any)

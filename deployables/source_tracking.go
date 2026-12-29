@@ -25,9 +25,22 @@ func (r inventoryReader) connectionReview(ctx context.Context, site, source map[
 	return r.sourceReview(ctx, site, source, pipelines.ReviewSourceConnection)
 }
 
-// asksOfSources says whether they have what every part about a website's repository takes.
+// asksOfSources says whether they have what every part about a website's repository takes. Where
+// places decide that is the permission to connect one, and not the one to build besides.
 func (r inventoryReader) asksOfSources(site map[string]any) bool {
-	return site["status"] != "archived" && r.pipelineReader && r.can != nil && r.can("app:pipelines/repositories") && r.can(partPrefix+"deploy")
+	return site["status"] != "archived" && r.pipelineReader && r.can != nil && r.can("app:pipelines/repositories") &&
+		(!discovery.NeedsDataRight() || r.can(partPrefix+"deploy"))
+}
+
+// ofRepository reads a repository, or its builds, for a part of a page. Where places decide the part
+// has asked for its own permission, which need not be the one to see websites. So the instance reads
+// it, and whoever uses this holds the record to the account that was asked about.
+func (r inventoryReader) ofRepository(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+	reading, err := asInstanceByPlace(ctx, "repository")
+	if err != nil {
+		return nil, err
+	}
+	return r.read(reading, name, args)
 }
 
 func (r inventoryReader) sourceReview(ctx context.Context, site, source map[string]any, review func(context.Context, map[string]any, string) (pipelines.SourceTracking, bool)) (pipelines.SourceTracking, bool) {
@@ -45,7 +58,11 @@ func (v *operationPage) endedConnection(source map[string]any) {
 	if why == "" {
 		return
 	}
-	v.fact("Repository connection", "Ended: "+why+". The websites stay as they are. Changes to them are not built until the Instance Owner or a Developer connects the repository again.")
+	who := "the Instance Owner or a Developer connects the repository again."
+	if !discovery.NeedsDataRight() {
+		who = "somebody who may connect repositories connects it again."
+	}
+	v.fact("Repository connection", "Ended: "+why+". The websites stay as they are. Changes to them are not built until "+who)
 	v.fact("Connection ended", siteText(source, "connectionEndedAt"))
 }
 
@@ -54,7 +71,7 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	if !ok {
 		return nil, inventoryDenied
 	}
-	runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": source["id"]})
+	runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": source["id"]})
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +122,14 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	action("checkSource", "Check upstream revision", "Check "+dest+" and record the latest revision. This does not start a build or change automatic builds.")
 	action("archiveSource", "Archive source", "Stop scheduled checks and new deployments from "+dest+" for all websites in this package. Keep the source, deployment history, published sites and sandboxes.")
 	action("restoreSource", "Restore source", "Verify "+dest+" and restart scheduled checks for all websites in this package. Automatic builds stay off. Published sites and sandboxes stay unchanged.")
-	if auto {
+	if !discovery.NeedsDataRight() && (auto || !archived) {
+		// Whoever has this page need not have the one with the source, which takes seeing websites.
+		v.change(source, "automation", map[bool]string{true: "Stop automatic builds", false: "Enable automatic builds"}[auto], "This changes the update policy for the entire package.",
+			"builtin packageSetAutoDeploy", map[string]any{"packageId": source["id"], "autoDeploy": !auto})
+	}
+	if auto && !discovery.NeedsDataRight() {
+		v.fact("Source lifecycle", "Stop automatic builds before archiving or restoring the source.")
+	} else if auto {
 		v.fact("Source lifecycle", "Turn off automatic builds in Source and automation before archiving or restoring the source.")
 	} else if hostedBusy {
 		v.fact("Source lifecycle", "Archiving requires a confirmed idle pipeline. Reopen tracking to check its status.")

@@ -72,7 +72,7 @@ func TestATickIsEnoughLive(t *testing.T) {
 		members[name] = w.withTicks(t, strings.Split(name, " + ")...)
 	}
 	// Whoever is asked about a repository of their own has one.
-	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members)), []*livePerson{trusted}), 7)
+	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members)), []*livePerson{trusted}), 8)
 
 	some := regexp.MustCompile(os.Getenv("TICKS_WHAT")) // a pattern that has it ask only some of them
 	asked, reasons := 0, map[string]bool{}
@@ -758,7 +758,8 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 func (w *ticking) saysWho(t *testing.T, one use, after int64) {
 	t.Helper()
 	rows, err := w.db.QueryContext(w.ctx, `SELECT now->>'concept', now->>'createdBy' FROM written WHERE seq > $1 AND now->>'createdBy' LIKE 'system:%'
-		AND now->>'concept' IN ('v1:deployables:site', 'v1:deployables:customDomain', 'v1:deployables:store', 'v1:platform:globalSecret')`, after)
+		AND now->>'concept' IN ('v1:deployables:site', 'v1:deployables:package', 'v1:deployables:customDomain', 'v1:deployables:store', 'v1:platform:globalSecret')
+		AND NOT (now->>'concept' = 'v1:deployables:package' AND now->>'createdBy' = 'system:app:deployables:version')`, after) // the automation that notes which version is live
 	if err != nil {
 		t.Fatal(err)
 	}

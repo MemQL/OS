@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -45,7 +46,10 @@ func authorizeCredentialSource(ctx context.Context, prior, final map[string]any)
 	if !elsewhere && !reconnected {
 		return nil
 	}
-	pointsIt := ok && (caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(prior, "ownerUserId")))
+	// Where places decide whoever may change repositories in its organization points it.
+	pointsIt := ok && discovery.ByPlace(func() bool {
+		return caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(prior, "ownerUserId"))
+	}, func() bool { return true })
 	reads := ok && sameSourceOwner(caller.UserId, pipelines.ReadBy(prior))
 	// Whose connection it is may take another of theirs. Once it has ended, everybody may connect
 	// the repository who may change repositories there.
@@ -60,10 +64,13 @@ func authorizeCredentialSource(ctx context.Context, prior, final map[string]any)
 
 // switchesAutomaticBuilds is who turns the automatic builds of a repository on and off: whoever
 // added it and the Instance Owner, and for one of the platform whoever connected it. Whether they
-// have the access at GitHub that the platform asks for is a question of its own.
+// have the access at GitHub that the platform asks for is a question of its own. Where places decide
+// it is whoever may change repositories in its organization, which each of the callers asks.
 func switchesAutomaticBuilds(caller *auth.AccessContext, source map[string]any) bool {
-	return caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(source, "ownerUserId")) ||
-		pipelines.IsPlatformSource(source) && sameSourceOwner(caller.UserId, pipelines.ReadBy(source))
+	return discovery.ByPlace(func() bool {
+		return caller.IsClusterOwner() || sameSourceOwner(caller.UserId, sourceField(source, "ownerUserId")) ||
+			pipelines.IsPlatformSource(source) && sameSourceOwner(caller.UserId, pipelines.ReadBy(source))
+	}, func() bool { return caller.UserId != "" })
 }
 func fieldsChanged(prior, final map[string]any, fields ...string) bool {
 	return slices.ContainsFunc(fields, func(k string) bool { return !reflect.DeepEqual(prior[k], final[k]) })

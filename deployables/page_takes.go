@@ -73,7 +73,7 @@ var pageParts = map[string]pagePart{
 	"history": {"deployables/see", together(each("restore", "deployables/publish"),
 		each("build recoverBuild cancelAnalysis", "deployables/build"), each("discardAnalysis", "deployables/build", "pipelines/connect"))},
 	"buildSettings": {"deployables/build", nil},
-	"tracking": {"pipelines/connect", each("checkSource archiveSource restoreSource runPipeline rerunPipeline rerunFailedPipeline cancelPipeline "+
+	"tracking": {"pipelines/connect", each("automation checkSource archiveSource restoreSource runPipeline rerunPipeline rerunFailedPipeline cancelPipeline "+
 		"notifyRead notifyAll notifyIssues notifyOff notifyEmail notifyStopEmail notifyDiscord notifyStopDiscord", "pipelines/connect")},
 	"sourceConnection": {"pipelines/connect", each("checkConnection setConnection", "pipelines/connect")},
 
@@ -131,7 +131,7 @@ func opensTheApp(ctx context.Context, r discovery.Request) bool {
 func (p *publisher) partsOf(ctx context.Context, r inventoryReader, account string, site map[string]any) ([]string, error) {
 	sections := r.storeSections(ctx, account, site)
 	if source := siteText(site, "packageId"); source != "" && r.asksOfSources(site) {
-		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": source})
+		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": source})
 		if err != nil {
 			return nil, err
 		}

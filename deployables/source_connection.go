@@ -7,6 +7,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -27,7 +28,7 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 	if err != nil {
 		return nil, err
 	}
-	runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": source["id"]})
+	runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": source["id"]})
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func populateConnection(ctx context.Context, r *inventoryReader, v *operationPag
 			v.change(destination, "checkConnection", "Check current connection", "Verify "+review.Repository()+" ("+branch+") using "+selected+" and record the latest revision without building or publishing.", "", fields)
 			continue
 		}
-		if busy || !r.sourceWriter {
+		if busy || discovery.NeedsDataRight() && !r.sourceWriter {
 			continue
 		}
 		label := "Use " + choice.Label

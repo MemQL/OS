@@ -172,7 +172,7 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	if (op == "recoverBuild" || op == "recoverSandbox") && !cmd.recoverable(ctx, p) {
 		return nil, inventoryDenied
 	}
-	if v.Section == "tracking" || v.Section == "placements" && op == "checkSource" {
+	if v.Section == "tracking" && cmd.name == "" || v.Section == "placements" && op == "checkSource" {
 		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
 		}
@@ -547,7 +547,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if pkg == "" {
 			return nil, inventoryDenied
 		}
-		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": pkg})
+		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": pkg})
 		if err != nil {
 			return nil, err
 		}
@@ -588,7 +588,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if !can("deploy") {
 				return nil, inventoryDenied
 			}
-			runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+			runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 			if err != nil {
 				return nil, err
 			}
@@ -620,7 +620,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
 			v.endedConnection(source)
 			if can("deploy") && status != "archived" {
-				runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+				runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 				if err != nil {
 					return nil, err
 				}
@@ -657,11 +657,15 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if !inventoryID.MatchString(selection) {
 				return nil, inventoryDenied
 			}
-			runs, err = r.read(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selection})
+			runs, err = r.ofRepository(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selection})
 		} else if r.history != nil {
-			runs, v.Next, err = r.history(ctx, pkg, siteText(args, "after"))
+			reading, unmade := asInstanceByPlace(ctx, "repository")
+			if unmade != nil {
+				return nil, unmade
+			}
+			runs, v.Next, err = r.history(reading, pkg, siteText(args, "after"))
 		} else {
-			runs, err = r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+			runs, err = r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 		}
 		if err != nil {
 			return nil, err
@@ -813,7 +817,9 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 		return nil
 	}
 	user, err := auth.RequirePersonSession(ctx)
-	if err != nil || !r.pipelineReader || !r.can("app:pipelines/repositories") {
+	if err != nil || !discovery.ByPlace(func() bool { return r.pipelineReader && r.can("app:pipelines/repositories") }, func() bool {
+		return r.can(partPrefix + "deploy") // to build is to end what was begun by hand, too
+	}) {
 		return nil
 	}
 	review, ok := pipelines.ReviewManualAnalysis(ctx, source, run, user)

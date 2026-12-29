@@ -64,7 +64,11 @@ func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.
 	if !ok {
 		return false, errors.New("nobody's permissions can be read here")
 	}
-	role, err := s.roleOf(ctx, person)
+	roleOf := s.roleOf
+	if byPlace() {
+		roleOf = s.roleByPlace
+	}
+	role, err := roleOf(ctx, person)
 	if err != nil || role == "" {
 		return false, err
 	}

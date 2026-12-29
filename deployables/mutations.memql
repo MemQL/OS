@@ -900,6 +900,32 @@ mutation customDomain markCustomDomainRemoved {
   }
 }
 
+/// createPackage for somebody who has the permission to connect repositories, written by the
+/// instance after their repository was checked. `ownerUserId` is whoever connects it, so it is never
+/// a caller's word. The package gate and the absence fence keep it from replacing another one.
+@serverOnly
+mutation package registerPackage {
+  args {
+    packageId     string!
+    ownerUserId   string!
+    accountId     string!
+    name          string!  @maxLength(120)
+    repoUrl       string!  @maxLength(400)
+    repoRef       string   @maxLength(200)
+    credentialId  string
+  }
+  insert {
+    accept { name, repoUrl, repoRef, credentialId, accountId, ownerUserId }
+    stamp {
+      id:              args.packageId
+      sourceKind:      "repo"
+      status:          "active"
+      autoDeploy:      false
+      updateAvailable: false
+    }
+  }
+}
+
 /// Whoever looks after a repository can archive it while it is idle, or restore it
 /// after rechecking the original registration. The writer holds the package gate.
 @serverOnly

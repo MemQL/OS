@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 const registrationCredential = "v1:pipelines:sourceCredential"
@@ -45,8 +46,11 @@ func validSourceInput(id, remote, ref string) bool {
 	return true
 }
 
+// canRegister says who may add a repository. Where places decide the permission to connect one is
+// enough.
 func (r inventoryReader) canRegister() bool {
-	return os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && r.pipelineReader && r.canRead && r.canCreate && r.can != nil && r.can("app:pipelines/repositories")
+	return os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && (!discovery.NeedsDataRight() || r.canRead && r.canCreate) &&
+		r.pipelineReader && r.can != nil && r.can("app:pipelines/repositories")
 }
 
 // Only a display label and a short choice ID cross the Interface boundary.
