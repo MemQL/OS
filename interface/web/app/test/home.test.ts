@@ -23,12 +23,12 @@ function accounts(list: Record<string, unknown>[], sessionAccountId?: string) {
 }
 
 /** Home on a fake API, with its ends listed; owners is what Identity answers about the owner roles. */
-function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>) {
+function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>, oneOwner = false) {
   const api = fakeApi(answers);
   const clock = fakePorts().clock;
   const ended: string[] = [];
   const about = owners ? { readOwnership: async () => owners, ownership: (v: Ownership) => void ended.push("ownership " + JSON.stringify(v)) } : {};
-  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
+  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -175,6 +175,16 @@ test("while a recovery key waits, home opens Ownership only when it is asked to"
     same(home.ended.length, opened, `opened by itself for ${JSON.stringify(said)}`);
     await home.flow.act("openOwnership");
     same(home.ended.length, opened + 1, "opened by its action");
+  }
+});
+
+test("home calls the one Owner that, and reminds them of nothing", async () => {
+  for (const value of [{ instance: true, organization: true }, { instance: true }, { instance: true, organization: true, reminder: true }, { instance: true, choose: true }]) {
+    const home = homeWith({ currentUser: USER, myAccounts: ONE }, { ok: true, value }, true);
+    await settled();
+    same([home.flow.state().facts?.role, home.ended], ["Owner", []], JSON.stringify(value));
+    await home.flow.act("openOwnership");
+    same(home.ended, ["ownership " + JSON.stringify(value)], "opened by its action");
   }
 });
 

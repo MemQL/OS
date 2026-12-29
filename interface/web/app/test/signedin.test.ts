@@ -71,6 +71,7 @@ function pageAt(
     loadGenerated?: SignedInDeps["loadGenerated"];
     /** What Identity answers about the owner roles, on an instance that invites its owners. */
     ownership?: IdentityPort["ownership"];
+    oneOwner?: boolean;
     loadOwnership?: SignedInDeps["loadOwnership"];
   } = {},
 ) {
@@ -83,6 +84,7 @@ function pageAt(
     return Promise.resolve(answers.shift() ?? NO_SESSION);
   };
   if (o.ownership) ports.identity.ownership = o.ownership;
+  if (o.oneOwner) ports.identity.oneOwner = true;
   const reads: string[] = [];
   const left: string[] = [];
   const host = stage(1280);
@@ -1301,15 +1303,16 @@ const HOME = () => fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
 const RENEWED: Result<Session> = { ok: true, value: { accessToken: "access-2", expiresIn: 900 } };
 const pressAction = (host: HTMLElement, id: string) => own<HTMLButtonElement>(host, `[data-action="${id}"]`)[0]!.click();
 
-test("an owner invites the next owner although the token ran out while the form was open", async () => {
+test("the one Owner invites the next although the token ran out while the form was open", async () => {
   let good = SESSION.accessToken;
   const calls: [unknown, string | undefined][] = [];
   const page = pageAt("/", "", [{ ok: true, value: SESSION }, RENEWED], HOME, {
+    oneOwner: true,
     ownership: async (body, token) => {
       calls.push([body.credential ? "confirm" : body.action, token]);
       if (token !== good) return refused<Reply>(401, "invalid_token");
       if (body.action !== "invite") return { ok: true, value: { instance: true, organization: true } };
-      return { ok: true, value: body.credential ? { instance: true, organization: true, pending: "organization", recipient: String(body.email) } : { challenge: "challenge", options: { publicKey: {} } } };
+      return { ok: true, value: body.credential ? { instance: true, organization: true, pending: "instance", recipient: String(body.email) } : { challenge: "challenge", options: { publicKey: {} } } };
     },
   });
   try {
@@ -1317,8 +1320,8 @@ test("an owner invites the next owner although the token ran out while the form 
     ok(factsText(page.host).includes("Owner") && !factsText(page.host).includes("Organization Owner"), `the facts: ${factsText(page.host)}`);
     pressAction(page.host, "ownership");
     await until("Ownership is drawn", () => page.host.dataset.step === "both");
-    pressAction(page.host, "business");
-    await until("the form is drawn", () => page.host.dataset.step === "transfer-organization");
+    pressAction(page.host, "technical");
+    await until("the form is drawn", () => page.host.dataset.step === "transfer-instance");
     const box = page.host.querySelector<HTMLInputElement>('input[type="email"]')!;
     box.value = "next@example.test";
     box.dispatchEvent(new Event("input", { bubbles: true }));

@@ -7,7 +7,6 @@ import (
 	"embed"
 	"fmt"
 
-	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/screen"
 )
@@ -78,9 +77,6 @@ func Screen(name string) (Entry, bool) {
 		c, ok := signedIn[name]
 		if ok {
 			c = c.Clone()
-			if name == "os/home" && discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
-				c.Words["role-both"] = c.Words["role-owner"] // one person has everything
-			}
 		} else if c, ok = identity.Screen(name); !ok {
 			panic("catalogue: no contents for " + name)
 		}

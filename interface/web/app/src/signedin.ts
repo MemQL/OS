@@ -484,12 +484,13 @@ export function startSignedIn(
       const screen="identity/ownership";
       const loaded=await Promise.all([deps.views!.read(screen),loadOwnership(deps.loadOwnership)]).catch(()=>undefined);
       if (!live(mine)||!loaded)return;
-      const [result,{ownershipFlow,OWNER_SETTINGS}]=loaded;
-      const v=viewIn(deps.way,screen,OWNER_SETTINGS,result.ok?result.value:undefined);
+      const [result,{ownershipFlow,OWNER_SETTINGS,ONE_OWNER_SETTINGS}]=loaded;
+      const oneOwner=deps.identity.oneOwner;
+      const v=viewIn(deps.way,screen,oneOwner?ONE_OWNER_SETTINGS:OWNER_SETTINGS,result.ok?result.value:undefined);
       if (!v) return;
       const visit=++generation;
       clear();
-      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")});
+      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")},oneOwner);
       shown={flow,screen,drawing:show(deps.way,host,v,flow,{title:pageTitle})};
     };
     /** What the person is told, or the passkey they asked for there; what they came for follows. */
@@ -548,7 +549,7 @@ export function startSignedIn(
                 api,
                 { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:openOwnership}:{}),
                   openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
-                { ...options, ...(deps.welcome ? { examples } : {}) },
+                { ...options, oneOwner: deps.identity.oneOwner, ...(deps.welcome ? { examples } : {}) },
               );
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } = { flow, screen, lookChanged };
     shown = now;

@@ -289,7 +289,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       const proof = link.get("handoff");
       if (proof && ownership) {
         return ownerPage(mine, "identity/accept-owner", "Invitation unavailable. Reopen your link to try again.", (m) => m.ACCEPT_STEPS,
-          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home));
+          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home, ports.identity.oneOwner));
       }
       const state = await firstOwner("status");
       if (live(mine)) await settingUp(mine, firstOwner, state, link);

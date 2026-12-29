@@ -31,7 +31,8 @@ var ownershipContents []byte
 var acceptanceContents []byte
 
 // oneOwner are the steps that say something else where places decide: an instance has one Owner
-// then, who hands on all of it at once. They stand in the place of the steps of the same name.
+// then, who hands on all of it at once. They stand in the place of the steps of the same name, and
+// of the page of the Owner the others go, but for the wait for a passkey.
 //
 //go:embed one_owner.json
 var oneOwner []byte
@@ -45,7 +46,7 @@ func OwnershipContents(accept bool) screen.Contents {
 	}
 	c, err := screen.ParseContents(data)
 	if err == nil && discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
-		err = withOneOwner(c, accept)
+		err = withOneOwner(&c, accept)
 	}
 	if err == nil {
 		err = c.Check()
@@ -56,7 +57,7 @@ func OwnershipContents(accept bool) screen.Contents {
 	return c
 }
 
-func withOneOwner(c screen.Contents, accept bool) error {
+func withOneOwner(c *screen.Contents, accept bool) error {
 	var steps struct{ Ownership, Accept []screen.Step }
 	if err := json.Unmarshal(oneOwner, &steps); err != nil {
 		return err
@@ -71,6 +72,11 @@ func withOneOwner(c screen.Contents, accept bool) error {
 			return fmt.Errorf("one_owner.json: %s has no step %q", c.Screen, s.ID)
 		}
 		c.Steps[at] = s
+	}
+	if !accept {
+		c.Steps = slices.DeleteFunc(c.Steps, func(s screen.Step) bool {
+			return s.ID != "waiting" && !slices.ContainsFunc(said, func(one screen.Step) bool { return one.ID == s.ID })
+		})
 	}
 	return nil
 }

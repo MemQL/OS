@@ -8,6 +8,7 @@ import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./
 /** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
 export interface Settings {
   firstOwner?: boolean;
+  oneOwner?: boolean;
   identity: string;
   api: string;
 }
@@ -22,7 +23,7 @@ export const SETTINGS_TIMEOUT_MS = 5_000;
 const HELD = ["/identity/setup", "/identity/enroll", "/sandbox"];
 
 /** The port to the sign-in node the settings name, which takes calls about the owners only where owners are invited. */
-export const identityOf = (settings: Settings): HttpIdentity => httpIdentity(settings.identity, { firstOwner: !!settings.firstOwner });
+export const identityOf = (settings: Settings): HttpIdentity => httpIdentity(settings.identity, { firstOwner: !!settings.firstOwner, oneOwner: !!settings.oneOwner });
 
 /** Each address is the page's own when the settings cannot be read. */
 const FALLBACK: Settings = { identity: "", api: "" };
@@ -33,7 +34,7 @@ function settingsIn(answer: unknown): Settings {
   if (typeof read !== "object" || read === null || Array.isArray(read) || typeof read.identity !== "string" || typeof read.api !== "string") {
     throw new Error("the page's settings are not {\"identity\", \"api\"}");
   }
-  return { ...(read.firstOwner === true ? { firstOwner: true } : {}), identity: read.identity, api: read.api };
+  return { ...(read.firstOwner === true ? { firstOwner: true } : {}), ...(read.oneOwner === true ? { oneOwner: true } : {}), identity: read.identity, api: read.api };
 }
 
 /** The settings as read within the time, or the fallback, the error reported once. */

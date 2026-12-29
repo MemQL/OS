@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/interface/generate"
 	screens "github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
@@ -123,11 +124,13 @@ func newShell(p shellPlace, reads beforeSignIn, source fs.FS, log *slog.Logger) 
 		ownership = ownerView(screens.OwnershipContents(false))
 		acceptOwner = ownerView(screens.OwnershipContents(true))
 	}
+	oneOwner := discovery.ByPlace(func() bool { return false }, func() bool { return true })
 	settings, _ := json.Marshal(struct {
 		FirstOwner bool   `json:"firstOwner,omitempty"`
+		OneOwner   bool   `json:"oneOwner,omitempty"` // places decide, and one person has everything
 		Identity   string `json:"identity"`
 		API        string `json:"api"`
-	}{setup != nil, p.signIn, p.api})
+	}{setup != nil, oneOwner, p.signIn, p.api})
 	code := map[string]string{}
 	for _, b := range build.Bundles() {
 		code["/"+b.Name] = b.Entry

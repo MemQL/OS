@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
@@ -214,12 +216,20 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 }
 
 func TestSettings(t *testing.T) {
+	discoverytest.BothWays(t, theSettings)
+}
+
+func theSettings(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
 	a := ask(t, h, http.MethodGet, "/_interface/settings.json", nil)
 	if a.status != http.StatusOK {
 		t.Fatalf("status %d", a.status)
 	}
-	if want := `{"identity":"https://identity.example.test","api":"https://api.example.test"}`; string(a.body) != want {
+	want := `{"identity":"https://identity.example.test","api":"https://api.example.test"}`
+	if discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
+		want = strings.Replace(want, "{", `{"oneOwner":true,`, 1)
+	}
+	if string(a.body) != want {
 		t.Errorf("settings %s, want %s", a.body, want)
 	}
 	if got := a.header.Get("Content-Type"); got != "application/json" {

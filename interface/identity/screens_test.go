@@ -273,7 +273,7 @@ func TestOwnershipInvitationCopy(t *testing.T) {
 func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 	give, get := identity.OwnershipContents(false), identity.OwnershipContents(true)
 	seen := map[*screen.Contents][]string{
-		&give: {"both", "transfer-instance", "pending", "waiting", "problem"},
+		&give: stepIDs(give),
 		&get:  stepIDs(get),
 	}
 	for contents, ids := range seen {
@@ -288,6 +288,9 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 				}
 			}
 		}
+	}
+	if got := stepIDs(give); !slices.Equal(got, []string{"both", "transfer-instance", "pending", "waiting", "problem"}) {
+		t.Errorf("the page goes through %v", got)
 	}
 	form := step(t, give, "transfer-instance")
 	if len(form.Fields) != 1 || form.Fields[0].ID != "email" || form.Title != "Hand over the instance" {
