@@ -214,6 +214,9 @@ their first passkey: send it to them alone, since whoever opens it first signs
 in as them. It works once, within 24 hours. Only somebody who runs the instance
 can add a sign-in. Where that is not who manages the organization, the answer
 names the command the other one runs next.
+Somebody who has a sign-in and no role here gets the role and no link. Somebody
+who has another role here keeps it: the command changes nothing, and names the
+role they have and the person-role that changes it.
 Person-link prints such a link for somebody who lost their passkey, or never had
 one. It works once, within 15 minutes. Somebody who runs the instance gives it,
 for a person below them. The person opens it in their browser.

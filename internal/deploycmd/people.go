@@ -239,6 +239,17 @@ type wanted struct {
 	apps []string
 }
 
+// String is the role as roleOf names it.
+func (w wanted) String() string {
+	names := []string{}
+	for _, role := range appRoles {
+		if slices.Contains(w.apps, role.name) {
+			names = append(names, role.name)
+		}
+	}
+	return orDefault(strings.Join(names, ","), string(w.role))
+}
+
 func readRole(account, text string) (wanted, error) {
 	names := strings.Split(strings.ToLower(text), ",")
 	for i := range names {
@@ -473,10 +484,10 @@ func signIns(ctx context.Context, c Call, who string) (*rosterPerson, error) {
 }
 
 // PersonInvite adds somebody new: a sign-in, the role, and a link that gives
-// them their first passkey. Adding a sign-in and giving links is for those who
-// run the instance, giving a role for those who manage the organization. The
-// Instance Owner does both. Where they are two people, each does their half and
-// the answer says what is left.
+// them their first passkey. Somebody who holds another role keeps it. Adding a
+// sign-in and giving links is for those who run the instance, giving a role for
+// those who manage the organization. The Instance Owner does both. Where they
+// are two people, each does their half and the answer says what is left.
 func PersonInvite(ctx context.Context, c Call, account, email, name, role string) (map[string]any, error) {
 	w, err := readRole(account, role)
 	if err != nil {
@@ -510,6 +521,9 @@ func PersonInvite(ctx context.Context, c Call, account, email, name, role string
 	if managing == nil {
 		if err := r.ready(p, w); err != nil {
 			return nil, err
+		}
+		if held := r.roleOf(p); p.Role != "" && held != w.String() {
+			return nil, fmt.Errorf("%s has the role %s already, and an invitation does not change it, so nothing was done. This does: person-role --person %s --role %s%s", p.called(), held, email, role, r.option())
 		}
 	}
 	out := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "role": "", "added": added}

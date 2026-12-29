@@ -467,6 +467,26 @@ func testPersonInvite(t *testing.T) {
 	if err != nil || out["link"] != nil || out["role"] != "member" || !reflect.DeepEqual(f.changes, []string{`members: new "member" remove=false`}) {
 		t.Errorf("%v, %v after %q", out, err, f.changes)
 	}
+	// Somebody who has a role keeps it: an invitation names the one they hold, or
+	// it is refused with the command that changes it.
+	for _, tc := range []struct{ email, role, held string }{
+		{"dev@example.test", "member", "developer"}, {"dev@example.test", "wholesale", "developer"},
+		{"ana@example.test", "email", "wholesale,email"}, {"ana@example.test", "viewer", "wholesale,email"}, {"ana@example.test", "admin", "wholesale,email"},
+		{"dev@example.test", "developer", ""}, {"ana@example.test", "email, wholesale", ""},
+	} {
+		f = anOrganization()
+		f.runs, f.groups[3].UserIDs = true, []string{"ana"}
+		out, err := invite(f, tc.email, tc.role)
+		if tc.held == "" {
+			if err != nil || out["link"] != nil || out["added"] != false || out["note"] == nil || len(f.changes) != 0 {
+				t.Errorf("%s as the %s they are: %v, %v after %q", tc.email, tc.role, out, err, f.changes)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "has the role "+tc.held+" already") || !strings.Contains(err.Error(), "person-role --person "+tc.email+" --role "+tc.role) || len(f.changes) != 0 {
+			t.Errorf("%s, a %s, as %s: %v, %v after %q", tc.email, tc.held, tc.role, out, err, f.changes)
+		}
+	}
 	for _, email := range []string{"eve", "Eve <eve@example.test>", "eve@example.test, bob@example.test"} {
 		if _, err := invite(f, email, "member"); err == nil || !strings.Contains(err.Error(), "one email address") {
 			t.Errorf("%q: %v", email, err)

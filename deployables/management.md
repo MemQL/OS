@@ -28,7 +28,7 @@ Every step works by command, for the person it belongs to. Anybody with a sign-i
 | `owner-access --person ADDRESS --state on` | Opens the three apps below to the Organization Owner. | Instance Owner |
 | `my-access` | Says what is open to the person who runs it. | Anybody |
 
-A manager gives and takes only roles below their own, and never their own. Only one of the two owners gives a first role to somebody who has a sign-in already. The Instance Owner can do everything in the organization, also where somebody else owns it.
+A manager gives and takes only roles below their own, and never their own. Only one of the two owners gives a first role to somebody who has a sign-in already. An invitation gives that too, without a link, and never changes a role somebody has: then it names their role and the `person-role` command that changes it. The Instance Owner can do everything in the organization, also where somebody else owns it.
 
 What `admin`, `developer` and `member` open depends on who owns the instance. Where one person holds both owner roles, they are roles of the instance too. Where two people hold them, they open none of the three apps below and change no website, and an `admin` manages the organization's people. Give the roles below for the apps there.
 

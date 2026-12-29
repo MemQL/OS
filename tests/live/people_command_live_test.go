@@ -287,6 +287,11 @@ func TestPeopleCommandLive(t *testing.T) {
 		t.Fatalf("person-invite answered role %v, added %v, next %v", invited["role"], invited["added"], invited["next"])
 	}
 	first := joins(invited, "ana")
+	// Inviting them again changes no role they have.
+	refuses(owner, "Ana Example has the role wholesale already, and an invitation does not change it, so nothing was done. This does: person-role --person "+ana+" --role email", "person-invite", "--email", ana, "--role", "email")
+	if out := runs(owner, "person-invite", "--email", ana, "--role", "wholesale"); out["role"] != "wholesale" || out["added"] != false || out["link"] != nil {
+		t.Errorf("person-invite answered %v for the role they have", out)
+	}
 	openTo(first, "map[email:false reviews:false wholesale:true]")
 	opens("wholesale", first, "wholesale")
 	role(owner, ana, "reviews", "wholesale")
@@ -352,6 +357,8 @@ func TestPeopleCommandLive(t *testing.T) {
 		strings.Contains(fmt.Sprint(runs(owner, "people")["people"]), "cleo@example.test") {
 		t.Errorf("person-invite into a client's organization answered role %v", invited["role"])
 	}
+	refuses(owner, "has the role member already, and an invitation does not change it, so nothing was done. This does: person-role --person cleo@example.test --role viewer --account client-b",
+		"person-invite", "--account", "client-b", "--email", "cleo@example.test", "--role", "viewer")
 	refuses(owner, "roles of the instance's main organization", "person-role", "--account", "client-b", "--person", "cleo@example.test", "--role", "email")
 	runs(owner, "person-remove", "--account", "client-b", "--person", "cleo@example.test")
 	runs(owner, "person-remove", "--person", ana)
