@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -37,6 +39,48 @@ func TestAManagerSeesThePeopleOfTheCompany(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("an administrator sees\n%+v, want\n%+v", got, want)
+	}
+}
+
+// Where places decide there are the Owner, Managers and members, whatever title is stored, and
+// nobody's role or groups are changed here.
+func TestTheTeamIsListedByItsPlaces(t *testing.T) {
+	dora := somebody("dora", "Dora", "developer")
+	dora.Fields["place"] = "member"
+	for _, c := range []struct {
+		setting
+		is, callsOff string
+	}{{inCompany(auth.RoleOwner), "owner", "callOff"}, {inCompany(auth.RoleDeveloper), "manager", "callOff"}} {
+		p, _ := company(t, c.setting, dora, invited("self", "ivy", "developer", "developer"))
+		is := map[string]string{}
+		for _, one := range read(t, c.setting, p, "list").People {
+			if is[one.ID] = one.Role; len(one.May) != 0 || one.Me != (one.ID == me) {
+				t.Errorf("%s is told of %+v", c.name, one)
+			}
+		}
+		want := map[string]string{me: c.is, "olive": "owner", "dora": "member", "ada": "manager", "lee": "member", "mo": "member", "tim": "member", "una": "member", "vi": "member"}
+		if !maps.Equal(is, want) {
+			t.Errorf("%s sees %v, want %v", c.name, is, want)
+		}
+		for _, one := range read(t, c.setting, p, "groups").Groups {
+			if len(one.May) != 0 {
+				t.Errorf("%s may do %q with %s", c.name, one.May, one.ID)
+			}
+		}
+		if got := read(t, c.setting, p, "invitations").Invitations; len(got) != 1 || got[0].Role != "member" || !slices.Equal(got[0].May, []string{c.callsOff}) {
+			t.Errorf("%s sees the invitations %+v", c.name, got)
+		}
+		if got := read(t, c.setting, p, "roles").Roles; len(got) != 0 {
+			t.Errorf("%s may give %+v", c.name, got)
+		}
+	}
+	s := inCompany(auth.RoleMember)
+	p, _ := company(t, s)
+	for method, name := range map[string]string{"list": "people", "groups": "groups", "invitations": "invitations", "roles": "roles"} {
+		var got map[string][]any
+		if err := answer(t, s.assistant(), p, method, nil, &got); err != nil || got[name] == nil || len(got[name]) != 0 {
+			t.Errorf("a member is answered %s with %v, %v", method, got, err)
+		}
 	}
 }
 
@@ -251,7 +295,10 @@ func TestTheOwnerOfTheInstanceSeesAClientsPeopleAndChangesNothing(t *testing.T) 
 // Whoever manages the people is shown them, or is told that something could not be
 // read. An empty list and a refusal would both be wrong then.
 func TestAReadThatFailedIsNoEmptyList(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAReadThatFailedIsNoEmptyList)
+}
+
+func testAReadThatFailedIsNoEmptyList(t *testing.T) {
 	s := inCompany(auth.RoleAdmin)
 	p, _ := company(t, s)
 	unread := errors.New("not read")
@@ -261,6 +308,9 @@ func TestAReadThatFailedIsNoEmptyList(t *testing.T) {
 		method := "list"
 		if fails == "pendingUserInvitations" {
 			method = "invitations"
+		}
+		if fails == "searchUsers" && !discovery.NeedsDataRight() {
+			continue // it says what may be done with somebody, which is nothing where places decide
 		}
 		if _, err := p.run(s.assistant(), method, nil); !errors.Is(err, unread) || errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("with %s unread: %v", fails, err)

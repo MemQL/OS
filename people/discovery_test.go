@@ -307,7 +307,12 @@ func TestWhatTheFieldsAreSaidToBe(t *testing.T) {
 func testWhatTheFieldsAreSaidToBe(t *testing.T) {
 	offeredtest.Says(t, "peopleList.list", "name", "their address", "an empty list")
 	offeredtest.Says(t, "peopleList.list", "may", all...)
-	offeredtest.Says(t, "peopleList.list", "role", "owner", "developer", "admin", "member", "viewer")
+	if auth.PlacesDecide() {
+		offeredtest.Says(t, "peopleList.list", "role", "owner", "manager", "member")
+		offeredtest.Says(t, "peopleInvitations.list", "role", "member")
+	} else {
+		offeredtest.Says(t, "peopleList.list", "role", "owner", "developer", "admin", "member", "viewer")
+	}
 	offeredtest.Says(t, "peopleGroups.list", "kind", "company", "custom")
 	offeredtest.Says(t, "peopleGroups.list", "may", "add", "takeOut", "rename", "archive")
 	offeredtest.Says(t, "peopleGroups.list", "holdsBack", "takes away", "null", "nobody can be taken out")

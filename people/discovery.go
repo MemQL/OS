@@ -51,6 +51,12 @@ func onRecord(operation, kind, intent, effect string, affects []string, more ...
 	return b
 }
 
+// byPlace gives some fields of a read other words where places decide.
+func byPlace(b discovery.Binding, says map[string]string) discovery.Binding {
+	b.Offered.Read.ByPlace = says
+	return b
+}
+
 func init() {
 	field := func(name, says string) discovery.OfferedField { return discovery.OfferedField{Name: name, Says: says} }
 	everything := []string{"peopleList", "peopleGroups"}
@@ -65,25 +71,27 @@ func init() {
 		Purpose:  "See the people, groups and invitations of your company, and change them where your role allows it.",
 		Resource: resource, RecordType: "person", RecordTypes: []string{"person", "group", "invitation"}, Inspect: inspect,
 		Tasks: []discovery.Binding{
-			reading("peopleList", "list", "person", "id",
+			byPlace(reading("peopleList", "list", "person", "id",
 				field("name", "Their name, or their address when they gave none; an empty list means that the people are shown to the company's managers alone."),
 				field("email", "The address that they sign in with; it tells apart two people of one name."),
 				field("role", "Their role in this company, from the highest on: owner, developer, admin, member or viewer."),
 				field("me", "Whether this is the person that you work for."),
 				field("may", "What your person can do about them: setRole, add (into a group) and takeOut (of a group); empty when nothing.")),
+				map[string]string{"role": "What they are on this team: owner, manager or member."}),
 			reading("peopleGroups", "groups", "group", "id",
 				field("name", "The group's name."),
 				field("kind", "company for the company's own group, which holds everybody and stays as it is, or custom."),
 				field("people", "The ids of the people in it, as peopleList.list has them; somebody who is suspended is left out."),
 				field("holdsBack", "What it takes away from whoever is in it, or null when that is not known; while there is any, nobody can be taken out of it here."),
 				field("may", "What your person can do with it: add, takeOut, rename and archive; empty when nothing.")),
-			reading("peopleInvitations", "invitations", "invitation", "id",
+			byPlace(reading("peopleInvitations", "invitations", "invitation", "id",
 				field("email", "The address that was invited."),
 				field("role", "The role that they get in this company when they accept."),
 				field("groups", "The ids of the groups that they join when they accept, as peopleGroups.list has them."),
 				field("expires", "When it ends by itself, in UTC."),
 				field("delivery", "Where its link is: email when it was sent to that address, page when it was left on the page where it was approved, failed, or null when not known."),
 				field("may", "callOff when your person can call it off here; when empty, that is not possible here.")),
+				map[string]string{"role": "member, as whoever accepts an invitation is one."}),
 			reading("peopleRoles", "roles", "role", "name",
 				field("name", "A role that your person may give, as peopleSetRole.setRole takes it."),
 				field("says", "What the role allows.")),

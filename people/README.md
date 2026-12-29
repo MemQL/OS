@@ -13,7 +13,8 @@ who calls, in the account of their session, with `accountAccess` and
 
 Where places decide, roles and groups give nobody anything, and the Engine changes neither.
 The lists are answered then as ever. The Owner and the Managers call an invitation off, `may` is
-empty for everything else, and no other change is offered.
+empty for everything else, and no other change is offered. `role` is `owner`, `manager` or `member`
+there, and `member` for every invitation.
 
 ## Reading
 

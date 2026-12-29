@@ -331,6 +331,27 @@ func instanceRole(role auth.AccountRole) string {
 	return string(role)
 }
 
+// shownAs is what a list calls somebody's role. Where places decide the Engine answers a Manager as
+// an admin, and there are the Owner, Managers and members.
+func shownAs(role auth.AccountRole) auth.AccountRole {
+	switch {
+	case discovery.NeedsDataRight() || role == auth.AccountOwner:
+		return role
+	case auth.AccountRoleRank(role) >= auth.AccountRoleRank(auth.AccountAdmin):
+		return "manager"
+	}
+	return auth.AccountMember
+}
+
+// invitedAs is shownAs for an invitation. Where places decide it lets nobody in as more than a
+// member.
+func invitedAs(role auth.AccountRole) auth.AccountRole {
+	if discovery.NeedsDataRight() {
+		return role
+	}
+	return auth.AccountMember
+}
+
 func (d *directory) member(id string) (member, bool) {
 	at := slices.IndexFunc(d.people, func(m member) bool { return m.ID == id })
 	if id == "" || at < 0 {
@@ -503,11 +524,13 @@ var reads = map[string]list{
 	"list": {"people", true, func(d *directory) (rows []row) {
 		for _, m := range d.people {
 			rows = append(rows, row{placeIn("", m.Name, m.ID), func() any {
+				may := d.mayChange(m)
+				m.Role = shownAs(m.Role)
 				return struct {
 					member
 					Me  bool     `json:"me"`
 					May []string `json:"may"`
-				}{m, m.ID == d.me, d.mayChange(m)}
+				}{m, m.ID == d.me, may}
 			}})
 		}
 		return rows
@@ -562,7 +585,7 @@ var reads = map[string]list{
 					// It says where the link is, and never what it is.
 					Delivery *string  `json:"delivery"`
 					May      []string `json:"may"`
-				}{i.ID, i.Email, i.Role, groups, i.Expires, i.delivery(), d.mayCall(i)}
+				}{i.ID, i.Email, invitedAs(i.Role), groups, i.Expires, i.delivery(), d.mayCall(i)}
 			}})
 		}
 		return rows
