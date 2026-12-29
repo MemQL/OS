@@ -172,6 +172,13 @@ newsletter, one per line of the file, as that instance held them. The file
 must be readable by its owner alone. It prints counts only, and --dry-run
 writes nothing. Moving the same file again writes only what is missing.
 
+What somebody may do on an instance is ticked for each person, under their
+permissions, by the Owner or a Manager. No command here does that yet. People
+lists who is there and whether they are the owner, a manager or a member, and
+person-link gives a link. Person-role, person-remove, person-invite,
+person-roles and owner-access change nothing there and say so. They are for an
+instance where roles decide, as is what follows about roles.
+
 People lists who is in an organization and with which role, and who has a
 sign-in on the instance and is outside it. It and the commands after it work on
 the instance's main organization unless --account names another. Whoever manages

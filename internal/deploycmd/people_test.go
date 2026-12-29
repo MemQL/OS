@@ -21,6 +21,7 @@ type fakePeople struct {
 	me       string
 	actor    string // my role in the organization, "" for none
 	runs     bool   // I run the instance: I may add people, grant and give links
+	places   bool   // it goes by places, so nobody changes a role, a group or a grant
 	revision int
 	users    []rosterPerson // everybody with a sign-in; Role is their role here
 	off      []string       // whose sign-in is switched off: no roster lists them
@@ -52,7 +53,7 @@ func (f *fakePeople) roster() []map[string]any {
 		}
 	}
 	return []map[string]any{{"accountId": "self", "accountName": "Example Organization", "actorRole": f.actor, "ownerUserId": "boss",
-		"canManageMembers": f.actor == "owner" || f.actor == "admin", "seesPeople": f.actor == "owner" || f.actor == "admin",
+		"canManageMembers": !f.places && (f.actor == "owner" || f.actor == "admin"), "seesPeople": f.actor == "owner" || f.actor == "admin",
 		"revision": fmt.Sprint(f.revision), "people": people, "candidates": others, "groups": f.groups, "invitations": []any{}}}
 }
 
@@ -60,7 +61,7 @@ var errRefused = errors.New("the instance refused or could not complete the oper
 
 func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
 	ids, _ := args["userIds"].([]string)
-	if op == f.broken {
+	if op == f.broken || f.places && (op == "builtin accountAccessUpdate" || op == "builtin grantSet" || op == "builtin grantRevoke") {
 		return nil, errRefused
 	}
 	switch op {
@@ -196,6 +197,54 @@ func testPeopleListsWhoIsInAndWhoIsNot(t *testing.T) {
 	}}
 	if err != nil || !reflect.DeepEqual(out, want) {
 		t.Fatalf("got  %v\nwant %v (%v)", out, want, err)
+	}
+}
+
+// Where the instance goes by the permissions of each person, no role is given here. Each command
+// that gives or takes one says so before it changes anything, and people still lists who is there.
+func TestNoRoleIsGivenWherePermissionsCount(t *testing.T) {
+	for _, actor := range []string{"owner", "admin"} {
+		f := anOrganization()
+		f.actor, f.runs, f.places = actor, true, true
+		if actor == "admin" {
+			f.me = "dev"
+		}
+		ctx := context.Background()
+		for name, run := range map[string]func() (map[string]any, error){
+			"person-role":           func() (map[string]any, error) { return PersonRole(ctx, f.call, "", "ana", "member") },
+			"person-remove":         func() (map[string]any, error) { return PersonRemove(ctx, f.call, "", "ana") },
+			"person-invite":         func() (map[string]any, error) { return PersonInvite(ctx, f.call, "", "eve@example.test", "", "member") },
+			"person-roles":          func() (map[string]any, error) { return PersonRoles(ctx, f.call, nil) },
+			"person-roles by group": func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}) },
+			"owner-access on":       func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "boss@example.test", true) },
+			"owner-access off":      func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "ana@example.test", false) },
+		} {
+			if out, err := run(); !errors.Is(err, errPermissions) {
+				t.Errorf("%s by the %s answered %v, %v", name, actor, out, err)
+			}
+		}
+		if len(f.changes) != 0 || len(f.grants) != 0 {
+			t.Errorf("the %s changed %q and granted %v", actor, f.changes, f.grants)
+		}
+		out, err := People(ctx, f.call, "")
+		want := map[string]any{"accountId": "self", "organization": "Example Organization", "yourPlace": map[string]string{"owner": "owner", "admin": "manager"}[actor], "people": []map[string]any{
+			{"id": "boss", "name": "Boss", "email": "boss@example.test", "place": "owner"},
+			{"id": "dev", "name": "Dev", "email": "dev@example.test", "place": "member"},
+			{"id": "ana", "name": "Ana", "email": "ana@example.test", "place": "member"},
+		}}
+		if err != nil || !reflect.DeepEqual(out, want) {
+			t.Errorf("people by the %s:\n%v\nwant\n%v (%v)", actor, out, want, err)
+		}
+		// Whoever lost a passkey gets a link as before.
+		if out, err := PersonLink(ctx, f.call, "", "ana@example.test"); err != nil || out["link"] == nil {
+			t.Errorf("person-link by the %s: %v, %v", actor, out, err)
+		}
+	}
+	// A member manages nobody, there as elsewhere.
+	f := anOrganization()
+	f.me, f.actor, f.places = "ana", "member", true
+	if _, err := PersonRole(context.Background(), f.call, "", "dev", "member"); err == nil || errors.Is(err, errPermissions) {
+		t.Errorf("a member: %v", err)
 	}
 }
 

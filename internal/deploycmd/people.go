@@ -72,6 +72,7 @@ type roster struct {
 	OwnerUserID      string         `json:"ownerUserId"`
 	ActorRole        string         `json:"actorRole"`
 	CanManageMembers bool           `json:"canManageMembers"`
+	SeesPeople       bool           `json:"seesPeople"`
 	Revision         string         `json:"revision"`
 	People           []rosterPerson `json:"people"`
 	Candidates       []rosterPerson `json:"candidates"`
@@ -79,9 +80,38 @@ type roster struct {
 	me               string
 }
 
-// managedRoster reads the organization's people for somebody who manages them.
+// errPermissions refuses to give or take a role on an instance that goes by what is ticked for
+// each person.
+var errPermissions = errors.New("no role is given on this instance: what somebody may do is ticked for each person, under their permissions, by the Owner or a Manager. This command changes none of that")
+
+const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
+
+// byPermissions says that the instance goes by the permissions of each person. It shows its people
+// to the Owner and the Managers then, and lets nobody change them this way.
+func (r *roster) byPermissions() bool {
+	return r.SeesPeople && !r.CanManageMembers && auth.AccountRoleRank(auth.AccountRole(r.ActorRole)) >= auth.AccountRoleRank(auth.AccountAdmin)
+}
+
+// managedRoster reads the organization's people for somebody who changes them.
 func managedRoster(ctx context.Context, c Call, account string) (*roster, error) {
-	const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
+	r, err := shownRoster(ctx, c, account)
+	if err == nil && r.byPermissions() {
+		return nil, errPermissions
+	}
+	return r, err
+}
+
+// givesRoles refuses where no role is given. What cannot be read here is no reason to refuse: the
+// instance decides about each change itself.
+func givesRoles(ctx context.Context, c Call) error {
+	if _, err := managedRoster(ctx, c, primaryAccount); errors.Is(err, errPermissions) {
+		return err
+	}
+	return nil
+}
+
+// shownRoster reads the organization's people for somebody who manages them.
+func shownRoster(ctx context.Context, c Call, account string) (*roster, error) {
 	me, err := single(ctx, c, "query currentUser", nil)
 	if err != nil {
 		return nil, err
@@ -94,7 +124,7 @@ func managedRoster(ctx context.Context, c Call, account string) (*roster, error)
 	if err := decodeStored(row, r); err != nil {
 		return nil, errors.New("the instance's list of people cannot be read")
 	}
-	if !r.CanManageMembers {
+	if !r.CanManageMembers && !r.byPermissions() {
 		return nil, errors.New(refused)
 	}
 	return r, nil
@@ -274,12 +304,32 @@ func (r *roster) give(ctx context.Context, c Call, id string, w wanted) error {
 	return move(true)
 }
 
+// place is what somebody is on an instance that goes by permissions, from the role the list has
+// for it.
+func place(role string) string {
+	switch auth.AccountRole(role) {
+	case auth.AccountOwner:
+		return "owner"
+	case auth.AccountAdmin:
+		return "manager"
+	}
+	return "member"
+}
+
 // People lists the organization's people with the role of each, and who has a
-// sign-in on the instance and is not in it.
+// sign-in on the instance and is not in it. On an instance that goes by permissions
+// it lists everybody with their place.
 func People(ctx context.Context, c Call, account string) (map[string]any, error) {
-	r, err := managedRoster(ctx, c, account)
+	r, err := shownRoster(ctx, c, account)
 	if err != nil {
 		return nil, err
+	}
+	if r.byPermissions() {
+		people := []map[string]any{}
+		for _, p := range r.People {
+			people = append(people, map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "place": place(p.Role)})
+		}
+		return map[string]any{"accountId": r.AccountID, "organization": r.AccountName, "yourPlace": place(r.ActorRole), "people": people}, nil
 	}
 	people, outside := []map[string]any{}, []map[string]any{}
 	for i := range r.People {
@@ -396,6 +446,9 @@ func PersonInvite(ctx context.Context, c Call, account, email, name, role string
 	}
 	// r is nil for somebody who does not manage the organization.
 	r, managing := managedRoster(ctx, c, account)
+	if errors.Is(managing, errPermissions) {
+		return nil, managing
+	}
 	var p *rosterPerson
 	if managing == nil {
 		p = r.find(email)
@@ -517,6 +570,8 @@ func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[str
 			}
 			groups[role.name] = g.ID
 		}
+	} else if err := givesRoles(ctx, c); err != nil {
+		return nil, err
 	}
 	out := map[string]any{"groups": groups, "ready": true}
 	next := "the Instance Owner runs: person-roles"
@@ -575,6 +630,9 @@ func granted(row map[string]any, err error) error {
 // organization's, so they outlast the ownership. Closing therefore works for
 // anybody, also for somebody who owns nothing any more.
 func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string]any, error) {
+	if err := givesRoles(ctx, c); err != nil {
+		return nil, err
+	}
 	who = strings.TrimSpace(who)
 	p, err := signIns(ctx, c, who)
 	if err != nil {
