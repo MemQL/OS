@@ -2365,8 +2365,18 @@ grantRevoke | the organization's | refused: under_permissions | everybody
 grantSet, a right given | any | refused: under_permissions | everybody
 grantSet, a right denied | any | refused: under_permissions | everybody
 myPermissions |  | is answered | everybody
+peopleKeep | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
+peopleKeep | theirs, another member's, a member's, a Manager's, a client's person's | says keep_not_leaving | Owner
+peopleKeep | any | says keep_not_yours | Manager
+peopleKeep | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
+peopleRemoved |  | names: somebody's who has no place | Owner, Manager
+peopleRemoved |  | refused: capability_not_held (read principal) | a member
 permissionsOffered |  | refused: capability_not_held (read principal) | a member
 permissionsOffered |  | they mayChange; they mayGive | Owner, Manager
+personBringBack | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
+personBringBack | theirs, another member's, a member's, a Manager's, a client's person's | says return_not_removed | Owner, Manager
+personBringBack | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
+personBringBack | the Owner's | says return_not_removed | Manager
 personPermissions | theirs, a client's person's | is answered | Owner
 personPermissions | theirs, another member's, a member's, a Manager's, a client's person's | names: the Owner | Manager
 personPermissions | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
@@ -2404,6 +2414,23 @@ personPermissionsSet, money | a Manager's | makes tick: the organization's; they
 personPermissionsSet, money | a Manager's, the Owner's | says permissions_not_a_member | Manager
 personPermissionsSet, money | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
 personPermissionsSet, money | a client's person's | says permissions_person_closed | Owner, Manager
+personRemove | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
+personRemove | theirs | says removal_own | Owner, Manager
+personRemove | another member's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes identity: this one; changes personSet: the organization's; changes tick: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner, Manager
+personRemove | a member's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes groupMembership: this one; changes identity: this one; changes personSet: the organization's; changes tick: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner, Manager
+personRemove | a Manager's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes identity: this one; changes personSet: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner
+personRemove | a Manager's | says removal_manager | Manager
+personRemove | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
+personRemove | the Owner's | says removal_owner | Manager
+personRemove | a client's person's | says removal_not_on_team | Owner, Manager
+personRemoveCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
+personRemoveCheck | theirs | says removal_own | Owner, Manager
+personRemoveCheck | another member's, a member's | is answered | Owner, Manager
+personRemoveCheck | a Manager's | is answered | Owner
+personRemoveCheck | a Manager's | says removal_manager | Manager
+personRemoveCheck | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
+personRemoveCheck | the Owner's | says removal_owner | Manager
+personRemoveCheck | a client's person's | says removal_not_on_team | Owner, Manager
 personRolesCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
 personRolesCheck | theirs | says roles_own | Owner, Manager
 personRolesCheck | another member's, a member's | is answered | Owner, Manager
