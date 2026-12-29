@@ -271,7 +271,7 @@ asked (its `app/ASSISTANT_DOOR.md`).
 The words may hold names that people chose. The assistant is told them as the
 page shows them: as text on one line each, without control characters and the
 marks that turn the direction of writing, and without empty lines. Words that
-are longer than a person is given to read, 300 characters and four lines of 120,
+are longer than a person is given to read, 300 characters and 60 lines of 120,
 are a failure. They are never cut, because what is cut could be what matters.
 
 The second call has the same inputs, and the `id` as `approval`. It waits up to
