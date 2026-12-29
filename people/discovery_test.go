@@ -209,8 +209,8 @@ func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
 }
 
 // Where places decide a role and a group give nobody anything, and the Engine changes neither.
-// So the app offers its lists and no change, to the Owner and a Manager as well. An agent provider
-// that names no record isn't told either that there is one to make.
+// So the app offers its lists, and to the Owner and a Manager to call off an invitation, and no other
+// change.
 func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleMember} {
@@ -219,7 +219,7 @@ func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 		if role != auth.RoleOwner {
 			rows = append(rows, discoverytest.OnTheTeam(discoverytest.Person, auth.Place(role))...)
 		}
-		p, _ := company(t, s, rows...)
+		p, asked := company(t, s, rows...)
 		for _, record := range [][2]string{{}, {"person", "mo"}, {"group", "design"}, {"invitation", "ann"}} {
 			args := map[string]any{"app": "people"}
 			if record[1] != "" {
@@ -229,14 +229,29 @@ func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 			if err != nil {
 				t.Fatal(role, record, err)
 			}
+			callsOff := false
 			for _, task := range found.App.Tasks {
-				if task.Intent != "list" {
+				if task.Intent == "callOff" {
+					callsOff = true
+				} else if task.Intent != "list" {
 					t.Errorf("the %s is offered %s for %q", role, task.ID, record)
 				}
 			}
-			if len(found.App.WithRecord) != 0 {
-				t.Errorf("the %s is told that they may ask for %q with a record", role, found.App.WithRecord)
+			if want := role != auth.RoleMember && record[0] == "invitation"; callsOff != want {
+				t.Errorf("the %s is offered to call off %q: %v", role, record, callsOff)
 			}
+		}
+		if role == auth.RoleMember {
+			err := answer(t, s.assistant(), p, "callOff", map[string]any{"id": "ann"}, new(any))
+			if refusedAs(err) != "not allowed" {
+				t.Errorf("a member calls an invitation off: %v", err)
+			}
+			continue
+		}
+		*asked = nil
+		err, want := answer(t, s.assistant(), p, "callOff", map[string]any{"id": "ann"}, new(any)), `builtin personInvitationCallOff(invitationId: "ann")`
+		if err != nil || !slices.Contains(*asked, want) {
+			t.Errorf("the %s calls an invitation off: %v, asked %q", role, err, *asked)
 		}
 	}
 }

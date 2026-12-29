@@ -59,7 +59,7 @@ func init() {
 	takesOut := onRecord("peopleGroupRemove", "group", "takeOut", "Take somebody out of a group, or leave it. They stay in the company, and lose what is shared with the group.", everything, "person")
 	takesOut.Offered = changing(groupHoldsBack)
 	callsItOff := onRecord("peopleCallOff", "invitation", "callOff", "Call off an invitation that nobody has accepted yet. Its link stops working.", []string{"peopleInvitations"})
-	callsItOff.Offered = changing(notCalledOff)
+	callsItOff.Offered, callsItOff.ByRole = changing(notCalledOff), false
 	discovery.Register(discovery.App{
 		ID: "people", Domain: "people", Provider: pluginName, Name: "People",
 		Purpose:  "See the people, groups and invitations of your company, and change them where your role allows it.",

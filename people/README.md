@@ -12,7 +12,8 @@ who calls, in the account of their session, with `accountAccess` and
 `personInvitationCallOff`. It stores nothing and grants nothing.
 
 Where places decide, roles and groups give nobody anything, and the Engine changes neither.
-The lists are answered then as ever, `may` is empty everywhere, and no change is offered.
+The lists are answered then as ever. The Owner and the Managers call an invitation off, `may` is
+empty for everything else, and no other change is offered.
 
 ## Reading
 

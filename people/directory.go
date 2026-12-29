@@ -105,12 +105,15 @@ func (i invitation) delivery() *string {
 // directory is a company as one person sees it. Whoever may not see its people has
 // one that is empty.
 type directory struct {
-	me       string
-	account  string
-	name     string
-	primary  bool             // the instance's own company
-	role     auth.AccountRole // of whoever asks
-	manages  bool
+	me      string
+	account string
+	name    string
+	primary bool             // the instance's own company
+	role    auth.AccountRole // of whoever asks
+	manages bool
+	// admits says that they are the Owner or a Manager where places decide. They change no role
+	// and no group there, and call off an invitation.
+	admits   bool
 	revision string
 	// invites are the roles that whoever asks may invite somebody to, from the highest on,
 	// as the Engine names them. It names none where nobody could accept.
@@ -193,6 +196,7 @@ func (p *provider) directory(ctx context.Context, who caller) (*directory, error
 	d.name, d.primary, d.role, d.revision = roster.AccountName, roster.Primary, roster.ActorRole, roster.Revision
 	// As long as the Engine does not know who owns the company it refuses every change.
 	d.manages = roster.CanManageMembers && roster.OwnerUserID != ""
+	d.admits = !discovery.NeedsDataRight() && auth.AccountRoleRank(d.role) >= auth.AccountRoleRank(auth.AccountAdmin)
 	if d.manages {
 		// Nobody becomes the owner of a company by an invitation from here.
 		d.invites = slices.DeleteFunc(roster.Invites, func(role auth.AccountRole) bool { return !slices.Contains(givable, role) })
@@ -481,7 +485,7 @@ func (d *directory) mayDo(g team) []string {
 
 // mayCall is mayDo for an invitation. Who becomes the owner is no business of this app.
 func (d *directory) mayCall(i invitation) []string {
-	if d.manages && i.Role != auth.AccountOwner {
+	if (d.manages || d.admits) && i.Role != auth.AccountOwner {
 		return []string{"callOff"}
 	}
 	return []string{}
