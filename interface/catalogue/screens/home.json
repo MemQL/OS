@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "os/home",
-  "words": { "reference": "Reference", "role-owner": "Owner", "role-instance-owner": "Instance Owner", "role-organization-owner": "Organization Owner", "role-both": "Instance Owner and Organization Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer", "back": "Back to home" },
+  "words": { "reference": "Reference", "role-owner": "Owner", "role-instance-owner": "Instance Owner", "role-organization-owner": "Organization Owner", "role-both": "Instance Owner and Organization Owner", "role-manager": "Manager", "role-member": "Member", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer", "back": "Back to home" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Loading", "lead": "One moment." },
     { "id": "home", "title": "You're signed in",

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -265,6 +266,16 @@ func TestHomeOffersItsCards(t *testing.T) {
 	}
 	if got := home.Contents.Words["back"]; got != "Back to home" {
 		t.Errorf("home's word back is %q, want the way back from the welcome to home", got)
+	}
+}
+
+// Home says what somebody is in a word, whatever they are.
+func TestHomeHasAWordForEveryPlace(t *testing.T) {
+	home, _ := Screen("os/home")
+	for place, word := range map[auth.Place]string{auth.PlaceOwner: "Owner", auth.PlaceManager: "Manager", auth.PlaceMember: "Member"} {
+		if says := home.Contents.Words["role-"+string(place.Role())]; says != word {
+			t.Errorf("%s is called %q", place, says)
+		}
 	}
 }
 

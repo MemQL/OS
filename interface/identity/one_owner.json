@@ -1,4 +1,56 @@
 {
+  "setup": [
+    {
+      "id": "verified",
+      "title": "Create your first passkey",
+      "lead": "Your email is verified. Approve the prompt on your device to become the Owner.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "create",
+          "weight": "primary",
+          "label": "Create passkey"
+        },
+        {
+          "id": "action1",
+          "does": "reload",
+          "weight": "quiet",
+          "label": "Check status"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "You can try again while your setup session is valid. If you already approved the prompt, check the setup status."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t create a passkey. Ask the installer for a new invitation to use in a browser with passkey support."
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "title": "You’re the Owner",
+      "lead": "Your first passkey is saved. Sign in to open the workspace.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "signin",
+          "weight": "primary",
+          "label": "Sign in"
+        }
+      ]
+    }
+  ],
   "ownership": [
     {
       "id": "both",

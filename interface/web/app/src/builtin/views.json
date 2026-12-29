@@ -2984,6 +2984,8 @@
         "role-both": "Instance Owner and Organization Owner",
         "role-developer": "Developer",
         "role-instance-owner": "Instance Owner",
+        "role-manager": "Manager",
+        "role-member": "Member",
         "role-organization-owner": "Organization Owner",
         "role-owner": "Owner",
         "role-user": "Member",

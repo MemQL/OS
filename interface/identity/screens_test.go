@@ -271,10 +271,11 @@ func TestOwnershipInvitationCopy(t *testing.T) {
 // Where places decide an instance has one Owner, who hands on all of it at once. No step that
 // they or the next Owner sees speaks of two roles, and the address can always be typed.
 func TestTheOneOwnerHandsOnEverything(t *testing.T) {
-	give, get := identity.OwnershipContents(false), identity.OwnershipContents(true)
+	setup, give, get := identity.FirstOwnerContents(), identity.OwnershipContents(false), identity.OwnershipContents(true)
 	seen := map[*screen.Contents][]string{
-		&give: stepIDs(give),
-		&get:  stepIDs(get),
+		&setup: stepIDs(setup),
+		&give:  stepIDs(give),
+		&get:   stepIDs(get),
 	}
 	for contents, ids := range seen {
 		for _, id := range ids {
@@ -291,6 +292,9 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 	}
 	if got := stepIDs(give); !slices.Equal(got, []string{"both", "transfer-instance", "pending", "waiting", "problem"}) {
 		t.Errorf("the page goes through %v", got)
+	}
+	if done := step(t, setup, "done"); done.Title != "You’re the Owner" || done.Lead != "Your first passkey is saved. Sign in to open the workspace." {
+		t.Errorf("the setup ends with %+v", done)
 	}
 	form := step(t, give, "transfer-instance")
 	if len(form.Fields) != 1 || form.Fields[0].ID != "email" || form.Title != "Hand over the instance" {

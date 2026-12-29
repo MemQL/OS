@@ -5,7 +5,8 @@ import { fakeApi, fakePorts, later, refused, rows, settled, watched, type ApiAns
 import type { ApiOutcome, Result } from "../src/ports";
 import type { Ownership } from "../src/flow/ownership";
 import { PAUSE_MS } from "../src/flow/gate";
-import { homeFlow } from "../src/flow/home";
+import { factsOf, homeFlow } from "../src/flow/home";
+import builtinViews from "../src/builtin/views.json";
 
 const WORDS = {
   "role-owner": "Owner",
@@ -57,6 +58,14 @@ test("home shows the person's name, account and role", async () => {
   await home.flow.act("openScreens");
   await home.flow.act("signOut");
   same(home.ended, ["openScreens", "signOut"], "the ends");
+});
+
+test("home says what somebody is in a word, whatever they are", () => {
+  const words = builtinViews["os/home"].contents.words;
+  for (const [role, word] of [["owner", "Owner"], ["manager", "Manager"], ["member", "Member"], ["developer", "Developer"], ["admin", "Admin"], ["user", "Member"], ["viewer", "Viewer"],
+    ["instance-owner", "Instance Owner"], ["organization-owner", "Organization Owner"]]) {
+    same(factsOf([], [{ accounts: [{ accountId: "self", primary: true, role }] }], words), { role: word }, `the word for ${role}`);
+  }
 });
 
 test("home says the instance can't be reached, and loads again on Try again", async () => {

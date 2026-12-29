@@ -14,14 +14,7 @@ import (
 var firstOwnerContents []byte
 
 func FirstOwnerContents() screen.Contents {
-	c, err := screen.ParseContents(firstOwnerContents)
-	if err != nil {
-		panic(err)
-	}
-	if err = c.Check(); err != nil {
-		panic(err)
-	}
-	return c
+	return contents(firstOwnerContents, func(s oneOwnersSteps) []screen.Step { return s.Setup })
 }
 
 //go:embed ownership.json
@@ -31,8 +24,8 @@ var ownershipContents []byte
 var acceptanceContents []byte
 
 // oneOwner are the steps that say something else where places decide: an instance has one Owner
-// then, who hands on all of it at once. They stand in the place of the steps of the same name, and
-// of the page of the Owner the others go, but for the wait for a passkey.
+// then, who has all of it and hands it on at once. They stand in the place of the steps of the
+// same name, and of the page of the Owner the others go, but for the wait for a passkey.
 //
 //go:embed one_owner.json
 var oneOwner []byte
@@ -40,13 +33,19 @@ var oneOwner []byte
 // OwnershipContents returns screen definitions only. Identity provides
 // assignments, eligibility and available actions for the current person.
 func OwnershipContents(accept bool) screen.Contents {
-	data := ownershipContents
 	if accept {
-		data = acceptanceContents
+		return contents(acceptanceContents, func(s oneOwnersSteps) []screen.Step { return s.Accept })
 	}
+	return contents(ownershipContents, func(s oneOwnersSteps) []screen.Step { return s.Ownership })
+}
+
+type oneOwnersSteps struct{ Setup, Ownership, Accept []screen.Step }
+
+// contents is a screen, where places decide with the steps that oneOwner has for it.
+func contents(data []byte, of func(oneOwnersSteps) []screen.Step) screen.Contents {
 	c, err := screen.ParseContents(data)
 	if err == nil && discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
-		err = withOneOwner(&c, accept)
+		err = withOneOwner(&c, of)
 	}
 	if err == nil {
 		err = c.Check()
@@ -57,15 +56,12 @@ func OwnershipContents(accept bool) screen.Contents {
 	return c
 }
 
-func withOneOwner(c *screen.Contents, accept bool) error {
-	var steps struct{ Ownership, Accept []screen.Step }
+func withOneOwner(c *screen.Contents, of func(oneOwnersSteps) []screen.Step) error {
+	var steps oneOwnersSteps
 	if err := json.Unmarshal(oneOwner, &steps); err != nil {
 		return err
 	}
-	said := steps.Ownership
-	if accept {
-		said = steps.Accept
-	}
+	said := of(steps)
 	for _, s := range said {
 		at := slices.IndexFunc(c.Steps, func(old screen.Step) bool { return old.ID == s.ID })
 		if at < 0 {
@@ -73,7 +69,7 @@ func withOneOwner(c *screen.Contents, accept bool) error {
 		}
 		c.Steps[at] = s
 	}
-	if !accept {
+	if c.Screen == "identity/ownership" {
 		c.Steps = slices.DeleteFunc(c.Steps, func(s screen.Step) bool {
 			return s.ID != "waiting" && !slices.ContainsFunc(said, func(one screen.Step) bool { return one.ID == s.ID })
 		})
