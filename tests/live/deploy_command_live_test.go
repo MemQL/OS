@@ -301,8 +301,23 @@ func testDeployCommandLive(t *testing.T) {
 		if people, _ := run(dev, true, "people"); fmt.Sprint(people["yourPlace"]) != "manager" {
 			t.Errorf("a Manager is shown the people as %v", people["yourPlace"])
 		}
-		if _, said := run(owner, false, "person-role", "--person", "admin-one", "--role", "member"); !strings.Contains(said, "no role is given on this instance") {
-			t.Errorf("person-role says %q", said)
+		// A Manager gives a role by its name, and the Owner the one from before.
+		had := fmt.Sprint(theirRoles(t, ctx, owner, "admin-one"))
+		if out, _ := run(dev, true, "person-role", "--person", "admin-one", "--role", "marketing"); fmt.Sprint(out["roles"]) != "[Marketing]" || fmt.Sprint(out["was"]) != had {
+			t.Errorf("person-role answers %v, and they had %s", out, had)
+		}
+		if got := opens(admin); got != "map[email:false reviews:false wholesale:false]" {
+			t.Errorf("my-access with the role Marketing: %s", got)
+		}
+		run(owner, true, "person-role", "--person", "admin-one", "--role", strings.Trim(had, "[]"))
+		if got := fmt.Sprint(theirRoles(t, ctx, owner, "admin-one")); got != had {
+			t.Errorf("afterwards they have the roles %s, and had %s", got, had)
+		}
+		if _, said := run(admin, false, "person-role", "--person", "developer-one", "--role", "marketing"); !strings.Contains(said, "only the Owner and the Managers of this instance") {
+			t.Errorf("person-role as a member says %q", said)
+		}
+		if _, said := run(owner, false, "person-remove", "--person", "admin-one"); !strings.Contains(said, "takes nobody off the team") {
+			t.Errorf("person-remove says %q", said)
 		}
 	}
 	checkSandbox(t, ctx, public, draftHost, admin, false)
