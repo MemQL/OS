@@ -246,9 +246,10 @@ func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[n
 		// Read the current generation and selected fingerprint in the same
 		// statement as the claim. Any intervening preference change suppresses
 		// pending events, including a later resubscription to the same channel.
+		// One that has waited for more than a week is no news any more.
 		var state string
 		err = q.DB.QueryRowContext(ctx, `UPDATE public.hosted_pipeline_notices n SET `+column+`_state=
-   CASE WHEN EXISTS (SELECT 1 FROM public.hosted_pipeline_subscriptions p
+   CASE WHEN n.occurred_at > now()-interval '7 days' AND EXISTS (SELECT 1 FROM public.hosted_pipeline_subscriptions p
     WHERE p.account_id=n.account_id AND p.package_id=n.package_id AND p.owner_id=n.owner_id
     AND p.generation=n.generation AND p.mode<>'off' AND p.`+column+`=$2 AND p.`+column+`<>'')
    THEN 'sending' ELSE 'skipped' END
