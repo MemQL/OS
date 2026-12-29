@@ -63,7 +63,7 @@ func (p *publisher) shelve(called context.Context, id string, back bool) ([]memo
 		return nil, err
 	}
 	if !allowed {
-		return nil, missing("deployables", "archive")
+		return nil, discovery.NotPermitted("deployables/archive")
 	}
 	if back != (status == "archived") {
 		return packageResult(map[string]any{"siteId": full, "status": status})

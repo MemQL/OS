@@ -9,16 +9,20 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
 )
 
-// Both calls state the right to see websites, which isn't what every part takes. So where
-// places decide the Engine lets everybody with a place call them, and pageOpens asks.
+// These calls state the right to see websites, which isn't what every part takes. So where
+// places decide the Engine lets everybody with a place make them, and the handler asks: pageOpens
+// for a part or a change, and hasAPart for the list.
 func init() {
 	for _, call := range []string{"deployableSection", "deployableChange"} {
 		memql.RegisterOpenByPlace("deployables."+call, "its handler asks for the permission of the part of the page, or of the change, before it reads anything")
 	}
+	memql.RegisterOpenByPlace("deployables.deployableInventory", "its handler asks to see websites or for a permission of a part of their pages, and then lists those with that part")
 }
 
 type pagePart struct {
@@ -104,12 +108,95 @@ func PageTakes() map[string][]string {
 	return out
 }
 
+// withoutSeeing are the permissions for parts of a page that need no deployables/see. Those that
+// need one of these, such as wholesale/decide, are had with it.
+var withoutSeeing = []string{"reviews/decide", "wholesale/see", "pipelines/connect"}
+
+// hasAPart says whether some part of a website's page is for whoever asks, also when they see no
+// websites besides.
+func hasAPart(ctx context.Context, e discovery.Asker, account string) bool {
+	return slices.ContainsFunc(withoutSeeing, func(permission string) bool { return discovery.Permitted(ctx, e, account, permission) })
+}
+
 // opensTheApp says who is offered Deployables where places decide: whoever sees websites, and
-// whoever has a part of their pages without that.
+// whoever has one of withoutSeeing. The latter are offered the list of the websites with a part for
+// them, and those parts.
 func opensTheApp(ctx context.Context, r discovery.Request) bool {
-	return slices.ContainsFunc([]string{"deployables/see", "reviews/decide", "wholesale/see"}, func(permission string) bool {
-		return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, permission)
-	})
+	account := r.Session.Account.AccountID
+	return discovery.Permitted(ctx, r.Engine, account, "deployables/see") || hasAPart(ctx, r.Engine, account)
+}
+
+// partsOf are the parts of a website's page that are for somebody who sees no websites, as the
+// page itself would show them.
+func (p *publisher) partsOf(ctx context.Context, r inventoryReader, account string, site map[string]any) ([]string, error) {
+	sections := r.storeSections(ctx, account, site)
+	if source := siteText(site, "packageId"); source != "" && r.asksOfSources(site) {
+		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": source})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 1 && siteText(rows[0], "id") == source && siteText(rows[0], "accountId") == account {
+			sections = append(sections, r.sourceSections(ctx, site, rows[0])...)
+		}
+	}
+	return slices.DeleteFunc(sections, func(section string) bool { return p.pageOpens(ctx, account, section, "") != nil }), nil
+}
+
+// partsRecord is a website for somebody who has only parts of its page. The note is empty: it
+// would say what state the website is in.
+type partsRecord struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Note     string   `json:"note"`
+	Sections []string `json:"sections"`
+}
+
+type partsPage struct {
+	Records []partsRecord `json:"records"`
+	Next    string        `json:"next,omitempty"`
+}
+
+// listParts are the websites of an account that have a part for whoever asks. The instance reads
+// them. The marker of the next page is a website of this one, so that no other is named.
+func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, after string) (partsPage, error) {
+	out := partsPage{Records: []partsRecord{}}
+	after, err := hostAfter(after)
+	if err != nil {
+		return out, err
+	}
+	if !hasAPart(ctx, asks(p.capable), account) {
+		return out, discovery.NotPermitted("deployables/see")
+	}
+	reading, err := asInstanceByPlace(ctx, "list")
+	if err != nil {
+		return out, err
+	}
+	reading = auth.ContextWithInternalOrigin(reading)
+	for {
+		rows, err := r.read(reading, "sitesForParts", map[string]any{"accountId": account, "after": after})
+		if err != nil || len(rows) == 0 {
+			return out, err
+		}
+		for _, row := range rows {
+			id, host := strings.TrimPrefix(siteText(row, "id"), sites.SiteConcept+":"), siteText(row, "hostname")
+			if !inventoryID.MatchString(id) || siteText(row, "accountId") != account || host <= after {
+				return partsPage{}, inventoryDenied
+			}
+			after = host
+			parts, err := p.partsOf(ctx, r, account, row)
+			if err != nil {
+				return partsPage{}, err
+			}
+			if len(parts) == 0 {
+				continue
+			}
+			if n := len(out.Records); n == 50 {
+				out.Next = out.Records[n-1].Label
+				return out, nil
+			}
+			out.Records = append(out.Records, partsRecord{ID: id, Label: host, Sections: parts})
+		}
+	}
 }
 
 // pageOpens says whether whoever calls may have this part of a page, or make this change in
@@ -128,8 +215,7 @@ func (p *publisher) pageOpens(ctx context.Context, account, section, change stri
 	}
 	for _, permission := range permissions {
 		if !discovery.Permitted(ctx, asks(p.capable), account, permission) {
-			app, id, _ := strings.Cut(permission, "/")
-			return missing(app, id)
+			return discovery.NotPermitted(permission)
 		}
 	}
 	return nil

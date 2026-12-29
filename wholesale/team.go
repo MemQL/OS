@@ -68,7 +68,7 @@ func (p *Provider) setTeam(ctx context.Context, args map[string]any, _ int) ([]m
 				return err
 			}
 			if account != "" && !p.permitted(ctx, account, "set-up") {
-				return fmt.Errorf("%w: wholesale: setting a store up takes the permission for it", memql.ErrCapabilityNotHeld)
+				return discovery.NotPermitted("wholesale/set-up")
 			}
 			return nil
 		})

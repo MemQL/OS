@@ -25,9 +25,14 @@ func (r inventoryReader) connectionReview(ctx context.Context, site, source map[
 	return r.sourceReview(ctx, site, source, pipelines.ReviewSourceConnection)
 }
 
+// asksOfSources says whether they have what every part about a website's repository takes.
+func (r inventoryReader) asksOfSources(site map[string]any) bool {
+	return site["status"] != "archived" && r.pipelineReader && r.can != nil && r.can("app:pipelines/repositories") && r.can(partPrefix+"deploy")
+}
+
 func (r inventoryReader) sourceReview(ctx context.Context, site, source map[string]any, review func(context.Context, map[string]any, string) (pipelines.SourceTracking, bool)) (pipelines.SourceTracking, bool) {
 	user, err := auth.RequirePersonSession(ctx)
-	if err != nil || site["status"] == "archived" || !r.pipelineReader || r.can == nil || !r.can("app:pipelines/repositories") || !r.can(partPrefix+"deploy") {
+	if err != nil || !r.asksOfSources(site) {
 		return pipelines.SourceTracking{}, false
 	}
 	return review(ctx, source, user)

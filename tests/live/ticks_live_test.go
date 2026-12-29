@@ -194,8 +194,16 @@ func (w *ticking) leavesThePageToThem(t *testing.T, name string, p *livePerson, 
 	of := fm{"app": "deployables", "record": w.fills("{v1:deployables:site}", &held{whose: aDevelopers})}
 	var app toldApp
 	door.tell(t, w.ctx, "describe_app", of, &app)
-	if len(app.Reads)+len(app.Actions) > 0 {
+	if len(app.Reads) != 1 || app.Reads[0].Task != "deployableInventory.list" || len(app.Actions) > 0 {
 		t.Errorf("%s: their agent provider is offered %v and %v of the website", name, app.Reads, app.Actions)
+	}
+	var without toldApp
+	door.tell(t, w.ctx, "describe_app", fm{"app": "deployables"}, &without)
+	if len(without.Reads) != 1 || len(without.Actions) > 0 {
+		t.Errorf("%s: with no website named their agent provider is told of %v and %v", name, without.Reads, without.Actions)
+	}
+	if code := door.ask(t, w.ctx, "read_data", fm{"app": "deployables", "task": "deployableInventory.list"}, nil); code != "" {
+		t.Errorf("%s: their agent provider asks for the list: %q", name, code)
 	}
 	for _, one := range []struct {
 		tool  string

@@ -42,7 +42,7 @@ func init() {
 				Subject: "website", Intent: "list",
 				Shape:   "page",
 				Inputs:  map[string]string{"accountId": discovery.Account, "after": discovery.Cursor, "metric": discovery.Person},
-				Outputs: []string{"records", "next", "canRegister"}, Variants: discovery.Options("metric", overviewMetrics),
+				Outputs: []string{"records", "next", "canRegister"}, Variants: listOptions,
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "records", Key: "id", Next: "next", After: "after",
 					Fields: []discovery.OfferedField{
 						{Name: "label", Says: "The website's name, or its address when it was given none."},
@@ -127,12 +127,7 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 		if discovery.NoteReadFailure(ctx, unread); unread != nil {
 			return nil
 		}
-		for _, section := range reader.storeSections(ctx, full, site) {
-			if p.pageOpens(ctx, full, section, "") == nil {
-				sections = append(sections, section)
-			}
-		}
-		if len(sections) == 0 {
+		if sections, err = p.partsOf(ctx, reader, full, site); len(sections) == 0 {
 			return nil
 		}
 		data = map[string]any{"status": site["status"]}
@@ -163,6 +158,15 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	}
 	return facts
 }
+
+// listOptions has the measures of the list, which are for whoever sees websites.
+func listOptions(ctx context.Context, r discovery.Request) []discovery.Variant {
+	if _, sees := r.Engine.DiscoverableFunction(ctx, "deployableDetails"); !sees && !discovery.NeedsDataRight() {
+		return []discovery.Variant{{Omit: []string{"metric"}}}
+	}
+	return discovery.Options("metric", overviewMetrics)(ctx, r)
+}
+
 func siteAvailable(_ context.Context, req discovery.Request) bool {
 	_, ok := req.Facts.(websiteFacts)
 	return ok
@@ -326,8 +330,9 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	case "hideReviews":
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "exportReviews":
-		// The planner offers export and erasure only to the named approver
-		// with the operator's opt-in. Describe them nowhere else.
+		// The planner offers export and erasure only to whoever takes reviews down, and
+		// where places decide to the Owner and the Managers, with the operator's opt-in.
+		// Describe them nowhere else.
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "eraseReviewer":
 		return page.Section == "reviews" && selection != "" && cmd.name == "" && page.moderate != nil

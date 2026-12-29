@@ -40,7 +40,8 @@ type inventoryReader struct {
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool // of the account, or of the instance
 	ownsInstance   bool
-	leads          bool // where places decide, the Owner or a Manager
+	leads          bool                        // where places decide, the Owner or a Manager
+	stillLeads     func(context.Context) error // asks that again, of what is on record now
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -131,8 +132,15 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		}
 		// Where places decide each part of a page, and each change, asks its own permission.
 		ofPage := !discovery.NeedsDataRight() && (op == "section" || op == "change")
+		ofParts := false
 		if !ofPage && !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
-			return nil, inventoryDenied
+			// Whoever sees no websites gets a list of those that have a part for them.
+			if ofParts = !discovery.NeedsDataRight() && op == "inventory"; !ofParts {
+				return nil, inventoryDenied
+			}
+			if siteText(args, "metric") != "" {
+				return nil, discovery.NotPermitted("deployables/see")
+			}
 		}
 		if ofPage {
 			change := siteText(args, "operation")
@@ -152,6 +160,10 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		var data any
 		switch op {
 		case "inventory":
+			if ofParts {
+				data, err = p.listParts(ctx, r, account, siteText(args, "after"))
+				break
+			}
 			var page inventoryPage
 			page, err = r.list(ctx, account, siteText(args, "after"))
 			data = page
@@ -250,15 +262,22 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 	}
 }
 
+// hostAfter is the host name a page of websites begins after.
+func hostAfter(after string) (string, error) {
+	if after == "" {
+		return "!", nil
+	}
+	if host, err := memql.CanonicalHostname(after); err != nil || host != after {
+		return "", memql.ErrInvalidArgument
+	}
+	return after, nil
+}
+
 func (r inventoryReader) list(ctx context.Context, account, after string) (inventoryPage, error) {
 	var out = inventoryPage{Records: []inventoryRecord{}, CanRegister: r.canRegister()}
-	if after != "" {
-		if host, err := memql.CanonicalHostname(after); err != nil || host != after {
-			return out, memql.ErrInvalidArgument
-		}
-	}
-	if after == "" {
-		after = "!"
+	after, err := hostAfter(after)
+	if err != nil {
+		return out, err
 	}
 	rows, err := r.read(ctx, "sitesInAccount", map[string]any{"accountId": account, "after": after})
 	if err != nil {
@@ -342,6 +361,18 @@ func (r inventoryReader) storeSections(ctx context.Context, account string, s ma
 		if r.merchant(ctx, account, s) {
 			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
 		}
+	}
+	return sections
+}
+
+// sourceSections are the parts of a website's page about the repository it comes from, as far as
+// they are for whoever reads.
+func (r inventoryReader) sourceSections(ctx context.Context, site, source map[string]any) (sections []string) {
+	if _, ok := r.trackingReview(ctx, site, source); ok {
+		sections = append(sections, "tracking")
+	}
+	if _, ok := r.connectionReview(ctx, site, source); ok {
+		sections = append(sections, "sourceConnection")
 	}
 	return sections
 }
@@ -462,12 +493,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
-			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
-				sections = append(sections, "tracking")
-			}
-			if _, ok := r.connectionReview(ctx, s, source[0]); ok {
-				sections = append(sections, "sourceConnection")
-			}
+			sections = append(sections, r.sourceSections(ctx, s, source[0])...)
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
 			}
@@ -593,6 +619,13 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 			r.leads = !discovery.NeedsDataRight() && p.capable(ctx, "", auth.VerbCreate, "construct")
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
+				r.stillLeads = func(ctx context.Context) error {
+					ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+					if !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
+						return cmp.Or(discovery.Unread(ctx, failures), inventoryDenied)
+					}
+					return nil
+				}
 			}
 		}
 	}

@@ -156,6 +156,7 @@ var partly = map[string]map[string]string{
 	"deployableSection, settings":                {"deployables/build": "the settings of the live website stay", "deployables/publish": "the settings of the sandbox stay"},
 	"deployableSection, settings when it is off": {"deployables/build": "the settings of the live website stay", "deployables/publish": "the settings of the sandbox stay"},
 	"deployableSection, domains":                 {"deployables/domains": "whoever sees a website sees where it is"},
+	"deployableInventory":                        {"deployables/see": "whoever has a part of a website's page sees which websites have it"},
 	"deployableDetails":                          {"commerce/sales": "whoever sees a website sees the rest of the page"},
 }
 

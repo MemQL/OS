@@ -17,6 +17,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
+	"github.com/MemQL/OS/discovery"
 )
 
 // CustomDomainConcept is the concept of a custom-domain binding.
@@ -45,7 +46,7 @@ var domainFields = []string{"siteId", "hostname", "token", "status", "failureRea
 func guardCustomDomain(ctx context.Context, w *memql.GuardedWrite) error {
 	row := w.Row()
 	if !storefront.Unasked(ctx) && !holdsFor(ctx, w)(cmp.Or(siteText(w.Prior, "accountId"), siteText(row, "accountId"), "self"), partPrefix+"domains") {
-		return missing("deployables", "domains")
+		return discovery.NotPermitted("deployables/domains")
 	}
 	if err := checkCustomDomainWrite(w.Prior, row, auth.OriginFromContext(ctx).IsInternal(), siteDomain()); err != nil {
 		return err

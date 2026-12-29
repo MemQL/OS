@@ -71,6 +71,16 @@ func TestTheSalesGoByTheirPermission(t *testing.T) {
 			t.Errorf("%s asks for the sales of another account's website: %v", c.who, err)
 		}
 	}
+	// A badge has none, whosever it is.
+	for who, role := range map[string]auth.Role{discoverytest.Person: auth.RoleOwner, "trusted": auth.RoleManager, "both": auth.RoleMember} {
+		badge := discoverytest.CallOf(who, role, "self", map[string]any{"class": "badge"})
+		if _, _, err := p.authorizedReport(badge, "self", "shop", "production"); !errors.Is(err, memql.ErrCapabilityNotHeld) || p.CanReport(badge, "self", "shop", "production") {
+			t.Errorf("a badge of %s asks for the sales: %v", who, err)
+		}
+		if page, err := discoverytest.Builtin(badge, engine, "deployableDetails", map[string]any{"accountId": "self", "siteId": "shop"}); page["reportPlacements"] != nil {
+			t.Errorf("a badge of %s has on the website's page %v, %v", who, page["reportPlacements"], err)
+		}
+	}
 	discoverytest.NeverRefused(t, "the sales", discoverytest.CallOf("sells", auth.RoleMember, "self", nil), func(ctx context.Context) error {
 		return discoverytest.Told(ctx, func(ctx context.Context) error {
 			_, _, err := p.authorizedReport(ctx, "self", "shop", "production")

@@ -137,6 +137,18 @@ shape site siteListing {
   packageDeployableName
 }
 
+/// What says which parts the page of a website has.
+@row
+shape site siteParts {
+  row.id
+  accountId
+  hostname
+  kind
+  status
+  binding
+  packageId
+}
+
 /// Display only what a store selection needs. Never include a secret name.
 @row
 shape store storeChoice {

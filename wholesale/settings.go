@@ -138,6 +138,9 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 	// part beyond the manage part the builtin requires.
 	changed := !sameFields(existing["applicationFields"], row["applicationFields"])
 	if changed && !p.mayReveal(ctx, account) {
+		if !discovery.NeedsDataRight() {
+			return nil, discovery.NotPermitted("wholesale/reveal")
+		}
 		return nil, fmt.Errorf("%w: wholesale: only whoever may reveal a store's sealed fields changes the fields it declares: "+
 			"that needs execute on %s in account %q. Opening or closing store %q without naming fields needs the manage part alone",
 			memql.ErrCapabilityNotHeld, revealPart, account, storeID)

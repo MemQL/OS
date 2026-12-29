@@ -32,9 +32,9 @@ func (r inventoryReader) placing() (err error) {
 		case os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || r.can == nil:
 			err = inventoryDenied
 		case !r.preview:
-			err = missing("deployables", "build")
+			err = discovery.NotPermitted("deployables/build")
 		case !r.pipelineReader || !r.can("app:pipelines/repositories"):
-			err = missing("pipelines", "connect")
+			err = discovery.NotPermitted("pipelines/connect")
 		}
 		return err == nil
 	})

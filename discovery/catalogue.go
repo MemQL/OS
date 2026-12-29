@@ -199,6 +199,9 @@ type Description struct {
 	Placements []string `json:"placements,omitempty"`
 	Dedicated  bool     `json:"dedicated,omitempty"`
 	Tasks      []Task   `json:"tasks"`
+	// WithRecord has, for an assistant that names no record, the operations its person may
+	// ask for with one. It is nil where places don't decide.
+	WithRecord []string `json:"withRecord,omitzero"`
 }
 type Answer struct {
 	// Scope stays stable across destinations and changes with the verified
@@ -457,12 +460,20 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				r.Facts = a.Inspect(ctx, r)
 			}
 			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated, Tasks: []Task{}}
+			if _, assistant := auth.AssistantSession(ctx); assistant && target.ID == "" && !NeedsDataRight() {
+				d.WithRecord = []string{}
+			}
 			for _, b := range a.Tasks {
 				kind := b.RecordType
 				if kind == "" {
 					kind = a.RecordType
 				}
 				if b.RequiresRecord && (target.ID == "" || kind != r.Target.Kind) {
+					if d.WithRecord != nil && b.Offered != nil && !slices.Contains(d.WithRecord, b.Operation) {
+						if _, ok := e.DiscoverableFunction(ctx, b.Operation); ok {
+							d.WithRecord = append(d.WithRecord, b.Operation)
+						}
+					}
 					continue
 				}
 				f, ok := e.DiscoverableFunction(ctx, b.Operation)

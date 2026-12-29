@@ -5,10 +5,7 @@ package deployables
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/MemQL/Engine/component/auth"
-	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 )
 
@@ -46,19 +43,7 @@ func (v *operationPage) writer(ctx context.Context, p *publisher, name string) (
 		return ctx, nil
 	}
 	if !discovery.Permitted(ctx, asks(p.capable), v.account, "deployables/"+permission) {
-		return nil, missing("deployables", permission)
+		return nil, discovery.NotPermitted("deployables/" + permission)
 	}
 	return asInstanceByPlace(ctx, permission)
-}
-
-// missing refuses with the permission that somebody lacks, by the name it has where it is given.
-func missing(app, id string) error {
-	for _, a := range auth.Permissions() {
-		for _, p := range a.Permissions {
-			if a.App == app && p.ID == id {
-				return fmt.Errorf("%w: this takes the permission %q", memql.ErrCapabilityNotHeld, p.Says)
-			}
-		}
-	}
-	return memql.ErrCapabilityNotHeld
 }

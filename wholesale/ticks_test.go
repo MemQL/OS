@@ -69,6 +69,8 @@ func TestSettingAStoreUpGoesByItsPermission(t *testing.T) {
 		p, f = world(ticked("wholesale/see", "wholesale/decide", "wholesale/reveal", "deployables/see"))
 		if err := call(p); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%s with all the others: %v", what, err)
+		} else if what == "its team" && !strings.Contains(err.Error(), `"Set up wholesale"`) {
+			t.Errorf("%s with all the others doesn't name the permission: %v", what, err)
 		}
 		f.noWrite(t, what+" with all the others")
 		p, f = world(unreadRight)
@@ -76,6 +78,29 @@ func TestSettingAStoreUpGoesByItsPermission(t *testing.T) {
 			t.Errorf("%s when the right could not be read: %v", what, err)
 		}
 		f.noWrite(t, what+" when the right could not be read")
+	}
+}
+
+// Which fields a store asks for takes the permission for sealed ones too, and says so.
+func TestTheFieldsOfAStoreTakeAnotherPermission(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for _, c := range []struct {
+		ticks []string
+		may   bool
+	}{{[]string{"wholesale/see", "wholesale/set-up"}, false}, {[]string{"wholesale/see", "wholesale/set-up", "wholesale/reveal"}, true}} {
+		f := storeTelling(t, nil)
+		f.answer(t, "siteById", siteArgs(theSite), aSite())
+		p := providerOn(f)
+		p.capable = ticked(c.ticks...)
+		args := setUp(theStore, theSite, false)
+		args["fields"] = []any{map[string]any{"name": "taxId", "maxLength": int64(20), "sealed": true}}
+		_, err := p.setSettings(aMember(), args, 0)
+		if c.may && err != nil || !c.may && (!errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), `"Open a sealed tax number"`)) {
+			t.Errorf("with %v: %v", c.ticks, err)
+		}
+		if !c.may {
+			f.noWrite(t, "without the permission for sealed fields")
+		}
 	}
 }
 

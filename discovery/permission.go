@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -45,6 +46,19 @@ func Permitted(ctx context.Context, e Asker, account, permission string) bool {
 		}
 	}
 	return false
+}
+
+// NotPermitted refuses with the permission that somebody lacks, by the name it has where it is
+// given.
+func NotPermitted(permission string) error {
+	for _, a := range auth.Permissions() {
+		for _, p := range a.Permissions {
+			if a.App+"/"+p.ID == permission {
+				return fmt.Errorf("%w: this takes the permission %q", memql.ErrCapabilityNotHeld, p.Says)
+			}
+		}
+	}
+	return memql.ErrCapabilityNotHeld
 }
 
 // ByPlace answers with now where a person's place and what is ticked for them decide, and with

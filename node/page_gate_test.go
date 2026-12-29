@@ -8,7 +8,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -104,7 +106,7 @@ func TestEachPartOfAPageTakesItsPermission(t *testing.T) {
 	}
 	// These are the calls that everybody with a place may make, whatever right they state. Each
 	// has to ask for a permission itself.
-	if open := slices.Sorted(maps.Keys(memql.OpenByPlace())); !slices.Equal(open, []string{"deployables.deployableChange", "deployables.deployableSection"}) {
+	if open := slices.Sorted(maps.Keys(memql.OpenByPlace())); !slices.Equal(open, []string{"deployables.deployableChange", "deployables.deployableInventory", "deployables.deployableSection"}) {
 		t.Errorf("open by place are %v", open)
 	}
 }
@@ -141,7 +143,7 @@ func TestAPartOfAPageTakesNothingElse(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	for _, c := range []struct{ who, part, does, other string }{{"reviews", "reviewSettings", "hideReviews", "wholesale"}, {"wholesale", "wholesale", "", "reviewSettings"}, {"nothing", "", "", "reviewSettings"}} {
 		if c.part != "" {
-			if err := section(as(c.who), c.part); byEngine(err) || byHandler(err) {
+			if err := section(as(c.who), c.part); byEngine(err) || byHandler(err) || c.who == "wholesale" && err != nil {
 				t.Errorf("%s asks for %s: %v", c.who, c.part, err)
 			}
 		}
@@ -175,7 +177,7 @@ func TestAPartOfAPageTakesNothingElse(t *testing.T) {
 		}
 		var parts []any
 		for _, task := range app.App.Tasks {
-			if task.Operation != reads {
+			if task.Operation != reads && task.Operation != "deployableInventory" {
 				t.Errorf("%s is offered %s", c.who, task.ID)
 			}
 			for _, in := range task.Inputs {
@@ -270,4 +272,84 @@ func TestAPageAsksBeforeItReads(t *testing.T) {
 	discoverytest.NeverRefused(t, "a part of a page", as("with-all"), func(ctx context.Context) error {
 		return discoverytest.Told(ctx, func(ctx context.Context) error { return ask(ctx, "deployableSection, domains", "web") })
 	})
+}
+
+// Whoever has a part of a website's page gets a list of the websites with that part: their host
+// name and the parts, and nothing else of them. No other website is named.
+func TestWhoeverHasAPartGetsAListToStartFrom(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	site := func(id, account string, more map[string]any) discoverytest.Row {
+		fields := map[string]any{"accountId": "v1:accounts:account:" + account, "hostname": id + ".example.test", "status": "live", "kind": "static", "packageDeployableName": "inner-" + id}
+		maps.Copy(fields, more)
+		return discoverytest.Row{Kind: "v1:deployables:site", ID: id, Fields: fields}
+	}
+	store := map[string]any{"kind": "shopify_storefront", "binding": map[string]any{"storeId": "store"}}
+	rows := slices.Concat(
+		discoverytest.OnTheTeam("sees", auth.PlaceMember, "deployables/see", "wholesale/see"),
+		discoverytest.OnTheTeam("wholesale", auth.PlaceMember, "wholesale/see"),
+		discoverytest.OnTheTeam("decides", auth.PlaceMember, "wholesale/see", "wholesale/decide"),
+		discoverytest.OnTheTeam("connects", auth.PlaceMember, "pipelines/see", "pipelines/connect"),
+		discoverytest.OnTheTeam("nothing", auth.PlaceMember, "people/see"),
+		[]discoverytest.Row{site("a-plain", "self", nil), site("b-shop", "self", store), site("c-shop", "self", store)})
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", rows...)
+	discoverytest.Plugin(t, engine, "packages")
+	as := func(who string) context.Context { return discoverytest.CallOf(who, auth.RoleMember, "self", nil) }
+	list := func(ctx context.Context, more map[string]any) (map[string]any, error) {
+		args := map[string]any{"accountId": "self"}
+		maps.Copy(args, more)
+		return discoverytest.Builtin(ctx, engine, "deployableInventory", args)
+	}
+	shop := func(id string, parts ...any) any {
+		return map[string]any{"id": id, "label": id + ".example.test", "note": "", "sections": parts}
+	}
+	for who, want := range map[string][]any{
+		"wholesale": {shop("b-shop", "wholesale", "applications"), shop("c-shop", "wholesale", "applications")},
+		"decides": {shop("b-shop", "wholesale", "applications", "wholesaleWork", "accessPending", "accessFailed"),
+			shop("c-shop", "wholesale", "applications", "wholesaleWork", "accessPending", "accessFailed")},
+		// The parts about a repository still take deployables/build besides.
+		"connects": {},
+	} {
+		got, err := list(as(who), nil)
+		records, _ := got["records"].([]any)
+		if err != nil || !reflect.DeepEqual(records, want) || got["next"] != nil || got["canRegister"] != nil || got["summary"] != nil {
+			t.Errorf("%s gets %v, %v", who, got, err)
+		}
+		if _, err := list(as(who), map[string]any{"metric": "visits"}); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s asks for visits: %v", who, err)
+		}
+		app, err := discovery.Read(as(who), engine, "appForMe", map[string]any{"app": "deployables"})
+		if err != nil {
+			t.Fatalf("%s: %v", who, err)
+		}
+		at := slices.IndexFunc(app.App.Tasks, func(task discovery.Task) bool { return task.Operation == "deployableInventory" })
+		if at < 0 || slices.ContainsFunc(app.App.Tasks[at].Inputs, func(in discovery.Input) bool { return in.Name == "metric" }) {
+			t.Errorf("%s is offered %+v", who, app.App.Tasks)
+		}
+	}
+	// An agent provider that names no website is told of what its person may ask of one.
+	for who, want := range map[string][]string{"sees": {"deployableDetails", "deployableHealth"}, "wholesale": {}} {
+		through := auth.ContextWithAssistantSession(discoverytest.CallOf(who, auth.RoleMember, "self", map[string]any{"class": "assistant"}),
+			auth.AssistantCaller{UserID: who, SessionID: "s1", Label: "helper", Account: "self"})
+		app, err := discovery.Read(through, engine, "appForMe", map[string]any{"app": "deployables"})
+		if err != nil || !slices.Equal(app.App.WithRecord, want) || app.App.WithRecord == nil {
+			t.Errorf("the agent provider of %s may ask of a website %v, %v", who, app.App, err)
+		}
+	}
+	if got, err := list(as("sees"), nil); err != nil || !strings.Contains(fmt.Sprint(got["records"]), "inner-a-plain") || strings.Contains(fmt.Sprint(got["records"]), "sections") {
+		t.Errorf("whoever sees websites gets %v, %v", got, err)
+	}
+	if _, err := list(as("nothing"), nil); err == nil || !strings.Contains(err.Error(), `"See websites and apps"`) {
+		t.Errorf("whoever has none of it: %v", err)
+	}
+	for _, c := range engine.IntegrationByName("packages").Capabilities() {
+		if c.Name == "inventory" {
+			discoverytest.NeverRefused(t, "the list", as("decides"), func(ctx context.Context) error {
+				return discoverytest.Told(ctx, func(ctx context.Context) error {
+					_, err := c.Handler(ctx, map[string]any{"accountId": "self"}, 0)
+					return err
+				})
+			})
+		}
+	}
 }

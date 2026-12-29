@@ -89,7 +89,7 @@ func (c *customDomains) writer(ctx context.Context, account string) (context.Con
 	if !discovery.ByPlace(func() bool { return true }, func() bool {
 		return discovery.Permitted(ctx, c.asker, account, "deployables/domains")
 	}) {
-		return nil, missing("deployables", "domains")
+		return nil, discovery.NotPermitted("deployables/domains")
 	}
 	return asInstanceByPlace(ctx, "domains")
 }

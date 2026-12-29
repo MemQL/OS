@@ -74,6 +74,18 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 	}
 }
 
+// recheckPrivacy is recheckReview before an export or an erasure. Where places decide it asks
+// again whether they are still the Owner or a Manager, too.
+func (r inventoryReader) recheckPrivacy(ctx context.Context, site map[string]any, store string) error {
+	if err := r.recheckReview(ctx, site, store, true); err != nil || discovery.NeedsDataRight() {
+		return err
+	}
+	if r.stillLeads == nil {
+		return inventoryDenied
+	}
+	return r.stillLeads(ctx)
+}
+
 func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, site map[string]any, f reviewFilter, display bool, approver, policyVersion string) ([]string, error) {
 	db := r.reviews
 	var published, waiting, open int
@@ -121,7 +133,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 			if !r.privacyAllowed(approver, "exportReviews") {
 				return "", inventoryDenied
 			}
-			if err := r.recheckReview(ctx, site, f.store, true); err != nil {
+			if err := r.recheckPrivacy(ctx, site, f.store); err != nil {
 				return "", err
 			}
 			return (reviewPrivacy{f, r.moderator, policyVersion}).export(ctx, db)

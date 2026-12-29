@@ -7,6 +7,7 @@ package deployables
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -127,6 +128,97 @@ func TestEachPartOfAPageSaysWhatItTakes(t *testing.T) {
 	}
 }
 
+// planned has, for each function that offers changes, which changes it offers in which parts.
+var planned = map[string]map[string]string{
+	"section": {"release": "pause resume archive bringBack", "settings": "configure configureTest open close", "wholesale": "open close",
+		"stores": "bind bindTest", "domains": "addDomain remove", "source": "analyze automation", "history": "restore"},
+	"promotionReview":      {"release": "promote"},
+	"recoverCandidate":     {"release": "recoverSandbox", "history": "recoverBuild"},
+	"placementReview":      {"history": "build"},
+	"discardAction":        {"history": "discardAnalysis"},
+	"cancelAnalysisReview": {"history": "cancelAnalysis"},
+	"reviewTestStore":      {"stores": "registerTestStore"},
+	"accessPage":           {"siteAccess": "issueAccess issueGuest rotateAccess accessExpiry revokeAccess"},
+	"populateConnection":   {"sourceConnection": "checkConnection setConnection"},
+	"sourceTracking":       {"tracking": "checkSource archiveSource restoreSource"},
+	"hostedPipeline":       {"tracking": "runPipeline rerunPipeline rerunFailedPipeline cancelPipeline"},
+	"pipelineNotifications": {"tracking": "notifyRead notifyAll notifyIssues notifyOff notifyEmail notifyStopEmail " +
+		"notifyDiscord notifyStopDiscord"},
+	"productReviews": {"reviews": "eraseReviewer", "reviews reviewWork waitingReviews publishedReviews declinedReviews removedReviews reviewFollowup": "publishReview " +
+		"declineReview askToFix escalate removeReview resolveFollowup"},
+	"reviewSettings": {"reviewSettings": "exportReviews hideReviews"},
+	"wholesaleProgram": {"wholesale": "publishTerms publishMapPolicy publishPriceSheet requireTerms requireSignedTerms waiveTerms enableFollowUp disableFollowUp",
+		onApplications: "recordTerms recordSignedTerms recordFollowUp followUpFailed"},
+	"applicationReview": {onApplications: "approve reject revoke grantVerified grantFailed grantRetry removalVerified removalFailed removalRetry"},
+	"wholesaleTasks": {onApplications: "prepareGrant prepareRemoval prepareTermsNotice prepareApprovalNotice prepareRejectionNotice " +
+		"prepareRevocationNotice withdrawTask suppressNotice recordFollowUp"},
+	// These plan the page that begins with a repository, which is no part of a website's.
+	"placement": {"": "analyze checkSource cancelAnalysis"}, "initialPlacements": {"": "build"},
+}
+
+const onApplications = "applications wholesaleWork accessPending accessFailed"
+
+// Each part's line has the changes that are offered in that part, and no other's.
+func TestEachPartHasItsOwnChanges(t *testing.T) {
+	offers, names := map[string]map[string]bool{}, map[string]bool{}
+	for part, takes := range pageParts {
+		offers[part] = map[string]bool{}
+		for change := range takes.changes {
+			names[change] = true
+		}
+	}
+	in := map[string]map[string]bool{}
+	for function, parts := range planned {
+		in[function] = map[string]bool{}
+		for some, changes := range parts {
+			for change := range strings.FieldsSeq(changes) {
+				in[function][change] = true
+				for part := range strings.FieldsSeq(some) {
+					offers[part][change] = true
+				}
+			}
+		}
+	}
+	for part, takes := range pageParts {
+		if has := slices.Sorted(maps.Keys(takes.changes)); !slices.Equal(has, slices.Sorted(maps.Keys(offers[part]))) {
+			t.Errorf("%s: its line has %v, and it offers %v", part, has, slices.Sorted(maps.Keys(offers[part])))
+		}
+	}
+
+	// The code offers no change in another function than planned has it in.
+	said(t, func(n ast.Node) []ast.Expr {
+		f, ok := n.(*ast.FuncDecl)
+		if !ok || f.Body == nil {
+			return nil
+		}
+		offering, written := false, []string{}
+		ast.Inspect(f.Body, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "change" {
+				offering = true
+			}
+			if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
+				name, _ := strconv.Unquote(s.Value)
+				if name, _, _ = strings.Cut(name, "."); names[name] {
+					written = append(written, name)
+				}
+			}
+			return true
+		})
+		if !offering {
+			return nil
+		}
+		if in[f.Name.Name] == nil {
+			t.Errorf("%s offers changes, and planned doesn't have it", f.Name.Name)
+		}
+		for _, change := range written {
+			if !in[f.Name.Name][change] {
+				t.Errorf("%s has %s, and planned doesn't", f.Name.Name, change)
+			}
+		}
+		return nil
+	})
+}
+
 // Whoever has reviews alone sees reviews and decides on them. They see nothing of the website
 // but its name.
 func TestReviewsTakeTheirPermissionAlone(t *testing.T) {
@@ -135,7 +227,9 @@ func TestReviewsTakeTheirPermissionAlone(t *testing.T) {
 	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
 	t.Setenv("MEMQL_REVIEW_ERASE", "on")
 	t.Cleanup(auth.SetPlacesDecide(true))
+	demoted := discoverytest.OnTheTeam("demoted", auth.PlaceManager, "reviews/decide")
 	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", slices.Concat(
+		demoted,
 		discoverytest.OnTheTeam("decides", auth.PlaceMember, "reviews/decide"),
 		discoverytest.OnTheTeam("sees", auth.PlaceMember, "deployables/see", "deployables/publish"),
 		discoverytest.OnTheTeam("manages", auth.PlaceManager),
@@ -192,7 +286,7 @@ func TestReviewsTakeTheirPermissionAlone(t *testing.T) {
 	}
 	var parts []any
 	for _, task := range app.App.Tasks {
-		if task.Operation != "deployableSection" {
+		if task.Operation != "deployableSection" && task.Operation != "deployableInventory" {
 			t.Errorf("whoever has reviews alone is offered %s", task.ID)
 		}
 		for _, in := range task.Inputs {
@@ -203,6 +297,52 @@ func TestReviewsTakeTheirPermissionAlone(t *testing.T) {
 	}
 	if !slices.Contains(parts, any("waitingReviews")) || slices.ContainsFunc(parts, func(part any) bool { return pageParts[part.(string)].takes != "reviews/decide" }) || len(app.App.Workflows) > 0 {
 		t.Errorf("whoever has reviews alone is offered the parts %v and %v", parts, app.App.Workflows)
+	}
+	// A member with the permission takes neither an export nor an erasure through the call.
+	for _, c := range []struct{ section, selection, operation string }{{"reviewSettings", "", "exportReviews"}, {"reviews", "r1", "eraseReviewer"}} {
+		for who, role := range map[string]auth.Role{"decides": auth.RoleMember, "manages": auth.RoleManager} {
+			call := discoverytest.CallOf(who, role, "self", nil)
+			args := map[string]any{"accountId": "self", "siteId": "web", "section": c.section}
+			if c.selection != "" {
+				args["selection"] = c.selection
+			}
+			page, err := discoverytest.Builtin(call, engine, "deployableSection", args)
+			if err != nil {
+				t.Fatalf("%s: %v", who, err)
+			}
+			offers, _ := json.Marshal(page["records"])
+			args["operation"], args["revision"] = c.operation, page["revision"]
+			_, err = discoverytest.Builtin(call, engine, "deployableChange", args)
+			// The database of this test begins no transaction, which is as far as a Manager gets.
+			if may := who == "manages"; strings.Contains(string(offers), c.operation) != may || errors.Is(err, inventoryDenied) == may || err == nil {
+				t.Errorf("%s is offered %s, and asks for %s: %v", who, offers, c.operation, err)
+			}
+		}
+	}
+	// A place that ends while the page is open ends what goes with it.
+	for _, c := range []struct {
+		who  string
+		role auth.Role
+		may  bool
+	}{{discoverytest.Person, auth.RoleOwner, true}, {"manages", auth.RoleManager, true}, {"demoted", auth.RoleManager, false}} {
+		ctx, _ := engine.OrganizationReadContext(discoverytest.CallOf(c.who, c.role, "self", nil))
+		r := p.inventoryFor(ctx, self, c.who, nil)
+		row, err := r.pageSite(ctx, self, "web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.privacyAllowed("other", "exportReviews") {
+			t.Fatalf("%s may not export to begin with", c.who)
+		}
+		if c.who == "demoted" {
+			demoted[0].Fields["place"] = string(auth.PlaceMember)
+		}
+		if err := r.recheckPrivacy(ctx, row, "store"); c.may && err != nil || !c.may && !errors.Is(err, inventoryDenied) {
+			t.Errorf("%s, asked again before an export: %v", c.who, err)
+		}
+		if err := r.recheckReview(ctx, row, "store", true); err != nil {
+			t.Errorf("%s, asked again before a decision: %v", c.who, err)
+		}
 	}
 	badge := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), map[string]any{"sub": "manages", "class": "badge"}), auth.FallbackFromClaims(map[string]any{"sub": "manages", "class": "badge"}))
 	if p.inventoryFor(badge, self, "manages", nil).leads {
