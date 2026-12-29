@@ -211,10 +211,9 @@ func ownAccounts(ctx context.Context, r Request) bool {
 	return personal(ctx, r) && ByPlace(func() bool { return r.Engine.GlobalDataCapable(ctx, auth.VerbCreate) }, func() bool { return false })
 }
 
-// groupsShown is for whoever the lists of groups are for. Where places decide the Owner alone is
-// shown any.
+// groupsShown is for whoever the lists of groups are for. Where places decide there are no groups.
 func groupsShown(ctx context.Context, r Request) bool {
-	return instanceCall("groupsForUser")(ctx, r) && ByPlace(func() bool { return true }, func() bool { return instanceGate(auth.IsOwner)(ctx, r) })
+	return NeedsDataRight() && instanceCall("groupsForUser")(ctx, r)
 }
 
 // instanceGate is personal for what belongs to the instance and is for some

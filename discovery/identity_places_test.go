@@ -27,7 +27,7 @@ func TestAnEntryIsForExactlyThePlacesThatMayDoAllItNames(t *testing.T) {
 	own := strings.Fields("sessions passkeys badges personalTokens activity avatar privacy")
 	manages := append(slices.Clone(own), strings.Fields("admission invitations enrolmentLinks directory revocation configuration machines signInClients")...)
 	for role, want := range map[auth.Role][]string{
-		auth.RoleOwner:   append(slices.Clone(manages), "audit", "groups", "authoredAutomations"),
+		auth.RoleOwner:   append(slices.Clone(manages), "audit", "authoredAutomations"),
 		auth.RoleManager: manages,
 		auth.RoleMember:  own,
 	} {
@@ -61,8 +61,9 @@ func TestAnEntryIsForExactlyThePlacesThatMayDoAllItNames(t *testing.T) {
 				t.Errorf("%s: %s is shown: %t, and refused is %q", role, entry.ID, sees, refused)
 			}
 			// There is one organization, so nobody has customers' accounts to manage, although each
-			// may still write such a record of their own.
-			if entry.ID != "accounts" && listed != (len(refused) == 0) {
+			// may still write such a record of their own. Nor are there groups, and the Owner is still
+			// answered with an empty list.
+			if entry.ID != "accounts" && entry.ID != "groups" && listed != (len(refused) == 0) {
 				t.Errorf("%s: %s is on the list: %t, and refused is %q", role, entry.ID, listed, refused)
 			}
 		}
