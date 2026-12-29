@@ -62,31 +62,62 @@ type standing interface {
 // asPerson asks something in somebody's name, by their current identity and permissions and not by
 // those of whoever wants to know. Of somebody who is gone or not active the answer is no.
 //
-// An error means that this could not be read now, and says neither yes nor no.
+// An error means that this could not be read now, and says neither yes nor no. So it is without this
+// app, where nobody has a right of it, and when it came or went while this was asked.
 func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.Context) (bool, error)) (bool, error) {
 	e, ok := s.engine.(standing)
 	if !ok {
 		return false, errors.New("nobody's permissions can be read here")
 	}
-	roleOf := s.roleOf
-	if byPlace() {
-		roleOf = s.roleByPlace
+	app := appNow()
+	if app == auth.AppOff {
+		return false, errAppChanged
 	}
-	role, err := roleOf(ctx, person)
+	var role auth.Role
+	var place auth.Standing
+	var err error
+	if byPlace() {
+		place, err = s.placeOf(ctx, person)
+		role = place.Place.Role()
+	} else {
+		role, err = s.roleOf(ctx, person)
+	}
 	if err != nil || role == "" {
 		return false, err
 	}
 	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), person)
+	if byPlace() {
+		actor = context.WithValue(actor, askedAbout{}, place)
+	}
 	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), person, role))
 	allowed, err := ask(actor)
-	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrNotLicensed) || errors.Is(err, memql.ErrInvalidArgument) {
+	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
 		allowed, err = false, nil
+	}
+	if appNow() != app {
+		return false, errAppChanged
 	}
 	// Both answers can rest on a read that failed on the way.
 	if err = cmp.Or(err, failures.Err()); err != nil {
 		return false, err
 	}
 	return allowed, nil
+}
+
+// errAppChanged is why somebody's permissions can't be read without this app.
+var errAppChanged = errors.New("what somebody may do here cannot be read now: this instance does not have the app, or it changed just now")
+
+// askedAbout is where a context has the place and the ticks of whoever asPerson asks about.
+type askedAbout struct{}
+
+// may is s.capable. Of whoever asPerson asks about it is what their place and ticks give for as long
+// as it is not decided whether this app is there: then the Engine gives nobody a right of it.
+func (s *Sources) may(ctx context.Context, account, verb, resource string) bool {
+	if place, asked := ctx.Value(askedAbout{}).(auth.Standing); asked && appNow() == auth.AppUndecided {
+		app, permission, ok := auth.PermissionThatOpens(verb, resource)
+		return ok && memql.BareShortId(account) == "self" && place.GivenPermission(app, permission.ID)
+	}
+	return s.capable(ctx, account, verb, resource)
 }
 
 // roleOf is the role that somebody has on the instance now, and empty for somebody who is gone or
@@ -525,6 +556,9 @@ func (s *Sources) pollOne(instance context.Context, id string, began time.Time) 
 		return false, err
 	}
 	upstream, err := s.inspectUpstream(instance, row, true)
+	if err != nil && appEnded() {
+		return false, nil // whatever it says, nobody's connection has ended
+	}
 	if err != nil {
 		return false, s.noteEnded(instance, row, err, began)
 	}

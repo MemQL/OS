@@ -23,7 +23,7 @@ func byPlace() bool { return !discovery.NeedsDataRight() }
 
 // mayConnect refuses whoever may not connect repositories in this account.
 func (s *Sources) mayConnect(ctx context.Context, account string) error {
-	if account == "" || !discovery.Permitted(ctx, discovery.Asks(s.capable), account, connects) {
+	if account == "" || !discovery.Permitted(ctx, discovery.Asks(s.may), account, connects) {
 		return discovery.NotPermitted(connects)
 	}
 	return nil
@@ -42,23 +42,23 @@ func asInstanceByPlace(ctx context.Context) (context.Context, error) {
 	return discovery.InstanceFor(ctx, "system:pipelines:repositories")
 }
 
-// roleByPlace is the role of somebody's place, and empty for whoever has none: they are gone,
-// suspended or not active. No role that is stored for them says anything but who the Owner is.
-func (s *Sources) roleByPlace(ctx context.Context, person string) (auth.Role, error) {
+// placeOf is somebody's place and ticks. Whoever has no place is gone, suspended or not active. No
+// role that is stored for them says anything but who the Owner is.
+func (s *Sources) placeOf(ctx context.Context, person string) (auth.Standing, error) {
 	e, ok := s.engine.(auth.StandingSource)
 	if !ok {
-		return "", errors.New("nobody's place can be read here")
+		return auth.Standing{}, errors.New("nobody's place can be read here")
 	}
 	server, err := asPipeline(ctx)
 	if err != nil {
-		return "", err
+		return auth.Standing{}, err
 	}
 	reading, failures := auth.ContextWithReadFailures(memql.ContextWithFreshRead(server))
 	standing, err := e.StandingOf(reading, person)
 	if err = cmp.Or(err, failures.Err()); err != nil {
-		return "", err
+		return auth.Standing{}, err
 	}
-	return standing.Place.Role(), nil
+	return standing, nil
 }
 
 // connectors is everybody who may connect repositories now, the Owner among them, and has an

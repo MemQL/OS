@@ -1,9 +1,13 @@
 package pipelines
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/internal/licensetest"
 )
 
@@ -100,5 +104,136 @@ func TestNoNoticeOfABuildGoesOutWithoutTheApp(t *testing.T) {
 	license.Change()
 	if n, err := s.DeliverNotifications(instance, 10); n != 0 || err != nil {
 		t.Error("without it", n, err)
+	}
+}
+
+// connectedSource is a source that is read with somebody's connection, in an instance where places
+// decide and a right is held as the Engine says: not without its app, and not while it is open
+// whether that is there. asked is called before each such question.
+func connectedSource(t *testing.T, asked func()) (*trackedSource, *Sources) {
+	t.Helper()
+	t.Cleanup(auth.SetPlacesDecide(true))
+	e, s, _ := sourceOf(t)
+	e.connected(t)
+	s.capable = func(ctx context.Context, _, verb, resource string) bool {
+		asked()
+		ac, _ := auth.AccessFromContext(ctx)
+		if ac == nil || ac.Synthetic {
+			return false
+		}
+		standing, err := e.StandingOf(ctx, ac.UserId)
+		return err == nil && standing.Holds(verb, resource)
+	}
+	return e, s
+}
+
+// refusing is GitHub refusing a repository, after then.
+func refusing(then func()) roundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		then()
+		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody, Request: r}, nil
+	}
+}
+
+// Whether a connection may be used goes by what its person was given, for as long as it is open
+// which apps are there.
+func TestAConnectedSourceIsBuiltWhileNothingIsDecided(t *testing.T) {
+	e, s := connectedSource(t, func() {})
+	e.before = func(string) error { return nil }
+	wrote := 0
+	s.SetPublisher(e.publishes(t, s, &wrote))
+	licensetest.Names(t).Undecided()
+	if err := e.check(t, s); err != nil || wrote != 1 || value(e.source, "connectionEnded") != "" {
+		t.Errorf("%v, %d websites written, the source is %v", err, wrote, e.source)
+	}
+	// Somebody who may not connect repositories isn't helped by that.
+	e.source["deployedVersion"], e.person["role"] = versionBefore, "viewer"
+	if err := e.check(t, s); err == nil || value(e.source, "connectionEnded") != EndedPerson {
+		t.Errorf("their person may not connect: %v, the source is %v", err, e.source)
+	}
+}
+
+// When the app ends in the middle of a check, nobody's connection has ended.
+func TestNoConnectionEndsWithTheApp(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		var license *licensetest.License
+		e, s := connectedSource(t, func() {
+			if first {
+				license.Change()
+			}
+		})
+		license = licensetest.Names(t, "deployables")
+		e.before = func(string) error { return nil }
+		s.client.Transport = refusing(func() {
+			license.Change()
+		})
+		wrote := 0
+		s.SetPublisher(e.publishes(t, s, &wrote))
+		_ = e.check(t, s)
+		if wrote != 0 || value(e.source, "connectionEnded") != "" || len(e.runs) != 1 {
+			t.Errorf("before GitHub is asked %v: %d websites written, %d runs, the source is %v", first, wrote, len(e.runs), e.source)
+		}
+	}
+}
+
+// What somebody may do is not known when the app came or went while it was asked.
+func TestWhatSomebodyMayDoIsNotReadWhileTheAppChanges(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	e, s, _ := sourceOf(t)
+	instance, err := memql.ContextAsInstance(t.Context(), pollActor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	license := licensetest.Names(t)
+	ask := func(change func()) (bool, error) {
+		return s.asPerson(instance, value(e.person, "id"), func(context.Context) (bool, error) {
+			change()
+			return false, memql.ErrNotLicensed
+		})
+	}
+	for what, c := range map[string]struct{ before, during func() }{
+		"it is off":                {func() { license.Change() }, func() {}},
+		"it goes":                  {func() { license.Change("deployables") }, func() { license.Change() }},
+		"it comes":                 {license.Undecided, func() { license.Change("deployables") }},
+		"it is found not to be on": {license.Undecided, func() { license.Change() }},
+	} {
+		c.before()
+		if may, err := ask(c.during); may || err == nil {
+			t.Errorf("%s: %v, %v", what, may, err)
+		}
+	}
+}
+
+// Who can connect a source again is not known before it is decided which apps are there.
+func TestEndedConnectionsWaitUntilItIsDecided(t *testing.T) {
+	_, s, p, instance := endedSources(t)
+	license := licensetest.Names(t)
+	license.Undecided()
+	if err := s.tellOfEnded(instance); err != nil || p.handed != 0 {
+		t.Errorf("%v, %d letters", err, p.handed)
+	}
+	license.Change("deployables")
+	if err := s.tellOfEnded(instance); err != nil || p.handed != 2 {
+		t.Errorf("with the app: %v, %d letters", err, p.handed)
+	}
+}
+
+// A notice waits when it can't be read whether it may go out, and is not skipped.
+func TestTheRightToANoticeIsReadWhileNothingIsDecided(t *testing.T) {
+	e, s := connectedSource(t, func() {})
+	instance, err := memql.ContextAsInstance(t.Context(), pollActor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	licensetest.Names(t).Undecided()
+	may, err := s.asPerson(instance, value(e.person, "id"), func(ctx context.Context) (bool, error) {
+		return true, s.trackingAccess(ctx, e.source)
+	})
+	if err != nil || !may {
+		t.Errorf("%v, %v", may, err)
+	}
+	// Whoever calls for themself has what the Engine says.
+	if s.trackingAccess(auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: value(e.person, "id"), Role: auth.RoleManager}), e.source) == nil {
+		t.Error("a caller may, while nothing is decided")
 	}
 }
