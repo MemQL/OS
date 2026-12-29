@@ -452,18 +452,13 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 var countOf = map[string]string{"query audienceRosterSize": "people", "query audienceSubscriberCount": "subscribers",
 	"query journeyEnrollmentCounts": "runs", "query deliveryCounts": "messages"}
 
-// WithCounts is c for a command that counts people. A count of none is also what somebody
-// gets who may not see who gets the emails, so campaignCount, which they may ask, is
-// asked for it as well.
+// WithCounts is c for a command that counts people: campaignCount answers the counts, which name
+// nobody.
 func WithCounts(c Call) Call {
 	return func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-		rows, err := c(ctx, op, args)
 		of := countOf[op]
-		if err != nil || of == "" || len(rows) != 1 {
-			return rows, err
-		}
-		if n, err := number(rows[0], "count"); err != nil || n != 0 {
-			return rows, nil
+		if of == "" {
+			return c(ctx, op, args)
 		}
 		asking := maps.Clone(args)
 		asking["of"] = of

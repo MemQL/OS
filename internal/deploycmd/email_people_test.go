@@ -12,9 +12,12 @@ import (
 // one person.
 func TestSomebodyWhoSeesNoPeopleIsToldNumbers(t *testing.T) {
 	instance := &answering{t: t, answers: map[string]func(map[string]any) []map[string]any{
-		"query audienceRosterSize":      always(map[string]any{"count": 0}),
-		"query audienceSubscriberCount": always(map[string]any{"count": 2, "atLeast": true}),
-		"builtin campaignCount":         always(map[string]any{"reason": "ok", "count": 3, "atLeast": false}),
+		"builtin campaignCount": func(args map[string]any) []map[string]any {
+			if args["of"] == "subscribers" {
+				return always(map[string]any{"reason": "ok", "count": 2, "atLeast": true})(args)
+			}
+			return always(map[string]any{"reason": "ok", "count": 3, "atLeast": false})(args)
+		},
 	}}
 	call := WithCounts(instance.call)
 	args := map[string]any{"audienceId": "a1"}
@@ -24,8 +27,8 @@ func TestSomebodyWhoSeesNoPeopleIsToldNumbers(t *testing.T) {
 	if n, past, err := counted(t.Context(), call, "query audienceSubscriberCount", args); n != 2 || !past || err != nil {
 		t.Errorf("subscribers: %d, %v, %v", n, past, err)
 	}
-	if want := []recorded{{"query audienceRosterSize", args}, {"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "people"}},
-		{"query audienceSubscriberCount", args}}; !reflect.DeepEqual(instance.calls, want) {
+	if want := []recorded{{"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "people"}},
+		{"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "subscribers"}}}; !reflect.DeepEqual(instance.calls, want) {
 		t.Errorf("asked %v, want %v", instance.calls, want)
 	}
 	instance.answers["builtin campaignCount"] = always(map[string]any{"reason": "refused", "message": "Not this one."})

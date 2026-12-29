@@ -48,8 +48,6 @@ func init() {
 				Outputs: []string{"id", "name", "description", "status", "confirmation"},
 			},
 			audienceSave(false), audienceSave(true),
-			{Operation: "audienceRosterSize", Channel: "query", Subject: "audience", Intent: "size", Effect: "Count all people in the selected audience.", Shape: "one", RequiresRecord: true, Check: withPeople(selectedAudience), Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
-			{Operation: "audienceSubscriberCount", Channel: "query", Subject: "audience", Intent: "subscribers", Effect: "Count subscribers in the selected audience.", Shape: "one", RequiresRecord: true, Check: withPeople(selectedAudience), Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
 			numbers("people", "audience", "Count all people in the selected audience."), numbers("subscribers", "audience", "Count subscribers in the selected audience."), numbers("runs", "journey", "Count runs for this journey."),
 			{Operation: "campaignSendingReadiness", Channel: "builtin", Subject: "delivery", Intent: "check", Effect: "Check whether this organization can send mail.", Shape: "one",
 				Inputs: map[string]string{"accountId": discovery.Account, "senderIdentityId": discovery.Previous}, Outputs: []string{"ready", "reason"},
@@ -62,7 +60,6 @@ func init() {
 			senderSave(false), senderSave(true),
 			{Operation: "senderIdentityById", Channel: "query", Subject: "sender", Intent: "read", Effect: "Inspect the selected sender.", Shape: "one", RecordType: "sender", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"senderIdentityId": discovery.Record}, Outputs: []string{"id", "address", "fromName", "replyTo", "status"}},
 			{Operation: "journeyById", Channel: "query", Subject: "journey", Intent: "read", Effect: "Inspect the selected journey and its revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record}, Outputs: []string{"id", "name", "description", "status", "createdAt"}},
-			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: withPeople(campaignRecord), Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person, "exitReason": discovery.Person}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSetJourneyState", Channel: "builtin", Subject: "journey", Intent: "change", Effect: "Change this journey at its current revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Confirm: true,
 				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
 			{
@@ -93,8 +90,7 @@ func withPeople(check discovery.Check) discovery.Check {
 	}
 }
 
-// numbers is the offer of a count that names nobody, where places decide. Elsewhere the
-// counts beside it are enough.
+// numbers is the offer of a count, which names nobody.
 func numbers(of, subject, effect string) discovery.Binding {
 	inputs := map[string]string{"of": discovery.Fixed, subject + "Id": discovery.Record}
 	if of == "runs" {
@@ -110,9 +106,7 @@ func numbers(of, subject, effect string) discovery.Binding {
 		Inputs: inputs, Outputs: []string{"count", "atLeast"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
 			w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
-			return ok && r.Target.Kind == subject && campaignRecord(ctx, r) && discovery.ByPlace(func() bool { return false }, func() bool {
-				return w.requireRead(ctx, r.Session.Account.AccountID) == nil
-			})
+			return ok && r.Target.Kind == subject && campaignRecord(ctx, r) && w.requireRead(ctx, r.Session.Account.AccountID) == nil
 		},
 		Variants: func(context.Context, discovery.Request) []discovery.Variant {
 			return []discovery.Variant{{Fixed: map[string]any{"of": of}, Omit: unused}}

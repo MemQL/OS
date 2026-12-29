@@ -13,7 +13,7 @@
       },
       {
         "role": "user",
-        "text": "Design a short audiences workflow. Return screens in exactly this order. Copy each id, fields, operations and next exactly. Add title, lead and button to every screen. Write concise English. Use a verb for each button.\n[{\"id\":\"list\",\"fields\":[],\"operations\":[\"audiences\"],\"next\":\"details\"},{\"id\":\"details\",\"fields\":[],\"operations\":[\"audienceById\",\"audienceRosterSize\",\"audienceSubscriberCount\"],\"next\":\"edit\"},{\"id\":\"edit\",\"fields\":[\"name\"],\"operations\":[\"campaignSaveAudience\"],\"next\":\"list\"}]"
+        "text": "Design a short audiences workflow. Return screens in exactly this order. Copy each id, fields, operations and next exactly. Add title, lead and button to every screen. Write concise English. Use a verb for each button.\n[{\"id\":\"list\",\"fields\":[],\"operations\":[\"audiences\"],\"next\":\"details\"},{\"id\":\"details\",\"fields\":[\"of\"],\"operations\":[\"audienceById\",\"campaignCount\"],\"next\":\"edit\"},{\"id\":\"edit\",\"fields\":[\"name\"],\"operations\":[\"campaignSaveAudience\"],\"next\":\"list\"}]"
       }
     ],
     "schema": {
@@ -29,7 +29,8 @@
               "fields": {
                 "items": {
                   "enum": [
-                    "name"
+                    "name",
+                    "of"
                   ],
                   "type": "string"
                 },
@@ -60,8 +61,7 @@
                   "enum": [
                     "audiences",
                     "audienceById",
-                    "audienceRosterSize",
-                    "audienceSubscriberCount",
+                    "campaignCount",
                     "campaignSaveAudience"
                   ],
                   "type": "string"
@@ -110,11 +110,12 @@
       },
       {
         "id": "details",
-        "fields": [],
+        "fields": [
+          "of"
+        ],
         "operations": [
           "audienceById",
-          "audienceRosterSize",
-          "audienceSubscriberCount"
+          "campaignCount"
         ],
         "next": "edit"
       },

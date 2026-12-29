@@ -77,10 +77,10 @@ func Build(files fs.FS) ([]measure.Case, error) {
 		id         string
 		operations [][]string
 	}{
-		{"audiences", [][]string{{"audiences"}, {"audienceById", "audienceRosterSize", "audienceSubscriberCount"}, {"campaignSaveAudience"}}},
+		{"audiences", [][]string{{"audiences"}, {"audienceById", "campaignCount"}, {"campaignSaveAudience"}}},
 		{"templates", [][]string{{"templates"}, {"templateById"}, {"campaignSaveTemplate"}}},
 		{"senders", [][]string{{"senderIdentities"}, {"senderIdentityById", "campaignSendingReadiness"}, {"campaignSaveSender"}}},
-		{"automations", [][]string{{"journeys"}, {"journeyById", "journeyEnrollmentCounts"}, {"campaignSaveJourney"}, {"campaignSetJourneyState"}, {"journeyEnrollmentsByStatus"}, {"campaignRetryEnrollments"}}},
+		{"automations", [][]string{{"journeys"}, {"journeyById", "campaignCount"}, {"campaignSaveJourney"}, {"campaignSetJourneyState"}, {"journeyEnrollmentsByStatus"}, {"campaignRetryEnrollments"}}},
 	} {
 		ids := []string{"list", "details", "edit", "state", "runs", "retry"}[:len(group.operations)]
 		var pages []Page
@@ -102,7 +102,7 @@ func Build(files fs.FS) ([]measure.Case, error) {
 				}
 				gate := "@requiresCapability(\"execute\", \"app:campaigns/write\")"
 				switch op {
-				case "campaignSendingReadiness":
+				case "campaignSendingReadiness", "campaignCount":
 					gate = "@requiresCapability(\"read\", \"app:campaigns\")"
 				case "campaignSaveSender":
 					gate = "@requiresCapability(\"execute\", \"app:campaigns/set-up\")"

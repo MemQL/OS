@@ -469,7 +469,7 @@ func TestTheCatalogueOffersThePeopleByTheirPermission(t *testing.T) {
 		places          bool
 		permission      string
 		people, howMany bool
-	}{{false, "see", true, false}, {true, "see", false, true}, {true, "people", true, true}, {true, "", false, false}} {
+	}{{false, "see", true, true}, {true, "see", false, true}, {true, "people", true, true}, {true, "", false, false}} {
 		undo := auth.SetPlacesDecide(c.places)
 		w := newSaveWorld(t).w
 		if w.capable = ticked(c.permission); c.permission == "" {
