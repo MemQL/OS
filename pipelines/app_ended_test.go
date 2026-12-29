@@ -195,6 +195,31 @@ func TestAConnectedSourceIsBuiltWhileNothingIsDecided(t *testing.T) {
 	}
 }
 
+// The Owner has their rights in a client's account as well, and nobody else has any there.
+func TestAClientsSourceIsBuiltWhileNothingIsDecided(t *testing.T) {
+	const client = accountConcept + ":client-one"
+	for name, c := range map[string]struct {
+		role, keptFrom string
+		built          bool
+	}{
+		"the Owner's":                     {"owner", "", true},
+		"a Manager's":                     {"developer", "", false},
+		"the Owner's, but kept from them": {"owner", client, false},
+	} {
+		e, s := connectedSource(t, func() {})
+		e.before = func(string) error { return nil }
+		e.person["role"], e.keptFrom = c.role, c.keptFrom
+		e.source["accountId"], e.organization["id"] = client, client
+		wrote := 0
+		s.SetPublisher(e.publishes(t, s, &wrote))
+		licensetest.Names(t).Undecided()
+		err := e.check(t, s)
+		if built := err == nil && wrote == 1 && value(e.source, "connectionEnded") == ""; built != c.built {
+			t.Errorf("%s: %v, %d websites written, the source is %v", name, err, wrote, e.source)
+		}
+	}
+}
+
 // When the app ends in the middle of a check, nobody's connection has ended.
 func TestNoConnectionEndsWithTheApp(t *testing.T) {
 	for _, first := range []bool{true, false} {

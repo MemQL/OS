@@ -57,6 +57,7 @@ func (s *Sources) mayDeploy(ctx context.Context, account string) bool {
 type standing interface {
 	ContextForPerson(ctx context.Context, person string, role auth.Role) context.Context
 	OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures)
+	MayAccessAccountContent(ctx context.Context, account string) bool
 }
 
 // asPerson asks something in somebody's name, by their current identity and permissions and not by
@@ -111,11 +112,15 @@ var errAppChanged = errors.New("what somebody may do here cannot be read now: th
 type askedAbout struct{}
 
 // may is s.capable. Of whoever asPerson asks about it is what their place and ticks give for as long
-// as it is not decided whether this app is there: then the Engine gives nobody a right of it.
+// as it is not decided whether this app is there: then the Engine gives nobody a right of it. As
+// there, what they have been given holds in the organization itself, the Owner's in every account,
+// and nobody's in one whose content is kept from them.
 func (s *Sources) may(ctx context.Context, account, verb, resource string) bool {
 	if place, asked := ctx.Value(askedAbout{}).(auth.Standing); asked && appNow() == auth.AppUndecided {
+		e, known := s.engine.(standing)
 		app, permission, ok := auth.PermissionThatOpens(verb, resource)
-		return ok && memql.BareShortId(account) == "self" && place.GivenPermission(app, permission.ID)
+		return known && ok && (memql.BareShortId(account) == "self" || place.Place == auth.PlaceOwner) &&
+			e.MayAccessAccountContent(ctx, account) && place.GivenPermission(app, permission.ID)
 	}
 	return s.capable(ctx, account, verb, resource)
 }

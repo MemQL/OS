@@ -39,6 +39,7 @@ type trackedSource struct {
 	opened                     string                   // the call that opened the newest run
 	inTheNameOf                map[string]bool          // the people under whose name something was read or written
 	written                    map[string]int           // how often each write was made
+	keptFrom                   string                   // the account whose content nobody may see
 }
 
 // ContextForPerson and OrganizationReadContext are what the Engine offers to ask what somebody else
@@ -48,6 +49,10 @@ func (*trackedSource) ContextForPerson(ctx context.Context, person string, role 
 }
 func (*trackedSource) OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures) {
 	return auth.ContextWithReadFailures(ctx)
+}
+
+func (e *trackedSource) MayAccessAccountContent(_ context.Context, account string) bool {
+	return !same(account, e.keptFrom)
 }
 
 // StandingOf is asked where places decide. The Owner and, in the place of a
