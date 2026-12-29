@@ -184,7 +184,7 @@ func (p *sitePreview) check(ctx context.Context, person verifier.SessionCredenti
 	if err != nil {
 		return err
 	}
-	if auth.AppNow("deployables") == auth.AppOff || !sandboxMember(accounts, t.account) {
+	if !sandboxMember(accounts, t.account) {
 		return sandboxDenied
 	}
 	return nil

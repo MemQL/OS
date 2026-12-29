@@ -13,12 +13,9 @@ import (
 )
 
 // The sandbox is for the people of the instance. Without the app it is closed to all of them, the
-// Owner as well, and with it open again.
+// Owner as well, and with it open again. A license goes with places alone.
 func TestTheSandboxClosesWithTheApp(t *testing.T) {
-	discoverytest.BothWays(t, testTheSandboxClosesWithTheApp)
-}
-
-func testTheSandboxClosesWithTheApp(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
 	engine := discoverytest.Instance(t, auth.RoleOwner, false, "",
 		discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"active": true, "role": auth.RoleOwner}},
 		discoverytest.Row{Kind: "v1:identity:authSession", ID: "s1", Fields: map[string]any{"userId": theOwner, "expiresAt": time.Now().Add(time.Hour)}})

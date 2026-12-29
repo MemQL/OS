@@ -233,6 +233,19 @@ Both check lists require the same access as decisions. They filter each page of 
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
 
+## What a website's forms answer
+
+A website posts a form of an app to `/_memql/forms/`, such as `/_memql/forms/campaigns/subscribe`. The visitor is sent to a page of the website: a thank-you page, or its `problem` page with the reason in the address, such as `/newsletter/problem?reason=closed`. The website writes the words for each.
+
+| Reason | What it means |
+| --- | --- |
+| `invalid` | A field is missing, or what it holds is not allowed. |
+| `too_large` | More was sent than a form takes. |
+| `closed` | The instance does not have the app that the form belongs to. Trying again does not help. The website stays as it is, so give this reason a sentence of its own. |
+| `failed` | It did not work. The visitor can try again later. |
+
+A form can have more reasons of its own. For a reason that the page does not know, show the words for `failed`.
+
 ## Send a newsletter
 
 A newsletter is one published email, sent once to the people of one audience who confirmed their address. It is run by command, and there is no screen for it.
