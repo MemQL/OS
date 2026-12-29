@@ -317,6 +317,21 @@ func RegisteredTask(app, task string) bool {
 	})
 }
 
+// TaskNamed is the registered name of what was done under this one: the name itself, the one of
+// the page for a change that a page offers with its record, and "" where none is registered.
+func TaskNamed(app, task string) string {
+	if RegisteredTask(app, task) {
+		return task
+	}
+	operation, _, does := strings.Cut(task, ".")
+	for _, b := range apps[app].Tasks {
+		if does && b.Operation == operation && b.Variants != nil {
+			return b.Operation + "." + b.Intent
+		}
+	}
+	return ""
+}
+
 // RecordType is the kind of record the app takes, or "" when it takes none or
 // no app registered under that id.
 func RecordType(app string) string { return apps[app].RecordType }

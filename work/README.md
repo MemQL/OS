@@ -40,7 +40,8 @@ no `statement`. Each record has its `actions` instead, in order: `app`, `task`,
 `status`, `refusal`, `errorRef`, `startedAt` and `finishedAt`. What somebody asked
 for is theirs alone, and so is which record it was about. An `app` or a `task`
 that no app of this program registered is empty: what an assistant asked for by
-that name was its own text. Somebody who gave no name is `No name given yet`.
+that name was its own text. A change that a page offers has the one name of the
+page's changes, such as `deployableChange.apply`. Somebody who gave no name is `No name given yet`.
 
 Each answers for the account the caller's session is in, and only while they
 are in it. Every role is granted `read` on `app:work`. A client account's own

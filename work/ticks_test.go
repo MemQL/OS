@@ -4,6 +4,7 @@ package work
 // something done, when, which actions and how each ended. The words are the person's alone.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -36,6 +37,19 @@ func TestOnlyARegisteredTaskIsKnown(t *testing.T) {
 		{"fleet", "fleetPause"}: false, {"fleet", ""}: false, {"deployables", "fleetPause.pause"}: false, {"", "fleetPause.pause"}: false} {
 		if got := discovery.RegisteredTask(at[0], at[1]); got != want {
 			t.Errorf("%v is known: %t", at, got)
+		}
+	}
+}
+
+// What is done on a page is offered under the name of the change, which comes with the record.
+func TestAChangeOnAPageHasItsFixedName(t *testing.T) {
+	discovery.Register(discovery.App{ID: "pages", Domain: "pages", Resource: "app:pages", Tasks: []discovery.Binding{
+		{Channel: "builtin", Operation: "pageChange", Intent: "apply", Variants: func(context.Context, discovery.Request) []discovery.Variant { return nil }},
+		{Channel: "builtin", Operation: "pageClose", Intent: "close"}}})
+	for task, want := range map[string]string{"pageChange.promote": "pageChange.apply", "pageChange.apply": "pageChange.apply", "pageChange.read this": "pageChange.apply",
+		"pageChange": "", "pageClose.close": "pageClose.close", "pageClose.other": "", "other.apply": "", "": ""} {
+		if got := discovery.TaskNamed("pages", task); got != want {
+			t.Errorf("%q is called %q, want %q", task, got, want)
 		}
 	}
 }

@@ -247,14 +247,11 @@ func (r *Recorder) done(page goalPage, runs map[string][]*goalRun) donePage {
 			StartedAt: goal.StartedAt, LastActivityAt: goal.LastActivityAt, Steps: goal.Steps, Actions: []actionSummary{}}
 		for _, run := range runs[goal.ID] {
 			for _, step := range r.runDetail(run).Steps {
-				app, task := step.App, step.Task
+				app := step.App
 				if _, _, ok := discovery.Registered(app); !ok {
 					app = ""
 				}
-				if !discovery.RegisteredTask(app, task) {
-					task = ""
-				}
-				is.Actions = append(is.Actions, actionSummary{App: app, Task: task, Status: step.Status, Refusal: step.Refusal,
+				is.Actions = append(is.Actions, actionSummary{App: app, Task: discovery.TaskNamed(app, step.Task), Status: step.Status, Refusal: step.Refusal,
 					ErrorRef: step.ErrorRef, StartedAt: step.StartedAt, FinishedAt: step.FinishedAt})
 			}
 		}
