@@ -23,8 +23,8 @@ const firstLook = "firstLook"
 
 // cameOver is everybody whom the answer can be about, by their bare id, each with the newest version
 // of their row. Who is let in where places decide has a place in it, and who comes from before has
-// none. A tick that was ever given or taken away says that the Owner has seen to them. here says
-// whether they were ever in the organization.
+// none. A role or a tick that was ever given or taken away says that somebody has seen to them. here
+// says whether they were ever in the organization.
 //
 // Whoever handed the instance on to the next Owner where places decide is a member with nothing open
 // too, and comes from no other time. That handover writes, in this order, the person without the
@@ -34,13 +34,13 @@ const cameOver = `WITH newest AS (
 	SELECT DISTINCT ON (concept, id) concept, id AS whole, regexp_replace(id, '^v1:identity:user:', '') AS id, payload,
 		regexp_replace(payload->>'userId', '^v1:identity:user:', '') AS person,
 		payload->>'groupId' IN ('acct-self', 'v1:identity:group:acct-self') OR regexp_replace(payload->>'accountId', '^.*:', '') = 'self' AS here
-	FROM "MemoryNodes" WHERE concept IN ('v1:identity:user', 'v1:identity:groupMembership', 'v1:rbac:tick')
+	FROM "MemoryNodes" WHERE concept IN ('v1:identity:user', 'v1:identity:groupMembership', 'v1:rbac:tick', 'v1:rbac:personSet')
 	ORDER BY concept, id, "createdAt" DESC)
 SELECT u.id, coalesce(u.payload->>'displayName', ''), coalesce(u.payload->>'primaryEmail', ''),
 	EXISTS (SELECT FROM newest m WHERE m.concept = 'v1:identity:groupMembership' AND m.person = u.id AND m.here)
 FROM newest u WHERE u.concept = 'v1:identity:user' AND u.payload->>'active' = 'true' AND u.payload->>'deleted' IS DISTINCT FROM 'true'
 	AND u.payload->>'place' IS NULL AND u.payload->>'role' IS DISTINCT FROM 'owner'
-	AND NOT EXISTS (SELECT FROM newest t WHERE t.concept = 'v1:rbac:tick' AND t.person = u.id)
+	AND NOT EXISTS (SELECT FROM newest t WHERE t.concept IN ('v1:rbac:tick', 'v1:rbac:personSet') AND t.person = u.id)
 	AND NOT EXISTS (SELECT FROM (
 			SELECT "createdAt" AS at, payload->>'role' AS role, lag(payload->>'role') OVER (ORDER BY "createdAt") AS had
 			FROM "MemoryNodes" WHERE concept = 'v1:identity:user' AND id = u.whole) handed

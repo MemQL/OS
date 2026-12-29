@@ -35,7 +35,7 @@ builtin peopleRoles {
 @executor("integration.people.firstLook")
 @args(profile="object")
 @requiresCapability("read", "app:people")
-@description("Who came over from the time when roles decided, for the Owner alone. members are on the team with nothing open, until a permission is ticked for them or they are removed. elsewhere belong to other accounts alone, have no place on the team, and nothing can be ticked for them. more says that there are others besides.")
+@description("Who came over from the time when roles decided, for the Owner alone. members are on the team with nothing open, until they are given a role, a permission is ticked for them, or they are removed. elsewhere belong to other accounts alone, have no place on the team, and nothing can be ticked for them. more says that there are others besides.")
 builtin ownerFirstLook {
 }
 
@@ -165,4 +165,166 @@ builtin peopleGroupArchive {
 @description("Say what archiving this group would change, without changing it.")
 builtin peopleGroupArchiveSays {
   id string!
+}
+
+@executor("integration.people.teamRoles")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("List the roles of the team, each with what it gives in the words of the apps, who has it, and which others have the same permissions. withoutRole are the members who have none.")
+builtin teamRoles {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.teamPermissions")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("List every permission that there is, by its app and in its words: whether a role can have it (byRole), whether it is money, what it needs, and whether you may give it.")
+builtin teamPermissions {
+}
+
+@executor("integration.people.teamSuspended")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("List who on the team is suspended, with the place and the roles that they have again when that ends.")
+builtin teamSuspended {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.teamPerson")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say which roles somebody on the team has, who brought them in, what is ticked for them alone, and what they add up to.")
+builtin teamPerson {
+  /// The id of the person, as the list of people has it.
+  id string!
+}
+
+@executor("integration.people.teamRoleCheck")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what a change of a role would come to, and change nothing: who gains and loses what, which roles have the same permissions, and the revision that the change goes with. When it would be refused, ok is false, and code and message say why.")
+builtin teamRoleCheck {
+  change enum("save", "reset", "delete")!
+  /// The id of the role. A role that is new has none.
+  id string
+  /// With save: its name.
+  name string
+  /// With save: all of its permissions, such as campaigns/see.
+  permissions []string
+  /// With save: those that no app here has any more, and that the role is to lose.
+  drop []string
+  /// With delete: the id of the role that those get who have no other.
+  replacement string
+}
+
+@executor("integration.people.teamRoleSave")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Make a role, or change one for everybody who has it. A copy is a new role with the permissions of another.")
+builtin teamRoleSave {
+  /// The id of the role. Without it a new one is made.
+  id string
+  /// At most 60 letters. No other role may have the name.
+  name string!
+  /// All of its permissions, such as campaigns/see.
+  permissions []string!
+  /// Those that no app here has any more, and that the role is to lose.
+  drop []string
+  /// The revision that teamRoleCheck answered. A new role needs none.
+  revision string
+}
+
+@executor("integration.people.teamRoleReset")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Give a role that comes with the program the name and the permissions back that it came with.")
+builtin teamRoleReset {
+  /// The id of the role, as teamRoles has it.
+  id string!
+  /// The revision that teamRoleCheck answered. When something moved since, nothing is saved.
+  revision string!
+}
+
+@executor("integration.people.teamRoleDelete")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Delete a role. Whoever has no other gets the replacement.")
+builtin teamRoleDelete {
+  /// The id of the role, as teamRoles has it.
+  id string!
+  /// The id of the role that those get who have no other. It is needed when there are any.
+  replacement string
+  /// The revision that teamRoleCheck answered. When something moved since, nothing is saved.
+  revision string!
+}
+
+@executor("integration.people.teamPersonRolesCheck")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what somebody would gain and lose with these roles, and change nothing.")
+builtin teamPersonRolesCheck {
+  /// The id of the person, as the list of people has it.
+  id string!
+  /// The ids of all the roles that they would have.
+  roles []string!
+}
+
+@executor("integration.people.teamPersonRolesSet")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Give somebody these roles, and take the others away. A member always has at least one.")
+builtin teamPersonRolesSet {
+  /// The id of the person, as the list of people has it.
+  id string!
+  /// The ids of all the roles that they are to have.
+  roles []string!
+  /// rolesRevision, as teamPersonRolesCheck and teamPerson answer it. When something moved since, nothing is saved.
+  revision string!
+}
+
+@executor("integration.people.teamPersonPermissionsCheck")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what somebody would gain and lose with these permissions beside their roles, and change nothing.")
+builtin teamPersonPermissionsCheck {
+  /// The id of the person, as the list of people has it.
+  id string!
+  /// All that would be ticked for them, such as campaigns/send.
+  permissions []string!
+}
+
+@executor("integration.people.teamPersonPermissionsSet")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say which permissions somebody has beside their roles. The Owner alone gives money and takes it away.")
+builtin teamPersonPermissionsSet {
+  /// The id of the person, as the list of people has it.
+  id string!
+  /// All that is to be ticked for them, such as campaigns/send.
+  permissions []string!
+  /// rolesRevision, as teamPersonPermissionsCheck and teamPerson answer it. When something moved since, nothing is saved.
+  revision string!
+}
+
+@executor("integration.people.teamInvite")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Invite somebody onto the team by their email address, with the roles that they have from the first moment.")
+builtin teamInvite {
+  /// A plain email address of at most 100 characters.
+  email string!
+  /// The ids of their roles, as teamRoles has them, with a comma between two. At least one.
+  roles string!
+}
+
+/// What the person reads before they approve teamInvite with their passkey.
+@executor("integration.people.teamInviteSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what inviting them with these roles would do, without inviting them.")
+builtin teamInviteSays {
+  email string!
+  roles string!
 }

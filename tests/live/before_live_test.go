@@ -157,20 +157,24 @@ func TestAnInstanceFromTheVersionBeforeLive(t *testing.T) {
 		w.goesOn(t)
 		w.publishesAgain(t)
 
-		// The Owner gives one of them a permission and has another as a Manager.
+		// The Owner gives one of them a role, one a permission, and has another as a Manager.
+		givesRoles(t, ctx, second, "denied-one", newcomer)
 		mayToo(t, ctx, second, "user-one", "campaigns/write")
 		standsAs(t, "admin-one", "manager")
-		w.cameOver(t, second, without(cameOver, "user-one", "admin-one", "dev-one"), elsewhere)
+		w.cameOver(t, second, without(cameOver, "denied-one", "user-one", "admin-one", "dev-one"), elsewhere)
 		w.signsIn(t, "user-one")
 		if does := w.does(t, w.people["user-one"]); !does["campaignSaveAudience"] {
 			t.Errorf("with a permission they do %v", does)
 		}
-		if row := w.one(t, second, "builtin personPermissionsSet", fm{"userId": "client-head", "permissions": withNeeds(t, []string{"campaigns/write"})}); row["ok"] == true || row["code"] == nil || row["code"] == "" {
-			t.Errorf("a tick for somebody who is not on the team is answered %v", row)
+		tick := fm{"userId": "client-head", "permissions": withNeeds(t, []string{"campaigns/write"})}
+		for what, args := range map[string]fm{"personPermissionsCheck": tick, "personPermissionsSet": with(tick, fm{"revision": "none"})} {
+			if row := w.one(t, second, "builtin "+what, args); row["ok"] == true || row["code"] == nil || row["code"] == "" || row["code"] == "roles_look_again" {
+				t.Errorf("a tick for somebody who is not on the team: %s is answered %v", what, row)
+			}
 		}
 		suspend(t, ctx, second, "viewer-one", true)
 		suspend(t, ctx, second, "client-one", true)
-		w.cameOver(t, second, without(cameOver, "user-one", "admin-one", "dev-one", "viewer-one"), []string{"client-head"})
+		w.cameOver(t, second, without(cameOver, "denied-one", "user-one", "admin-one", "dev-one", "viewer-one"), []string{"client-head"})
 		suspend(t, ctx, second, "viewer-one", false)
 		delete(w.people, "client-one")
 	})
@@ -211,7 +215,7 @@ func TestAnInstanceFromTheVersionBeforeLive(t *testing.T) {
 	if !ok {
 		return
 	}
-	cameOver = append(without(cameOver, "user-one", "admin-one", "dev-one", "grouped-one"), "mixed-one")
+	cameOver = append(without(cameOver, "denied-one", "user-one", "admin-one", "dev-one", "grouped-one"), "mixed-one")
 	ok = t.Run("this version alone again", func(t *testing.T) {
 		w.now(t)
 		w.signsIn(t, "")

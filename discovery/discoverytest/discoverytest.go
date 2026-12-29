@@ -148,6 +148,11 @@ func (q rowQuery) find(part string, rows *fakeRows) error {
 	if kind == nil && ids == nil {
 		return nil
 	}
+	// The roles that somebody has are asked for by the records that name them. All of them are
+	// answered: which are theirs is for whoever asked to find.
+	if strings.Contains(part, "id IN (SELECT ") {
+		ids, person = nil, nil
+	}
 	for _, row := range q.rows {
 		id := row.Kind + ":" + row.ID
 		if kind != nil && kind[1] != row.Kind || ids != nil && !strings.Contains(strings.ReplaceAll(ids[1], `"`, "'"), "'"+id+"'") ||

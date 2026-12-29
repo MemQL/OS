@@ -49,6 +49,18 @@ func placeOf(marker any) (p place, err error) {
 	return place(parts), nil
 }
 
+// pageAfter is the place that a call of a list names, and the first where it names none.
+func pageAfter(args map[string]any) (after place, err error) {
+	marker, sent := args["after"]
+	if sent {
+		after, err = placeOf(marker)
+	}
+	if err == nil && (len(args) > 1 || len(args) == 1 && !sent) {
+		err = invalid("an input that this list does not take")
+	}
+	return after, err
+}
+
 // row is one of a list. show answers it, which is asked for only on its own page.
 type row struct {
 	place place

@@ -178,7 +178,7 @@ func TestTheNextPageIsOffered(t *testing.T) {
 			continue
 		}
 		next, after := "next", "after"
-		if m.Operation == "peopleRoles" {
+		if m.Operation == "peopleRoles" || m.Operation == "teamPerson" || m.Intent == "withoutRole" {
 			next, after = "", ""
 		}
 		if m.Offered.Read.Next != next || m.Offered.Read.After != after {

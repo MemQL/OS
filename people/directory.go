@@ -34,6 +34,11 @@ type member struct {
 	Role  auth.AccountRole `json:"role"`
 	// staff says that they have their role from the instance itself.
 	staff bool
+	// Roles are their roles on the team, for whoever sees to it where places decide, and nil
+	// for anybody else.
+	Roles *[]named `json:"roles,omitempty"`
+	// SeesSales says whether they see the sales, for the same.
+	SeesSales *bool `json:"seesSales,omitempty"`
 	// notShown says that they came in by the link of an invitation, and nobody has shown
 	// yet that the address is theirs. Without it nothing is known of that. The words of an
 	// approval say it, and no list does.
@@ -87,6 +92,7 @@ type invitation struct {
 	Email    string           `json:"email"`
 	Role     auth.AccountRole `json:"accountRole"`
 	GroupIDs []string         `json:"groupIds"`
+	RoleIDs  []string         `json:"roleIds"` // of the team, where places decide
 	Expires  string           `json:"expiresAt"`
 	// State is what the Engine knows of who has its link.
 	State string `json:"deliveryState"`
@@ -128,6 +134,11 @@ type directory struct {
 	people      []member
 	groups      []team
 	invitations []invitation
+	// teamRoles are the roles of the team, for whoever sees to it, once they were looked over, and
+	// withoutRole the members who have none. sales says who sees the sales, once it was asked.
+	teamRoles   []memql.RoleInUse
+	withoutRole []memql.TickedPerson
+	sales       map[string]bool
 
 	// byInstance says that a place in the company is the person's role on the whole
 	// instance: in the instance's own company, unless the two owner roles are separate.
@@ -284,7 +295,7 @@ func (p *provider) invitedToInstance(ctx context.Context, d *directory, account 
 		var i struct {
 			ID, AccountID, InviteeEmail, InviteeRole, ExpiresAt, DeliveryState string
 			AccountRole                                                        auth.AccountRole
-			GroupIDs                                                           []string
+			GroupIDs, RoleIDs                                                  []string
 		}
 		if err := reread(row, &i); err != nil {
 			return err
@@ -294,7 +305,7 @@ func (p *provider) invitedToInstance(ctx context.Context, d *directory, account 
 			continue
 		}
 		role, _ := accountRole(i.InviteeRole)
-		d.invitations = append(d.invitations, invitation{ID: i.ID, Email: i.InviteeEmail, Role: cmp.Or(i.AccountRole, role), GroupIDs: i.GroupIDs, Expires: i.ExpiresAt, State: i.DeliveryState})
+		d.invitations = append(d.invitations, invitation{ID: i.ID, Email: i.InviteeEmail, Role: cmp.Or(i.AccountRole, role), GroupIDs: i.GroupIDs, RoleIDs: i.RoleIDs, Expires: i.ExpiresAt, State: i.DeliveryState})
 	}
 	return nil
 }
@@ -525,7 +536,10 @@ var reads = map[string]list{
 		for _, m := range d.people {
 			rows = append(rows, row{placeIn("", m.Name, m.ID), func() any {
 				may := d.mayChange(m)
-				m.Role = shownAs(m.Role)
+				m.Role, m.Roles = shownAs(m.Role), d.rolesOf(m.ID)
+				if sees, asked := d.sales[m.ID]; asked {
+					m.SeesSales = &sees
+				}
 				return struct {
 					member
 					Me  bool     `json:"me"`
@@ -568,7 +582,18 @@ var reads = map[string]list{
 	}},
 	"invitations": {"invitations", true, func(d *directory) (rows []row) {
 		for _, i := range d.invitations {
+			if d.replaced(i) {
+				continue
+			}
 			rows = append(rows, row{placeIn("", i.Email, i.ID), func() any {
+				brings, may := d.brings(i), d.mayCall(i)
+				var over *bool // nil where no invitation needs a role
+				if brings != nil {
+					over = new(d.lapsed(i))
+					if *over && d.invitesToTeam() {
+						may = append(may, "invite")
+					}
+				}
 				// A group that was archived since is on no list.
 				groups := []string{}
 				for _, id := range i.GroupIDs {
@@ -581,11 +606,13 @@ var reads = map[string]list{
 					Email   string           `json:"email"`
 					Role    auth.AccountRole `json:"role"`
 					Groups  []string         `json:"groups"`
+					Roles   *[]named         `json:"roles,omitempty"`
+					Lapsed  *bool            `json:"lapsed,omitempty"`
 					Expires string           `json:"expires"`
 					// It says where the link is, and never what it is.
 					Delivery *string  `json:"delivery"`
 					May      []string `json:"may"`
-				}{i.ID, i.Email, invitedAs(i.Role), groups, i.Expires, i.delivery(), d.mayCall(i)}
+				}{i.ID, i.Email, invitedAs(i.Role), groups, brings, over, i.Expires, i.delivery(), may}
 			}})
 		}
 		return rows

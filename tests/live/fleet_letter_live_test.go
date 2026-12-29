@@ -27,7 +27,6 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
-	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -138,21 +137,15 @@ func comesByTheLink(t *testing.T, ctx context.Context, owner *livePerson, signIn
 }
 
 // invitationLink has the owner invite an address, from the People page and with a touch. Where
-// places decide the owner invites in their own session.
+// places decide it is with a role.
 func invitationLink(t *testing.T, ctx context.Context, owner *livePerson, account, role, address string) string {
 	t.Helper()
-	if auth.PlacesDecide() {
-		reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
-			RequestId: "invite", Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
-				Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: account, AccountRole: "member", RoleIds: aNewcomersRoles(t, ctx, owner)}}}}})
-		if err != nil || !reply.GetIdentityAdminResult().GetOk() {
-			t.Fatalf("inviting is refused: %v %s", err, reply.GetIdentityAdminResult().GetErrorMessage())
-		}
-		return reply.GetIdentityAdminResult().GetInvitationUrl()
-	}
 	access, _ := connectAssistantIn(t, ctx, owner, account)
 	door := atDoor{openDoor(t, ctx, access), owner}
 	invite := fm{"app": "people", "task": "peopleInvite.invite", "inputs": fm{"email": address, "role": role}, "request": "press Invite", "surface": "page"}
+	if auth.PlacesDecide() {
+		invite["task"], invite["inputs"] = "teamInvite.invite", fm{"email": address, "roles": strings.Join(aNewcomersRoles(t, ctx, owner), ",")}
+	}
 	var asked struct{ Approval struct{ ID string } }
 	if code := door.ask(t, ctx, "run_action", invite, &asked); asked.Approval.ID == "" {
 		t.Fatalf("inviting waits for no touch: %q", code)

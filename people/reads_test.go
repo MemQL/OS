@@ -67,7 +67,7 @@ func TestTheTeamIsListedByItsPlaces(t *testing.T) {
 				t.Errorf("%s may do %q with %s", c.name, one.May, one.ID)
 			}
 		}
-		if got := read(t, c.setting, p, "invitations").Invitations; len(got) != 1 || got[0].Role != "member" || !slices.Equal(got[0].May, []string{c.callsOff}) {
+		if got := read(t, c.setting, p, "invitations").Invitations; len(got) != 1 || got[0].Role != "member" || !slices.Equal(got[0].May, []string{c.callsOff, "invite"}) {
 			t.Errorf("%s sees the invitations %+v", c.name, got)
 		}
 		if got := read(t, c.setting, p, "roles").Roles; len(got) != 0 {

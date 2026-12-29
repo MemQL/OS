@@ -1,7 +1,7 @@
 package main
 
 // shipped_roles_gate_test.go -- the roles that come with the program, written down a second
-// time and held to what the apps declare.
+// time and held to what the apps declare, and the name of each app that has a permission.
 
 import (
 	"slices"
@@ -9,7 +9,18 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+
+	"github.com/MemQL/OS/people"
 )
+
+// The page of the roles has each permission under the name of its app.
+func TestEveryAppWithAPermissionHasAName(t *testing.T) {
+	for _, app := range auth.Permissions() {
+		if name, known := people.AppName(app.App); !known {
+			t.Errorf("%s has permissions, and is called %q", app.App, name)
+		}
+	}
+}
 
 func TestTheRolesThatComeWithTheProgram(t *testing.T) {
 	roles := auth.ShippedTeamRoles()

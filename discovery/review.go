@@ -124,6 +124,11 @@ var routes = func() map[string]route {
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("people", "manager of a company's people", "the words of a change that its person approves", backing, "peopleSetRoleSays peopleGroupAddSays peopleGroupRenameSays peopleGroupArchiveSays peopleInviteSays")
 
+	add("people", "manager of the team where places decide", "the words of an invitation that its person approves", backing, "teamInviteSays")
+	add("people", "manager of the team where places decide", "roles made, changed, reset and deleted in their own session, each after a look at who gains and loses what", protected, "teamRoleCheck teamRoleSave teamRoleReset teamRoleDelete")
+	add("people", "manager of the team where places decide", "somebody's roles and single permissions, changed in the manager's own session", protected, "teamPersonRolesCheck teamPersonRolesSet teamPersonPermissionsCheck teamPersonPermissionsSet")
+
+	add("people", "manager of the team where places decide", "which permissions a role can have, for whoever makes one; an agent provider makes none", protected, "teamPermissions")
 	add("people", "instance owner", "who came over from the time when roles decided and has nothing open; nobody where roles decide", "for the Owner, not for an assistant", "ownerFirstLook")
 
 	add("work", "account owner", "everybody's work in the account, by a direct call; where places decide, for the Owner and the Manager and without the words", "for whoever answers for the account, not for an assistant", "workAccount")
