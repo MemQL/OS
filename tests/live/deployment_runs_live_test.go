@@ -290,7 +290,15 @@ func TestDeploymentRunsLive(t *testing.T) {
 			}
 		}
 		// Whoever had a place there is given it again, as the source is read with their connection.
+		// The places of an archived account are ended by an automation, a moment after the archive, and
+		// the group is written last. The person gets a place again only once that is done.
 		restoreWithItsPeople := func() {
+			for left := 1; left > 0; time.Sleep(20 * time.Millisecond) {
+				if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT DISTINCT ON (id) payload FROM "MemoryNodes" WHERE concept = 'v1:identity:group' ORDER BY id, "createdAt" DESC) latest
+					WHERE payload->>'accountId' IN ($1, $2) AND payload->>'status' = 'active'`, "v1:accounts:account:"+account, account).Scan(&left); err != nil {
+					t.Fatalf("the places in %s have not ended: %v", account, err)
+				}
+			}
 			restore()
 			giveRoleIn(t, ctx, owner, account, "wes-runs", "admin")
 		}
