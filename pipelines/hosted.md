@@ -96,8 +96,10 @@ Mount just this package's immutable snapshot directory read-only at
 Use one replica with replacement updates and allow time for termination.
 Automatic dispatch processes owner-confirmed queue requests only. It never
 promotes a site. Keep private markers and recovery records across restarts.
-While the instance does not have Deployables, nobody can request an attempt. Its
-schedule cancels those that are queued. The worker ends the one it has claimed.
+While the instance does not have Deployables, nobody can request an attempt. The
+schedule that checks repositories cancels those that are queued, on whichever node
+it runs. That node needs no setting for it, and `MEMQL_HOSTED_PIPELINE_IMAGE` stays
+on the API and the worker alone. The worker ends the attempt it has claimed.
 
 A worker restart checks the existing record and cleans up acknowledged
 work without replay. Missing or inconsistent records block recovery. For

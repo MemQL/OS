@@ -1,6 +1,7 @@
 package pipelines
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -114,6 +115,7 @@ func TestNoNoticeOfABuildGoesOutWithoutTheApp(t *testing.T) {
 // changedInSQL notes what is changed in the database besides the Engine.
 type changedInSQL struct {
 	freeLocks
+	queue      *bool // whether the instance has the table of the hosted queue
 	statements *[]string
 }
 
@@ -123,13 +125,23 @@ func (w changedInSQL) ExecContext(_ context.Context, statement string, _ []drive
 	return driver.RowsAffected(1), nil
 }
 
-// What is queued for the hosted worker is closed when the app is gone, and not before.
+func (w changedInSQL) QueryContext(ctx context.Context, query string, with []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(query, "hosted_pipeline_attempts") && *w.queue {
+		return &oneNumber{1, false}, nil
+	}
+	return w.freeLocks.QueryContext(ctx, query, with)
+}
+
+// What is queued for the hosted worker is closed when the app is gone, and not before. The node
+// that runs the schedule needs no setting of the queue for it, and an instance need not have one.
 func TestWhatIsQueuedIsClosedWithoutTheApp(t *testing.T) {
 	_, s, _, instance := endedSources(t)
-	s.logger = slog.New(slog.DiscardHandler)
-	t.Setenv(hostedImage, "local.example/worker@sha256:"+strings.Repeat("2", 64))
+	t.Setenv(hostedImage, "")
 	var statements []string
-	db := sql.OpenDB(changedInSQL{statements: &statements})
+	queue := false
+	var log bytes.Buffer
+	s.logger = slog.New(slog.NewTextHandler(&log, nil))
+	db := sql.OpenDB(changedInSQL{queue: &queue, statements: &statements})
 	t.Cleanup(func() { db.Close() })
 	s.hostedDB, s.gateDB = func() *sql.DB { return db }, func() *sql.DB { return db }
 	poll := func() error {
@@ -144,6 +156,10 @@ func TestWhatIsQueuedIsClosedWithoutTheApp(t *testing.T) {
 		}
 	}
 	license.Change()
+	if err := poll(); err != nil || len(statements) != 0 || strings.Contains(log.String(), "queued pipelines") {
+		t.Errorf("an instance with no queue: %v, %q, %s", err, statements, log.String())
+	}
+	queue = true
 	if err := poll(); err != nil || len(statements) != 1 || !strings.Contains(statements[0], "WHERE state='queued'") {
 		t.Errorf("without it: %v, %q", err, statements)
 	}

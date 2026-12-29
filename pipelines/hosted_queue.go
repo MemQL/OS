@@ -261,10 +261,15 @@ func (q HostedQueue) Claim(ctx context.Context, t HostedTarget, expected HostedS
 }
 
 // CloseQueued cancels every attempt that no worker has claimed. What a worker has begun is its own
-// to end.
+// to end. The queue is optional, and an instance without its table has nothing to close: whoever
+// calls this needs no setting that says so.
 func (q HostedQueue) CloseQueued(ctx context.Context) error {
 	if q.DB == nil {
 		return errQueueChange
+	}
+	var there bool
+	if err := q.DB.QueryRowContext(ctx, "SELECT to_regclass('public.hosted_pipeline_attempts') IS NOT NULL").Scan(&there); err != nil || !there {
+		return err
 	}
 	_, err := q.DB.ExecContext(ctx, `UPDATE public.hosted_pipeline_attempts
  SET state='cancelled', version=DEFAULT, updated_at=now() WHERE state='queued'`)

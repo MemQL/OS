@@ -500,7 +500,7 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 			s.logger.Warn("pipeline notification delivery incomplete")
 		}
 	}
-	if appEnded() && os.Getenv(hostedImage) != "" {
+	if appEnded() {
 		if err := s.hostedQueue().CloseQueued(instance); err != nil {
 			s.logger.Warn("queued pipelines could not be closed, and the next check tries again")
 		}
