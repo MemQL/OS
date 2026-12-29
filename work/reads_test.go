@@ -147,33 +147,39 @@ func (q placeQuery) Query([]driver.Value) (driver.Rows, error) {
 	if q.asked == q.fails {
 		return nil, errors.New("the database did not answer")
 	}
-	parts := question.FindStringSubmatch(q.query)
-	if parts == nil {
-		q.t.Errorf("the stand-in database cannot read %s", q.query)
-		return nil, errors.New("the question cannot be read")
+	// Several questions can come as one, each in brackets.
+	each := []string{q.query}
+	if inner, several := strings.CutPrefix(q.query, "("); several {
+		each = strings.Split(strings.TrimSuffix(inner, ")"), ") UNION ALL (")
 	}
-	kind, by, list := parts[1], parts[2], parts[3]
-	found := &placeRows{kind: kind}
-	for _, row := range q.rows[kind] {
-		var fields map[string]any
-		if err := json.Unmarshal([]byte(row[1]), &fields); err != nil {
-			return nil, err
+	found := &placeRows{}
+	for _, one := range each {
+		parts := question.FindStringSubmatch(one)
+		if parts == nil {
+			q.t.Errorf("the stand-in database cannot read %s", one)
+			return nil, errors.New("the question cannot be read")
 		}
-		value := text(fields, "userId")
-		if by == "id" {
-			value = row[0]
-		}
-		if by == "" || strings.Contains(list, "'"+value+"'") {
-			found.left = append(found.left, row)
+		kind, by, list := parts[1], parts[2], parts[3]
+		for _, row := range q.rows[kind] {
+			var fields map[string]any
+			if err := json.Unmarshal([]byte(row[1]), &fields); err != nil {
+				return nil, err
+			}
+			value := text(fields, "userId")
+			if by == "id" {
+				value = row[0]
+			}
+			if by == "" || strings.Contains(list, "'"+value+"'") {
+				found.left = append(found.left, placeRow{kind, row[0], row[1]})
+			}
 		}
 	}
 	return found, nil
 }
 
-type placeRows struct {
-	kind string
-	left [][2]string
-}
+type placeRow struct{ kind, id, payload string }
+
+type placeRows struct{ left []placeRow }
 
 func (*placeRows) Columns() []string {
 	return []string{"id", "createdAt", "createdBy", "concept", "type", "schema", "payload", "metadata", "provenance"}
@@ -183,8 +189,8 @@ func (r *placeRows) Next(out []driver.Value) error {
 	if len(r.left) == 0 {
 		return io.EOF
 	}
-	copy(out, []driver.Value{r.left[0][0], time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "test", r.kind, "object",
-		[]byte("{}"), []byte(r.left[0][1]), []byte("{}"), []byte(`{"kind":"system","name":"test"}`)})
+	copy(out, []driver.Value{r.left[0].id, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "test", r.left[0].kind, "object",
+		[]byte("{}"), []byte(r.left[0].payload), []byte("{}"), []byte(`{"kind":"system","name":"test"}`)})
 	r.left = r.left[1:]
 	return nil
 }
