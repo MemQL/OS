@@ -772,6 +772,91 @@ func TestARefusedKeyHoldsTheNewsletter(t *testing.T) {
 	}
 }
 
+// TestAHeldNewsletterIsAskedOnceAPass: what holds one email of a newsletter
+// holds all of them, so a pass asks about one person, and leaves the others as
+// they are. Whoever unsubscribed meanwhile gets none, and once nothing holds it
+// everybody else gets one.
+func TestAHeldNewsletterIsAskedOnceAPass(t *testing.T) {
+	const total = 6 // p0 to p5, of whom p3 unsubscribes while it waits
+	set := func(kind, id, field, value string) func(*sendingWorld) {
+		return func(sg *sendingWorld) { sg.e.change(kind, id, func(row map[string]any) { row[field] = value }) }
+	}
+	var links map[string]any
+	itself := func(*sendingWorld) {} // what held it is over by then
+	for name, tc := range map[string]struct {
+		breaks, mends func(*sendingWorld)
+		posts         int // the hand-overs that found out
+	}{
+		"its email is archived":    {breaks: set("template", "t1", "status", "archived"), mends: set("template", "t1", "status", "ready")},
+		"its sender is turned off": {breaks: set("senderIdentity", "snd1", "status", "disabled"), mends: set("senderIdentity", "snd1", "status", "active")},
+		"its sender is another":    {breaks: set("senderIdentity", "snd1", "fromName", "Somebody Else"), mends: set("senderIdentity", "snd1", "fromName", "Shop News")},
+		"there is no connection":   {breaks: func(sg *sendingWorld) { sg.m.refuseReserve(noConnection(), noConnection(), noConnection()) }, mends: itself},
+		"its links open on no host": {breaks: func(sg *sendingWorld) {
+			links = sg.e.row("emailLinks", "self")
+			delete(sg.e.rows["emailLinks"], "self")
+		}, mends: func(sg *sendingWorld) { sg.e.setRow("emailLinks", links) }},
+		"the provider wants a wait": {breaks: func(sg *sendingWorld) { sg.m.answer(postThrottled(2 * time.Minute)) }, mends: itself, posts: 1},
+		"the key is refused":        {breaks: func(sg *sendingWorld) { sg.m.answer(postRefused(401)) }, mends: itself, posts: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sg := newSendingWorld(t)
+			delete(sg.e.rows, "recipient")
+			for i := range total {
+				row := sendRecipientRow(fmt.Sprintf("p%d", i), "self", fmt.Sprintf("p%d@example.test", i), "subscribed")
+				row["joinedAt"], row["confirmedAt"] = stepJoined.Format(time.RFC3339Nano), stepJoined.Format(time.RFC3339Nano)
+				sg.e.setRow("recipient", row)
+			}
+			id := sg.started()
+			tc.breaks(sg)
+			// touched are the people a pass reads, and those whose run it writes.
+			touched := func() (asked, written []string) {
+				sg.t.Helper()
+				reads, writes := len(sg.e.statements("query recipientById")), len(sg.e.statements("mutation advanceJourneyEnrollment"))
+				sg.passed()
+				for _, s := range sg.e.statements("query recipientById")[reads:] {
+					asked = append(asked, bare(str(s.args, "recipientId")))
+				}
+				for _, s := range sg.e.statements("mutation advanceJourneyEnrollment")[writes:] {
+					written = append(written, str(s.args, "enrollmentId"))
+				}
+				slices.Sort(asked)
+				return slices.Compact(asked), written
+			}
+			for pass := range 3 {
+				if asked, written := touched(); len(asked) != 1 || len(written) > 1 {
+					t.Errorf("held, pass %d asked about %v and wrote %d runs, want one person", pass+1, asked, len(written))
+				}
+				sg.clock.later(journeySweepEvery)
+			}
+			sg.e.change("recipient", "p3", func(row map[string]any) { row["subscriptionStatus"] = "unsubscribed" })
+			if n := sg.m.postCount(); n != tc.posts {
+				t.Errorf("held, %d emails were handed over, want %d", n, tc.posts)
+			}
+			tc.mends(sg)
+			for range 3 {
+				sg.clock.later(journeyHeldRetry)
+				sg.passed()
+			}
+			got := sg.ended(id)
+			for i := range total {
+				want := "completed"
+				if i == 3 {
+					want = "exited unsubscribed"
+				}
+				if person := fmt.Sprintf("p%d", i); got[person] != want {
+					t.Errorf("%s ended %q, want %q", person, got[person], want)
+				}
+			}
+			if n := sg.m.postCount(); n != tc.posts+total-1 {
+				t.Errorf("%d emails were handed over, want %d", n, tc.posts+total-1)
+			}
+			if said := str(sg.e.row("journey", id), "lastError"); said != "" {
+				t.Errorf("going again, the newsletter still says %q", said)
+			}
+		})
+	}
+}
+
 // TestANewsletterAsksNobodyToConfirm: the people it goes to confirmed already,
 // so its confirmation link would lead nowhere.
 func TestANewsletterAsksNobodyToConfirm(t *testing.T) {

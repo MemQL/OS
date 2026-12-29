@@ -110,6 +110,11 @@ const throttledSendReason = "The provider asked to wait before this email is sen
 // after the step began: nothing is attempted, and the step waits where it is.
 var errJourneyNotActive = errors.New("campaigns: the automation is no longer on")
 
+// errNewsletterHeld ends a newsletter's pass at the first person whose email is
+// held: by its email, its sender, the connection, the links' host, a refused key
+// or a wait the provider asked for, and each of them holds everybody's.
+var errNewsletterHeld = errors.New("campaigns: the newsletter waits")
+
 // Backoff for a step's retryable failure: base 60 s, times 4 per attempt, at
 // most 1 hour, +-20% jitter. A marketing message has no latency requirement,
 // and a tight retry against a struggling provider is what turns a soft failure
@@ -160,6 +165,9 @@ func backoffFor(attempt int) time.Duration {
 //
 // A run that names no owner is left as it is, and the node says so: its step's
 // receipt is kept under a key that the owner is part of.
+//
+// A newsletter's run whose send is held waits as any other's, and comes back as
+// errNewsletterHeld.
 func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanned map[string]any) error {
 	id, journeyID := bare(str(scanned, "id")), bare(journeyID)
 	owner := bare(strings.TrimSpace(str(scanned, "ownerUserId")))
@@ -333,6 +341,8 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		}
 		return noteJourney(reason)
 	}
+	// allWait says that what the send waits for is no matter of this person's.
+	allWait := false
 	// fail settles a send that did not go. A held send is asked for before
 	// anything else that would read it as an invalid argument.
 	fail := func(sendErr error) error {
@@ -346,6 +356,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		// step waits as asked and spends no attempt, and so do all newsletters,
 		// whichever email it was.
 		if wait, throttled := email.IsThrottled(sendErr); throttled {
+			allWait = true
 			return holdStep(w.restNewsletters(wait), throttledSendReason)
 		}
 		if isUndecided(sendErr) {
@@ -356,6 +367,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		// attempt, however long the fix takes.
 		var held sendHeld
 		if errors.As(sendErr, &held) {
+			allWait = true
 			if err := holdStep(journeyHeldRetry, held.reason); err != nil {
 				return err
 			}
@@ -446,6 +458,9 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		},
 		"campaignJourneySend": func(context.Context, map[string]any) (any, error) { return send() },
 	}})
+	if err == nil && allWait && j.newsletter() {
+		return errNewsletterHeld
+	}
 	return err
 }
 
@@ -581,9 +596,11 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 // takes its own keys and reads the run again. A run's failure is logged, and
 // the next run is taken. At the first run the node's send rate refuses, the
 // pass leaves the automation's other due runs for the next pass, and says so
-// once: the rate is the node's, so every later step would be refused too. A
-// pass reads at most journeyDuePages pages of due runs. runJourney answers an
-// error for its own reads and writes alone.
+// once: the rate is the node's, so every later step would be refused too. It
+// leaves a newsletter's others at the first that is held, too: they would be
+// held alike, and the next pass asks about one of them. A pass reads at most
+// journeyDuePages pages of due runs. runJourney answers an error for its own
+// reads and writes alone.
 //
 // Once the pass's time is up (journeyPassLimit), it is as at the send rate: no
 // step starts, the automation's other due runs wait for the next pass, and the
@@ -614,7 +631,7 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 			return err
 		}
 		err := w.advanceEnrollment(context.WithoutCancel(ctx), id, row)
-		if errors.Is(err, errCampaignRateLimited) {
+		if errors.Is(err, errCampaignRateLimited) || errors.Is(err, errNewsletterHeld) {
 			return err
 		}
 		if err != nil && w.logger != nil {
@@ -622,6 +639,9 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 		}
 		return nil
 	})
+	if errors.Is(err, errNewsletterHeld) {
+		return nil // It says why itself, where its owner reads it.
+	}
 	if errors.Is(err, errCampaignRateLimited) {
 		if w.logger != nil {
 			w.logger.Info("campaigns: this node's send rate is spent; the automation's other due runs wait for the next pass", "journey", id)
