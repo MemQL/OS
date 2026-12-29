@@ -168,7 +168,36 @@ func sessionTasks(ctx context.Context, r Request) ([]Task, error) {
 		}
 		out = append(out, t)
 	}
+	if t, ok := organizationName(ctx, r); ok {
+		out = append(out, t)
+	}
 	return out, nil
+}
+
+// organizationName offers the name of the one organization to whoever may change it where places
+// decide, the Owner or a Manager in their own session. A Manager changes nothing else of its record.
+func organizationName(ctx context.Context, r Request) (Task, bool) {
+	const operation = "updateClientAccount"
+	f, ok := r.Engine.DiscoverableFunction(ctx, operation)
+	_, others := auth.RequirePersonSession(ctx)
+	if !ok || others != nil || NeedsDataRight() || !r.Session.Account.Primary || f.Origin != "unified:accounts/mutations.memql" || f.ArgsSchema == nil {
+		return Task{}, false
+	}
+	t := Task{ID: "accounts.rename", Subject: "organization", Intent: "rename", Operation: operation, Channel: "mutation",
+		Effect: "Change the name of your organization.", Shape: "one", Outputs: []string{"name"}, Affects: []string{"myAccounts"}}
+	for _, field := range f.ArgsSchema.Fields {
+		switch field.Name {
+		case "accountId":
+			in := InputOf(field, Fixed)
+			in.Value = r.Session.Account.AccountID
+			t.Inputs = append(t.Inputs, in)
+		case "name":
+			in := InputOf(field, Person)
+			in.Required = true
+			t.Inputs = append(t.Inputs, in)
+		}
+	}
+	return t, len(t.Inputs) == 2
 }
 
 func personalTasks() []Binding {

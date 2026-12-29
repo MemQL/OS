@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +66,26 @@ func TestAnEntryIsForExactlyThePlacesThatMayDoAllItNames(t *testing.T) {
 			// answered with an empty list.
 			if entry.ID != "accounts" && entry.ID != "groups" && listed != (len(refused) == 0) {
 				t.Errorf("%s: %s is on the list: %t, and refused is %q", role, entry.ID, listed, refused)
+			}
+		}
+		// The organization's name, and nothing else of its record.
+		at := slices.IndexFunc(answer.App.Tasks, func(task Task) bool { return task.ID == "accounts.rename" })
+		if (at >= 0) != (role != auth.RoleMember) {
+			t.Errorf("%s: the name of the organization is offered: %t", role, at >= 0)
+		} else if at >= 0 {
+			task := answer.App.Tasks[at]
+			var asks []string
+			for _, in := range task.Inputs {
+				asks = append(asks, fmt.Sprintf("%s %s %v %t", in.Name, in.Source, in.Value, in.Required))
+			}
+			if want := []string{"accountId fixed self true", "name input <nil> true"}; task.Operation != "updateClientAccount" || !slices.Equal(asks, want) || task.Inputs[1].MaxLength != 200 {
+				t.Errorf("%s: the name is offered as %+v", role, task)
+			}
+		}
+		if role != auth.RoleMember {
+			through, err := Read(discoverytest.AssistantIn(role, "self"), e, "appForMe", identityApp)
+			if err != nil || slices.ContainsFunc(through.App.Tasks, func(task Task) bool { return task.ID == "accounts.rename" }) {
+				t.Errorf("the agent provider of the %s: %+v, %v", role, through.App, err)
 			}
 		}
 		if _, err := Read(discoverytest.CallIn(role, "self", map[string]any{"class": "badge"}), e, "appForMe", identityApp); !errors.Is(err, memql.ErrCapabilityNotHeld) {
