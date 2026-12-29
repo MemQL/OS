@@ -56,7 +56,7 @@ type OfferedAction struct {
 	// Touch names the builtin that says what they approve. It takes the inputs of
 	// the task's operation, refuses what that would refuse, changes nothing, and
 	// answers one record: says, one or two sentences of at most 300 characters, and
-	// details, at most four lines of at most 120 each. They name each value that the
+	// details, at most 60 lines of at most 120 each. They name each value that the
 	// person or their assistant sent, and what one that was left out comes to: nothing
 	// here can see that one is missing. Nothing in them changes by itself, because they
 	// are asked for again as the change is made and have to be the same.
