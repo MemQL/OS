@@ -53,7 +53,7 @@ builtin shopifyStorefrontTokenSet {
 @sdk
 @executor("integration.shopify.storeSettingsSet")
 @requiresCapability("execute", "app:deployables/store")
-@description("For cluster owners, or where places decide for whoever has the permission to connect a store. Replace the settings that a website has per store as a whole, so an entry that is left out is removed. A badge at a shared terminal is refused. Returns {reason}; reason is 'ok' or site_not_writable.")
+@description("For cluster owners, or where places decide for whoever has the permission to connect a store. Replace the settings that a website has per store as a whole, so an entry that is left out is removed. A badge at a shared terminal is refused, and so is a program that runs for a person. Returns {reason}; reason is 'ok' or site_not_writable.")
 builtin siteStoreSettingsSet {
   siteId         string!  @description("The website whose settings per store these are.")
   storeSettings  object!  @description("An object of store id to a flat object of plain string values.")

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -199,6 +200,24 @@ func TestSettingsPerStoreTakeThePermissionForStores(t *testing.T) {
 	}
 	if _, err := w.setter.setSettings(person(nil), "s", nil); !errors.Is(err, memql.ErrInvalidArgument) || w.wrote != 0 {
 		t.Errorf("no settings: %v, %d writes", err, w.wrote)
+	}
+}
+
+// Neither a badge nor a program that runs for somebody sets them, whether places decide or not.
+func TestSettingsPerStoreAreSetInAPersonsOwnSession(t *testing.T) {
+	settings := map[string]any{"demo": map[string]any{"greeting": "hello"}}
+	for _, places := range []bool{false, true} {
+		t.Run(fmt.Sprintf("places decide %t", places), func(t *testing.T) {
+			t.Cleanup(auth.SetPlacesDecide(places))
+			for _, claims := range []map[string]any{{"class": "badge", "role_ceiling": "owner"}, {"class": "app_session"}} {
+				w := newStoreWorld(t, holding("store", "app:deployables"))
+				claims["sub"], claims["role"] = "person-fixture", "owner"
+				ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(claims))
+				if _, err := w.setter.setSettings(ctx, "s", settings); !auth.IsPersonSessionRequired(err) || w.wrote != 0 {
+					t.Errorf("%v: %v, %d writes", claims, err, w.wrote)
+				}
+			}
+		})
 	}
 }
 
