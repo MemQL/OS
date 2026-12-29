@@ -38,7 +38,9 @@ import (
 	"github.com/MemQL/OS/wholesale/program"
 )
 
-func TestWholesaleApplicantLive(t *testing.T) {
+func TestWholesaleApplicantLive(t *testing.T) { eachWay(t, testWholesaleApplicantLive) }
+
+func testWholesaleApplicantLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
 	key, master := make([]byte, 32), make([]byte, 32)
@@ -163,11 +165,11 @@ func TestWholesaleApplicantLive(t *testing.T) {
 		merchant("wholesale-document", "--site", wholesaleSite, "--kind", kind, "--version", "2026-12", "--file", file(kind+".md", text))
 	}
 	merchant("wholesale-program", "--site", wholesaleSite, "--terms", "checked", "--follow-up", "on")
-	if out, said := w.deploy(t, ctx, w.merchant, "wholesale-emails", "--site", wholesaleSite, "--sender", ids["trade"], "--terms-template", ids["rejected"]); !strings.Contains(said, "does not show the link") {
+	if out, said := w.deploy(t, ctx, w.merchant, "wholesale-emails", "--site", wholesaleSite, "--store", wholesaleStoreID, "--sender", ids["trade"], "--terms-template", ids["rejected"]); !strings.Contains(said, "does not show the link") {
 		t.Fatalf("a template without its link was answered %v, %q", out, said)
 	}
 	before := w.applies(t, ctx, "Before Co", "before@example.test")
-	merchant("wholesale-emails", "--site", wholesaleSite, "--sender", ids["trade"], "--terms-template", ids["terms"], "--approved-template", ids["welcome"])
+	merchant("wholesale-emails", "--site", wholesaleSite, "--store", wholesaleStoreID, "--sender", ids["trade"], "--terms-template", ids["terms"], "--approved-template", ids["welcome"])
 	chosen := owner("wholesale-emails", "--site", wholesaleSite, "--rejected-template", ids["rejected"], "--revoked-template", ids["closed"])
 	if emails := chosen["emails"].([]any); len(emails) != 4 || chosen["senderId"] != ids["trade"] || chosen["statement"] == "" {
 		t.Fatalf("the emails are chosen as %v", chosen)

@@ -466,6 +466,7 @@ func TestWholesaleMerchantCommandsParse(t *testing.T) {
 		"wholesale-work --site s",
 		"wholesale-export --site s --file record.json",
 		"wholesale-emails --site s",
+		"wholesale-emails --site s --store st",
 		"wholesale-emails --site s --sender d --terms-template t --approved-template t --rejected-template t --revoked-template none --statement Agreed.",
 		"wholesale-send --id a",
 	} {

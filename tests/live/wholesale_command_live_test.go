@@ -22,13 +22,14 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/OS/deployables/sites"
 )
 
 // wholesaleShop is a fresh instance with one live shop whose store takes
-// applications, its owner, a developer, who only helps run it, and a person of
+// applications, its owner, somebody who only helps run it, and a person of
 // the organization who may decide.
 type wholesaleShop struct {
 	bff, sites                 *app.Node
@@ -57,13 +58,15 @@ func startWholesaleShop(t *testing.T, ctx context.Context, database string) *who
 	w.sites, w.public, _ = startSourceTestNode(t, ctx, "sites")
 	w.owner = claimOwner(t, ctx, signIn)
 	w.owner.connect(t, ctx, w.api)
-	w.developer = enrol(t, ctx, signIn, w.owner, "developer")
+	w.developer = helps(t, ctx, signIn, w.owner, "wholesale/see")
 	w.merchant = enrol(t, ctx, signIn, w.owner, "user")
-	for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"read", "app:deployables"}, {"read", "data"}, {"create", "data"}, {"execute", "app:deployables/wholesale"}} {
-		w.owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one",
-			"verb": part.verb, "resourceType": part.resource, "effect": "allow"}))
+	if !auth.PlacesDecide() {
+		for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"read", "app:deployables"}, {"read", "data"}, {"create", "data"}, {"execute", "app:deployables/wholesale"}} {
+			w.owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one",
+				"verb": part.verb, "resourceType": part.resource, "effect": "allow"}))
+		}
 	}
-	w.owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "user-one"}))
+	joins(t, ctx, w.owner, "user-one", "wholesale/decide")
 	w.merchant.signIn(t, ctx, signIn, "merchant")
 
 	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
@@ -135,7 +138,9 @@ func (w *wholesaleShop) applies(t *testing.T, ctx context.Context, company, addr
 	return ""
 }
 
-func TestWholesaleCommandsLive(t *testing.T) {
+func TestWholesaleCommandsLive(t *testing.T) { eachWay(t, testWholesaleCommandsLive) }
+
+func testWholesaleCommandsLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	w := startWholesaleShop(t, ctx, "wholesale commands")
@@ -168,7 +173,7 @@ func TestWholesaleCommandsLive(t *testing.T) {
 	policy := file("map.md", "Minimum advertised prices.")
 	merchant("wholesale-document", "--site", wholesaleSite, "--kind", "map", "--version", "2026-12", "--file", policy)
 	refused(w.merchant, "refused", "wholesale-document", "--site", wholesaleSite, "--kind", "map", "--version", "2026-12", "--file", policy)
-	refused(w.developer, "publishTerms is not open to you now", "wholesale-document", "--site", wholesaleSite, "--kind", "terms", "--version", "2027", "--file", policy)
+	refused(w.developer, "open to you", "wholesale-document", "--site", wholesaleSite, "--kind", "terms", "--version", "2027", "--file", policy)
 	program := merchant("wholesale-program", "--site", wholesaleSite, "--terms", "checked", "--follow-up", "on")
 	if text := fmt.Sprint(program["program"]); !strings.Contains(text, terms) || !strings.Contains(text, "Manual check required before approval") || !strings.Contains(text, "On · Staff record") {
 		t.Fatalf("the program is shown as %.2000s", text)

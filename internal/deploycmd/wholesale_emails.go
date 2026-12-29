@@ -23,10 +23,10 @@ const (
 )
 
 // WholesaleEmailsInput is a change of what a store's applicants are written with.
-// Empty keeps what stands and "none" clears it.
+// Empty keeps what stands and "none" clears it. StoreID is for whoever is not shown the site.
 type WholesaleEmailsInput struct {
-	SiteID, SenderID, Statement string
-	Templates                   map[string]string // by email
+	SiteID, StoreID, SenderID, Statement string
+	Templates                            map[string]string // by email
 }
 
 func (in WholesaleEmailsInput) changes() bool {
@@ -42,8 +42,15 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 	}
 	binding, _ := site["binding"].(map[string]any)
 	store := bareStore(col(binding, "storeId"))
-	if store == "" {
+	switch named := bareStore(in.StoreID); {
+	case site == nil && named == "":
+		return nil, errors.New("you are not shown this site, so name the store it serves with --store")
+	case site == nil:
+		store = named
+	case store == "":
 		return nil, errors.New("the site serves no store")
+	case named != "" && named != store:
+		return nil, errors.New("the site does not serve that store")
 	}
 	read := func() (map[string]any, error) {
 		row, err := first(ctx, c, "query wholesaleEmailsById", map[string]any{"emailsId": store})

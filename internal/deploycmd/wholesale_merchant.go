@@ -181,20 +181,22 @@ func programPage(ctx context.Context, c Call, siteID string) (map[string]any, er
 	return at, err
 }
 
-// programSite is programPage, with the site it is of.
+// programSite is programPage, with the site it is of. Where places decide, whoever may
+// decide on applications need not be shown the site, and there is one organization: the page
+// is asked for in that then, without a site, and the instance refuses one it does not have.
 func programSite(ctx context.Context, c Call, siteID string) (at, site map[string]any, err error) {
 	id := normalizeID(siteType, siteID)
 	if id == "" {
 		return nil, nil, errors.New("expected a site ID")
 	}
-	site, err = single(ctx, c, "query siteById", map[string]any{"siteId": id})
+	site, err = first(ctx, c, "query siteById", map[string]any{"siteId": id})
 	if err != nil {
 		return nil, nil, err
 	}
-	if normalizeID(siteType, col(site, "id")) != id {
+	if site != nil && normalizeID(siteType, col(site, "id")) != id {
 		return nil, nil, errors.New("the site read back is not the one named")
 	}
-	return map[string]any{"accountId": col(site, "accountId"), "siteId": strings.TrimPrefix(id, siteType), "section": "wholesale"}, site, nil
+	return map[string]any{"accountId": orDefault(col(site, "accountId"), primaryAccount), "siteId": strings.TrimPrefix(id, siteType), "section": "wholesale"}, site, nil
 }
 
 // WholesaleDocument saves a new version of one of the program's documents, and

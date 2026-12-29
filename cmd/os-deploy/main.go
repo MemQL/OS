@@ -61,7 +61,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-program --site ID [--terms optional|checked|signed] [--follow-up on|off]
   wholesale-work --site ID
   wholesale-export --site ID --file FILE
-  wholesale-emails --site ID [--sender ID|none] [--terms-template ID|none] [--approved-template ID|none] [--rejected-template ID|none] [--revoked-template ID|none] [--statement TEXT|none]
+  wholesale-emails --site ID [--store ID] [--sender ID|none] [--terms-template ID|none] [--approved-template ID|none] [--rejected-template ID|none] [--revoked-template ID|none] [--statement TEXT|none]
   wholesale-send --id ID
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
@@ -330,7 +330,7 @@ var commands = map[string]specification{
 	"wholesale-decide": {"id decision", ""}, "wholesale-record": {"id what", "reference"},
 	"wholesale-document": {"site kind version file", ""}, "wholesale-program": {"site", "terms follow-up"},
 	"wholesale-work": {"site", ""}, "wholesale-export": {"site file", ""},
-	"wholesale-emails": {"site", "sender terms-template approved-template rejected-template revoked-template statement"}, "wholesale-send": {"id", ""},
+	"wholesale-emails": {"site", "store sender terms-template approved-template rejected-template revoked-template statement"}, "wholesale-send": {"id", ""},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
@@ -636,7 +636,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "wholesale-work":
 		return deploycmd.WholesaleWork(ctx, call, v["site"])
 	case "wholesale-emails":
-		in := deploycmd.WholesaleEmailsInput{SiteID: v["site"], SenderID: v["sender"], Statement: v["statement"], Templates: map[string]string{}}
+		in := deploycmd.WholesaleEmailsInput{SiteID: v["site"], StoreID: v["store"], SenderID: v["sender"], Statement: v["statement"], Templates: map[string]string{}}
 		for _, email := range deploycmd.ApplicantEmails {
 			if template := v[email+"-template"]; template != "" {
 				in.Templates[email] = template

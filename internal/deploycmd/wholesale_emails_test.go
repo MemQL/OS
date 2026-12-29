@@ -3,6 +3,7 @@ package deploycmd
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -54,6 +55,39 @@ func TestAChangeOfTheEmailsKeepsTheRest(t *testing.T) {
 		if _, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": {site}, "query wholesaleEmailsById": nil}, &seen), in); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%v was answered %v, want %q", in, err, says)
 		}
+	}
+}
+
+// Where places decide, whoever may only decide on applications is shown no website. The page is asked
+// for in the one organization there is, and the store has to be named.
+func TestWhoeverIsShownNoWebsiteNamesTheStore(t *testing.T) {
+	for _, tc := range []struct {
+		name, store string
+		sites       []row
+		says        string
+	}{
+		{"named", "store-live", nil, ""},
+		{"not named", "", nil, "--store"},
+		{"another store than the website's", "store-other", []row{boundSite("store-live", "")}, "does not serve that store"},
+	} {
+		var seen []recorded
+		out, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": tc.sites, "query wholesaleEmailsById": nil,
+			"builtin wholesaleSetEmails": {{"saved": true, "storeId": "store-live"}}}, &seen), WholesaleEmailsInput{SiteID: "s1", StoreID: tc.store, SenderID: "desk"})
+		if tc.says != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.says) || len(seen) != 1 {
+				t.Errorf("%s: answered %v, %v after %v", tc.name, out, err, seen)
+			}
+			continue
+		}
+		want := recorded{"builtin wholesaleSetEmails", row{"accountId": "self", "siteId": "s1", "storeId": "store-live", "senderId": "desk", "statement": "", "readAt": "none"}}
+		if err != nil || out["storeId"] != "store-live" || !slices.ContainsFunc(seen, func(r recorded) bool { return reflect.DeepEqual(r, want) }) {
+			t.Errorf("%s: answered %v, %v after %v", tc.name, out, err, seen)
+		}
+	}
+	var seen []recorded
+	at, err := programPage(context.Background(), fakeCall(map[string][]row{"query siteById": nil}, &seen), "s1")
+	if want := (row{"accountId": "self", "siteId": "s1", "section": "wholesale"}); err != nil || !reflect.DeepEqual(at, want) {
+		t.Errorf("the page is %v, %v, want %v", at, err, want)
 	}
 }
 
