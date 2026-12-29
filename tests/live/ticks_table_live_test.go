@@ -70,7 +70,7 @@ var enough = map[string][]use{
 	"deployables/access": append(about(aDevelopers, "deployableSection, siteAccess"), about("", "deployableSection, siteAccess, where it has a closed part", "deployableSection, siteAccess, one closed part", "deployableSection, siteAccess, one pass", "deployableChange, siteAccess: issueAccess",
 		"deployableChange, siteAccess: issueGuest", "deployableChange, siteAccess: accessExpiry", "deployableChange, siteAccess: rotateAccess", "deployableChange, siteAccess: revokeAccess")...),
 	"deployables/store": append(about(theOrgs, "shopifyStorefrontTokenSet", "bindSiteStoreIfUnbound", "bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest"),
-		about(aDevelopers, "deployableSection, stores", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "siteStoreSettingsSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
+		about(aDevelopers, "deployableSection, stores", "deployableChange, stores: registerTestStore", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "siteStoreSettingsSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
 	"deployables/archive": about(aDevelopers, "siteArchive", "siteRestore", "siteRestore, one that was live", "deployableChange, release: archive", "deployableChange, release in the archive: bringBack"),
 
 	// It is on a page of Deployables that takes seeing websites.
@@ -124,9 +124,10 @@ var enough = map[string][]use{
 var askedHere = map[string]ask{
 	"campaignSaveTemplate, published": {args: fm{"templateId": "{" + unsent + "}", "accountId": "{account}", "name": "{" + unsent + ".name}", "content": with(aText, fm{"subject": "{" + unsent + ".subject}"}), "action": "publish",
 		"expectedRevision": "{" + unsent + ".at}"}},
-	"shopifyStorefrontStoreEnsure":      {args: fm{"siteId": "{" + storeless + "}", "domain": newStore}},
-	"shopifySandboxStoreEnsure":         {args: fm{"siteId": "{" + storeless + "}", "candidateRef": "{" + storeless + ".candidateRef}", "domain": newTestStore}},
-	"campaignSendNewsletter, confirmed": {args: with(asked["campaignSendNewsletter"][0].args, fm{"confirm": "what it is"})},
+	"shopifyStorefrontStoreEnsure":                {args: fm{"siteId": "{" + storeless + "}", "domain": newStore}},
+	"shopifySandboxStoreEnsure":                   {args: fm{"siteId": "{" + storeless + "}", "candidateRef": "{" + storeless + ".candidateRef}", "domain": newTestStore}},
+	"deployableChange, stores: registerTestStore": {args: fm{"accountId": "{account}", "siteId": "{" + storeless + "}", "section": "stores", "operation": "registerTestStore", "revision": "{revision}"}, page: "deployableSection"},
+	"campaignSendNewsletter, confirmed":           {args: with(asked["campaignSendNewsletter"][0].args, fm{"confirm": "what it is"})},
 	"packagePublishSiteVersion, live": {args: fm{"packageId": "{website that is off.packageId}", "deployable": "{website that is off.packageDeployableName}", "siteId": "{website that is off}", "action": "activate",
 		"candidateRef": "{website that is off.bundleRef}"}},
 	"siteRestore":                                                {args: fm{"siteId": "{" + putAway + "}"}},

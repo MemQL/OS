@@ -645,13 +645,14 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 	site, source, build := w.holds(aDevelopers, siteKind, storeless), w.holds(aDevelopers, packageKind, "source of the "+storeless), w.holds(aDevelopers, deploymentKind, "build of the "+storeless)
 	w.filled(site)
 	w.filled(build)
+	w.filled(source).fields["autoDeploy"] = false // a store for trying is registered from a build by hand
 	delete(site.fields, "binding")
 	delete(site.fields, "previewBinding")
 	site.fields["packageId"] = packageKind + ":" + source.id
 	name := site.fields["packageDeployableName"]
-	maps.Copy(build.fields, fm{"packageId": packageKind + ":" + source.id,
+	maps.Copy(build.fields, fm{"packageId": packageKind + ":" + source.id, "automatic": false,
 		"deployables": []any{fm{"siteId": siteKind + ":" + site.id, "name": name, "bundleRef": site.fields["bundleRef"], "candidateRef": site.fields["candidateRef"]}},
-		"report": fm{"sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
+		"report": fm{"ok": true, "sourceVersion": aCommit, "deployables": []any{fm{"name": name, "kind": "shopify_storefront", "binding": fm{"store": newStore},
 			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
 	tried, shelf, code, analysis := w.waitsWithAStore(t)
 	own, sources = append(own, tried, shelf, analysis), append(sources, code)
