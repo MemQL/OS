@@ -194,7 +194,10 @@ With the recovery key they come back in on the page `/recover` of the sign-in
 address. It adds a new passkey, and ends every passkey, sign-in and connection
 that they had. The key opens at once when they have no other way in. The
 instance cannot know that a passkey is lost, so with one on record the key
-opens nothing for a day. The same holds while sign-in emails reach them. Both
+opens nothing for a day. The day begins when the letter about it has gone out,
+and Home says so while it has not. If no letter goes out at all, whoever runs
+the instance repairs what sends them. The same holds while sign-in emails reach
+them. Both
 owners hear of it by email and at Home. After the day they open the page again
 with the same key. A key works once, so whoever used theirs gets another one.
 

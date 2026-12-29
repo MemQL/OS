@@ -165,6 +165,15 @@ test("home says to its person and to the owners that a recovery key was used, an
   same([unreadable.flow.state().notice, unreadable.flow.state().facts?.recovery], [{ id: "recovery-own" }, undefined], "a time that cannot be read hides nothing else");
 });
 
+test("while the letter about a used recovery key has not gone out, home says when its day begins and what to do", async () => {
+  for (const opensAt of [undefined, ""]) {
+    const home = homeWith({ currentUser: USER, myAccounts: withRecovery({ opensAt, letterOwed: true, own: true, owns: "instance" }) });
+    await settled();
+    same([home.flow.state().step, home.flow.state().notice], ["home", { id: "recovery-own" }], "the notice");
+    same(home.flow.state().facts?.recovery, "A day after its letter goes out. It hasn’t yet: if none comes, tell whoever runs the instance.", "from when it works");
+  }
+});
+
 test("home says to the Instance Owner that they have no recovery key, and nothing where there is nothing to say", async () => {
   const cases: [unknown, unknown][] = [[{ missing: true }, { id: "recovery-missing" }], [undefined, undefined], [null, undefined], [{}, undefined], ["missing", undefined]];
   for (const [said, notice] of cases) {

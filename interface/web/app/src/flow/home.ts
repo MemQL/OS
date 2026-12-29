@@ -90,10 +90,12 @@ function recoveryOf(mine: Loose[]): Recovery | undefined {
   const said = mine[0]?.["recoveryKey"];
   if (!isObject(said)) return undefined;
   if (said["missing"] === true) return { notice: { id: "recovery-missing" }, waits: false };
-  if (!text(said["opensAt"])) return undefined;
+  // The day begins with the letter about it, so until that is out there is no time.
+  const owed = said["letterOwed"] === true;
+  if (!owed && !text(said["opensAt"])) return undefined;
   const opens = new Date(text(said["opensAt"]));
   const whose = said["own"] === true ? "own" : text(said["owns"]) ? "owner" : "other";
-  return { notice: { id: `recovery-${whose}` }, waits: true, ...(Number.isNaN(opens.getTime()) ? {} : { from: opens.toLocaleString() }) };
+  return { notice: { id: `recovery-${whose}` }, waits: true, ...(owed ? { from: "A day after its letter goes out. It hasn’t yet: if none comes, tell whoever runs the instance." } : Number.isNaN(opens.getTime()) ? {} : { from: opens.toLocaleString() }) };
 }
 
 /**

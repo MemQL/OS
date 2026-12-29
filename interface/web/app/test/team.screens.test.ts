@@ -98,3 +98,16 @@ test("every step of the pages about the team fits a phone and a desk, with one f
     }
   }
 });
+
+test("fifty people with long names, and nobody at all, fit a phone", () => {
+  const { view } = parseView(teamView("identity/manager"));
+  const long = "Wolfeschlegelsteinhausenbergerdorff".repeat(3);
+  for (const items of [[], Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, label: i % 2 ? long : "", note: `${long}@example.test`, marks: [long] }))]) {
+    for (const step of ["choose", "roles", "people", "end-confirm"]) {
+      const { host } = drawAt(view, { ...stateAt(step), ...supplied(view, step), facts: { manager: long, "manager-is": long }, items }, 320);
+      noSideways(`${step} with ${items.length}`, host, 320);
+      targets(`${step} with ${items.length}`, host);
+      unstage();
+    }
+  }
+});
