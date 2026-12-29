@@ -64,6 +64,7 @@ func TestEveryAppSaysItsPermissions(t *testing.T) {
 		permission("change", "Change the look", team, notMoney, "see", execute("app:branding/manage")))
 	says("campaigns", auth.Licensed,
 		permission("see", "See newsletters and results", team, notMoney, "", read("app:campaigns")),
+		permission("people", "See who gets them", team, notMoney, "see", read("app:campaigns/people")),
 		permission("write", "Write and edit", team, notMoney, "see", execute("app:campaigns/write")),
 		permission("send", "Send, and switch series on or off", team, notMoney, "see", execute("app:campaigns/send")),
 		permission("set-up", "Set up sending", team, notMoney, "see", execute("app:campaigns/set-up")),

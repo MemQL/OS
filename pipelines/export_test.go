@@ -76,3 +76,18 @@ func (r *oneNumber) Next(out []driver.Value) error {
 	r.read, out[0] = true, r.n
 	return nil
 }
+
+// Hears tells of each statement that these sources give the instance.
+func (s *Sources) Hears(heard func(statement string)) {
+	s.engine = hearing{s.engine.(*memql.MemQLEngine), heard}
+}
+
+type hearing struct {
+	*memql.MemQLEngine
+	heard func(string)
+}
+
+func (h hearing) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
+	h.heard(statement)
+	return h.MemQLEngine.Execute(ctx, statement)
+}

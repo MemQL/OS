@@ -81,8 +81,8 @@ func init() {
 		return err
 	})
 	memql.RegisterOwnerStampedAtBirth(credentialConcept, "The credential belongs to its issuer.")
+	memql.RegisterPersonal(credentialConcept)
 	memql.RegisterWriteGuard(credentialConcept, guardCredential)
-
 }
 func (*Sources) IntegrationName() string { return "pipelines" }
 func (s *Sources) Capabilities() []memql.IntegrationCapability {
@@ -252,7 +252,13 @@ func (s *Sources) revokeCredential(ctx context.Context, args map[string]any, _ i
 	return nodes(map[string]any{"credentialId": id, "status": "revoked"})
 }
 func (s *Sources) setAutoDeploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	if err := s.write(ctx, "setPackageAutoDeploy", args); err != nil {
+	set := func() error {
+		return s.write(ctx, "setPackageAutoDeploy", map[string]any{"packageId": args["packageId"], "autoDeploy": args["autoDeploy"]})
+	}
+	if byPlace() {
+		set = func() error { return s.setAutoDeployByPlace(ctx, args) }
+	}
+	if err := set(); err != nil {
 		return nil, err
 	}
 	return nodes(args)

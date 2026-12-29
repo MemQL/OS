@@ -25,6 +25,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	account  string // that the page's website is in
 	access   func(context.Context, string, map[string]any) error
 	Stage    string            `json:"stage,omitempty"`
 	Related  *inventoryRecord  `json:"related,omitempty"`
@@ -182,7 +183,7 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	if (op == "recoverBuild" || op == "recoverSandbox") && !cmd.recoverable(ctx, p) {
 		return nil, inventoryDenied
 	}
-	if v.Section == "tracking" || v.Section == "placements" && op == "checkSource" {
+	if v.Section == "tracking" && cmd.name == "" || v.Section == "placements" && op == "checkSource" {
 		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
 		}
@@ -199,13 +200,22 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	} else if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
 		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
 	}
-	result, err := p.engine.Execute(ctx, q)
+	writer, err := v.writer(ctx, p, cmd.name)
+	if err != nil {
+		return nil, err
+	}
+	result, err := p.engine.Execute(writer, q)
 	if err != nil {
 		return nil, err
 	}
 	if cmd.name == "builtin shopifySandboxStoreEnsure" {
 		if result == nil || !registeredSandboxStore(cmd.fields, memql.MaterializeRows(result.OutputPayload())) {
 			return nil, inventoryDenied
+		}
+	}
+	if cmd.name == "builtin siteRestore" && result != nil {
+		if rows := memql.MaterializeRows(result.OutputPayload()); len(rows) == 1 && siteText(rows[0], "message") != "" {
+			return map[string]any{"id": v.ID, "applied": op, "message": rows[0]["message"]}, nil
 		}
 	}
 	if cmd.name == "builtin packageDeploy" {
@@ -230,12 +240,12 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	if err != nil {
 		return nil, err
 	}
-	s, err := r.site(ctx, account, id)
+	s, err := r.pageSite(ctx, account, id)
 	if err != nil {
 		return nil, err
 	}
 	full, host := siteText(s, "id"), siteText(s, "hostname")
-	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
+	v := &operationPage{account: account, ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
 	if stage, present := args["stage"]; present {
 		v.Stage, _ = stage.(string)
 		if section != "applications" || selection != "" || !r.merchant(ctx, account, s) || decisionStages[v.Stage] == "" {
@@ -298,6 +308,27 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, "pause", "Take offline", "Visitors will lose access to this website.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "disabled"})
 			} else if current != "" && (status == "disabled" || status == "draft") {
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
+			}
+		}
+		// Where places don't decide the calls are there, and the page is as it was.
+		if can("retire") && !discovery.NeedsDataRight() {
+			if status != "archived" {
+				v.change(s, "archive", "Archive website", "Visitors will no longer find this website. Its versions, settings, stores and domains are kept, and it can be brought back.", "builtin siteArchive", map[string]any{"siteId": full})
+			} else {
+				was, err := r.read(auth.ContextWithInternalOrigin(ctx), "siteArchivedFrom", map[string]any{"siteId": full})
+				if err != nil || len(was) != 1 {
+					return nil, inventoryDenied
+				}
+				note := "Bring this website back as it was before it was archived."
+				switch siteText(was[0], "archivedFrom") {
+				case "live":
+					if !can("publish") {
+						note = "Bring this website back. It was live, and it comes back off. " + whoTurnsItOn
+					}
+				case "": // archived before that was kept
+					note = "Bring this website back. It comes back off, since nobody knows whether it was live."
+				}
+				v.change(s, "bringBack", "Bring website back", note, "builtin siteRestore", map[string]any{"siteId": full})
 			}
 		}
 		revision = append(revision, r.recoverCandidate(ctx, v, s, nil, nil, siteText(s, "bundleRef"))...)
@@ -403,12 +434,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			revision = append(revision, rev)
 		}
 		caller, ok := auth.AccessFromContext(ctx)
-		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
+		if ok && caller != nil && discovery.ByPlace(func() bool { return auth.IsClusterOperator(caller.Role) }, func() bool { return true }) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
 			v.change(program, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Close wholesale intake", false: "Open wholesale intake"}[open], "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", "builtin wholesaleSetSettings", map[string]any{"storeId": store, "siteId": id, "applicationsOpen": !open})
 		}
 	case "stores":
 		if !can("store") {
 			return nil, inventoryDenied
+		}
+		stores, err := asInstanceByPlace(ctx, "store")
+		if err != nil {
+			return nil, err
 		}
 		if os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && status != "archived" && siteText(s, "kind") == "shopify_storefront" {
 			// Store filters accept the short account key. Recheck the full
@@ -417,7 +452,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if err != nil {
 				return nil, inventoryDenied
 			}
-			rows, err := r.read(ctx, "storeChoices", map[string]any{"accountId": key})
+			rows, err := r.read(stores, "storeChoices", map[string]any{"accountId": key})
 			if err != nil {
 				return nil, err
 			}
@@ -467,7 +502,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				}
 				continue
 			}
-			rows, err := r.read(ctx, "storeById", map[string]any{"storeId": store})
+			rows, err := r.read(stores, "storeById", map[string]any{"storeId": store})
 			if err != nil {
 				return nil, err
 			}
@@ -491,7 +526,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if manage {
 			v.change(s, "addDomain", "Add domain", "Reserve a new hostname for this website. DNS verification remains required.", "builtin customDomainAdd", map[string]any{"siteId": full})
 		}
-		rows, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
+		rows, err := r.domainsOf(ctx, full)
 		if err != nil {
 			return nil, err
 		}
@@ -523,7 +558,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if pkg == "" {
 			return nil, inventoryDenied
 		}
-		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": pkg})
+		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": pkg})
 		if err != nil {
 			return nil, err
 		}
@@ -564,7 +599,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if !can("deploy") {
 				return nil, inventoryDenied
 			}
-			runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+			runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 			if err != nil {
 				return nil, err
 			}
@@ -596,7 +631,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
 			v.endedConnection(source)
 			if can("deploy") && status != "archived" {
-				runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+				runs, err := r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 				if err != nil {
 					return nil, err
 				}
@@ -633,11 +668,15 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if !inventoryID.MatchString(selection) {
 				return nil, inventoryDenied
 			}
-			runs, err = r.read(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selection})
+			runs, err = r.ofRepository(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selection})
 		} else if r.history != nil {
-			runs, v.Next, err = r.history(ctx, pkg, siteText(args, "after"))
+			reading, unmade := asInstanceByPlace(ctx, "repository")
+			if unmade != nil {
+				return nil, unmade
+			}
+			runs, v.Next, err = r.history(reading, pkg, siteText(args, "after"))
 		} else {
-			runs, err = r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+			runs, err = r.ofRepository(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 		}
 		if err != nil {
 			return nil, err
@@ -789,7 +828,9 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 		return nil
 	}
 	user, err := auth.RequirePersonSession(ctx)
-	if err != nil || !r.pipelineReader || !r.can("app:pipelines/repositories") {
+	if err != nil || !discovery.ByPlace(func() bool { return r.pipelineReader && r.can("app:pipelines/repositories") }, func() bool {
+		return r.can(partPrefix + "deploy") // to build is to end what was begun by hand, too
+	}) {
 		return nil
 	}
 	review, ok := pipelines.ReviewManualAnalysis(ctx, source, run, user)
@@ -797,7 +838,11 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 		return nil
 	}
 	if !review.Current() {
-		v.fact("Cancellation", "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt.")
+		how := "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt."
+		if !discovery.NeedsDataRight() && !r.asksOfSources(site) {
+			how = "To cancel this analysis, ask somebody who may connect repositories to use Check upstream revision in Pipelines and repository tracking, then reopen this attempt."
+		}
+		v.fact("Cancellation", how)
 		return nil
 	}
 	msg := "Cancel the pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."

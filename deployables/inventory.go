@@ -43,6 +43,8 @@ type inventoryReader struct {
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool // of the account, or of the instance
 	ownsInstance   bool
+	leads          bool                        // where places decide, the Owner or a Manager
+	stillLeads     func(context.Context) error // asks that again, of what is on record now
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -128,8 +130,36 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		}
 		member, _ := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
-		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
+		if !member || !e.MayAccessAccountContent(ctx, account) {
 			return nil, inventoryDenied
+		}
+		// Where places decide each part of a page, and each change, asks its own permission.
+		ofPage := !discovery.NeedsDataRight() && (op == "section" || op == "change")
+		ofParts := false
+		// Adding a repository, and connecting one, take no website and so no permission to see them.
+		ofRepositories := !discovery.NeedsDataRight() && (op == "source" || op == "placement")
+		if ofRepositories && !discovery.Permitted(ctx, asks(p.capable), account, "pipelines/connect") {
+			return nil, discovery.NotPermitted("pipelines/connect")
+		}
+		if !ofPage && !ofRepositories && !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
+			// Whoever sees no websites gets a list of those that have a part for them.
+			if ofParts = !discovery.NeedsDataRight() && op == "inventory"; !ofParts {
+				return nil, inventoryDenied
+			}
+			if siteText(args, "metric") != "" {
+				return nil, discovery.NotPermitted("deployables/see")
+			}
+		}
+		if ofPage {
+			change := siteText(args, "operation")
+			if op == "section" {
+				change = ""
+			} else if change == "" {
+				return nil, inventoryDenied
+			}
+			if err := p.pageOpens(ctx, account, siteText(args, "section"), change); err != nil {
+				return nil, err
+			}
 		}
 		if err := failures.Err(); err != nil {
 			return nil, err
@@ -138,6 +168,10 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		var data any
 		switch op {
 		case "inventory":
+			if ofParts {
+				data, err = p.listParts(ctx, r, account, siteText(args, "after"))
+				break
+			}
 			var page inventoryPage
 			page, err = r.list(ctx, account, siteText(args, "after"))
 			data = page
@@ -236,15 +270,22 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 	}
 }
 
+// hostAfter is the host name a page of websites begins after.
+func hostAfter(after string) (string, error) {
+	if after == "" {
+		return "!", nil
+	}
+	if host, err := memql.CanonicalHostname(after); err != nil || host != after {
+		return "", memql.ErrInvalidArgument
+	}
+	return after, nil
+}
+
 func (r inventoryReader) list(ctx context.Context, account, after string) (inventoryPage, error) {
 	var out = inventoryPage{Records: []inventoryRecord{}, CanRegister: r.canRegister()}
-	if after != "" {
-		if host, err := memql.CanonicalHostname(after); err != nil || host != after {
-			return out, memql.ErrInvalidArgument
-		}
-	}
-	if after == "" {
-		after = "!"
+	after, err := hostAfter(after)
+	if err != nil {
+		return out, err
 	}
 	rows, err := r.read(ctx, "sitesInAccount", map[string]any{"accountId": account, "after": after})
 	if err != nil {
@@ -268,6 +309,24 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 		after = host
 	}
 	return out, nil
+}
+
+// seesHistory says who sees the visits that were imported: whoever owns the account, and where
+// places decide whoever sees the website's health.
+func (r inventoryReader) seesHistory() bool {
+	return discovery.ByPlace(func() bool { return r.owner }, func() bool { return r.can != nil && r.can(partPrefix+"health") })
+}
+
+// domainsOf reads a website's custom domains, where places decide as the instance for whoever
+// has the permission for them.
+func (r inventoryReader) domainsOf(ctx context.Context, site string) ([]map[string]any, error) {
+	if r.can != nil && r.can(partPrefix+"domains") {
+		var err error
+		if ctx, err = asInstanceByPlace(ctx, "domains"); err != nil {
+			return nil, err
+		}
+	}
+	return r.read(ctx, "customDomainsForSite", map[string]any{"siteId": site})
 }
 
 // inventoryMember is how the person belongs to the account: as a member of it, and
@@ -295,6 +354,48 @@ func (r inventoryReader) site(ctx context.Context, account, id string) (map[stri
 	}
 	return rows[0], nil
 }
+
+// storeSections are the parts of a website's page about its reviews and its wholesale
+// applications, as far as they are for whoever reads. They need not see websites besides.
+func (r inventoryReader) storeSections(ctx context.Context, account string, s map[string]any) (sections []string) {
+	if _, ok := reviewStore(s); ok && r.reviews != nil {
+		if r.moderator != "" && r.recheckReview != nil {
+			sections = append(sections, "reviewWork")
+		}
+		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
+	}
+	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
+		sections = append(sections, "wholesale", "applications")
+		if r.merchant(ctx, account, s) {
+			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
+		}
+	}
+	return sections
+}
+
+// sourceSections are the parts of a website's page about the repository it comes from, as far as
+// they are for whoever reads.
+func (r inventoryReader) sourceSections(ctx context.Context, site, source map[string]any) (sections []string) {
+	if _, ok := r.trackingReview(ctx, site, source); ok {
+		sections = append(sections, "tracking")
+	}
+	if _, ok := r.connectionReview(ctx, site, source); ok {
+		sections = append(sections, "sourceConnection")
+	}
+	return sections
+}
+
+// pageSite is the website of a page. Where places decide the page has asked for its own
+// permission, which need not be the one to see websites. So the instance reads it, by its id
+// and in the account that was asked about.
+func (r inventoryReader) pageSite(ctx context.Context, account, id string) (map[string]any, error) {
+	reading, err := asInstanceByPlace(ctx, "page")
+	if err != nil {
+		return nil, err
+	}
+	return r.site(reading, account, id)
+}
+
 func (r inventoryReader) one(ctx context.Context, account, id, metric string) (map[string]any, error) {
 	s, err := r.site(ctx, account, id)
 	if err != nil {
@@ -302,10 +403,10 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	full := siteText(s, "id")
 	operator := r.can != nil && r.can(partPrefix+"health")
-	out := map[string]any{"id": id, "hostname": siteText(s, "hostname"), "healthAllowed": operator, "historyAllowed": r.owner}
+	out := map[string]any{"id": id, "hostname": siteText(s, "hostname"), "healthAllowed": operator, "historyAllowed": r.seesHistory()}
 	if metric != "" {
 		key, archived := strings.CutPrefix(metric, "history-")
-		if archived && !r.owner {
+		if archived && !r.seesHistory() {
 			return nil, inventoryDenied
 		}
 		if !health.AudienceMetric(key) {
@@ -358,21 +459,10 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 	}
 	sections := []string{"release"}
-	if os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil {
+	if (os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil) && discovery.ByPlace(func() bool { return true }, func() bool { return r.can != nil && r.can(partPrefix+"access") }) {
 		sections = append(sections, "siteAccess")
 	}
-	if _, ok := reviewStore(s); ok && r.reviews != nil {
-		if r.moderator != "" && r.recheckReview != nil {
-			sections = append(sections, "reviewWork")
-		}
-		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
-	}
-	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
-		sections = append(sections, "wholesale", "applications")
-		if r.merchant(ctx, account, s) {
-			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
-		}
-	}
+	sections = append(sections, r.storeSections(ctx, account, s)...)
 	if r.can != nil && r.can(partPrefix+"store") {
 		sections = append(sections, "stores")
 	}
@@ -389,7 +479,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			out[k] = "Unavailable"
 		}
 	}
-	domains, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
+	domains, err := r.domainsOf(ctx, full)
 	if err != nil {
 		return nil, err
 	}
@@ -411,12 +501,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
-			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
-				sections = append(sections, "tracking")
-			}
-			if _, ok := r.connectionReview(ctx, s, source[0]); ok {
-				sections = append(sections, "sourceConnection")
-			}
+			sections = append(sections, r.sourceSections(ctx, s, source[0])...)
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
 			}
@@ -510,8 +595,10 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, memberships []memql.PersonAccount) inventoryReader {
 	_, owner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
-	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
-		if resource == partPrefix+"sales" && !business.Allows(ctx, account, user) {
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: discovery.ByPlace(func() bool { return sandboxMember(memberships, account) }, func() bool {
+		return discovery.Permitted(ctx, asks(p.capable), account, "deployables/build")
+	}), can: func(resource string) bool {
+		if resource == partPrefix+"sales" && !business.Sees(ctx, asks(p.capable), account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
@@ -519,7 +606,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	if e, ok := p.engine.(*memql.MemQLEngine); ok {
 		r.access = r.accessControls(ctx, p, e, account, user)
 	}
-	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(ctx, account, user) {
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Sees(ctx, asks(p.capable), account, user) {
 		if reports, ok := e.IntegrationByName("commerce").(interface {
 			CanReport(context.Context, string, string, string) bool
 		}); ok {
@@ -532,12 +619,23 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()
-		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data") {
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && discovery.ByPlace(func() bool {
+			return !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, "update", "data")
+		}, func() bool { return !ac.Synthetic }) {
 			r.moderator, r.ownsInstance = memql.BareShortId(user), ac.IsClusterOwner()
+			// This right is the Owner's and the Manager's where places decide, and no tick gives it.
+			r.leads = !discovery.NeedsDataRight() && p.capable(ctx, "", auth.VerbCreate, "construct")
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
 				r.judgesApprover = func(ctx context.Context, person string) error { return p.approvesReviews(ctx, e, account, person) }
 				r.invites = p.invites
+				r.stillLeads = func(ctx context.Context) error {
+					ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+					if !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
+						return cmp.Or(discovery.Unread(ctx, failures), inventoryDenied)
+					}
+					return nil
+				}
 			}
 		}
 	}

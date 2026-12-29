@@ -16,6 +16,9 @@ package campaigns
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,6 +28,7 @@ import (
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // newsletterKind is the trigger of a newsletter, and the id of its one step.
@@ -93,17 +97,26 @@ type newsletterPlan struct {
 	tracked  bool           // the provider records opens and followed links
 	people   []Recipient    // one per mailbox, in the order of their ids
 	leftOut  map[string]int // the others of the list, by where they stand
+	seal     string         // the instance's link key where places decide, else ""
 }
 
 // confirm is the value a person hands back to say "exactly this": a digest of
 // the email's revision, the sender, whether it is tracked, and every person of
-// the list with the address and the membership they confirmed.
+// the list with the address and the membership they confirmed. Where places decide
+// it is sealed with a key of the instance's, so that nobody checks a guess at the
+// list against it.
 func (p newsletterPlan) confirm() string {
 	parts := []string{p.audience.ID, p.template.ID, p.template.Revision, p.senderID, p.sentAs, strconv.FormatBool(p.tracked)}
 	for _, person := range p.people {
 		parts = append(parts, person.ID, EmailDigest(person.Email), timeText(person.JoinedAt))
 	}
-	return sha256Hex("campaign-newsletter-confirm\x00" + strings.Join(parts, "\x00"))[:16]
+	said := "campaign-newsletter-confirm\x00" + strings.Join(parts, "\x00")
+	if p.seal != "" {
+		mac := hmac.New(sha256.New, []byte(p.seal))
+		mac.Write([]byte(said))
+		return hex.EncodeToString(mac.Sum(nil))[:16]
+	}
+	return sha256Hex(said)[:16]
 }
 
 // steps is the plan as the newsletter's one step keeps it.
@@ -116,7 +129,8 @@ func (p newsletterPlan) steps() []journeyStep {
 
 // planNewsletter reads what a newsletter would be, or says why there is none:
 // the instance cannot send, the email or the sender cannot be used, or nobody
-// confirmed. It reads the list as the caller.
+// confirmed. It reads the list as the caller, or where places decide as the
+// instance: whoever sends has the permission for that, and is told numbers.
 func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, senderID string, tracked bool) (newsletterPlan, error) {
 	plan := newsletterPlan{template: tmpl, senderID: bare(senderID), tracked: tracked, leftOut: map[string]int{}}
 	account := tmpl.AccountID
@@ -129,14 +143,9 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 	if confirmTag.MatchString(strings.Join([]string{tmpl.Subject, tmpl.Preheader, tmpl.TextBody, tmpl.HTMLBody}, "\n")) {
 		return plan, refusal(newsletterConfirms)
 	}
-	audience, found, err := w.store.AudienceByID(ctx, audienceID)
-	switch {
-	case err != nil:
+	audience, err := w.newsletterAudience(ctx, account, audienceID)
+	if err != nil {
 		return plan, err
-	case !found || !sameOrganization(account, audience.AccountID):
-		return plan, refusal("Choose an audience in this organization.")
-	case audience.Status == "archived":
-		return plan, refusal(fmt.Sprintf(newsletterArchived, audience.Name))
 	}
 	plan.audience = audience
 	identity, err := w.commandSender(ctx, account, senderID)
@@ -169,7 +178,20 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 		return plan, refusal(err.Error())
 	}
 
-	if err := w.chooseNewsletterPeople(ctx, &plan); err != nil {
+	if !discovery.NeedsDataRight() {
+		keys, err := w.linkKeys(ctx)
+		if err != nil {
+			return plan, err
+		}
+		if plan.seal = keys.Current; plan.seal == "" {
+			return plan, refusal(linkKeyNotMade)
+		}
+	}
+	reading, err := asInstanceByPlace(ctx, "newsletters")
+	if err != nil {
+		return plan, err
+	}
+	if err := w.chooseNewsletterPeople(reading, &plan); err != nil {
 		return plan, err
 	}
 	return plan, plan.blanks()
@@ -378,14 +400,87 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 	if done < len(plan.people) {
 		return reply, nil
 	}
+	// Preparing the people takes a while, and nobody who saves the email, the list
+	// or the sender waits for it. So they are looked at again, held until it is on.
+	held, err := w.holdConfirmed(ctx, hold, plan, senderID)
+	if err != nil {
+		return nil, err
+	}
+	defer held.Release()
+	if err := hold.Verify(ctx); err != nil {
+		return nil, err
+	}
 	now := w.nowUTC().Format(time.RFC3339Nano)
-	if err := w.journeyWrite(ctx, hold, "setJourneyStatus", account, map[string]any{
+	if err := w.journeyWrite(ctx, held, "setJourneyStatus", account, map[string]any{
 		"journeyId": id, "status": "active", "activatedAt": now, "lastError": "", "versionTime": w.revisionAfter(revision).Format(time.RFC3339Nano),
 	}); err != nil {
 		return nil, err
 	}
 	reply["status"], reply["started"] = "active", now
 	return reply, nil
+}
+
+// holdConfirmed takes the locks of the plan's email, list and sender, beside the
+// newsletter's own, which outer holds, and refuses when one of them is no longer
+// what the plan says. Its people are not chosen again: each is judged when their
+// email goes out.
+func (w *Worker) holdConfirmed(ctx context.Context, outer gateHold, plan newsletterPlan, senderID string) (gateHold, error) {
+	// The locks go into the transaction that holds the newsletter's, where the
+	// gate lends it: a second one could wait for a connection that nobody frees.
+	taking := context.WithoutCancel(ctx)
+	if lender, ok := outer.(interface {
+		Context(context.Context) context.Context
+	}); ok {
+		taking = lender.Context(taking)
+	}
+	series := journeyRow{Trigger: journeyTrigger{AudienceID: plan.audience.ID}, Steps: plan.steps()}
+	held, err := w.takeGates(taking, errJourneyLocked, series.switchLocks()...)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.stillConfirmed(ctx, plan, senderID); err != nil {
+		held.Release()
+		return nil, err
+	}
+	return held, nil
+}
+
+// stillConfirmed refuses when the plan's email, list or sender changed since it
+// was read.
+func (w *Worker) stillConfirmed(ctx context.Context, plan newsletterPlan, senderID string) error {
+	account := plan.template.AccountID
+	tmpl, found, err := w.store.TemplateByID(ctx, plan.template.ID)
+	if err != nil {
+		return err
+	}
+	if !found || !sameOrganization(account, tmpl.AccountID) || tmpl.Status != plan.template.Status || tmpl.Revision != plan.template.Revision {
+		return refusal(newsletterVoid)
+	}
+	if _, err := w.newsletterAudience(ctx, account, plan.audience.ID); err != nil {
+		return err
+	}
+	identity, err := w.commandSender(ctx, account, senderID)
+	if err != nil {
+		return err
+	}
+	if identity.sentAs() != plan.sentAs {
+		return refusal(newsletterVoid)
+	}
+	return nil
+}
+
+// newsletterAudience is a list of the organization that a newsletter can go to.
+func (w *Worker) newsletterAudience(ctx context.Context, account, audienceID string) (Audience, error) {
+	audience, found, err := w.store.AudienceByID(ctx, audienceID)
+	switch {
+	case err != nil:
+		return Audience{}, err
+	case !found || !sameOrganization(account, audience.AccountID):
+		return Audience{}, refusal("Choose an audience in this organization.")
+	case audience.Status == "archived":
+		return Audience{}, refusal(fmt.Sprintf(newsletterArchived, audience.Name))
+	}
+	return audience, nil
 }
 
 // enrollNewsletter gives each of people a run of the newsletter row, a draft,

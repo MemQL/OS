@@ -113,10 +113,19 @@ func (p *provider) authorizedReport(ctx context.Context, raw, site, placement st
 		}
 	}
 	full := "v1:accounts:account:" + account
-	if !member || !access.Allows(ctx, account, person) || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
+	// Where places decide nobody needs to see websites for this.
+	if !member || !access.Sees(ctx, e, account, person) || !e.MayAccessAccountContent(ctx, full) || discovery.NeedsDataRight() && !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
 		return Store{}, false, deny
 	}
-	store, shared, err := p.reportTarget(ctx, account, site, placement)
+	// The sales were asked for above, in this account, and reportTarget takes no website and
+	// no store of another one.
+	reading := ctx
+	if !discovery.NeedsDataRight() {
+		if reading, err = discovery.InstanceFor(ctx, "system:commerce:sales"); err != nil {
+			return Store{}, false, deny
+		}
+	}
+	store, shared, err := p.reportTarget(reading, account, site, placement)
 	if err != nil || failures.Err() != nil {
 		return Store{}, false, deny
 	}

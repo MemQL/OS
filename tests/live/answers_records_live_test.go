@@ -45,6 +45,7 @@ const (
 	audienceKind   = "v1:campaigns:audience"
 	sessionKind    = "v1:identity:authSession"
 	credentialKind = "v1:pipelines:sourceCredential"
+	grantKind      = "v1:deployables:sitePreviewGrant"
 
 	aTime   = "2031-01-01T00:00:00Z"
 	laterOn = "2099-01-01T00:00:00Z"

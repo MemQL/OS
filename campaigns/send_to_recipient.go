@@ -253,7 +253,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if opts.emailDigest != "" && EmailDigest(recipient.Email) != opts.emailDigest {
 		return nil, refusal("campaigns.sendToRecipient: the recipient address changed after signup; the original consent does not cover the new address")
 	}
-	if err := w.requireSendAuthority(ctx, recipient.AccountID); err != nil {
+	if err := w.requireWork(ctx, recipient.AccountID, sendPart); err != nil {
 		return nil, err
 	}
 	if !sameOrganization(tmpl.AccountID, recipient.AccountID) {

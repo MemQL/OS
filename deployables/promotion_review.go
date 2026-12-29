@@ -132,7 +132,7 @@ func recordedProduction(run, site map[string]any) bool {
 }
 
 func (r inventoryReader) publishRoutes(ctx context.Context, site map[string]any) (string, []string, bool) {
-	rows, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": site["id"]})
+	rows, err := r.domainsOf(ctx, siteText(site, "id"))
 	if err != nil {
 		return "", nil, false
 	}
@@ -174,7 +174,11 @@ func (r inventoryReader) publishStore(ctx context.Context, site map[string]any) 
 	if id == "" {
 		return "No production store is bound. Verify the design in Store connections before publishing.", nil, true
 	}
-	rows, err := r.read(ctx, "storeById", map[string]any{"storeId": id})
+	stores, err := asInstanceByPlace(ctx, "store")
+	if err != nil {
+		return "", nil, false
+	}
+	rows, err := r.read(stores, "storeById", map[string]any{"storeId": id})
 	if err != nil || len(rows) != 1 || !sameSiteID(siteText(rows[0], "id"), id) || !storefront.StoreInAccount(site, rows[0]) {
 		return "", nil, false
 	}

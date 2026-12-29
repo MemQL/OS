@@ -239,7 +239,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	}
 	v.moderate = func(ctx context.Context, key string) error {
 		if key == "eraseReviewer" && v.Section == "reviews" && r.privacyAllowed(approver, key) {
-			if err := r.recheckReview(ctx, site, store, true); err != nil {
+			if err := r.recheckPrivacy(ctx, site, store); err != nil {
 				return err
 			}
 			return (reviewPrivacy{filter, r.moderator, policyVersion}).erase(ctx, db, id, version, revision)

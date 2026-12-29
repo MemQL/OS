@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/wholesale/fields"
 )
 
@@ -37,7 +38,8 @@ var errAnotherOrganization = errors.New("wholesale: the site belongs to another 
 // setSettings writes one store's settings row: it sets the store up.
 //
 // The cluster's operators and trusted server code only, refused before
-// anything is read. The write runs at internal origin, which the row gate
+// anything is read. Where places decide it is for whoever may set wholesale up in
+// the site's account (storeSite). The write runs at internal origin, which the row gate
 // does not owner-check, so without this check any caller who reaches the
 // builtin could open, close or move any store's program. A set-up that
 // changes the fields the store declares, which say what is sealed, is also
@@ -70,7 +72,7 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		}
 		declared = fields.Values(decl)
 	}
-	site, err := p.siteServingStore(ctx, trimmed(args["siteId"]), storeID)
+	site, err := p.storeSite(ctx, trimmed(args["siteId"]), storeID, "set-up")
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +138,9 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 	// part beyond the manage part the builtin requires.
 	changed := !sameFields(existing["applicationFields"], row["applicationFields"])
 	if changed && !p.mayReveal(ctx, account) {
+		if !discovery.NeedsDataRight() {
+			return nil, discovery.NotPermitted("wholesale/reveal")
+		}
 		return nil, fmt.Errorf("%w: wholesale: only whoever may reveal a store's sealed fields changes the fields it declares: "+
 			"that needs execute on %s in account %q. Opening or closing store %q without naming fields needs the manage part alone",
 			memql.ErrCapabilityNotHeld, revealPart, account, storeID)
@@ -188,9 +193,10 @@ func sealedNames(declaration any) []string {
 }
 
 // mayConfigureStores admits internal origin or one of the cluster's
-// operators.
+// operators. Where places decide it admits everybody: the permission is asked for in the
+// account of the store, once that is known.
 func mayConfigureStores(ctx context.Context) error {
-	if auth.OriginFromContext(ctx).IsInternal() || isClusterOperator(ctx) {
+	if !discovery.NeedsDataRight() || auth.OriginFromContext(ctx).IsInternal() || isClusterOperator(ctx) {
 		return nil
 	}
 	return errors.New("wholesale: a store's wholesale settings are set by the cluster's operators")
@@ -201,6 +207,40 @@ func mayConfigureStores(ctx context.Context) error {
 func isClusterOperator(ctx context.Context) bool {
 	ac, ok := auth.AccessFromContext(ctx)
 	return ok && ac != nil && auth.IsClusterOperator(ac.Role)
+}
+
+// storeSite is siteServingStore for whoever has this permission of Wholesale, by its id.
+// Where places decide they need not be shown websites: the instance reads this one, by its
+// id, and the permission is asked for in its account. One in an account where they don't
+// have it is told as one that is not there. Trusted server code reads as it is.
+func (p *Provider) storeSite(ctx context.Context, siteID, storeID, permission string) (site map[string]any, err error) {
+	if discovery.NeedsDataRight() || auth.OriginFromContext(ctx).IsInternal() {
+		return p.siteServingStore(ctx, siteID, storeID)
+	}
+	err = discovery.Reads(ctx, func(ctx context.Context) error {
+		reading, err := discovery.InstanceFor(ctx, "system:wholesale:site")
+		if err != nil {
+			return err
+		}
+		found, err := p.one(reading, "siteById", map[string]any{"siteId": bareID(siteID)})
+		if err != nil {
+			return err
+		}
+		if account := trimmed(found["accountId"]); account == "" || !p.permitted(ctx, account, permission) {
+			return fmt.Errorf("%w: wholesale: site %q is not readable by this caller", memql.ErrCapabilityNotHeld, siteID)
+		}
+		if !servesStore(found, storeID) {
+			return fmt.Errorf("wholesale: site %q is not bound to store %q", siteID, storeID)
+		}
+		site = found
+		return nil
+	})
+	return site, err
+}
+
+// permitted says whether the caller has a permission of Wholesale in an account.
+func (p *Provider) permitted(ctx context.Context, account, permission string) bool {
+	return discovery.Permitted(ctx, discovery.Asks(p.capable), account, "wholesale/"+permission)
 }
 
 // siteServingStore reads the named site under ctx and checks that it serves

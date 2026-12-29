@@ -448,6 +448,36 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 		"more": map[string]any{"audiences": len(audienceRows) >= emailPage, "journeys": len(journeyRows) >= emailPage, "newsletters": len(newsletterRows) >= emailPage}}, nil
 }
 
+// countOf is what campaignCount calls each count.
+var countOf = map[string]string{"query audienceRosterSize": "people", "query audienceSubscriberCount": "subscribers",
+	"query journeyEnrollmentCounts": "runs", "query deliveryCounts": "messages"}
+
+// WithCounts is c for a command that counts people. A count of none is also what somebody
+// gets who may not see who gets the emails, so campaignCount, which they may ask, is
+// asked for it as well.
+func WithCounts(c Call) Call {
+	return func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		rows, err := c(ctx, op, args)
+		of := countOf[op]
+		if err != nil || of == "" || len(rows) != 1 {
+			return rows, err
+		}
+		if n, err := number(rows[0], "count"); err != nil || n != 0 {
+			return rows, nil
+		}
+		asking := maps.Clone(args)
+		asking["of"] = of
+		row, err := single(ctx, c, "builtin campaignCount", asking)
+		if err != nil {
+			return nil, fmt.Errorf("counting the people: %w. The instance may be older than this os-deploy. If it is, update it first", err)
+		}
+		if row, err = accepted(row); err != nil {
+			return nil, err
+		}
+		return []map[string]any{row}, nil
+	}
+}
+
 // counted is a count the instance answered, and whether it is a lower bound.
 func counted(ctx context.Context, c Call, op string, args map[string]any) (int, bool, error) {
 	row, err := single(ctx, c, op, args)

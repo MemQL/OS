@@ -65,6 +65,18 @@ query site siteById {
   shape   siteFull
 }
 
+/// What an archived site was before, for siteRestore.
+@serverOnly
+@unbounded("site by id -- bounded to a single row (id is the row's own primary key)")
+@cache(0)
+query site siteArchivedFrom {
+  args {
+    siteId  string!
+  }
+  filter  row => row.id == args.siteId && isNotDeleted(row)
+  shape   siteBeforeArchive
+}
+
 /// The site that answers on a host.
 @cache(30)
 @unbounded("site by hostname -- bounded to a single row (hostname is cluster-unique)")
@@ -184,6 +196,36 @@ query site sitesInAccount {
   shape siteListing
 }
 
+/// The same websites with what says which parts their pages have, for whoever has only a part. What
+/// is in the archive has none for them.
+@actor
+@cache(0)
+@serverOnly
+query site sitesForParts {
+  args {
+    accountId string!
+    after string!
+  }
+  filter row => row.accountId == args.accountId && row.hostname > args.after && row.status != "archived" && isNotDeleted(row)
+  sort "hostname", "asc"
+  paginate 51
+  shape siteParts
+}
+
+/// The repositories of a page of those websites.
+@actor
+@cache(0)
+@serverOnly
+query package packagesForParts {
+  args {
+    packageIds  array!
+  }
+  filter row => row.id in args.packageIds
+  sort "row.id", "asc"
+  paginate 51
+  shape packageFull
+}
+
 /// Current, authorized destinations. An extra row signals an incomplete list.
 @actor
 @cache(0)
@@ -207,6 +249,23 @@ query package recentSourceRegistrations {
     accountId  string!
   }
   filter    row => row.ownerUserId == actor.userId && row.accountId == args.accountId
+                && row.sourceKind == "repo" && statusIsActive(row)
+  sort      "row.createdAt", "desc"
+  paginate  5
+  shape     registeredSource
+}
+
+/// The same for a person whom the caller names. The page asks it as the instance, for whoever may
+/// connect repositories and need not see websites.
+@actor
+@serverOnly
+@cache(0)
+query package sourceRegistrationsOf {
+  args {
+    accountId    string!
+    ownerUserId  string!
+  }
+  filter    row => row.ownerUserId == args.ownerUserId && row.accountId == args.accountId
                 && row.sourceKind == "repo" && statusIsActive(row)
   sort      "row.createdAt", "desc"
   paginate  5

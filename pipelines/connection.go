@@ -74,8 +74,12 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 		return err
 	}
 	defer unlock()
+	acting, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return err
+	}
 	args := map[string]any{"packageId": pkg}
-	row, err := s.one(ctx, "packageById", args)
+	row, err := s.one(acting, "packageById", args)
 	if err != nil {
 		return err
 	}
@@ -95,7 +99,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 		if err = s.checkHostedIdle(ctx, pkg); err != nil {
 			return err
 		}
-		runs, err := s.query(ctx, "packageDeployments", args)
+		runs, err := s.query(acting, "packageDeployments", args)
 		if err != nil {
 			return err
 		}
@@ -117,7 +121,7 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 	if err = s.connectionAccess(ctx, caller, candidate, !review.Current()); err != nil {
 		return err
 	}
-	checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
+	checked, err := sourceFence(auth.ContextWithInternalOrigin(acting), row)
 	if err != nil {
 		return err
 	}
@@ -158,7 +162,7 @@ func (s *Sources) connectionAccess(ctx context.Context, person string, candidate
 		if accountConcept+":"+m.AccountID != account {
 			continue
 		}
-		if !engine.MayAccessAccountContent(ctx, account) || changing && !s.capable(ctx, account, "update", auth.ResourceData) {
+		if !engine.MayAccessAccountContent(ctx, account) || changing && !byPlace() && !s.capable(ctx, account, "update", auth.ResourceData) {
 			return memql.ErrCapabilityNotHeld
 		}
 		return s.trackingAccess(ctx, candidate)

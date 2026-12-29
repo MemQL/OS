@@ -166,6 +166,13 @@ test('lists a share with somebody or a group that is gone, and takes it back', a
   assert.deepEqual((await asked(page)).map(c => c.inputs), [{ capability: 'inference', kind: 'person', who: 'u9' }, { capability: 'inference', kind: 'group', who: 'g9' }, { capability: 'inference', kind: 'everyone', who: 'everyone' }]);
 });
 
+test('says of a share that gives nothing that it does, and takes it back', async t => {
+  const page = await open(t, door => { door.machines[0].shares.inference = [{ kind: 'group', id: 'g9', note: 'It gives nobody the machine, and can be taken back.' }]; }), slot = bay(page, 'Inference');
+  await sees(slot, /A group that is gone It gives nobody the machine, and can be taken back\./);
+  await button(slot, 'Stop sharing with a group that is gone').click();
+  await eventually(() => shares(page), []);
+});
+
 test('has no slot for what stays with the owner, and no way to hand a machine over', async t => {
   const page = await open(t, door => { for (const c of Object.keys(door.exists)) door.exists[c] = true; });
   await sees(slab(page), /Only you: commands, computer use and apps\./);

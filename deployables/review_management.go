@@ -21,13 +21,21 @@ import (
 var reviewHide string
 
 // approves says whether the person takes reviews down: whoever the store names for it, and
-// whoever owns the instance.
+// whoever owns the instance. Where places decide it is whoever decides on reviews.
 func (r inventoryReader) approves(approver string) bool {
+	return r.moderator != "" && discovery.ByPlace(func() bool { return r.named(approver) }, func() bool { return true })
+}
+
+// named says whether the person is whoever the store names for its reviews, or owns the
+// instance. Unlike approves it is the same where places decide: whoever decides on reviews
+// takes one down, and does not by that say who shows them, or who the next one is.
+func (r inventoryReader) named(approver string) bool {
 	return r.moderator != "" && (r.moderator == approver || r.ownsInstance)
 }
 
 func (r inventoryReader) canHideReviews(approver string, display bool) bool {
-	return display && r.approves(approver) && r.can != nil && r.can(partPrefix+"reviews") && r.can(partPrefix+"publish")
+	return display && r.approves(approver) && r.can != nil && r.can(partPrefix+"reviews") &&
+		discovery.ByPlace(func() bool { return r.can(partPrefix + "publish") }, func() bool { return true })
 }
 
 // Side-table writes do not participate in Engine mutations. Recheck the
@@ -45,7 +53,7 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 		if err := reviewStanding(ctx, e, account, user, hide); err != nil {
 			return err
 		}
-		fresh, err := r.site(ctx, account, memql.BareShortId(siteText(site, "id")))
+		fresh, err := r.pageSite(ctx, account, memql.BareShortId(siteText(site, "id")))
 		if err != nil {
 			return err
 		}
@@ -55,6 +63,18 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 		}
 		return nil
 	}
+}
+
+// recheckPrivacy is recheckReview before an export or an erasure. Where places decide it asks
+// again whether they are still the Owner or a Manager, too.
+func (r inventoryReader) recheckPrivacy(ctx context.Context, site map[string]any, store string) error {
+	if err := r.recheckReview(ctx, site, store, true); err != nil || discovery.NeedsDataRight() {
+		return err
+	}
+	if r.stillLeads == nil {
+		return inventoryDenied
+	}
+	return r.stillLeads(ctx)
 }
 
 func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, site map[string]any, f reviewFilter, display bool, approver, policyVersion string) ([]string, error) {
@@ -104,7 +124,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 			if !r.privacyAllowed(approver, "exportReviews") {
 				return "", inventoryDenied
 			}
-			if err := r.recheckReview(ctx, site, f.store, true); err != nil {
+			if err := r.recheckPrivacy(ctx, site, f.store); err != nil {
 				return "", err
 			}
 			return (reviewPrivacy{f, r.moderator, policyVersion}).export(ctx, db)

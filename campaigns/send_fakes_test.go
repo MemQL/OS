@@ -121,7 +121,7 @@ var sendServerOnly = map[string]bool{
 	"failedEnrollmentsForJourney": true, "suppressionByDigest": true, "suppressionForOrganization": true,
 	"emailLinksForAccount": true, "suppressionsByIds": true,
 	// The drain's scans and reads.
-	"activeJourneys": true, "journeysToRetire": true, "newestJourneyEnrollment": true, "audienceJoinersSince": true,
+	"activeJourneys": true, "journeysSayingAnAddress": true, "journeysToRetire": true, "newestJourneyEnrollment": true, "audienceJoinersSince": true,
 	"audienceConfirmationsSince": true, "dueEnrollmentsForJourney": true, "openEnrollmentsForJourney": true,
 	// The link pages' scan of a person's runs that wait on their confirmation.
 	"waitingEnrollmentsForRecipient": true,
@@ -430,6 +430,8 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		return one(row, s.sees(row)), nil
 	// The drain's scans, across owners: each answers the instance alone (the
 	// cluster owner), on one page, in the order of the rows' ids.
+	case "journeysSayingAnAddress":
+		return e.scan(s, "journey", func(row map[string]any) bool { return strings.Contains(str(row, "lastError"), "@") }), nil
 	case "activeJourneys", "journeysToRetire":
 		return e.scan(s, "journey", func(row map[string]any) bool {
 			if s.name == "activeJourneys" {

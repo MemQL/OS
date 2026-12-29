@@ -26,13 +26,16 @@ func (p *provider) removeSays(ctx context.Context, a queue.Actor, args map[strin
 	again := "To use it again, you have to disconnect it there too and add it again."
 	w := words{Says: "Remove your machine " + discovery.Quoted(machine.Name, longestName) + " from the fleet."}
 	if !machine.Mine {
-		owner, err := p.people.name(ctx, queue.Person, machine.Owner.Person)
+		owner, err := p.naming(ctx)(queue.Person, machine.Owner.Person)
 		if err != nil {
 			return nil, err
 		}
-		if owner == "" {
+		switch owner {
+		case "":
 			owner = "somebody who is gone"
-		} else {
+		case discovery.NoName:
+			owner = unnamed
+		default:
 			owner = discovery.Quoted(owner, longestName)
 		}
 		w.Says = "Remove " + discovery.Quoted(machine.Name, longestName) + " from the fleet. It belongs to " + owner + "."

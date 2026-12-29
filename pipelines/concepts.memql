@@ -11,7 +11,7 @@ use identity.concepts.{ user }
 /// The composite tier, because a plain owner tier has no cluster-owner escape on the read path: a
 /// person reads their own credentials, and an operator reads every row's metadata. Nobody reads the
 /// sealed value through a client: no client-readable shape projects it, and it is unsealed only
-/// inside a fetch.
+/// inside a fetch. Where places decide a credential is its person's alone, its metadata too.
 ///
 /// A revoked row is never deleted: it is the history of what fetched under it. Revocation flips
 /// status and stamps revokedAt, one way: a new token is a new credential.

@@ -85,8 +85,8 @@ var partWrites = map[string]map[string]bool{
 //     and its automation, read again under the run's keys;
 //   - the move of a person from another instance (personMove.write): the
 //     newsletter's binding, each automation and each row that it changes, read
-//     again under the move's keys. The caller was judged as an instance owner who
-//     may send and manage email there;
+//     again under the move's keys. The caller was judged as one who may move
+//     people (mayMovePeople) and set email up there;
 //   - an invitation to review an order (invitation.go): the store's review
 //     policy, which names the organization, and as owner whoever turned the
 //     invitations on. deployables reads it again, and judges that person's

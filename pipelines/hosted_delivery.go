@@ -158,7 +158,11 @@ func (s *Sources) noticeAccess(ctx context.Context, e *memql.MemQLEngine, scope 
 	if !e.MayAccessAccountContent(ctx, scope.Account) || !slices.ContainsFunc(accounts, in) {
 		return false, nil
 	}
-	rows, err := s.query(ctx, "packageById", map[string]any{"packageId": scope.Package})
+	reading, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return false, err
+	}
+	rows, err := s.query(reading, "packageById", map[string]any{"packageId": scope.Package})
 	if err != nil {
 		return false, err
 	}

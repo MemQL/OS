@@ -42,9 +42,11 @@ func Caller(ctx context.Context) (person string, viaAssistant bool, err error) {
 const ownOrganization = "self"
 
 // HelpsRunInstance says that a role on the instance gives no say in what this account decides for
-// itself. An owner's gives it in the instance's own organization, and in no other account.
+// itself. An owner's gives it in the instance's own organization, and in no other account. Where
+// places decide nobody's role takes a say away in that organization: their permissions say it.
 func HelpsRunInstance(role auth.Role, account string) bool {
-	return auth.IsClusterOperator(role) && !(role == auth.RoleOwner && memql.BareShortId(account) == ownOrganization)
+	own := memql.BareShortId(account) == ownOrganization
+	return auth.IsClusterOperator(role) && !(own && ByPlace(func() bool { return role == auth.RoleOwner }, func() bool { return true }))
 }
 
 // InstanceOwnerIn says that person, who calls, owns the instance, and that this account is its own

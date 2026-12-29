@@ -22,12 +22,16 @@ func failedStages(done []map[string]any, stages []siteStage, account string, acc
 		return done
 	}
 	for _, s := range stages {
-		if !s.reviewed || s.skip || s.account != account {
+		if !s.archived && (!s.reviewed || s.skip || s.account != account) {
 			return done
 		}
 	}
 	first := len(done)
 	for i, s := range stages[first:] {
+		if s.archived {
+			done = append(done, s.leftOut())
+			continue
+		}
 		code, note := "stage_not_attempted", "An earlier destination stopped this attempt."
 		if i == 0 {
 			if accessChanged {
@@ -64,9 +68,21 @@ func (r inventoryReader) stagingStatus(ctx context.Context, account string, v *o
 	}
 	notes := make([]string, len(stages))
 	var rev []string
-	matches, unknown := 0, 0
+	matches, unknown, compared := 0, 0, 0
 	for i, s := range stages {
 		rev = append(rev, reviewedSite(s.prior))
+		if i < len(outcomes) {
+			result, _ := outcomes[i].(map[string]any)
+			if reason, _ := result["refusal"].(map[string]any); reason["code"] == leftInTheArchive && result["name"] == s.plan.Name {
+				notes[i] = "It was archived, so it was left out."
+				continue
+			}
+		}
+		if s.archived {
+			notes[i] = "Its website is archived now."
+			continue
+		}
+		compared++
 		if i >= len(outcomes) {
 			notes[i] = "No recorded outcome. The intended version is unknown."
 			unknown++
@@ -83,9 +99,13 @@ func (r inventoryReader) stagingStatus(ctx context.Context, account string, v *o
 			matches++
 		}
 	}
-	v.fact("Candidate check", fmt.Sprintf("%d of %d sandboxes match this revision’s built files. %d unverified.", matches, len(stages), unknown))
+	v.fact("Candidate check", fmt.Sprintf("%d of %d sandboxes match this revision’s built files. %d unverified.", matches, compared, unknown))
 	for i, s := range stages {
-		v.fact(s.plan.Name+" · "+s.hostname, notes[i])
+		label := s.plan.Name
+		if s.hostname != "" {
+			label += " · " + s.hostname
+		}
+		v.fact(label, notes[i])
 	}
 	if state == "failed" {
 		v.fact("Recovery", "Inspect each sandbox in Production and sandbox before publishing. Review the failed phase and any changed access. Staging the entire package again can replace matching candidates.")

@@ -83,7 +83,8 @@ var (
 // people, the outcomes, the rows written or, with dryRun, that would be, the
 // runs among them still open and in doubt, the opt-outs moved onto people
 // already here, and the people whose status here differs from the file's.
-// Moving the same file again writes only what is missing.
+// Moving the same file again writes only what is missing. Somebody who may not see who
+// gets the emails is answered no counts, only how many people were taken.
 func EmailMove(ctx context.Context, c Call, account, site string, people []byte, dryRun bool) (map[string]any, error) {
 	account, site = bareIn(accountType, account), bareIn(siteType, site)
 	if account == "" {
@@ -105,6 +106,9 @@ func EmailMove(ctx context.Context, c Call, account, site string, people []byte,
 		if err != nil {
 			return nil, fmt.Errorf("record %d: %w", i+1, err)
 		}
+	}
+	if n["taken"] > 0 {
+		return map[string]any{"people": len(moving), "taken": n["taken"], "dryRun": dryRun}, nil
 	}
 	return map[string]any{
 		"people": len(moving), "moved": n["moved"], "completed": n["completed"], "unchanged": n["unchanged"], "present": n["present"],
@@ -181,6 +185,10 @@ func (p MovedPerson) asSent(account string) map[string]any {
 // countMove adds one person's answer to n: its outcome, and each count.
 func countMove(n map[string]int, row map[string]any) error {
 	outcome := col(row, "outcome")
+	if outcome == "taken" {
+		n[outcome]++
+		return nil
+	}
 	if !slices.Contains(moveOutcomes, outcome) {
 		return errors.New("the instance answered no outcome")
 	}

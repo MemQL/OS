@@ -231,7 +231,7 @@ export function peopleView({ con, hand, lives, acts, offer, barred, passkey, say
     for (const m of machines() ?? []) {
       for (const c of m.capabilities ?? []) {
         const via = (c.shares ?? []).find(s => (s.kind === 'person' && s.id === p.id) || s.kind === 'everyone'
-          || (s.kind === 'group' && (groupOf(s.id)?.kind === 'company' || groupOf(s.id)?.people?.includes(p.id))));
+          || (s.kind === 'group' && !s.note && (groupOf(s.id)?.kind === 'company' || groupOf(s.id)?.people?.includes(p.id))));
         if (via) some.push([`${c.name} on `, name(m.name), via.kind === 'group' && [' through ', name(via.name ?? groupName(via.id))]]);
       }
     }

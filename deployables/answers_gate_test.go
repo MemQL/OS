@@ -18,6 +18,8 @@ import (
 // with what the instance of the test has not got.
 var likeAnother = map[string]string{
 	"build":             "packageDeploy, which is asked for as a call",
+	"archive":           "siteArchive, which is asked for as a call",
+	"bringBack":         "siteRestore, which is asked for as a call",
 	"registerTestStore": "shopifySandboxStoreEnsure, which is asked for as a call",
 
 	"grantFailed": "grantVerified", "grantRetry": "grantVerified", "removalVerified": "grantVerified", "removalFailed": "grantVerified", "removalRetry": "grantVerified",

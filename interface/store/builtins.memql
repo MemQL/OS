@@ -10,7 +10,7 @@ builtin interfaceVersionList {
 @sdk
 @executor("integration.interfaceStore.versionGenerate")
 @requiresCapability("execute", "app:interface")
-@description("Make more versions of one screen in one account by rules, 4 unless count says from 1 to 8, up to 40 generated versions a screen. Only an owner or a developer of the account may generate.")
+@description("Make more versions of one screen in one account by rules, 4 unless count says from 1 to 8, up to 40 generated versions a screen. Only an owner or a developer of the account may generate, or where places decide whoever may change the look.")
 builtin interfaceVersionGenerate {
   accountId  string!
   screen     string!
@@ -32,7 +32,7 @@ builtin interfaceVersionVote {
 @sdk
 @executor("integration.interfaceStore.defaultSelect")
 @requiresCapability("execute", "app:interface")
-@description("Choose the version of a screen a visitor sees in one account. Only an owner or a developer of the account may choose.")
+@description("Choose the version of a screen a visitor sees in one account. Only an owner or a developer of the account may choose, or where places decide whoever may change the look.")
 builtin interfaceDefaultSelect {
   accountId  string!
   screen     string!
@@ -50,7 +50,7 @@ builtin interfaceAppearanceRead {
 @sdk
 @executor("integration.interfaceStore.appearanceSet")
 @requiresCapability("execute", "app:interface")
-@description("Set the look, the way to draw and, when density is given, the room of one account's screens: compact, normal or roomy. Leaving density out keeps the room. Only an owner or a developer of the account may set them.")
+@description("Set the look, the way to draw and, when density is given, the room of one account's screens: compact, normal or roomy. Leaving density out keeps the room. Only an owner or a developer of the account may set them, or where places decide whoever may change the look.")
 builtin interfaceAppearanceSet {
   accountId  string!
   look       string!

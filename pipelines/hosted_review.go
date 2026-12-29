@@ -33,7 +33,9 @@ func hostedTarget(ctx context.Context, source SourceTracking, run map[string]any
 	key, keyErr := snapshotKey(reg.packageID, plan.Revision)
 	if err != nil || keyErr != nil || source.archived || source.version.IsZero() || packageVersion(run).IsZero() ||
 		value(run, "status") != "succeeded" || value(run, "snapshotArtifactId") != "blob://"+key ||
-		!source.AddedBy(person) && !discovery.InstanceOwnerIn(ctx, reg.accountID, person) || value(run, "packageId") != reg.packageID || value(run, "accountId") != reg.accountID {
+		!discovery.ByPlace(func() bool {
+			return source.AddedBy(person) || discovery.InstanceOwnerIn(ctx, reg.accountID, person)
+		}, func() bool { return person != "" }) || value(run, "packageId") != reg.packageID || value(run, "accountId") != reg.accountID {
 		return HostedTarget{}, false
 	}
 	target := HostedTarget{Account: reg.accountID, Package: reg.packageID, Owner: source.adder, Deployment: value(run, "id"), Revision: plan.Revision, Image: image, Steps: plan.Steps}
@@ -88,7 +90,11 @@ func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action,
 		return err
 	}
 	defer unlock()
-	row, err := s.one(ctx, "packageById", map[string]any{"packageId": pkg})
+	reading, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := s.one(reading, "packageById", map[string]any{"packageId": pkg})
 	if err != nil {
 		return err
 	}
@@ -99,7 +105,7 @@ func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action,
 	if err = s.trackingAccess(ctx, row); err != nil {
 		return err
 	}
-	runs, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+	runs, err := s.query(reading, "packageDeployments", map[string]any{"packageId": pkg})
 	if err != nil {
 		return err
 	}
@@ -184,7 +190,11 @@ func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, 
 	if !member || !engine.MayAccessAccountContent(ctx, target.Account) {
 		return memql.ErrCapabilityNotHeld
 	}
-	row, err := s.packageRow(ctx, target.Package)
+	reading, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := s.packageRow(reading, target.Package)
 	if err != nil {
 		return err
 	}
@@ -194,7 +204,7 @@ func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, 
 	if err = s.trackingAccess(ctx, row); err != nil {
 		return err
 	}
-	sites, err := s.query(ctx, "siteById", map[string]any{"siteId": siteID})
+	sites, err := s.query(reading, "siteById", map[string]any{"siteId": siteID})
 	if err != nil {
 		return err
 	}

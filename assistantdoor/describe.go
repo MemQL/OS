@@ -207,6 +207,7 @@ func catalogueFailure(ctx context.Context, err error) error {
 // describe is one app's answer as an assistant is told it. The answer has the
 // tasks the person may run as things are: without a record, none that needs
 // one, so those are told from their marks, with no revision to hold a call to.
+// Where places decide the answer says which of them are the person's.
 func (d *door) describe(a *discovery.Description, withRecord bool) appDescription {
 	out := appDescription{App: a.ID, Name: a.Name, Purpose: a.Purpose,
 		Reads: []readEntry{}, Actions: []actionEntry{}, NotOffered: []heldBack{}}
@@ -230,7 +231,7 @@ func (d *door) describe(a *discovery.Description, withRecord bool) appDescriptio
 		return out
 	}
 	for _, m := range d.marks {
-		if m.App != a.ID || !m.RequiresRecord {
+		if m.App != a.ID || !m.RequiresRecord || a.WithRecord != nil && !slices.Contains(a.WithRecord, m.Operation) {
 			continue
 		}
 		for _, form := range intents(m) {

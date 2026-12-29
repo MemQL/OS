@@ -19,8 +19,9 @@ func (s *tokenSetter) ensureStore(ctx context.Context, siteID, domain, version s
 	return s.ensureFor(ctx, siteID, domain, version, "")
 }
 func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, candidate string) (map[string]any, error) {
-	if _, err := storefrontOwner(ctx); err != nil {
-		return nil, err
+	by, refused, err := s.writer(memql.ContextWithFreshRead(ctx), siteID)
+	if err != nil || refused != "" {
+		return tokenReply(refused, "", ""), err
 	}
 	id := strings.TrimSuffix(domain, ".myshopify.com")
 	if !validStoreID(id) || storeDomain(domain) != domain || (version != "" && !apiVersionForm.MatchString(version)) {
@@ -32,8 +33,8 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		return nil, err
 	}
 	defer hold.Release()
-	lookup := func() (tokenTarget, string, error) {
-		target, reason, err := s.target(ctx, siteID, candidate)
+	lookup := func(begun bool) (tokenTarget, string, error) {
+		target, reason, err := s.target(ctx, by, siteID, candidate, begun)
 		if err == nil && reason == "" {
 			switch {
 			case target.domain != domain:
@@ -44,7 +45,7 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		}
 		return target, reason, err
 	}
-	target, reason, err := lookup()
+	target, reason, err := lookup(false)
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
 	}
@@ -56,10 +57,10 @@ func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, ca
 		if version != "" {
 			args["apiVersion"] = version
 		}
-		if _, err := s.call(context.WithValue(ctx, registerOnly{}, true), "mutation createStore", args); err != nil {
+		if _, err := s.call(context.WithValue(by.stores(ctx), registerOnly{}, true), "mutation createStore", args); err != nil {
 			return nil, err
 		}
-		target, reason, err = lookup()
+		target, reason, err = lookup(true)
 		if err != nil || reason != "" {
 			return tokenReply(reason, "", ""), err
 		}

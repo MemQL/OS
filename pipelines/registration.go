@@ -78,11 +78,19 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 		return nil, err
 	}
 	defer unlock()
-	if !s.capable(ctx, source.accountID, "execute", "app:pipelines/repositories") {
+	if byPlace() {
+		if err := s.mayConnect(ctx, source.accountID); err != nil {
+			return nil, err
+		}
+	} else if !s.capable(ctx, source.accountID, "execute", "app:pipelines/repositories") {
 		return nil, fmt.Errorf("%w: source registration requires the repositories capability in its account", memql.ErrCapabilityNotHeld)
 	}
+	acting, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return nil, err
+	}
 	key := map[string]any{"packageId": source.packageID}
-	rows, err := s.query(ctx, "packageById", key)
+	rows, err := s.query(acting, "packageById", key)
 	if err != nil {
 		return nil, err
 	}
@@ -101,14 +109,21 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 		if source.credentialID != "" {
 			create["credentialId"] = source.credentialID
 		}
-		absent := memql.ContextWithRowVersionFence(ctx, packageConcept, source.packageID, time.Time{})
-		if err := s.write(withCheckedRegistration(absent, source, ac.UserId, ac.UserId), "createPackage", create); err != nil {
+		mutation := "createPackage"
+		if byPlace() { // the instance writes it, for them
+			mutation, create["ownerUserId"] = "registerPackage", canonical(userConcept, ac.UserId)
+			delete(create, "autoDeploy")
+			delete(create, "sourceKind")
+			acting = auth.ContextWithInternalOrigin(acting)
+		}
+		absent := memql.ContextWithRowVersionFence(acting, packageConcept, source.packageID, time.Time{})
+		if err := s.write(withCheckedRegistration(absent, source, ac.UserId, ac.UserId), mutation, create); err != nil {
 			if memql.IsRowVersionChanged(err) {
 				return nil, fmt.Errorf("%w: package unavailable for registration", memql.ErrInvalidArgument)
 			}
 			return nil, err
 		}
-		rows, err = s.query(ctx, "packageById", key)
+		rows, err = s.query(acting, "packageById", key)
 		if err != nil {
 			return nil, err
 		}

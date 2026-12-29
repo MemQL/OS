@@ -15,8 +15,11 @@ func init() {
 		ID: "commerce", Domain: "commerceapp", Provider: "commerce", Name: "Commerce",
 		Resource: "app:deployables",
 		Purpose:  "Review sales for authorized website placements.",
+		Opens: func(ctx context.Context, r discovery.Request) bool {
+			return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, "commerce/sales")
+		},
 		Check: func(ctx context.Context, r discovery.Request) bool {
-			if !access.Allows(ctx, r.Session.Account.AccountID, r.Session.Person) {
+			if !access.Sees(ctx, r.Engine, r.Session.Account.AccountID, r.Session.Person) {
 				return false
 			}
 			f, ok := r.Engine.DiscoverableFunction(ctx, "commerceStatistics")

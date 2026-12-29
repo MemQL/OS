@@ -125,7 +125,7 @@ func (w *Worker) sendToRecipientHeld(ctx context.Context, args map[string]any, r
 			}
 			receipt.revised = true
 		}
-		if err := w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
+		if err := w.requireWork(ctx, str(row, "accountId"), sendPart); err != nil {
 			return nil, err
 		}
 		switch str(row, "status") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery"
 )
 
 type tokenGate interface {
@@ -29,6 +32,7 @@ type tokenSetter struct {
 	call  func(context.Context, string, map[string]any) ([]map[string]any, error)
 	find  func(context.Context, string) ([]string, error)
 	probe func(context.Context, string, string, string) bool
+	asker discovery.Asker // what somebody holds, where places decide
 }
 
 func init() {
@@ -36,7 +40,9 @@ func init() {
 		if p.GateDB == nil {
 			return nil, fmt.Errorf("storefront token writes require the Engine write gate")
 		}
+		asker, _ := p.Engine.(discovery.Asker) // without one nobody holds anything
 		return &tokenSetter{
+			asker: asker,
 			gate: func(ctx context.Context, name string) (tokenGate, error) {
 				db, err := memql.ResolveWriteGatePool(p.GateDB, "storefront token", "PluginContext.GateDB")
 				if err != nil {
@@ -99,6 +105,8 @@ func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
 		{Name: "sandboxTokenSet", Handler: s.sandboxSet},
 		{Name: "sandboxStoreEnsure", Handler: s.sandboxEnsure},
 		{Name: "storefrontStoreEnsure", Handler: s.handleEnsure},
+		{Name: "storeSettingsSet", Handler: s.handleSettings},
+		{Name: "storeDetailsSet", Handler: s.handleDetails},
 	}
 }
 func (s *tokenSetter) handle(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -126,7 +134,21 @@ type tokenTarget struct {
 	siteVersion              time.Time
 }
 
-func (s *tokenSetter) target(ctx context.Context, siteID, candidate string) (tokenTarget, string, error) {
+// target finds the store that a site names. by reads the stores. Where
+// places decide the site has to be in the account that was asked about still.
+// begun says that something was written already.
+func (s *tokenSetter) target(ctx context.Context, by storeWriter, siteID, candidate string, begun bool) (target tokenTarget, reason string, err error) {
+	err = by.reads(ctx, begun, func(ctx context.Context) (err error) {
+		target, reason, err = s.findTarget(ctx, by, siteID, candidate)
+		return err
+	})
+	if err != nil {
+		return tokenTarget{}, "", err
+	}
+	return target, reason, nil
+}
+
+func (s *tokenSetter) findTarget(ctx context.Context, by storeWriter, siteID, candidate string) (tokenTarget, string, error) {
 	sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
 	if err != nil {
 		return tokenTarget{}, "", err
@@ -135,6 +157,9 @@ func (s *tokenSetter) target(ctx context.Context, siteID, candidate string) (tok
 		return tokenTarget{}, "site_not_writable", nil
 	}
 	site := sites[0]
+	if by.account != "" && !sameAccount(field(site, "accountId"), by.account) {
+		return tokenTarget{}, "site_not_writable", nil
+	}
 	if field(site, "kind") != storefrontKind {
 		return tokenTarget{}, "not_a_storefront", nil
 	}
@@ -159,14 +184,14 @@ func (s *tokenSetter) target(ctx context.Context, siteID, candidate string) (tok
 	if !validStoreID(id) {
 		return tokenTarget{}, "store_not_connected", nil
 	}
-	stores, err := s.call(ctx, "query storeById", map[string]any{"storeId": id})
+	stores, err := s.call(by.stores(ctx), "query storeById", map[string]any{"storeId": id})
 	if err != nil {
 		return tokenTarget{}, "", err
 	}
 	if len(stores) == 0 {
 		unregistered := tokenTarget{id: id, domain: domain}
 		if candidate != "" {
-			return s.sandboxTarget(ctx, site, unregistered)
+			return s.sandboxTarget(ctx, by, site, unregistered)
 		}
 		return unregistered, "", nil
 	}
@@ -182,11 +207,12 @@ func (s *tokenSetter) target(ctx context.Context, siteID, candidate string) (tok
 		version = "2026-07"
 	}
 	store := tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef"), registered: true}
+	// The instance reads every account's stores, and the site has only those of its own.
+	if (candidate != "" || by.account != "") && !sameAccount(field(site, "accountId"), field(row, "accountId")) {
+		return tokenTarget{}, "store_not_connected", nil
+	}
 	if candidate != "" {
-		if !sameAccount(field(site, "accountId"), field(row, "accountId")) {
-			return tokenTarget{}, "store_not_connected", nil
-		}
-		return s.sandboxTarget(ctx, site, store)
+		return s.sandboxTarget(ctx, by, site, store)
 	}
 	return store, "", nil
 }
@@ -197,6 +223,93 @@ func storefrontOwner(ctx context.Context) (*auth.AccessContext, error) {
 		return nil, fmt.Errorf("%w: storefront credentials require a signed-in instance owner", memql.ErrCapabilityNotHeld)
 	}
 	return ac, nil
+}
+
+// storeWriter is who changes a store and its token. person is on record for it. Where places
+// decide account is the one that the permission was asked in, and "" elsewhere.
+type storeWriter struct{ person, account string }
+
+// stores is ctx for a read or a write of a store or of its token: the caller's own, and the
+// instance's where places decide, since those records are the Instance Owner's.
+func (w storeWriter) stores(ctx context.Context) context.Context {
+	if w.account == "" {
+		return ctx
+	}
+	instance, err := discovery.InstanceFor(ctx, "system:deployables:store")
+	if err != nil {
+		return ctx // which the records refuse
+	}
+	return auth.ContextWithCallAccount(instance, w.account) // a new store is the site's account's
+}
+
+// reads runs reads that decide what is written. Where places decide, one that failed is not
+// taken for a record that is not there. Whoever asked tries again, and once something was
+// written the call has failed.
+func (w storeWriter) reads(ctx context.Context, begun bool, read func(context.Context) error) error {
+	if w.account == "" {
+		return read(ctx)
+	}
+	err := discovery.Reads(ctx, read)
+	var unread *verifier.StandingUnavailableError
+	if begun && errors.As(err, &unread) {
+		return fmt.Errorf("the change is not finished: %v", err)
+	}
+	return err
+}
+
+// writer is the one check before what the instance writes here. Without places it is the
+// signed-in Instance Owner. With them it is whoever has the permission for stores in the
+// account of the site, in a session of their own.
+func (s *tokenSetter) writer(ctx context.Context, siteID string) (by storeWriter, reason string, err error) {
+	discovery.ByPlace(func() bool {
+		var ac *auth.AccessContext
+		if ac, err = storefrontOwner(ctx); err == nil {
+			by.person = ac.UserId
+		}
+		return err == nil
+	}, func() bool {
+		ac, ok := auth.AccessFromContext(ctx)
+		if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+			err = errNoStores()
+			return false
+		}
+		if by.person, err = auth.RequirePersonSession(ctx); err != nil {
+			return false
+		}
+		err = discovery.Reads(ctx, func(ctx context.Context) error {
+			sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+			if err != nil {
+				return err
+			}
+			if len(sites) != 1 {
+				reason = "site_not_writable"
+				return nil
+			}
+			if by.account = field(sites[0], "accountId"); by.account == "" || !discovery.Permitted(ctx, s.asker, by.account, "deployables/store") {
+				return errNoStores()
+			}
+			return nil
+		})
+		return err == nil
+	})
+	if err != nil {
+		return storeWriter{}, "", err
+	}
+	return by, reason, nil
+}
+
+// still asks for the permission again, where places decide: the store was asked about the token
+// meanwhile, and that takes a while.
+func (s *tokenSetter) still(ctx context.Context, by storeWriter) error {
+	if by.account == "" {
+		return nil
+	}
+	return by.reads(ctx, false, func(ctx context.Context) error {
+		if !discovery.Permitted(ctx, s.asker, by.account, "deployables/store") {
+			return errNoStores()
+		}
+		return nil
+	})
 }
 
 func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string]any, error) {
@@ -212,12 +325,12 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 	if err := auth.MayChangeAuthority(ctx); err != nil {
 		return nil, err
 	}
-	ac, err := storefrontOwner(ctx)
-	if err != nil {
-		return nil, err
-	}
 	ctx = memql.ContextWithFreshRead(ctx)
-	target, reason, err := s.target(ctx, siteID, candidate)
+	by, reason, err := s.writer(ctx, siteID)
+	if err != nil || reason != "" {
+		return tokenReply(reason, "", ""), err
+	}
+	target, reason, err := s.target(ctx, by, siteID, candidate, false)
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
 	}
@@ -236,11 +349,12 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 
 	// Probe only the originally selected shop. Re-read the actor's target
 	// after the wait or vendor call and again before linking a new secret.
+	begun := false
 	recheck := func() (string, error) {
 		if err := hold.Verify(ctx); err != nil {
 			return "", err
 		}
-		now, reason, err := s.target(ctx, siteID, candidate)
+		now, reason, err := s.target(ctx, by, siteID, candidate, begun)
 		if err != nil || reason != "" {
 			return reason, err
 		}
@@ -255,7 +369,11 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 	}
 	ref := ""
 	if token == "" {
-		bound, err := s.call(ctx, "query sitesBoundToStore", map[string]any{"storeIds": []string{target.id, storeConcept + ":" + target.id}})
+		var bound []map[string]any
+		err := by.reads(ctx, false, func(ctx context.Context) (err error) {
+			bound, err = s.call(by.stores(ctx), "query sitesBoundToStore", map[string]any{"storeIds": []string{target.id, storeConcept + ":" + target.id}})
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -271,7 +389,11 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 		if reason, err := recheck(); err != nil || reason != "" {
 			return tokenReply(reason, "", ""), err
 		}
-		ids, err := s.find(ctx, name)
+		var ids []string
+		err := by.reads(ctx, false, func(ctx context.Context) (err error) {
+			ids, err = s.find(by.stores(ctx), name)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -291,10 +413,14 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 		if err := hold.Verify(ctx); err != nil {
 			return nil, err
 		}
-		_, err = s.call(ctx, "mutation setGlobalSecret", map[string]any{"id": secretID, "name": name, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key", "addedBy": ac.UserId})
+		if err := s.still(ctx, by); err != nil {
+			return nil, err
+		}
+		_, err = s.call(by.stores(ctx), "mutation setGlobalSecret", map[string]any{"id": secretID, "name": name, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key", "addedBy": by.person})
 		if err != nil {
 			return nil, err
 		}
+		begun = true
 		if reason, err := recheck(); err != nil || reason != "" {
 			return tokenReply(reason, "", ""), err
 		}
@@ -304,10 +430,16 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 		return nil, err
 	}
 	if target.ref != ref {
-		_, err = s.call(ctx, "mutation updateStore", map[string]any{"storeId": target.id, "storefrontTokenRef": ref})
+		if !begun {
+			if err := s.still(ctx, by); err != nil {
+				return nil, err
+			}
+		}
+		_, err = s.call(by.stores(ctx), "mutation updateStore", map[string]any{"storeId": target.id, "storefrontTokenRef": ref})
 		if err != nil {
 			return nil, err
 		}
+		begun = true
 	}
 	if candidate != "" {
 		if reason, err := recheck(); err != nil || reason != "" {

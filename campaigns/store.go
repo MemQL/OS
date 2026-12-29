@@ -147,6 +147,17 @@ func asInstance(ctx context.Context, part string) (context.Context, error) {
 	return memql.ContextAsInstance(context.WithValue(ctx, workKey{}, nil), "system:campaigns:"+part)
 }
 
+// asInstanceByPlace is asInstance where places decide, for what a permission covers
+// and a row's own rule keeps for the Instance Owner or for whoever sees another app.
+// Whoever uses it has asked that permission. Elsewhere the caller goes on as they are.
+func asInstanceByPlace(ctx context.Context, part string) (acting context.Context, err error) {
+	discovery.ByPlace(func() bool { acting = ctx; return true }, func() bool {
+		acting, err = discovery.InstanceFor(context.WithValue(ctx, workKey{}, nil), "system:campaigns:"+part)
+		return err == nil
+	})
+	return acting, err
+}
+
 // secretRow is one of the instance's secret rows: its bare id, the value it
 // seals, as sealed, and that value's fingerprint. Nothing here opens the
 // sealed value: a rotation of the link key copies it, as it is, to another
@@ -693,8 +704,8 @@ func (s *Store) AudienceByID(ctx context.Context, id string) (Audience, bool, er
 
 // writeLinkKey writes the row of a link key's secret, name, sealed as row
 // holds it, over row.ID: an id the instance holds is the row it replaces. It
-// runs on the caller's context, so the row is the owner's to write
-// (@rowAuthz(clusterOwner)) and names the owner who added it.
+// runs on the context linkKeyOwner gave, since the row is the instance owner's to
+// write (@rowAuthz(clusterOwner)), and names who added it.
 func (s *Store) writeLinkKey(ctx context.Context, row secretRow, name, addedBy string) error {
 	_, err := s.execute(ctx, "mutation setGlobalSecret", map[string]any{
 		"id": row.ID, "name": name, "encryptedValue": row.EncryptedValue, "fingerprint": row.Fingerprint,

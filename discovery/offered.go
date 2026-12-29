@@ -27,6 +27,8 @@ type OfferedRead struct {
 	After            string         // the input that takes that marker, and comes from Cursor
 	SaysCut          bool           // whether the first page also says that it is cut when there is a next one, for whoever asks for no other
 	ReadAgainSeconds int            // how soon a page reads again; 0 means 30
+	// ByPlace is what some of the fields say instead where places decide, by their names.
+	ByPlace map[string]string `json:"-"`
 }
 
 // OfferedField is one of those values, by its name in the answer. Says is what
@@ -135,6 +137,11 @@ func unkept(a App, b Binding) string {
 				return "nothing says what its value " + strconv.Quote(field.Name) + " is in one sentence of at most 160 characters"
 			}
 		}
+		for _, name := range slices.Sorted(maps.Keys(read.ByPlace)) {
+			if !named[name] || !oneSentence(read.ByPlace[name]) {
+				return "what it says of " + strconv.Quote(name) + " where places decide is no sentence of at most 160 characters about one of its values"
+			}
+		}
 	}
 	// What needs a record is described from the mark alone before any record is
 	// named, and so is every other intent of an action. Neither has a
@@ -231,7 +238,8 @@ type Mark struct {
 }
 
 // Marks is every offered binding of every registered app, in the order the
-// apps registered. Each call answers copies of its own.
+// apps registered. Each call answers copies of its own, in the words that hold here
+// (OfferedRead.ByPlace).
 func Marks() []Mark {
 	var marks []Mark
 	for _, id := range order {
@@ -261,7 +269,12 @@ func Marks() []Mark {
 func (o Offered) clone() Offered {
 	if o.Read != nil {
 		read := *o.Read
-		read.Fields = slices.Clone(read.Fields)
+		read.Fields, read.ByPlace = slices.Clone(read.Fields), nil
+		for i, field := range read.Fields {
+			if says := o.Read.ByPlace[field.Name]; says != "" && !NeedsDataRight() {
+				read.Fields[i].Says = says
+			}
+		}
 		o.Read = &read
 	}
 	if o.Action != nil {
@@ -290,6 +303,33 @@ func Operations() []string {
 func Registered(app string) (name, purpose string, ok bool) {
 	a, ok := apps[app]
 	return a.Name, a.Purpose, ok
+}
+
+// RegisteredTask answers whether that app registered the task, by the name an assistant
+// has for it: its operation and its intent, or one of the other intents it is offered in.
+func RegisteredTask(app, task string) bool {
+	return slices.ContainsFunc(apps[app].Tasks, func(b Binding) bool {
+		intents := []OfferedIntent{{Intent: b.Intent}}
+		if b.Offered != nil && b.Offered.Action != nil {
+			intents = append(intents, b.Offered.Action.Intents...)
+		}
+		return slices.ContainsFunc(intents, func(form OfferedIntent) bool { return task == b.Operation+"."+form.Intent })
+	})
+}
+
+// TaskNamed is the registered name of what was done under this one: the name itself, the one of
+// the page for a change that a page offers with its record, and "" where none is registered.
+func TaskNamed(app, task string) string {
+	if RegisteredTask(app, task) {
+		return task
+	}
+	operation, _, does := strings.Cut(task, ".")
+	for _, b := range apps[app].Tasks {
+		if does && b.Operation == operation && b.Variants != nil {
+			return b.Operation + "." + b.Intent
+		}
+	}
+	return ""
 }
 
 // RecordType is the kind of record the app takes, or "" when it takes none or

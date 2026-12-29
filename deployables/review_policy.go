@@ -33,11 +33,13 @@ SELECT account_id,site_id,store_id,$4,'setApprover',$6 FROM named`
 // The owner of the organization names the approver, as does the approver named
 // before: a moderator who could name themselves would remove reviews on
 // nobody's authority. Only the approver shows the reviews, as only they hide
-// them.
+// them. Where places decide whoever decides on reviews hides them too, and the
+// Owner or a Manager stands where the organization's owner does here.
 func (r inventoryReader) reviewPolicy(v *operationPage, site map[string]any, f reviewFilter, display bool, approver, version string) {
 	v.fact("Removal approver", map[bool]string{true: approver, false: "Nobody. No review can be removed."}[approver != ""])
-	named := r.canHideReviews(approver, true)
-	if r.recheckReview == nil || !named && !(r.owner && r.canHideReviews(r.moderator, true)) {
+	named := r.named(approver) && r.canHideReviews(approver, true)
+	leads := discovery.ByPlace(func() bool { return r.owner }, func() bool { return r.leads })
+	if r.recheckReview == nil || !named && !(leads && r.canHideReviews(r.moderator, true)) {
 		return
 	}
 	if named && r.moderator == approver && !display {
@@ -54,7 +56,11 @@ func (r inventoryReader) reviewPolicy(v *operationPage, site map[string]any, f r
 			}
 			statement, args = reviewApprover, append(args, person)
 		}
-		if err := r.recheckReview(ctx, site, f.store, true); err != nil {
+		if named {
+			if err := r.recheckReview(ctx, site, f.store, true); err != nil {
+				return err
+			}
+		} else if err := r.recheckPrivacy(ctx, site, f.store); err != nil { // the Owner or a Manager still
 			return err
 		}
 		result, err := r.reviews.ExecContext(ctx, statement, args...)
@@ -99,10 +105,11 @@ func (p *publisher) approvesReviews(ctx context.Context, e *memql.MemQLEngine, a
 
 // reviewStanding is what the reviews of an organization ask of the person ctx
 // carries: a member, not somebody who only helps run the instance, with its rights to
-// moderate and, for the store's policy and records, to publish.
+// moderate and, for the store's policy and records, to publish. Where places decide it is a
+// member who may decide on reviews.
 func reviewStanding(ctx context.Context, e *memql.MemQLEngine, account, user string, publish bool) error {
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || discovery.HelpsRunInstance(ac.Role, account) {
+	if !ok || ac == nil || discovery.NeedsDataRight() && discovery.HelpsRunInstance(ac.Role, account) {
 		return inventoryDenied
 	}
 	memberships, err := e.PersonAccounts(ctx, user)
@@ -116,9 +123,11 @@ func reviewStanding(ctx context.Context, e *memql.MemQLEngine, account, user str
 			break
 		}
 	}
-	if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") ||
-		!e.OrganizationCapable(ctx, account, "read", "data") || !e.OrganizationCapable(ctx, account, "update", "data") ||
-		!e.OrganizationCapable(ctx, account, "execute", partPrefix+"reviews") || publish && !e.OrganizationCapable(ctx, account, "execute", partPrefix+"publish") {
+	if !member || !e.MayAccessAccountContent(ctx, account) || !discovery.ByPlace(func() bool {
+		return e.OrganizationCapable(ctx, account, "read", "app:deployables") &&
+			e.OrganizationCapable(ctx, account, "read", "data") && e.OrganizationCapable(ctx, account, "update", "data") &&
+			e.OrganizationCapable(ctx, account, "execute", partPrefix+"reviews") && (!publish || e.OrganizationCapable(ctx, account, "execute", partPrefix+"publish"))
+	}, func() bool { return discovery.Permitted(ctx, e, account, "reviews/decide") }) {
 		return inventoryDenied
 	}
 	return nil

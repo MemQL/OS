@@ -9,6 +9,7 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Only the private candidate changes. Use the current production pointer
@@ -55,14 +56,23 @@ func (r inventoryReader) recoverCandidate(ctx context.Context, v *operationPage,
 		if key == "" {
 			store = " The sandbox has no store connection."
 		} else {
-			if !inventoryID.MatchString(key) || !r.can(partPrefix+"store") {
+			// The store stays as it is, so where places decide it takes no permission of its own.
+			// It is checked all the same, and only whoever has that permission is told its name.
+			told := r.can(partPrefix + "store")
+			if !inventoryID.MatchString(key) || !told && discovery.NeedsDataRight() {
 				return nil
 			}
-			rows, err := r.read(ctx, "storeById", map[string]any{"storeId": key})
+			stores, err := asInstanceByPlace(ctx, "store")
+			if err != nil {
+				return nil
+			}
+			rows, err := r.read(stores, "storeById", map[string]any{"storeId": key})
 			if err != nil || len(rows) != 1 || !sameSiteID(siteText(rows[0], "id"), key) || !storefront.StoreInAccount(s, rows[0]) || siteText(rows[0], "domain") == "" {
 				return nil
 			}
-			store = " Sandbox store · " + storeLabel(memql.BareShortId(siteText(s, "accountId")), key, rows[0]) + "."
+			if store = " The store of the sandbox is checked."; told {
+				store = " Sandbox store · " + storeLabel(memql.BareShortId(siteText(s, "accountId")), key, rows[0]) + "."
+			}
 			rev = append(rev, key, store, rowTime(rows[0], "createdAt").UTC().Format(time.RFC3339Nano))
 		}
 	}

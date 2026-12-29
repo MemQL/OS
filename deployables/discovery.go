@@ -27,12 +27,13 @@ func init() {
 		{ID: "domainGuidance", Title: "Review verification instructions for a domain", Operations: "customDomainDNSGuidance", Check: domainGuidanceAllowed},
 		{ID: "storeSetup", Title: "Configure storefront credentials", Operations: "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure shopifySandboxTokenSet shopifyStorefrontTokenSet", Check: storeSetupAllowed},
 		{ID: "storeOverrides", Title: "Manage per-store settings", Operations: "updateSiteStoreSettings", Check: storeOverridesAllowed},
+		{ID: "storeSettings", Title: "Manage per-store settings", Operations: "siteStoreSettingsSet", Check: storeSettingsAllowed},
 		{ID: "preview", Title: "Open the private sandbox", Operations: "sitePreviewOpen", Check: sandboxAllowed},
 	},
 
 		RecordType: "website",
 		ID:         "deployables", Domain: "deployables", Provider: "packages",
-		Resource: "app:deployables",
+		Resource: "app:deployables", Opens: opensTheApp,
 		Sections: true, Inspect: inspectWebsite, Name: "Deployables",
 		Purpose: "Browse websites and their available sections.",
 		Tasks: []discovery.Binding{
@@ -42,7 +43,7 @@ func init() {
 				Subject: "website", Intent: "list",
 				Shape:   "page",
 				Inputs:  map[string]string{"accountId": discovery.Account, "after": discovery.Cursor, "metric": discovery.Person},
-				Outputs: []string{"records", "next", "canRegister"}, Variants: discovery.Options("metric", overviewMetrics),
+				Outputs: []string{"records", "next", "canRegister", "onlyParts"}, Variants: listOptions,
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "records", Key: "id", Next: "next", After: "after",
 					Fields: []discovery.OfferedField{
 						{Name: "label", Says: "The website's name, or its address when it was given none."},
@@ -58,7 +59,9 @@ func init() {
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record},
 				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "reportUnread", "latest", "source"},
 				Check:   siteAvailable,
-				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{ByPlace: map[string]string{
+					"domains": "The account's own domains that lead to it, separated by commas; whoever sees the website is shown them, and one still being set up is left out.",
+				}, Fields: []discovery.OfferedField{
 					{Name: "hostname", Says: "Its main address, a host name without https://; status says whether visitors can open it."},
 					{Name: "kind", Says: "spa (an app in one page), static (separate pages) or shopify_storefront (a shop whose checkout is Shopify's)."},
 					{Name: "status", Says: siteStatuses},
@@ -110,22 +113,44 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	if !ok {
 		return nil
 	}
-	if _, ok = req.Engine.DiscoverableFunction(ctx, "deployableDetails"); !ok {
-		return nil
-	}
 	a := req.Session.Account
 	full := "v1:accounts:account:" + a.AccountID
-	reader := p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
-	data, err := reader.one(ctx, full, req.Target.ID, "")
+	var reader inventoryReader
+	var data map[string]any
+	var sections []string
+	var err error
+	if _, ok = req.Engine.DiscoverableFunction(ctx, "deployableDetails"); ok {
+		reader = p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
+		data, err = reader.one(ctx, full, req.Target.ID, "")
+		sections, _ = data["sections"].([]string)
+	} else if !discovery.NeedsDataRight() && opensTheApp(ctx, req) {
+		// Whoever sees no websites is told of the parts that are theirs, and of nothing else.
+		reader = p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
+		site, unread := reader.pageSite(ctx, full, req.Target.ID)
+		if discovery.NoteReadFailure(ctx, unread); unread != nil {
+			return nil
+		}
+		repositories, err := reader.repositoriesOf(ctx, full, []map[string]any{site})
+		if err != nil {
+			return nil
+		}
+		if sections = reader.partsOf(ctx, full, site, repositories[siteText(site, "packageId")], func(section string) bool {
+			return p.pageOpens(ctx, full, section, "") == nil
+		}); len(sections) == 0 {
+			return nil
+		}
+		data = map[string]any{"status": site["status"]}
+	} else {
+		return nil
+	}
 	if err != nil {
 		return nil
 	}
-	sections, _ := data["sections"].([]string)
 	facts := websiteFacts{sections: sections, operator: data["healthAllowed"] == true, owner: data["historyAllowed"] == true}
 	facts.storefront = data["status"] != "archived" && data["kind"] == "shopify_storefront"
 	facts.sandbox = reader.preview && sites.SandboxHost(siteText(data, "hostname")) != "" && (data["status"] == "draft" || data["status"] == "live") && data["sandbox"] != "Unavailable" && data["sandbox"] != "" && data["sandbox"] != nil
 	if req.Target.Section != "" {
-		if !slices.Contains(sections, req.Target.Section) {
+		if !slices.Contains(sections, req.Target.Section) || !discovery.NeedsDataRight() && p.pageOpens(ctx, full, req.Target.Section, "") != nil {
 			return nil
 		}
 		if _, ok := req.Engine.DiscoverableFunction(ctx, "deployableSection"); !ok {
@@ -142,6 +167,15 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	}
 	return facts
 }
+
+// listOptions has the measures of the list, which are for whoever sees websites.
+func listOptions(ctx context.Context, r discovery.Request) []discovery.Variant {
+	if _, sees := r.Engine.DiscoverableFunction(ctx, "deployableDetails"); !sees && !discovery.NeedsDataRight() {
+		return []discovery.Variant{{Omit: []string{"metric"}}}
+	}
+	return discovery.Options("metric", overviewMetrics)(ctx, r)
+}
+
 func siteAvailable(_ context.Context, req discovery.Request) bool {
 	_, ok := req.Facts.(websiteFacts)
 	return ok
@@ -219,7 +253,8 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 					continue
 				}
 			}
-			if !allowed {
+			// The page has asked for the permission of what the instance writes for it.
+			if !allowed && (ownersWrites[cmd.name] == "" || discovery.NeedsDataRight()) {
 				continue
 			}
 		}
@@ -304,8 +339,9 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	case "hideReviews":
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "exportReviews":
-		// The planner offers export and erasure only to the named approver
-		// with the operator's opt-in. Describe them nowhere else.
+		// The planner offers export and erasure only to whoever takes reviews down, and
+		// where places decide to the Owner and the Managers, with the operator's opt-in.
+		// Describe them nowhere else.
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "eraseReviewer":
 		return page.Section == "reviews" && selection != "" && cmd.name == "" && page.moderate != nil
@@ -385,6 +421,7 @@ var changeEffects = map[string]string{
 	"pause":               "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
 	"configure": "Change a public production setting.", "configureTest": "Change a public sandbox setting.",
 	"open": "Enable intake for this section.", "close": "Disable intake for this section.",
+	"archive": "Take this website off the internet and keep all of it.", "bringBack": "Bring this archived website back. It goes live only if it was live and its person may put websites live.",
 	"addDomain": "Reserve a domain for this website.", "removeDomain": "Stop serving the selected domain.",
 	"bind": "Change the production store.", "bindTest": "Change the sandbox store.",
 	"automation": "Toggle automatic builds.", "analyze": "Fetch and analyze the latest source.", "build": "Build and stage the selected version.", "restore": "Replace production with this version.",
@@ -415,12 +452,20 @@ const heldInstruction = "Record an instruction for staff. This stays held and ch
 
 func storeOverridesAllowed(ctx context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(websiteFacts)
-	return ok && f.storefront && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", partPrefix+"publish") && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "update", "data")
+	return ok && f.storefront && discovery.NeedsDataRight() && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", partPrefix+"publish") && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "update", "data")
+}
+
+// storeSettingsAllowed is storeOverridesAllowed where places decide: they go by the permission for
+// stores, like the rest of a website's store, and by a call of their own.
+func storeSettingsAllowed(ctx context.Context, r discovery.Request) bool {
+	return !discovery.NeedsDataRight() && storeSetupAllowed(ctx, r)
 }
 func storeSetupAllowed(ctx context.Context, r discovery.Request) bool {
 	ac, ok := auth.AccessFromContext(ctx)
 	f, selected := r.Facts.(websiteFacts)
-	return ok && ac != nil && !ac.Synthetic && ac.IsClusterOwner() && selected && f.storefront && slices.Contains(f.sections, "stores")
+	return ok && ac != nil && !ac.Synthetic && discovery.ByPlace(ac.IsClusterOwner, func() bool {
+		return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, "deployables/store")
+	}) && selected && f.storefront && slices.Contains(f.sections, "stores")
 }
 func domainGuidanceAllowed(_ context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(websiteFacts)

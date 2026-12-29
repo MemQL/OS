@@ -22,6 +22,23 @@ func withCheckedRegistration(ctx context.Context, source registrationSource, cal
 	return context.WithValue(ctx, checkedRegistrationKey{}, checkedRegistration{source, caller, with})
 }
 
+// writesFor is who makes a write that changes a source: whoever calls, or whoever it was checked
+// for when the instance writes in their stead (by_place.go). It is nobody when the instance acts by
+// itself.
+func writesFor(ctx context.Context) string {
+	caller, ok := auth.AccessFromContext(ctx)
+	if !ok {
+		return ""
+	}
+	if !caller.Synthetic {
+		return caller.UserId
+	}
+	if proof, ok := ctx.Value(checkedRegistrationKey{}).(checkedRegistration); ok && byPlace() && auth.OriginFromContext(ctx).IsInternal() {
+		return proof.caller
+	}
+	return ""
+}
+
 // registrationWasChecked is whether this very source was checked for the caller, and whose
 // connection it was read with.
 func registrationWasChecked(ctx context.Context, source registrationSource, caller string) (with string, ok bool) {
@@ -63,7 +80,8 @@ func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[stri
 	if !sourceChanged {
 		return nil
 	}
-	if !ok || caller.UserId == "" || caller.Synthetic || value(final, "sourceKind") != "repo" {
+	person := writesFor(ctx)
+	if person == "" || value(final, "sourceKind") != "repo" {
 		return fmt.Errorf("%w: source registration requires a signed-in caller and a repository", memql.ErrCapabilityNotHeld)
 	}
 	// The row ID is carried separately by the Engine write, also on insert().
@@ -72,17 +90,20 @@ func CheckSourceWrite(ctx context.Context, w *memql.GuardedWrite, final map[stri
 	if err != nil {
 		return err
 	}
-	with, checked := registrationWasChecked(ctx, source, caller.UserId)
+	with, checked := registrationWasChecked(ctx, source, person)
 	if !checked {
+		if caller.Synthetic { // the instance writes only what was checked
+			return fmt.Errorf("%w: this source was not checked", memql.ErrCapabilityNotHeld)
+		}
 		// One that the source has already is told apart without a read. Any other is
 		// not found unless it is the caller's.
-		if source.credentialID != "" && same(source.credentialID, value(prior, "credentialId")) && !same(caller.UserId, ReadBy(prior)) {
+		if source.credentialID != "" && same(source.credentialID, value(prior, "credentialId")) && !same(person, ReadBy(prior)) {
 			return fmt.Errorf("%w: a source credential must belong to the caller", memql.ErrCapabilityNotHeld)
 		}
-		if err := s.checkRegistration(ctx, source, caller.UserId); err != nil {
+		if err := s.checkRegistration(ctx, source, person); err != nil {
 			return err
 		}
-		with = caller.UserId
+		with = person
 	}
 	return connectedWith(w, final, with)
 }

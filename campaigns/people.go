@@ -4,7 +4,9 @@ package campaigns
 // stands, a page at a time, or counted. The list is read as the caller, who
 // sees what the campaigns read already shows them; the opt-outs, which only
 // the instance reads, are asked about the addresses that read answered and no
-// others. No line is logged: every one would be about a person.
+// others. Where places decide the list takes a permission of its own, and the
+// count, which names nobody, does not. No line is logged: every one would be
+// about a person.
 
 import (
 	"context"
@@ -14,6 +16,7 @@ import (
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Where a person of a list stands. Only the confirmed get a newsletter.
@@ -100,6 +103,23 @@ func (w *Worker) people(ctx context.Context, audienceID, stands, after string, c
 	}
 	if !found {
 		return nil, refusal("There is no audience " + bare(audienceID) + ".")
+	}
+	if sees, err := w.seesPeople(ctx, audience.AccountID); err != nil {
+		return nil, err
+	} else if !sees {
+		if !countOnly {
+			return nil, discovery.NotPermitted("campaigns/people")
+		}
+		// Where to count from would say who comes next.
+		if after != "" {
+			return nil, refusal("A count is of the whole list.")
+		}
+		if err := w.requireRead(ctx, audience.AccountID); err != nil {
+			return nil, err
+		}
+		if ctx, err = asInstanceByPlace(ctx, "people"); err != nil {
+			return nil, err
+		}
 	}
 	reply := map[string]any{"audienceId": audience.ID, "name": audience.Name}
 	total, counts, people := 0, map[string]int{}, []map[string]any{}

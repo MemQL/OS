@@ -12,7 +12,8 @@ import (
 	"github.com/MemQL/OS/deployables/storefront"
 )
 
-// Store reads in the guard use the writer's actor and a fresh snapshot. The
+// Store reads in the guard use the writer's actor, or the instance's where places decide, and a
+// fresh snapshot. The
 // serving node's instance-scoped reader must never answer this question.
 func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
 	row := w.Row()
@@ -20,6 +21,11 @@ func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
 		return err
 	}
 	return checkBindingFields(w.Prior, row, func(id string) (bool, error) {
+		// Whoever changes a binding has been asked for the store's permission (checkSiteWrite).
+		ctx, err := asInstanceByPlace(ctx, "store")
+		if err != nil {
+			return false, err
+		}
 		query, err := parser.RenderCall("query storeById", map[string]any{"storeId": id})
 		if err != nil {
 			return false, err

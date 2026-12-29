@@ -17,6 +17,10 @@ var tree embed.FS
 func init() {
 	dsl.RegisterTree("deployables", tree)
 	memql.RegisterOrganizationOwned("v1:deployables:site", "app:deployables")
+	for _, concept := range []string{"v1:deployables:site", "v1:deployables:store", CustomDomainConcept} {
+		memql.RegisterShownBy(concept, "deployables/see")
+	}
+	memql.RegisterPersonal(sandboxGrant)
 	memql.RegisterWriteGuard("v1:deployables:site", guardSite)
 	memql.RegisterWriteGuard(CustomDomainConcept, guardCustomDomain)
 }

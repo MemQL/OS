@@ -2,9 +2,9 @@ package email
 
 // feedback_receiver.go -- the owner's builtins that seal the delivery report
 // receiver (feedback.go) as one instance secret, FeedbackSecret, and clear it.
-// Only a signed-in cluster owner sets or clears it. Nothing is asked of Azure:
-// the owner makes the Event Grid subscription, whose static delivery
-// attributes carry the same secret and account, and its validation reaches the
+// Whoever may connect the instance (connectionOwner) sets or clears it. Nothing
+// is asked of Azure: the owner makes the Event Grid subscription, whose static
+// delivery attributes carry the same secret and account, and its validation reaches the
 // receiver once the receiver is set.
 
 import (
@@ -60,7 +60,7 @@ func (r feedbackReceiver) invalid() string {
 // fingerprint is written in the clear. A receiver Event Grid could not deliver
 // to is refused by its reason alone, with nothing held or written.
 func (s *Service) setReceiver(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	ac, err := connectionOwner(ctx)
+	person, writer, err := s.connectionOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (s *Service) setReceiver(ctx context.Context, args map[string]any, _ int) (
 		return nil, err
 	}
 	fingerprint := secret.Fingerprint(receiver.Secret)
-	reason, _, err := s.writeReceiver(ctx, ac.UserId, string(value), fingerprint, true)
+	reason, _, err := s.writeReceiver(writer, person, string(value), fingerprint, true)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +92,11 @@ func (s *Service) setReceiver(ctx context.Context, args map[string]any, _ int) (
 // {reason, cleared}. With no row there is nothing to clear, and nothing is
 // written.
 func (s *Service) clearReceiver(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	ac, err := connectionOwner(ctx)
+	person, writer, err := s.connectionOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
-	reason, cleared, err := s.writeReceiver(ctx, ac.UserId, "{}", "cleared", false)
+	reason, cleared, err := s.writeReceiver(writer, person, "{}", "cleared", false)
 	if err != nil {
 		return nil, err
 	}
@@ -106,10 +106,11 @@ func (s *Service) clearReceiver(ctx context.Context, _ map[string]any, _ int) ([
 	return emailResult(map[string]any{"reason": "ok", "cleared": cleared})
 }
 
-// writeReceiver seals value as FeedbackSecret, written by user, under the
+// writeReceiver seals value as FeedbackSecret, added by user, under the
 // receiver's hold: over the one row of the name it finds, fresh, or, when it
 // finds none, in a new row if active, and nowhere if not. Two rows of the name
-// are refused (secret_name_ambiguous), with nothing written.
+// are refused (secret_name_ambiguous), with nothing written. ctx is the writer
+// that connectionOwner gave.
 func (s *Service) writeReceiver(ctx context.Context, user, value, fingerprint string, active bool) (reason string, written bool, err error) {
 	ctx = memql.ContextWithFreshRead(ctx)
 	hold, err := s.hold(ctx, feedbackHold)

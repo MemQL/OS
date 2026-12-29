@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+
+	"github.com/MemQL/OS/discovery"
 )
 
-// Whoever takes reviews down, independently of ordinary moderation.
+// Whoever takes reviews down, independently of ordinary moderation. Where places decide that
+// is the Owner or a Manager.
 // Exports and destructive actions each require a separate operator opt-in.
 func (r inventoryReader) privacyAllowed(approver, action string) bool {
-	if !r.canHideReviews(approver, true) || r.recheckReview == nil {
+	if !r.canHideReviews(approver, true) || r.recheckReview == nil || !discovery.NeedsDataRight() && !r.leads {
 		return false
 	}
 	switch action {

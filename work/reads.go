@@ -2,7 +2,8 @@ package work
 
 // reads.go -- the record, read by people: their own goals and one of them with
 // its runs and steps, by themselves or through their assistant, and everybody's
-// goals in an account, by its owner.
+// goals in an account, by its owner, or where places decide what was done and
+// for whom, by the Owner and the Manager.
 //
 // The rows are read as the instance, which sees everybody's. So who is asking,
 // and in which account, is settled before anything is read, and every row that
@@ -45,6 +46,37 @@ type goalSummary struct {
 
 type goalPage struct {
 	Records []goalSummary `json:"records"`
+	Next    string        `json:"next,omitempty"`
+}
+
+// doneSummary is somebody's goal as the Owner and the Manager see it where places decide: whose
+// it is, when, and which actions with how each ended. It has none of the words that it was asked
+// for in, nor which record an action was about.
+type doneSummary struct {
+	ID             string          `json:"id"`
+	Person         string          `json:"person"`
+	Client         string          `json:"client"`
+	Surface        string          `json:"surface"`
+	State          string          `json:"state"`
+	StartedAt      string          `json:"startedAt"`
+	LastActivityAt string          `json:"lastActivityAt"`
+	Steps          int             `json:"steps"`
+	Actions        []actionSummary `json:"actions"`
+}
+
+// actionSummary is a step without its record. What does not apply to it is "".
+type actionSummary struct {
+	App        string `json:"app"`
+	Task       string `json:"task"`
+	Status     string `json:"status"`
+	Refusal    string `json:"refusal"`
+	ErrorRef   string `json:"errorRef"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt"`
+}
+
+type donePage struct {
+	Records []doneSummary `json:"records"`
 	Next    string        `json:"next,omitempty"`
 }
 
@@ -149,7 +181,9 @@ func (r *Recorder) whole(ctx context.Context, args map[string]any) (any, error) 
 }
 
 // account lists everybody's goals in the account of the session, for the
-// person who owns it. It is closed to every assistant, whoever it acts for.
+// person who owns it. Where places decide it is for the Owner and the Manager,
+// and has what was done and no words. It is closed to every assistant,
+// whoever it acts for.
 func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error) {
 	person, viaAssistant, err := discovery.Caller(ctx)
 	if err != nil || viaAssistant {
@@ -159,8 +193,18 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 	if err != nil {
 		return nil, err
 	}
-	// The two owner roles have names of their own where two people hold them.
-	if role != "owner" && role != "organization-owner" && role != "instance-owner" {
+	ctx, failures := auth.ContextHearingReadFailures(ctx)
+	may := discovery.ByPlace(func() bool {
+		// The two owner roles have names of their own where two people hold them.
+		return role == "owner" || role == "organization-owner" || role == "instance-owner"
+	}, func() bool {
+		// This right is the Owner's and the Manager's, and no tick gives it.
+		return r.engine.OrganizationCapable(ctx, who.Account, auth.VerbCreate, "construct")
+	})
+	if err := discovery.Unread(ctx, failures); err != nil {
+		return nil, err
+	}
+	if !may {
 		return nil, memql.ErrCapabilityNotHeld
 	}
 	goals, next, err := r.goals(ctx, "workGoalsInAccount", map[string]any{"accountId": who.Account}, args["after"])
@@ -168,10 +212,11 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 		return nil, err
 	}
 	goals = slices.DeleteFunc(goals, func(goal map[string]any) bool { return !same(text(goal, "accountId"), who.Account) })
-	page, err := r.page(ctx, goals, next)
+	runs, err := r.runs(ctx, goals)
 	if err != nil {
 		return nil, err
 	}
+	page := r.pageOf(goals, runs, next)
 	names := map[string]string{}
 	for i, goal := range goals {
 		id := memql.BareShortId(text(goal, "ownerUserId"))
@@ -180,11 +225,39 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 			if err != nil {
 				return nil, fmt.Errorf("work: the name of a person: %w", err)
 			}
+			if name == "" && !discovery.NeedsDataRight() {
+				name = discovery.NoName
+			}
 			names[id] = cmp.Or(name, id)
 		}
 		page.Records[i].Person = names[id]
 	}
-	return page, nil
+	if discovery.NeedsDataRight() {
+		return page, nil
+	}
+	return r.done(page, runs), nil
+}
+
+// done is a page of goals with their actions and without their words. A step keeps the app and the
+// task as an agent provider sent them, whatever they say, so only registered ones are shown.
+func (r *Recorder) done(page goalPage, runs map[string][]*goalRun) donePage {
+	out := donePage{Records: []doneSummary{}, Next: page.Next}
+	for _, goal := range page.Records {
+		is := doneSummary{ID: goal.ID, Person: goal.Person, Client: goal.Client, Surface: goal.Surface, State: goal.State,
+			StartedAt: goal.StartedAt, LastActivityAt: goal.LastActivityAt, Steps: goal.Steps, Actions: []actionSummary{}}
+		for _, run := range runs[goal.ID] {
+			for _, step := range r.runDetail(run).Steps {
+				app := step.App
+				if _, _, ok := discovery.Registered(app); !ok {
+					app = ""
+				}
+				is.Actions = append(is.Actions, actionSummary{App: app, Task: discovery.TaskNamed(app, step.Task), Status: step.Status, Refusal: step.Refusal,
+					ErrorRef: step.ErrorRef, StartedAt: step.StartedAt, FinishedAt: step.FinishedAt})
+			}
+		}
+		out.Records = append(out.Records, is)
+	}
+	return out
 }
 
 // reader is the person of a call, the account their session is in and their
@@ -256,6 +329,10 @@ func (r *Recorder) page(ctx context.Context, goals []map[string]any, next string
 	if err != nil {
 		return goalPage{}, err
 	}
+	return r.pageOf(goals, runs, next), nil
+}
+
+func (r *Recorder) pageOf(goals []map[string]any, runs map[string][]*goalRun, next string) goalPage {
 	page := goalPage{Records: []goalSummary{}, Next: next}
 	for _, goal := range goals {
 		s := goalSummary{ID: text(goal, "id"), Statement: text(goal, "statement"), Client: text(goal, "client"), Surface: text(goal, "surface"),
@@ -270,7 +347,7 @@ func (r *Recorder) page(ctx context.Context, goals []map[string]any, next string
 		}
 		page.Records = append(page.Records, s)
 	}
-	return page, nil
+	return page
 }
 
 // goalRun is a run with its steps by their numbers.

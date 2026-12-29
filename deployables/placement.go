@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -12,19 +13,45 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
-func (r inventoryReader) canPlace() bool {
-	return r.canRegister() && r.preview && r.can(partPrefix+"deploy") && r.can(partPrefix+"preview")
+func (r inventoryReader) canPlace() bool { return r.placing() == nil }
+
+// placing is nil for whoever may place a repository as a website. Where places decide that
+// takes two permissions, and the refusal names the one that is missing.
+func (r inventoryReader) placing() (err error) {
+	discovery.ByPlace(func() bool {
+		if !r.canRegister() || !r.preview || !r.can(partPrefix+"deploy") || !r.can(partPrefix+"preview") {
+			err = inventoryDenied
+		}
+		return err == nil
+	}, func() bool {
+		switch {
+		case os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || r.can == nil:
+			err = inventoryDenied
+		case !r.preview:
+			err = discovery.NotPermitted("deployables/build")
+		case !r.pipelineReader || !r.can("app:pipelines/repositories"):
+			err = discovery.NotPermitted("pipelines/connect")
+		}
+		return err == nil
+	})
+	return err
 }
 
 // A package can precede every website in the account. Keep this review
 // separate from website reads and derive every destination on the server.
 func (r inventoryReader) placement(ctx context.Context, account string, args map[string]any) (*operationPage, error) {
 	actor, err := auth.RequirePersonSession(ctx)
-	if err != nil || !r.canPlace() {
+	if err != nil {
 		return nil, inventoryDenied
+	}
+	// Where places decide, whoever may only connect a repository has the half about its connection.
+	placing := r.placing()
+	if placing != nil && (discovery.NeedsDataRight() || !r.canRegister()) {
+		return nil, placing
 	}
 	for k, x := range args {
 		switch k {
@@ -36,11 +63,14 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			return nil, memql.ErrInvalidArgument
 		}
 	}
+	if name, _, _ := strings.Cut(siteText(args, "operation"), "."); placing != nil && name != "" && pageParts["sourceConnection"].changes[name] == nil {
+		return nil, placing
+	}
 	key := siteText(args, "selection")
 	v := &operationPage{ID: "placements", Section: "placements", Host: "Package placements", changes: map[string]operation{}, Facts: []inventoryRecord{}, Records: []inventoryRecord{}, Links: []inventoryRecord{}}
 	rev := []any{actor, account, key}
 	if key == "" {
-		rows, err := r.read(auth.ContextWithInternalOrigin(ctx), "placementSources", map[string]any{"accountId": account})
+		rows, err := r.ofRepository(auth.ContextWithInternalOrigin(ctx), "placementSources", map[string]any{"accountId": account})
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +91,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			switch {
 			case connects && ended:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Connect this repository again"})
-			case theirs && manual:
+			case theirs && manual && placing == nil:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review private sandbox placements"})
 			case connects:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review its connection"})
@@ -78,7 +108,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			return nil, inventoryDenied
 		}
 		pkg := "v1:deployables:package:" + key
-		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": pkg})
+		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": pkg})
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +117,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		}
 		source := rows[0]
 		tracking, places := pipelines.ReviewSourceTracking(ctx, source, actor)
-		places = places && source["autoDeploy"] == false // what builds by itself is not placed by hand
+		places = places && placing == nil && source["autoDeploy"] == false // what builds by itself is not placed by hand
 		_, connects := r.connectionReview(ctx, nil, source)
 		if !places && !connects {
 			return nil, inventoryDenied

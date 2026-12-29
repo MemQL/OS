@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 // The store's named approver turns the display on and may name another person.
@@ -49,6 +51,55 @@ func TestReviewPolicyOffers(t *testing.T) {
 		if (tc.want == "") != (v.moderate == nil) {
 			t.Errorf("%s: a change can be made that is not offered", name)
 		}
+	}
+}
+
+// Where places decide, whoever decides on reviews takes one down and hides them all. That
+// doesn't make them the approver: they neither name one, themselves among them, nor show the
+// reviews. The Owner and a Manager name one, and are asked again whether they still are that.
+func TestDecidingOnReviewsNamesNoApprover(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	site := map[string]any{"id": "v1:deployables:site:web", "createdAt": "2026-12-20T09:00:00Z"}
+	fine := func(context.Context, map[string]any, string, bool) error { return nil }
+	reader := func(who string, leads bool) inventoryReader {
+		return inventoryReader{moderator: who, leads: leads, recheckReview: fine, stillLeads: func(context.Context) error { return inventoryDenied },
+			judgesApprover: func(context.Context, string) error { return nil },
+			can:            func(key string) bool { return key == partPrefix+"reviews" }}
+	}
+	offers := func(r inventoryReader, approver string) (*operationPage, string) {
+		v := &operationPage{Revision: "read", changes: map[string]operation{}}
+		r.reviewPolicy(v, site, reviewFilter{}, false, approver, "")
+		var got []string
+		for _, row := range v.Records {
+			got = append(got, row.ID)
+		}
+		return v, strings.Join(got, " ")
+	}
+	owner, client := reader("head", true), reader("staff", false)
+	owner.ownsInstance, client.owner = true, true
+	for name, c := range map[string]struct {
+		r              inventoryReader
+		approver, want string
+	}{
+		"whoever decides on reviews":                  {reader("staff", false), "lead", ""},
+		"whoever decides, of a store with none":       {reader("staff", false), "", ""},
+		"whoever decides, with the title of an owner": {client, "lead", ""},
+		"the named approver":                          {reader("lead", false), "lead", "showReviews setApprover"},
+		"a Manager":                                   {reader("runs", true), "lead", "setApprover"},
+		"the Owner":                                   {owner, "lead", "setApprover"},
+	} {
+		if !c.r.canHideReviews(c.approver, true) {
+			t.Errorf("%s does not take reviews down", name)
+		}
+		if _, got := offers(c.r, c.approver); got != c.want {
+			t.Errorf("%s: offered %q, want %q", name, got, c.want)
+		}
+	}
+	// A Manager who no longer is one when the change is made is refused it.
+	page, _ := offers(reader("runs", true), "lead")
+	if _, err := page.apply(context.Background(), map[string]any{"operation": "setApprover", "revision": "read", "entry": "runs"}, nil); !errors.Is(err, inventoryDenied) {
+		t.Errorf("somebody who was a Manager names an approver: %v", err)
 	}
 }
 

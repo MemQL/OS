@@ -14,6 +14,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/gatecontext"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/discovery"
 )
 
 //go:embed *.memql memql.toml
@@ -25,6 +26,7 @@ const EndpointSecret, AccessKeySecret = "EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_
 
 func init() {
 	dsl.RegisterTree("email", tree)
+	memql.RegisterShownBy("v1:email:sendOperation", "email/connection") // it says what was sent to whom
 	memql.RegisterPlugin("email", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
 		// The receipts take write gates on the gate pool and on nothing else: a
 		// context without it is refused here, not by the first send.
@@ -43,6 +45,7 @@ func init() {
 			return memql.MaterializeRows(res), nil
 		}
 		hold := poolHold(p.GateDB)
+		rights, _ := p.Engine.(discovery.Asker)
 		return &Service{
 			call: call,
 			hold: hold,
@@ -54,6 +57,7 @@ func init() {
 				return secretIDs(memql.MaterializeRows(res), name), nil
 			},
 			receipts: &storedACSOperations{call: call, hold: hold, now: time.Now, logger: p.Logger},
+			rights:   rights,
 			now:      time.Now,
 			logger:   p.Logger,
 		}, nil
@@ -84,6 +88,7 @@ type Service struct {
 	receipts  acsOperationStore
 	secret    func(ctx context.Context, name string) (string, error) // set by the wiring; nil: no connection
 	transport http.RoundTripper                                      // nil: http.DefaultTransport, read at each request
+	rights    discovery.Asker                                        // what whoever acts holds; nil: nothing
 	now       func() time.Time
 	passLimit time.Duration // how long one pass of the sweep may run; 0: sweepPassLimit
 	logger    *slog.Logger  // nil: nothing is logged

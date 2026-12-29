@@ -25,7 +25,7 @@ type accessReader struct {
 
 func (r inventoryReader) accessControls(ctx context.Context, p *publisher, e *memql.MemQLEngine, account, user string) *accessReader {
 	ac, ok := auth.AccessFromContext(ctx)
-	if !siteaccess.Enabled() || !ok || ac == nil || discovery.HelpsRunInstance(ac.Role, account) || !r.canRead || !r.can(partPrefix+"access") || p.reviewDB == nil {
+	if !siteaccess.Enabled() || !ok || ac == nil || discovery.NeedsDataRight() && discovery.HelpsRunInstance(ac.Role, account) || !r.canRead || !r.can(partPrefix+"access") || p.reviewDB == nil {
 		return nil
 	}
 	db := p.reviewDB()
@@ -34,7 +34,7 @@ func (r inventoryReader) accessControls(ctx context.Context, p *publisher, e *me
 	}, list: func(ctx context.Context, policy *siteaccess.Policy) (siteaccess.State, error) {
 		return (siteaccess.Store{DB: db, Policy: policy}).List(ctx)
 	}}
-	if !p.capable(ctx, account, "update", "data") {
+	if discovery.NeedsDataRight() && !p.capable(ctx, account, "update", "data") {
 		return a
 	}
 	a.actor = memql.BareShortId(user)
@@ -61,7 +61,7 @@ func (r inventoryReader) accessControls(ctx context.Context, p *publisher, e *me
 					break
 				}
 			}
-			if !member || !e.MayAccessAccountContent(ctx, account) || r.accessControls(ctx, p, e, account, user) == nil || !e.OrganizationCapable(ctx, account, "read", "app:deployables") || !e.OrganizationCapable(ctx, account, "execute", partPrefix+"access") || !e.OrganizationCapable(ctx, account, "read", "data") || !e.OrganizationCapable(ctx, account, "update", "data") {
+			if !member || !e.MayAccessAccountContent(ctx, account) || r.accessControls(ctx, p, e, account, user) == nil || !e.OrganizationCapable(ctx, account, "read", "app:deployables") || !e.OrganizationCapable(ctx, account, "execute", partPrefix+"access") || !e.OrganizationCapable(ctx, account, "read", "data") || discovery.NeedsDataRight() && !e.OrganizationCapable(ctx, account, "update", "data") {
 				return inventoryDenied
 			}
 			latest, err := r.site(ctx, account, memql.BareShortId(policy.Site))

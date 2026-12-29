@@ -3,10 +3,13 @@ package campaigns
 import (
 	"context"
 	"errors"
+	"regexp"
+	"strings"
 	"time"
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 )
 
@@ -99,7 +102,7 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 		switch {
 		case reset:
 			retried++
-			reasons[str(scanned, "lastError")] = true
+			reasons[str(scanned, "lastError")], reasons[saidOfSeries(str(scanned, "lastError"))] = true, true
 		case mayHaveGone:
 			unconfirmed++
 		}
@@ -112,11 +115,77 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 	return resultNode("campaignRetryEnrollments", map[string]any{"retried": retried, "unconfirmed": unconfirmed})
 }
 
+// addressPattern finds an address in what a provider says.
+var addressPattern = regexp.MustCompile(`[^\s<>"'` + "`" + `,;:()]+@[^\s<>"'` + "`" + `,;:()]+`)
+
+// saidOfSeries is why a run failed as the automation says it. Whoever sees the
+// automation reads that, so where places decide it names no address.
+func saidOfSeries(why string) string {
+	if discovery.NeedsDataRight() {
+		return why
+	}
+	return addressPattern.ReplaceAllString(why, "[address]")
+}
+
+// sendFailed begins what a run says of an email that the provider refused. An automation that
+// waits says why in the app's own words, which name nobody the email is for, and may name the
+// sender.
+const sendFailed = "campaigns.sendToRecipient: "
+
+// forgetAddresses takes the addresses out of what automations have said of failed emails
+// (saidOfSeries), where places decide: one that failed before that said it whole. ctx is the
+// instance's. Each is written under its key, and one whose key is busy is left for the next
+// pass.
+func (w *Worker) forgetAddresses(ctx context.Context) error {
+	if discovery.NeedsDataRight() {
+		return nil
+	}
+	says := func(row map[string]any) (string, bool) {
+		was := str(row, "lastError")
+		is := saidOfSeries(was)
+		return is, is != was && strings.HasPrefix(was, sendFailed)
+	}
+	var ids []string
+	if err := w.scanPages(ctx, "journeysSayingAnAddress", nil, 0, func(row map[string]any) error {
+		if _, changes := says(row); changes {
+			ids = append(ids, bare(str(row, "id")))
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	forget := func(id string) error {
+		hold, err := w.takeGate(ctx, journeyLock(id), errJourneyLocked)
+		if errors.Is(err, errJourneyLocked) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer hold.Release()
+		row, err := w.journeyByID(memql.ContextWithFreshRead(ctx), id)
+		if err != nil || row == nil {
+			return err
+		}
+		is, changes := says(row)
+		if !changes {
+			return nil
+		}
+		return w.journeyWrite(ctx, hold, "recordJourneyDrain", str(row, "accountId"), map[string]any{"journeyId": id, "lastError": is,
+			"versionTime": memql.VersionTimeAfter(templateTime(row["createdAt"]), w.nowUTC()).Format(time.RFC3339Nano)})
+	}
+	var failed error
+	for _, id := range ids {
+		failed = errors.Join(failed, forget(id))
+	}
+	return failed
+}
+
 // clearRetriedJourneyError clears the automation's error once a retry has
 // restarted the runs it describes and none is failed any more. The drain clears
 // it when an email goes out, but a restarted run can also leave without one (the
 // person unsubscribed), and then nothing would. A failed run's error and the
-// automation's are the same text; an error that is not a restarted run's own
+// automation's are the same text, but for an address (saidOfSeries); an error that is not a restarted run's own
 // (why sends wait, say) is the drain's to keep, and a run that fails again notes
 // its reason again. It reads the automation and its failed runs under the
 // journey gate the drain notes the error under.
