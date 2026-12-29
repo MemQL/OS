@@ -267,6 +267,7 @@ var allowed = []allowance{
 	aMemberMay("deployableSection, wholesale", byDecide, "offers enableFollowUp", "offers publishMapPolicy", "offers publishPriceSheet", "offers publishTerms", tellsIn+"records[].id a text"),
 
 	aMemberMay("fleetRecipients", "a name that is the beginning of an address is told to whoever manages people", tellsIn+"recipients[].name somemember"),
+	aMemberMay("fleetMachines, everybody's", "a name that is the beginning of an address is told to whoever manages people", tellsIn+"machines[].owner somemember"),
 	aMemberMay("fleetMachines", "somebody else's computer takes fleet/manage, unless it is lent to them", "names machine a Member's", "names machine another Developer's",
 		"names machine the Instance Owner's", "names machine the Organization Owner's", tellsIn+"machines[].name studio", tellsIn+"machines[].owner somemember", tellsIn+"machines[].models none"),
 }
