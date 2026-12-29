@@ -436,6 +436,25 @@ func ReadFor(app, name string) (Read, bool) {
 	return r, ok
 }
 
+// Declared names every form, read and page set, in order: "form app/name", "read app/name" and
+// "pages app".
+func Declared() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	var names []string
+	for name := range forms {
+		names = append(names, "form "+name)
+	}
+	for name := range reads {
+		names = append(names, "read "+name)
+	}
+	for app := range pageSets {
+		names = append(names, "pages "+app)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Constructs names what the declared forms and reads run, in order and once each.
 func Constructs() []string {
 	mu.RLock()

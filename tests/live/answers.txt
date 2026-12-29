@@ -200,6 +200,10 @@ make v1:cluster:identityProvider | the organization's | makes identityProvider: 
 make v1:cluster:identityProvider | the organization's | refused: their role writes no records | Manager, a member
 change v1:cluster:identityProvider | the organization's | changes identityProvider: this one | Owner
 change v1:cluster:identityProvider | the organization's | refused: their role writes no records | Manager, a member
+read v1:cluster:license |  | gets nothing | Manager, a member
+read v1:cluster:license |  | shows license: the organization's | Owner
+make or change v1:cluster:license | the organization's | refused: the server alone writes it | Owner
+make or change v1:cluster:license | the organization's | refused: their role writes no records | Manager, a member
 read v1:cluster:node |  | gets nothing | a member
 read v1:cluster:node |  | shows node: the organization's | Owner, Manager
 make v1:cluster:node | the organization's | makes node: this one | Owner
