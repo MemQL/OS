@@ -37,7 +37,7 @@ func TestTheSharedLookGoesByThePermissionToChangeIt(t *testing.T) {
 		admin:     {Place: auth.PlaceManager},
 		viewer:    {Place: auth.PlaceMember, Ticks: []string{"branding/see", "branding/change"}},
 		plainUser: {Place: auth.PlaceMember, Ticks: []string{"branding/see"}},
-		developer: {Place: auth.PlaceMember}, // whose title was enough
+		developer: {Place: auth.PlaceMember}, // holds no tick
 	}
 	for who, may := range map[string]bool{owner: true, admin: true, viewer: true, plainUser: false, developer: false} {
 		f := newFixture(t)

@@ -50,7 +50,23 @@ var errNoSendAuthority = forbidden("campaign send requires write permission in t
 
 // errNoPart is requirePart's refusal: it names the part that is missing.
 func errNoPart(part string) error {
-	return forbidden("campaign " + strings.TrimPrefix(part, appResource+"/") + " permission is required in this organization")
+	name := strings.TrimPrefix(part, appResource+"/")
+	return named(forbidden("campaign "+name+" permission is required in this organization"), name)
+}
+
+// named is a refusal for a permission of the app, as it is ticked, where places decide, and old
+// elsewhere. It is the same value each time.
+func named(old forbidden, permission string) error {
+	return forbidden(discovery.Refusal(old, "campaigns/"+permission).Error())
+}
+
+// alsoSends is the refusal of a change to what a running series uses, by somebody who may
+// not send. Where places decide it names the permission, and refused stands elsewhere.
+func alsoSends(refused forbidden) error {
+	if discovery.NeedsDataRight() {
+		return refused
+	}
+	return named(refused, "send").(forbidden) + ", since a series that is on uses it"
 }
 
 // errOrganizationClosed is requireOrganization's refusal.
@@ -117,7 +133,7 @@ func (w *Worker) requirePart(ctx context.Context, account, part string) error {
 // requireRead asks the app's read of the caller in the organization.
 func (w *Worker) requireRead(ctx context.Context, account string) error {
 	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbRead, appResource) {
-		return errNoRead
+		return named(errNoRead, "see")
 	}
 	return nil
 }

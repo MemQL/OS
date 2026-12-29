@@ -7,10 +7,12 @@ package campaigns
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // permitKey is the context key of a write's permit. Only Store.write puts one
@@ -111,7 +113,7 @@ func checkWrite(ctx context.Context, g guarded) error {
 		return invalid("campaigns rows cannot move between organizations")
 	}
 	if class == ownerMade && !g.Holds(account, partOf(g)) {
-		return denied
+		return discovery.Refusal(denied, "campaigns/"+strings.TrimPrefix(partOf(g), appResource+"/"))
 	}
 	return checkReferences(ctx, g, account)
 }

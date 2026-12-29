@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -386,6 +387,46 @@ func TestTheCatalogueOffersWhatIsTicked(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Each refusal for a permission says which one, in the words with which it is ticked.
+func TestEveryRefusalOfEmailNamesItsPermission(t *testing.T) {
+	const see, write, send, setUp = "See newsletters and results", "Write and edit", "Send, and switch series on or off", "Set up sending"
+	w, _ := readinessWorker(t, connectedRows())
+	w.capable = ticked()
+	asks := map[string]struct {
+		ask  func() error
+		says string
+		old  error
+	}{
+		"writing":             {func() error { return w.requirePart(aMember(), "self", writePart) }, write, errNoPart(writePart)},
+		"sending":             {func() error { return w.requirePart(aMember(), "self", sendPart) }, send, errNoPart(sendPart)},
+		"setting up":          {func() error { return w.requirePart(aMember(), "self", setUpPart) }, setUp, errNoPart(setUpPart)},
+		"reading":             {func() error { return w.requireRead(aMember(), "self") }, see, errNoRead},
+		"a list in use":       {func() error { return alsoSends(errAudienceRunning) }, send, errAudienceRunning},
+		"a write of a list":   {func() error { return checkWrite(aMember(), aGuardedWrite("v1:campaigns:audience")) }, write, denied},
+		"a write of a sender": {func() error { return checkWrite(aMember(), aGuardedWrite("v1:campaigns:senderIdentity")) }, setUp, denied},
+	}
+	for what, c := range asks {
+		if err := c.ask(); !errors.Is(err, c.old) {
+			t.Errorf("%s, without places: %v", what, err)
+		}
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for what, c := range asks {
+		if err := c.ask(); !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), strconv.Quote(c.says)) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if err := alsoSends(errAudienceRunning); !strings.HasSuffix(err.Error(), ", since a series that is on uses it") {
+		t.Errorf("a list in use: %v", err)
+	}
+}
+
+// aGuardedWrite is a write of the app's own, by somebody who holds no part.
+func aGuardedWrite(kind string) guarded {
+	return guarded{Concept: kind, Mutation: "m", ID: "x", Row: map[string]any{"accountId": "self"}, Permit: permit{"m", "x", "self"}, Permitted: true, Internal: true,
+		Holds: func(string, string) bool { return false }}
 }
 
 // What a person asks to be sent, or signs somebody up to, by a call that states no

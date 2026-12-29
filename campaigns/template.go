@@ -386,7 +386,7 @@ func (w *Worker) requireTemplateChange(ctx context.Context, account, templateID 
 // on uses what is about to change, unless the caller holds sendPart. The series
 // are read as the instance, every page of them: one that the caller cannot see
 // counts, and one that cannot be read refuses the change with the read's failure.
-func (w *Worker) requireRunningChange(ctx context.Context, account string, refused error, uses func(journeyRow) bool) error {
+func (w *Worker) requireRunningChange(ctx context.Context, account string, refused forbidden, uses func(journeyRow) bool) error {
 	if w.requirePart(ctx, account, sendPart) == nil {
 		return nil
 	}
@@ -403,7 +403,7 @@ func (w *Worker) requireRunningChange(ctx context.Context, account string, refus
 			return err
 		}
 		if uses(j) {
-			return refused
+			return alsoSends(refused)
 		}
 		return nil
 	})

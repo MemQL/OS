@@ -95,7 +95,7 @@ func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]
 		return nil, "", err
 	}
 	if w.capable == nil || !w.capable(ctx, account, auth.VerbRead, "app:deployables") {
-		return nil, "", errNewsletterForbidden
+		return nil, "", discovery.Refusal(errNewsletterForbidden, "deployables/see")
 	}
 	return site, account, w.requirePart(ctx, account, setUpPart)
 }
