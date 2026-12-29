@@ -118,7 +118,7 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 		f.grants[id] = append(f.grants[id], fmt.Sprintf("%v %v", args["verb"], args["resourceType"]))
 		return []map[string]any{{"ok": true, "code": "", "message": ""}}, nil
 	case "query grantsForSubject":
-		if !f.runs || args["subjectKind"] != "user" {
+		if !f.runs || (args["subjectKind"] == "user") != (f.user(args["subjectId"].(string)) != nil) {
 			return nil, errRefused
 		}
 		var held []map[string]any
@@ -127,6 +127,12 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 			held = append(held, map[string]any{"id": fmt.Sprintf("v1:rbac:grant:%d", i), "verb": verb, "resourceType": resource, "effect": "allow"})
 		}
 		return held, nil
+	case "builtin effectiveCapabilitiesForActor":
+		entries := []any{map[string]any{"verb": "read", "resource": "app:people", "effect": "allow"}}
+		if f.runs {
+			entries = append(entries, map[string]any{"verb": "update", "resource": "principal", "effect": "allow"})
+		}
+		return []map[string]any{{"entries": entries}}, nil
 	case "builtin grantRevoke":
 		f.changes = append(f.changes, "revoke "+args["grantId"].(string))
 		return []map[string]any{{"ok": true}}, nil
@@ -225,8 +231,8 @@ func TestNoRoleIsGivenWherePermissionsCount(t *testing.T) {
 			"person-role":           func() (map[string]any, error) { return PersonRole(ctx, f.call, "", "ana", "member") },
 			"person-remove":         func() (map[string]any, error) { return PersonRemove(ctx, f.call, "", "ana") },
 			"person-invite":         func() (map[string]any, error) { return PersonInvite(ctx, f.call, "", "eve@example.test", "", "member") },
-			"person-roles":          func() (map[string]any, error) { return PersonRoles(ctx, f.call, nil) },
-			"person-roles by group": func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}) },
+			"person-roles":          func() (map[string]any, error) { return PersonRoles(ctx, f.call, nil, "") },
+			"person-roles by group": func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}, "") },
 			"owner-access on":       func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "boss@example.test", true) },
 			"owner-access off":      func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "ana@example.test", false) },
 		} {
@@ -522,8 +528,9 @@ func TestPersonRolesSetsTheThreeRolesUp(t *testing.T) {
 	// One person with both owner roles: everything, and a second run makes no more groups.
 	f := anOrganization()
 	f.runs, f.groups = true, f.groups[:2]
+	f.groups[1].UserIDs = nil
 	for range 2 {
-		out, err := PersonRoles(context.Background(), f.call, nil)
+		out, err := PersonRoles(context.Background(), f.call, nil, "")
 		groups, _ := out["groups"].(map[string]string)
 		if err != nil || out["ready"] != true || len(groups) != 3 || groups["wholesale"] != "w" {
 			t.Fatalf("%v, %v", out, err)
@@ -541,31 +548,136 @@ func TestPersonRolesSetsTheThreeRolesUp(t *testing.T) {
 	// Two owners: the Instance Owner does it all. The Organization Owner makes the groups and
 	// says what the Instance Owner runs then.
 	f = anOrganization()
-	f.me, f.runs = "host", true
-	if out, err := PersonRoles(context.Background(), f.call, nil); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["w"], grants["wholesale"]) {
+	f.me, f.runs, f.groups[1].UserIDs = "host", true, nil
+	if out, err := PersonRoles(context.Background(), f.call, nil, ""); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["w"], grants["wholesale"]) {
 		t.Errorf("the Instance Owner: %v, %v: %v", out, err, f.grants)
 	}
 	f = anOrganization()
-	out, err := PersonRoles(context.Background(), f.call, nil)
+	f.groups[1].UserIDs = nil
+	out, err := PersonRoles(context.Background(), f.call, nil, "")
 	if err != nil || out["ready"] != false || out["next"] != "the Instance Owner runs: person-roles --wholesale w --reviews r --email e" {
 		t.Fatalf("%v, %v", out, err)
 	}
 	f.me, f.actor, f.runs = "host", "", true
-	if _, err := PersonRoles(context.Background(), f.call, nil); err == nil || !strings.Contains(err.Error(), "the Instance Owner") {
-		t.Errorf("somebody who does not manage the organization: %v", err)
-	}
 	named := map[string]string{"wholesale": "w", "reviews": "r", "email": "e"}
-	if out, err = PersonRoles(context.Background(), f.call, named); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["r"], grants["reviews"]) {
+	for _, groups := range []map[string]string{nil, named} {
+		if _, err := PersonRoles(context.Background(), f.call, groups, ""); err == nil || !strings.Contains(err.Error(), "the Instance Owner") || len(f.grants) != 0 {
+			t.Errorf("somebody who does not manage the organization, and cannot see who is in %v: %v", groups, err)
+		}
+	}
+	f.actor = "owner" // as the Instance Owner always is
+	if out, err = PersonRoles(context.Background(), f.call, named, ""); err != nil || out["ready"] != true || !reflect.DeepEqual(f.grants["r"], grants["reviews"]) {
 		t.Errorf("%v, %v: %v", out, err, f.grants)
 	}
 	f.runs = false
-	if _, err = PersonRoles(context.Background(), f.call, named); err == nil || !strings.Contains(err.Error(), "Instance Owner") {
+	if _, err = PersonRoles(context.Background(), f.call, named, ""); err == nil || !strings.Contains(err.Error(), "Instance Owner") {
 		t.Errorf("somebody else: %v", err)
 	}
 	// Everybody in the organization is in its own group: opening an app to it opens it to all.
 	f.runs, f.grants = true, map[string][]string{}
-	if _, err = PersonRoles(context.Background(), f.call, map[string]string{"email": "acct-self"}); err == nil || len(f.grants) != 0 {
+	if _, err = PersonRoles(context.Background(), f.call, map[string]string{"wholesale": "w", "email": "acct-self"}, ""); err == nil || len(f.grants) != 0 {
 		t.Errorf("the organization's own group: %v, granted %v", err, f.grants)
+	}
+}
+
+// TestPersonRolesShowsWhoIsInAGroupItTakesOver: a group that is there already may
+// have people in it, and what the role opens would be open to them. So the first
+// run says who they are, and changes nothing.
+func TestPersonRolesShowsWhoIsInAGroupItTakesOver(t *testing.T) {
+	ana := map[string]any{"id": "ana", "name": "Ana", "email": "ana@example.test"}
+	dev := map[string]any{"id": "dev", "name": "Dev", "email": "dev@example.test"}
+	who := func(role string, people ...map[string]any) map[string][]map[string]any {
+		return map[string][]map[string]any{role: people}
+	}
+	for name, tc := range map[string]struct {
+		named  map[string]string
+		role   string
+		group  int
+		opened int // the roles that are set up
+	}{
+		"found by its name": {nil, "wholesale", 1, 3},
+		"given by its id":   {map[string]string{"email": "x"}, "email", 4, 1},
+	} {
+		f := anOrganization()
+		f.runs, f.groups = true, slices.Delete(f.groups, 2, 3) // and the group for reviews is not made yet
+		if tc.group > 2 {
+			tc.group--
+		}
+		run := func(confirm string) (map[string]any, error) {
+			return PersonRoles(context.Background(), f.call, tc.named, confirm)
+		}
+		untouched := func(step string) {
+			t.Helper()
+			if len(f.grants)+len(f.changes) != 0 {
+				t.Errorf("%s, %s: granted %v, did %q", name, step, f.grants, f.changes)
+			}
+		}
+		out, err := run("")
+		confirm, _ := out["confirm"].(string)
+		next, _ := out["next"].(string)
+		if err != nil || out["ready"] != false || confirm == "" || !strings.Contains(next, "--confirm "+confirm) || !reflect.DeepEqual(out["people"], who(tc.role, ana)) {
+			t.Fatalf("%s: %v, %v", name, out, err)
+		}
+		untouched("the first run")
+		if again, err := run(""); err != nil || again["confirm"] != confirm {
+			t.Errorf("%s: the value for the same people is %v, then %v (%v)", name, confirm, again["confirm"], err)
+		}
+		// The value stands for who was shown, and for nobody who came after.
+		for _, step := range []string{"another value", "somebody more"} {
+			given := confirm
+			if step == "another value" {
+				given = "0123456789abcdef"
+			} else {
+				f.groups[tc.group].UserIDs = []string{"dev", "ana"}
+			}
+			if out, err := run(given); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+				t.Errorf("%s, %s: %v, %v", name, step, out, err)
+			}
+			untouched(step)
+		}
+		out, err = run("")
+		if err != nil || !reflect.DeepEqual(out["people"], who(tc.role, ana, dev)) || out["confirm"] == confirm {
+			t.Errorf("%s: %v, %v", name, out, err)
+		}
+		confirm, _ = out["confirm"].(string)
+		out, err = run(confirm)
+		groups, _ := out["groups"].(map[string]string)
+		if err != nil || out["ready"] != true || out["confirm"] != nil || len(groups) != tc.opened || len(f.grants) != tc.opened || !reflect.DeepEqual(out["people"], who(tc.role, ana, dev)) {
+			t.Errorf("%s, confirmed: %v, %v: granted %v", name, out, err, f.grants)
+		}
+		// Whoever is in a group that opens the role already gets nothing by another run.
+		if out, err = run(""); err != nil || out["ready"] != true || !reflect.DeepEqual(out["people"], who(tc.role, ana, dev)) {
+			t.Errorf("%s, again: %v, %v", name, out, err)
+		}
+		// A group that opens a part of it would open the rest to them.
+		f.grants[groups[tc.role]] = f.grants[groups[tc.role]][:1]
+		if out, err = run(""); err != nil || out["ready"] != false || out["confirm"] == nil {
+			t.Errorf("%s, with a part: %v, %v", name, out, err)
+		}
+	}
+	// Whoever cannot open anything has nothing to confirm. They are shown the same
+	// people, and somebody suspended, whom no list names, by their id.
+	f := anOrganization()
+	f.off, f.groups[1].UserIDs = []string{"dev"}, []string{"dev", "ana"}
+	out, err := PersonRoles(context.Background(), f.call, nil, "")
+	if err != nil || out["ready"] != false || out["confirm"] != nil || out["next"] != "the Instance Owner runs: person-roles --wholesale w --reviews r --email e" || !reflect.DeepEqual(out["people"], who("wholesale", ana, map[string]any{"id": "dev"})) {
+		t.Errorf("the Organization Owner: %v, %v", out, err)
+	}
+	f.runs = true
+	dev["suspended"] = true
+	if out, err = PersonRoles(context.Background(), f.call, nil, ""); err != nil || !reflect.DeepEqual(out["people"], who("wholesale", ana, dev)) {
+		t.Errorf("somebody suspended: %v, %v", out, err)
+	}
+	// Who is in a group nobody here can see is not shown, so it is not taken over.
+	if _, err = PersonRoles(context.Background(), f.call, map[string]string{"email": "elsewhere"}, ""); err == nil || !strings.Contains(err.Error(), "elsewhere is not a group of the organization") || len(f.grants) != 0 {
+		t.Errorf("a group of nobody here: %v, granted %v", err, f.grants)
+	}
+	// What cannot be read is not taken for nobody.
+	for _, broken := range []string{"query grantsForSubject", "builtin effectiveCapabilitiesForActor"} {
+		f.broken = broken
+		if out, err := PersonRoles(context.Background(), f.call, nil, ""); err == nil || len(f.grants) != 0 {
+			t.Errorf("%s fails: %v, granted %v", broken, out, f.grants)
+		}
 	}
 }
 

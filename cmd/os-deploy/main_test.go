@@ -1078,7 +1078,8 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
 		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
 		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"person-roles", "--wholesale", "g1"}, "query currentUser {}, builtin accountAccess {self}, builtin grantSet {}"},
+		{[]string{"person-roles", "--wholesale", "g1"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"person-roles", "--email=g1", "--confirm", "0123456789abcdef"}, "query currentUser {}, builtin accountAccess {self}"},
 		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
 		{[]string{"my-access"}, "query currentUser {}, builtin myAccounts {}"},
 	} {

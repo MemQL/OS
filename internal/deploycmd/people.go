@@ -3,6 +3,8 @@ package deploycmd
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -606,33 +608,70 @@ func noLink(who string, err error) error {
 // Instance Owner grants. The Instance Owner does both. Run by an Organization Owner
 // who is not that person, it makes the groups and prints what the Instance Owner
 // runs then. Running it again changes nothing.
-func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[string]any, error) {
-	named := len(groups) > 0
-	if !named {
-		r, err := managedRoster(ctx, c, primaryAccount)
+//
+// A group that is there already, by its name or by the id in named, can have
+// people in it, who get what the role opens. Where that is more than the group
+// opens now, nothing is changed: the answer shows them, with the value that
+// confirms exactly that. Given that value the roles are set up.
+func PersonRoles(ctx context.Context, c Call, named map[string]string, confirm string) (map[string]any, error) {
+	r, err := managedRoster(ctx, c, primaryAccount)
+	if err != nil {
+		return nil, err
+	}
+	groups, people := map[string]string{}, map[string][]map[string]any{}
+	for _, role := range appRoles {
+		var g *rosterGroup
+		if len(named) == 0 {
+			g, err = r.group(role)
+		} else if id := named[role.name]; id != "" {
+			g, err = r.groupNamed(id, role)
+		}
 		if err != nil {
 			return nil, err
 		}
-		groups = map[string]string{}
-		for _, role := range appRoles {
-			g, err := r.group(role)
-			if err == nil && g == nil {
-				if err = r.update(ctx, c, map[string]any{"operation": "createGroup", "name": role.group, "description": "Opens " + role.name + " and nothing else. Made by person-roles."}); err == nil {
-					g, err = r.group(role)
-				}
-			}
-			if err != nil {
-				return nil, err
-			}
-			if g == nil {
-				return nil, fmt.Errorf("the group %q was made, but is not in the list read back; run person-roles again", role.group)
-			}
-			groups[role.name] = g.ID
+		if g == nil {
+			continue
 		}
-	} else if err := givesRoles(ctx, c); err != nil {
+		groups[role.name] = g.ID
+		for _, id := range slices.Sorted(slices.Values(g.UserIDs)) {
+			people[role.name] = append(people[role.name], r.shown(ctx, c, id))
+		}
+	}
+	gets, err := opensMore(ctx, c, groups, people)
+	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"groups": groups, "ready": true}
+	if len(gets) > 0 {
+		shown, err := json.Marshal([]any{groups, gets})
+		if err != nil {
+			return nil, err
+		}
+		value := fmt.Sprintf("%x", sha256.Sum256(shown))[:16]
+		if confirm == "" {
+			return map[string]any{"groups": groups, "people": gets, "ready": false, "confirm": value,
+				"next": "nothing was changed. These people are in groups that are there already, and would get what the role opens. If they should, run the same command with --confirm " + value}, nil
+		}
+		if strings.TrimSpace(confirm) != value {
+			return nil, errors.New("nothing was changed: --confirm is not for the people who are in these groups now. Run the command without it to see them")
+		}
+	}
+	for _, role := range appRoles {
+		if len(named) > 0 || groups[role.name] != "" {
+			continue
+		}
+		if err := r.update(ctx, c, map[string]any{"operation": "createGroup", "name": role.group, "description": "Opens " + role.name + " and nothing else. Made by person-roles."}); err != nil {
+			return nil, err
+		}
+		g, err := r.group(role)
+		if err != nil {
+			return nil, err
+		}
+		if g == nil {
+			return nil, fmt.Errorf("the group %q was made, but is not in the list read back; run person-roles again", role.group)
+		}
+		groups[role.name] = g.ID
+	}
+	out := map[string]any{"groups": groups, "people": people, "ready": true}
 	next := "the Instance Owner runs: person-roles"
 	for _, role := range appRoles {
 		id := groups[role.name]
@@ -640,13 +679,9 @@ func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[str
 			continue
 		}
 		next += " --" + role.name + " " + id
-		// The engine's own group of an organization holds everybody in it.
-		if strings.HasPrefix(bareOf(id), "acct-") {
-			return nil, fmt.Errorf("%s is the group of everybody in the organization, so it cannot open %s to some of them", id, role.name)
-		}
 		for _, pair := range role.grants {
 			err := allow(ctx, c, "group", id, pair)
-			if errors.Is(err, errNotGranter) && !named {
+			if errors.Is(err, errNotGranter) && len(named) == 0 {
 				out["ready"] = false
 				break
 			}
@@ -659,6 +694,73 @@ func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[str
 		out["next"] = next
 	}
 	return out, nil
+}
+
+// groupNamed is the group of the organization with an id, which is to give a role.
+func (r *roster) groupNamed(id string, role appRole) (*rosterGroup, error) {
+	i := slices.IndexFunc(r.Groups, func(g rosterGroup) bool { return g.ID == bareOf(id) })
+	if i < 0 {
+		return nil, fmt.Errorf("%s is not a group of the organization, so nothing here shows who is in it", id)
+	}
+	// The engine's own group of an organization holds everybody in it.
+	if r.Groups[i].Kind != "custom" {
+		return nil, fmt.Errorf("%s is the group of everybody in the organization, so it cannot open %s to some of them", id, role.name)
+	}
+	return &r.Groups[i], nil
+}
+
+// shown is somebody in a group as an answer names them. No list names somebody
+// who is suspended: whoever runs the instance can look them up, and anybody else
+// sees their id alone.
+func (r *roster) shown(ctx context.Context, c Call, id string) map[string]any {
+	p := r.find(id)
+	if p == nil {
+		if p, _ = signIns(ctx, c, id); p == nil {
+			return map[string]any{"id": id}
+		}
+	}
+	shown := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email}
+	if p.off {
+		shown["suspended"] = true
+	}
+	return shown
+}
+
+// opensMore is, of the people in the groups of these roles, those whose group does
+// not open the whole role yet. It is nobody for whoever may grant nothing, since
+// they open nothing to anybody.
+func opensMore(ctx context.Context, c Call, groups map[string]string, people map[string][]map[string]any) (map[string][]map[string]any, error) {
+	if len(people) == 0 {
+		return nil, nil
+	}
+	me, err := single(ctx, c, "builtin effectiveCapabilitiesForActor", nil)
+	if err != nil {
+		return nil, err
+	}
+	// The right that the instance asks of whoever grants anything.
+	if !slices.ContainsFunc(records(me["entries"]), func(e map[string]any) bool {
+		return col(e, "verb") == auth.VerbUpdate && col(e, "resource") == auth.ResourcePrincipal && col(e, "effect") == "allow"
+	}) {
+		return nil, nil
+	}
+	gets := map[string][]map[string]any{}
+	for _, role := range appRoles {
+		if people[role.name] == nil {
+			continue
+		}
+		held, err := c(ctx, "query grantsForSubject", map[string]any{"subjectKind": "group", "subjectId": groups[role.name]})
+		if err != nil {
+			return nil, err
+		}
+		for _, pair := range role.grants {
+			if !slices.ContainsFunc(held, func(g map[string]any) bool {
+				return col(g, "effect") == "allow" && col(g, "verb")+" "+col(g, "resourceType") == pair
+			}) {
+				gets[role.name] = people[role.name]
+			}
+		}
+	}
+	return gets, nil
 }
 
 var errNotGranter = errors.New("only the Instance Owner can say what somebody may open")

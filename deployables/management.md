@@ -44,6 +44,8 @@ Somebody can hold several, as in `--role wholesale,email`. Beside them the perso
 
 The Instance Owner sets them up once for each instance, with `person-roles`. An Organization Owner who is somebody else can run it first: then it makes the groups and prints the command the Instance Owner runs next, with the ids of the groups.
 
+A group with one of these names can be there already, and `person-roles --email GROUP_ID` names one by its id. Everybody in it gets what the role opens. So where somebody is in a group that does not open all of it yet, the first run changes nothing. It prints them as `people`, with a `confirm` value. If they should have the role, run the same command with `--confirm` and that value. If somebody joined or left in between, nothing is changed and you look again. The answer always names who is in the groups. Somebody who is suspended is among them, and gets the role once they are let in again. Whoever does not run the instance sees them by their id alone.
+
 The Organization Owner opens none of the three by being the owner. Nobody can give an owner a role, so the Instance Owner runs `owner-access` for them. It belongs to the person and outlasts their ownership, and no command shows it. So turn it off with `--state off` before the organization gets another owner. Turning it off works for anybody, also afterwards.
 
 ### When access is taken away

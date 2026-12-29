@@ -68,7 +68,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   person-role --person ID|ADDRESS --role ROLE [--account ID]
   person-remove --person ID|ADDRESS [--account ID]
   person-link --person ID|ADDRESS [--account ID]
-  person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
+  person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID] [--confirm VALUE]
   owner-access --person ID|ADDRESS --state on|off
   my-access
   email-people --audience ID [--stands STATE] [--after NEXT | --file PEOPLE.jsonl]
@@ -225,6 +225,14 @@ instance: it makes a group for each and says what the group opens. The Instance
 Owner runs it. An Organization Owner who is somebody else can run it first: then
 it makes the groups and prints the command the Instance Owner runs next, with
 the ids of the groups.
+A group with that name that is there already is used, and so is one you name by
+its id. Whoever is in it gets what the role opens. So where there is somebody in
+it, and it does not open all of that yet, the first run changes nothing: it
+prints who they are and a confirm value for exactly them. The second run, with
+--confirm and that value, sets the roles up. If somebody joined or left in
+between the value is void and nothing is changed. People in the answer names
+who is in each group, somebody who is suspended too: they get it once they are
+let in again.
 Owner-access opens wholesale, reviews and email to the Organization Owner, whom
 nobody can give a role, or closes them. The Instance Owner runs it. It belongs to
 the person: before the organization gets another owner, turn it off for this one.
@@ -296,7 +304,7 @@ var commands = map[string]specification{
 	"people":         {"", "account"},
 	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
 	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
-	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
+	"person-roles": {"", "wholesale reviews email confirm"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
 	"email-people": {"audience", "stands after file"},
@@ -605,7 +613,9 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "person-link":
 		return deploycmd.PersonLink(ctx, call, v["account"], v["person"])
 	case "person-roles":
-		return deploycmd.PersonRoles(ctx, call, v)
+		confirm := v["confirm"]
+		delete(v, "confirm") // what is left names the groups
+		return deploycmd.PersonRoles(ctx, call, v, confirm)
 	case "owner-access":
 		return deploycmd.OwnerAccess(ctx, call, v["person"], v["state"] == "on")
 	case "my-access":

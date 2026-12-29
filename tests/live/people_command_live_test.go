@@ -277,11 +277,42 @@ func TestPeopleCommandLive(t *testing.T) {
 		}
 	}
 	openTo(owner, "map[email:true reviews:true wholesale:true]")
+	// A group with a role's name is there already, and somebody is in it. The first
+	// run shows them and opens nothing to them, and makes no other group.
+	const dana = "dana@example.test"
+	joined := runs(owner, "person-invite", "--email", dana, "--name", "Dana Example", "--role", "member")
+	taken, revision := "", owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "self"}))[0]["revision"]
+	for _, args := range []map[string]any{{"operation": "createGroup", "name": "Email only"}, {"operation": "groupMembers", "userIds": []any{joined["id"]}}} {
+		args["accountId"], args["revision"], args["groupId"] = "self", revision, taken
+		page := owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", args))[0]
+		revision = page["revision"]
+		if id, made := page["groupId"].(string); made {
+			taken = id
+		}
+	}
+	opened := func() int {
+		return len(owner.mustRows(t, ctx, "grantsForSubject", call(t, "query grantsForSubject", map[string]any{"subjectKind": "group", "subjectId": taken})))
+	}
+	for _, args := range [][]string{{"person-roles"}, {"person-roles", "--email", taken}} {
+		out := runs(owner, args...)
+		if out["ready"] != false || out["confirm"] == nil || fmt.Sprint(out["groups"]) != "map[email:"+taken+"]" || fmt.Sprint(out["people"]) != fmt.Sprintf("map[email:[map[email:%s id:%s name:Dana Example]]]", dana, joined["id"]) {
+			t.Fatalf("%v answered %v", args, out)
+		}
+		refuses(owner, "nothing was changed: --confirm is not for the people who are in these groups now", append(args, "--confirm", "0123456789abcdef")...)
+		if n := opened(); n != 0 {
+			t.Errorf("%v opened %d things before it was confirmed", args, n)
+		}
+	}
+	waits := runs(owner, "person-roles")
+	if out := runs(owner, "person-roles", "--confirm", fmt.Sprint(waits["confirm"])); out["ready"] != true || opened() == 0 || len(out["groups"].(map[string]any)) != 3 {
+		t.Fatalf("person-roles, confirmed, answered %v", out)
+	}
 	for range 2 {
-		if out := runs(owner, "person-roles"); out["ready"] != true {
+		if out := runs(owner, "person-roles"); out["ready"] != true || fmt.Sprint(out["people"]) != fmt.Sprint(waits["people"]) {
 			t.Fatalf("person-roles answered %v", out)
 		}
 	}
+	runs(owner, "person-remove", "--person", dana)
 	invited := runs(owner, "person-invite", "--email", ana, "--name", "Ana Example", "--role", "wholesale")
 	if invited["role"] != "wholesale" || invited["added"] != true || invited["next"] != nil {
 		t.Fatalf("person-invite answered role %v, added %v, next %v", invited["role"], invited["added"], invited["next"])
@@ -473,6 +504,15 @@ func TestPeopleCommandLive(t *testing.T) {
 	opens("removed by the Organization Owner", second)
 	again(&lost, hosted)
 	opens("removed, with the lost passkey", &lost)
+	// Once a role is set up, whoever has it is named and nobody is asked. The
+	// Organization Owner opens nothing, so they confirm nothing either.
+	role(next, ana, "email", "member")
+	for _, p := range []*livePerson{next, owner} {
+		if out := runs(p, "person-roles"); out["confirm"] != nil || out["ready"] != (p == owner) || !strings.Contains(fmt.Sprint(out["people"]), ana) {
+			t.Errorf("person-roles answered %v", out)
+		}
+	}
+	role(next, ana, "member", "email")
 
 	// 5. Somebody suspended, taken out by the Organization Owner, who can look no
 	// address up and gives the id.
