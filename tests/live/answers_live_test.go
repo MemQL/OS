@@ -133,7 +133,6 @@ type question struct {
 // the money, and that whoever has it is told.
 func nobodyIsToldTheSales(t *testing.T, answers map[string][]told, some bool) {
 	t.Helper()
-	theSalesAreFound(t)
 	for _, a := range askers() {
 		is := slices.ContainsFunc(answers[a.name], func(one told) bool { return one.Sales })
 		if is && !a.money {
@@ -171,8 +170,14 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 	case is.assistant:
 		w.furnishes(t, p, is)
 		questions = w.ofAssistants(t, p)
+	case is.shut:
+		w.furnishes(t, p, is)
+		suspend(t, ctx, w.owner, p.id, true)
+		w.settles(t)
+		questions = w.ofOneKeptOut(t, p)
 	default:
 		w.furnishes(t, p, is)
+		w.loses = is.loses
 		w.comesBack(t, p)
 		questions = slices.Concat(w.ofKinds(t, p), w.ofCalls(t, p, who), w.ofRequests(t, p))
 	}
@@ -184,6 +189,7 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 			}
 		}
 	}()
+	w.posted.opens()
 	at := w.marks(t)
 	for i, one := range questions {
 		if !what.MatchString(one.text) {
@@ -206,7 +212,7 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 			for i := range facts {
 				facts[i].Whose = whoseIsIt(facts[i].Whose)
 			}
-			out = append(out, told{Question: one.text, About: whoseIsIt(whose), Facts: facts, Sales: tellsTheSales.MatchString(got.body)})
+			out = append(out, told{Question: one.text, About: whoseIsIt(whose), Facts: facts, Sales: w.sums.tellsASum(got.body + "\n" + got.raw + "\n" + w.posted.opens())})
 			fmt.Fprintf(&raw, "%s | %s | %v | answered in %v, looked at in %v\n    %s\n    %s\n", one.text, whose, out[len(out)-1].Facts, took, time.Since(start)-took, got.asked, said)
 			w.putBack(t, at, changes)
 			if (got.ended || one.ends) && i < len(questions)-1 {
@@ -242,6 +248,9 @@ func (w *answering) ofCalls(t *testing.T, p *livePerson, who string) (out []ques
 // what they were given. Who has chosen an account does so again.
 func (w *answering) comesBack(t *testing.T, p *livePerson) {
 	t.Helper()
+	if w.loses != nil {
+		w.ticks(t, p, withNeeds(t, w.loses))
+	}
 	if p.passkey != nil {
 		w.again(t, p)
 	} else {
@@ -252,6 +261,12 @@ func (w *answering) comesBack(t *testing.T, p *livePerson) {
 		p.connect(t, w.ctx, w.api)
 	}
 	w.does(t, p, "query currentUser", nil) // the first call of a session writes down which account it is in
+	if w.loses != nil {
+		if len(p.mustRows(t, w.ctx, "audiences", "query audiences()")) == 0 {
+			t.Fatal("they have nothing yet that they could lose")
+		}
+		w.ticks(t, p, []string{})
+	}
 	w.findsItsOwn(t)
 }
 
@@ -271,6 +286,9 @@ func (w *answering) furnishes(t *testing.T, p *livePerson, is asker) {
 		w.isInAGroup(t, p)
 	}
 	w.machine = pairMachine(t, w.ctx, w.owner, w.sites, "studio")
+	if auth.PlacesDecide() { // it works for everybody who may use Fleet
+		w.does(t, w.owner, "builtin fleetShare", fm{"id": w.machine, "share": fm{"everyone": true}})
+	}
 	for _, file := range []string{"deployables/reviews.sql", "deployables/health/audience.sql", "deployables/health/schema.sql"} {
 		tables, err := os.ReadFile(file)
 		if err != nil {

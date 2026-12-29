@@ -95,6 +95,9 @@ type answering struct {
 	signIn      string // the addresses of its nodes
 	web, api    string
 	sites       string
+	loses       []string // see asker
+	posted      letterbox
+	sums        sums
 	letters     chan string
 	hosted      string                 // the address of the one that signs people in by a letter, where places decide
 	owner, heir *livePerson            // the Instance Owner and the Organization Owner
@@ -304,7 +307,7 @@ func (w *answering) again(t *testing.T, p *livePerson) {
 // handsOver has one person give the organization to another, by a letter.
 func (w *answering) handsOver(t *testing.T, from, to *livePerson, email, name string) {
 	t.Helper()
-	handOrganizationOver(t, w.ctx, w.signIn, from, to, email, name, func() string {
+	handOver(t, w.ctx, w.signIn, from, to, email, name, func() string {
 		select {
 		case letter := <-w.letters:
 			return letter

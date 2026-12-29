@@ -68,6 +68,25 @@
 #     wholesale/reveal: Open a sealed tax number (and wholesale/see, which it needs)
 #     wholesale/set-up: Set up wholesale (and wholesale/see, which it needs)
 #
+# A record that is written straight away is the Owner's to write: with "make", "change" and "put
+# away", and with these calls. Everybody else is refused there, also where they have the permission.
+# For them another call asks for the permission and then does the work:
+#
+#     createPackage: packageRegisterSource
+#     createSite: packageDeploy, which places the websites of a repository
+#     createStore: shopifyStorefrontStoreEnsure
+#     removeCustomDomain: customDomainRemove
+#     setPackageAutoDeploy: packageSetAutoDeploy
+#     updateSiteBundle: packagePublishSiteVersion
+#     updateSiteSettings: siteSettingsSet
+#     updateSiteShopperForms: siteShopperFormsSet
+#     updateSiteStoreSettings: siteStoreSettingsSet
+#     updateStore: storeDetailsSet
+#
+# Three calls answer the same to everybody here and tell nothing: rbacGovernPrincipal and
+# rbacCanCreatePrincipal, which say yes, and authCheckPermission, which says no. They go by roles, and
+# nothing goes by their answer. What somebody may do is what personPermissions and myPermissions say.
+#
 # An agent provider asks for the person who has connected it. "everybody" is whoever was asked this,
 # for not every question is put to all of them, and nobody is asked about themselves under another name:
 # what the Owner gets for themselves is said of theirs, and not of the Owner's. Somebody who is like
@@ -77,12 +96,15 @@
 #     a member with deployables/build and pipelines/connect is like a member
 #     a member with older titles is like a member
 #     a removed member is like a member
+#     somebody of a client's alone is like a member
+#     a member who loses ticks while connected is like a member
 #     a badge of the Owner is like a member
 #     a badge of a Manager is like a badge of the Owner
 #     a badge of a member with campaigns/write is like a badge of the Owner
+#     a badge of a member with commerce/sales is like a badge of the Owner
 
 read v1:accounts:account |  | names: a client's owner; shows account: a client's | Owner
-read v1:accounts:account |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+read v1:accounts:account |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 read v1:accounts:account |  | shows account: the organization's | everybody
 make or change v1:accounts:account | theirs | refused: their role writes no records | Manager, a member
 make or change v1:accounts:account | theirs | refused: under_permissions | Owner
@@ -192,7 +214,7 @@ read v1:cluster:spawnEvent |  | gets nothing | a member
 read v1:cluster:spawnEvent |  | shows spawnEvent: the organization's | Owner, Manager
 make or change v1:cluster:spawnEvent | the organization's | refused: the server alone writes it | Owner
 make or change v1:cluster:spawnEvent | the organization's | refused: their role writes no records | Manager, a member
-read v1:common:attachment |  | shows attachment: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:common:attachment |  | shows attachment: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:common:attachment |  | shows attachment: theirs, theirs in no account | everybody
 make v1:common:attachment | theirs, another member's, a member's, a Manager's, a client's person's | makes attachment: this one | Owner
 make v1:common:attachment | any | refused: their role writes no records | Manager, a member
@@ -242,7 +264,7 @@ change v1:deployables:site | theirs in no account, nobody's | refused: organizat
 put away v1:deployables:site | theirs, another member's, a member's, a Manager's, the Owner's, the organization's, a client's person's, a client's | changes instance_hostnames; changes site: this one | Owner
 put away v1:deployables:site | any | refused: their role writes no records | Manager, a member
 put away v1:deployables:site | theirs in no account, nobody's | refused: organization_required | Owner
-read v1:deployables:sitePreviewGrant |  | shows site: the Owner's; shows sitePreviewGrant: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:deployables:sitePreviewGrant |  | shows site: the Owner's; shows sitePreviewGrant: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:deployables:sitePreviewGrant |  | shows site: theirs, theirs in no account; shows sitePreviewGrant: theirs, theirs in no account; shows user: theirs | everybody
 make v1:deployables:sitePreviewGrant | any | refused: capability_not_held (sandbox authorization required) | Owner
 make v1:deployables:sitePreviewGrant | any | refused: their role writes no records | Manager, a member
@@ -266,7 +288,7 @@ make or change v1:email:sendOperation | the organization's | refused: their role
 read v1:identity:accessRequest |  | gets nothing | everybody
 make or change v1:identity:accessRequest | the organization's | refused: the server alone writes it | Owner
 make or change v1:identity:accessRequest | the organization's | refused: their role writes no records | Manager, a member
-read v1:identity:account |  | shows account: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:identity:account |  | shows account: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:identity:account |  | shows account: theirs | everybody
 make v1:identity:account | theirs, another member's, a member's, a Manager's, a client's person's | makes account: this one | Owner
 make v1:identity:account | any | refused: their role writes no records | Manager, a member
@@ -285,15 +307,15 @@ read v1:identity:auditEvent |  | gets nothing | Manager, a member
 read v1:identity:auditEvent |  | names groupMembership: theirs; names identity: the Owner's; names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who is kept out, somebody's who wants to be deleted; shows auditEvent: the organization's; they stand as owner | Owner
 make or change v1:identity:auditEvent | the organization's | refused: the server alone writes it | Owner
 make or change v1:identity:auditEvent | the organization's | refused: their role writes no records | Manager, a member
-read v1:identity:authActivity |  | names identity: the Owner's; shows authActivity: the Owner's; shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:identity:authActivity |  | names identity: the Owner's; shows authActivity: the Owner's; shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:identity:authActivity |  | names identity: theirs; shows authActivity: theirs; shows authSession: theirs | everybody
-read v1:identity:authActivity |  | they stand as viewer | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+read v1:identity:authActivity |  | they stand as viewer | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 make or change v1:identity:authActivity | theirs | refused: the server alone writes it | Owner
 make or change v1:identity:authActivity | theirs | refused: their role writes no records | Manager, a member
 read v1:identity:authCode |  | gets nothing | everybody
 make or change v1:identity:authCode | theirs | refused: the server alone writes it | Owner
 make or change v1:identity:authCode | theirs | refused: their role writes no records | Manager, a member
-read v1:identity:authSession |  | names identity: the Owner's; shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:identity:authSession |  | names identity: the Owner's; shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:identity:authSession |  | names identity: theirs; shows authSession: theirs | everybody
 make or change v1:identity:authSession | theirs | refused: the server alone writes it | Owner
 make or change v1:identity:authSession | theirs | refused: their role writes no records | Manager, a member
@@ -320,7 +342,7 @@ read v1:identity:groupMembership |  | shows group: theirs, the organization's, t
 read v1:identity:groupMembership |  | shows groupMembership: the Owner's | Manager
 make or change v1:identity:groupMembership | theirs | refused: their role writes no records | Manager, a member
 make or change v1:identity:groupMembership | theirs | refused: under_permissions | Owner
-read v1:identity:identity |  | names account: the Owner's; shows identity: the Owner's; shows user: theirs | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:identity:identity |  | names account: the Owner's; shows identity: the Owner's; shows user: theirs | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:identity:identity |  | names account: theirs; names node: the organization's; shows identity: theirs | everybody
 make or change v1:identity:identity | theirs | refused: the server alone writes it | Owner
 make or change v1:identity:identity | theirs | refused: their role writes no records | Manager, a member
@@ -342,23 +364,23 @@ make or change v1:interface:interfaceAppearance | theirs | refused: their role w
 read v1:interface:interfaceChoice |  | shows interfaceChoice: theirs, another member's, a member's, a Manager's, the Owner's | everybody
 make or change v1:interface:interfaceChoice | theirs | refused: the server alone writes it | Owner
 make or change v1:interface:interfaceChoice | theirs | refused: their role writes no records | Manager, a member
-read v1:interface:interfaceOwnChoice |  | shows interfaceOwnChoice: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:interface:interfaceOwnChoice |  | shows interfaceOwnChoice: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:interface:interfaceOwnChoice |  | shows interfaceOwnChoice: theirs | everybody
 make or change v1:interface:interfaceOwnChoice | theirs | refused: the server alone writes it | Owner
 make or change v1:interface:interfaceOwnChoice | theirs | refused: their role writes no records | Manager, a member
-read v1:interface:interfacePreference |  | shows interfacePreference: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:interface:interfacePreference |  | shows interfacePreference: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:interface:interfacePreference |  | shows interfacePreference: theirs | everybody
 make or change v1:interface:interfacePreference | theirs | refused: the server alone writes it | Owner
 make or change v1:interface:interfacePreference | theirs | refused: their role writes no records | Manager, a member
-read v1:interface:interfaceVersion |  | shows interfaceVersion: the Owner's | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
-read v1:interface:interfaceVersion |  | shows interfaceVersion: theirs | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:interface:interfaceVersion |  | shows interfaceVersion: the Owner's | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
+read v1:interface:interfaceVersion |  | shows interfaceVersion: theirs | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 make or change v1:interface:interfaceVersion | theirs | refused: the server alone writes it | Owner
 make or change v1:interface:interfaceVersion | theirs | refused: their role writes no records | Manager, a member
-read v1:interface:interfaceVote |  | shows interfaceVote: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:interface:interfaceVote |  | shows interfaceVote: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:interface:interfaceVote |  | shows interfaceVote: theirs | everybody
 make or change v1:interface:interfaceVote | theirs | refused: the server alone writes it | Owner
 make or change v1:interface:interfaceVote | theirs | refused: their role writes no records | Manager, a member
-read v1:pipelines:sourceCredential |  | shows sourceCredential: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:pipelines:sourceCredential |  | shows sourceCredential: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:pipelines:sourceCredential |  | shows sourceCredential: theirs | everybody
 make v1:pipelines:sourceCredential | any | refused: capability_not_held (source credentials are created by the server) | Owner
 make v1:pipelines:sourceCredential | any | refused: their role writes no records | Manager, a member
@@ -449,15 +471,15 @@ read v1:wholesale:wholesaleTeam |  | gets nothing | a member, but not wholesale
 read v1:wholesale:wholesaleTeam |  | names senderIdentity: theirs, another member's, a member's, a Manager's, the Owner's; names store: the organization's; shows wholesaleTeam: theirs, another member's, a member's, a Manager's, the Owner's | Owner, Manager, wholesale
 make or change v1:wholesale:wholesaleTeam | theirs | refused: the server alone writes it | Owner
 make or change v1:wholesale:wholesaleTeam | theirs | refused: their role writes no records | Manager, a member
-read v1:work:workGoal |  | shows workGoal: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:work:workGoal |  | shows workGoal: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:work:workGoal |  | shows workGoal: theirs | everybody
 make or change v1:work:workGoal | theirs | refused: the server alone writes it | Owner
 make or change v1:work:workGoal | theirs | refused: their role writes no records | Manager, a member
-read v1:work:workRun |  | names workGoal: the Owner's; shows workRun: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:work:workRun |  | names workGoal: the Owner's; shows workRun: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:work:workRun |  | names workGoal: theirs; shows workRun: theirs | everybody
 make or change v1:work:workRun | theirs | refused: the server alone writes it | Owner
 make or change v1:work:workRun | theirs | refused: their role writes no records | Manager, a member
-read v1:work:workStep |  | names workRun: the Owner's; shows workStep: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+read v1:work:workStep |  | names workRun: the Owner's; shows workStep: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:work:workStep |  | names workRun: theirs; shows workStep: theirs | everybody
 make or change v1:work:workStep | theirs | refused: the server alone writes it | Owner
 make or change v1:work:workStep | theirs | refused: their role writes no records | Manager, a member
@@ -525,9 +547,9 @@ accountlessPlace | any | refused: capability_not_held (execute app:accounts/plac
 accountlessPlace | any | refused: under_permissions | Owner
 myAccounts |  | is answered | everybody but a badge of the Owner
 myAccounts |  | refused: person_session_required | a badge of the Owner
-teamPeople |  | is answered | a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+teamPeople |  | is answered | a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 teamPeople |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | everybody but a badge of the Owner
-teamPeople |  | names: the Owner | a badge of a Manager, a badge of a member with campaigns/write
+teamPeople |  | names: the Owner | a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 teamPeople |  | shows user: the Owner's | everybody but Owner, a badge of the Owner
 teamPeople |  | shows user: theirs | Owner
 selfAccountAbsent |  | refused: the server alone asks this | Owner
@@ -546,15 +568,20 @@ updateClientAccount | the organization's | changes account: this one; shows acco
 updateClientAccount | any | refused: the role admin and those above it may | a member
 updateClientAccount | any | refused: under_permissions | Manager
 updateClientAccount | a client's | changes account: this one; names: a client's owner; shows account: this one | Owner
-clientAccountById | the organization's | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+updateClientAccount, its name | the organization's | changes account: this one; changes group: the group of all its people; shows account: this one | Owner, Manager
+updateClientAccount, its name | the organization's | names: the Owner | Manager
+updateClientAccount, its name | any | refused: the role admin and those above it may | a member
+updateClientAccount, its name | a client's | changes account: this one; changes group: the group of all its people; names: a client's owner; shows account: this one | Owner
+updateClientAccount, its name | a client's | refused: under_permissions | Manager
+clientAccountById | the organization's | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 clientAccountById | the organization's | shows account: this one; shows cluster: this one | everybody
 clientAccountById | a client's | gets nothing | Manager, a member
 clientAccountById | a client's | names: a client's owner; shows account: this one | Owner
 clientAccountsAll |  | names: a client's owner; shows account: a client's | Owner
-clientAccountsAll |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+clientAccountsAll |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 clientAccountsAll |  | shows account: the organization's; shows cluster: the organization's | everybody
 clientAccountsBrowse |  | names: a client's owner; shows account: a client's | Owner
-clientAccountsBrowse |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+clientAccountsBrowse |  | names: the Owner | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 clientAccountsBrowse |  | shows account: the organization's; shows cluster: the organization's | everybody
 invitationsForAccount | the organization's | names: the Owner | Manager
 invitationsForAccount | any | refused: capability_not_held (create admission) | a member
@@ -666,6 +693,10 @@ campaignSaveSender, one that is there | any | refused: capability_not_held (exec
 campaignSaveSender, one that is there | theirs, another member's, a member's, a Manager's, the Owner's | refused: capability_not_held (this takes the permission …, since a series that is on uses it) | campaigns/set-up
 campaignSaveSender, one that is there | a client's person's | refused: This cannot be saved under this id | Owner
 campaignSaveSender, one that is there | a client's person's | refused: organization is not active or accessible | Manager, campaigns/set-up
+campaignSaveSender, one of no series | theirs, another member's, a member's, a Manager's, the Owner's | changes senderIdentity: this one | Owner, Manager, campaigns/set-up
+campaignSaveSender, one of no series | any | refused: capability_not_held (execute app:campaigns/set-up) | a member, but not campaigns/set-up
+campaignSaveSender, one of no series | a client's person's | refused: This cannot be saved under this id | Owner
+campaignSaveSender, one of no series | a client's person's | refused: organization is not active or accessible | Manager, campaigns/set-up
 campaignSaveTemplate, a new one | the organization's | makes template: theirs | Owner, Manager, campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, a new one | any | refused: capability_not_held (execute app:campaigns/write) | a member, but not campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, a new one | a client's | makes template: theirs in a client | Owner
@@ -675,6 +706,10 @@ campaignSaveTemplate, one that is there | any | refused: capability_not_held (ex
 campaignSaveTemplate, one that is there | theirs, another member's, a member's, a Manager's, the Owner's | refused: capability_not_held (this takes the permission …, since a series that is on uses it) | campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, one that is there | a client's person's | refused: organization is not active or accessible | Manager, campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, one that is there | a client's person's | refused: template not found | Owner
+campaignSaveTemplate, one of no series | theirs, another member's, a member's, a Manager's, the Owner's | changes template: this one | Owner, Manager, campaigns/write, a badge of a member with campaigns/write
+campaignSaveTemplate, one of no series | any | refused: capability_not_held (execute app:campaigns/write) | a member, but not campaigns/write, a badge of a member with campaigns/write
+campaignSaveTemplate, one of no series | a client's person's | refused: organization is not active or accessible | Manager, campaigns/write, a badge of a member with campaigns/write
+campaignSaveTemplate, one of no series | a client's person's | refused: template not found | Owner
 campaignSaveTemplate, published | theirs, another member's, a member's, a Manager's, the Owner's | is answered | Owner, Manager, campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, published | any | refused: capability_not_held (execute app:campaigns/write) | a member, but not campaigns/write, a badge of a member with campaigns/write
 campaignSaveTemplate, published | a client's person's | refused: organization is not active or accessible | Manager, campaigns/write, a badge of a member with campaigns/write
@@ -717,12 +752,6 @@ audienceById | a client's person's | gets nothing | everybody
 audienceRosterForSend | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
 audienceRosterForSend | theirs, another member's, a member's, a Manager's, the Owner's | shows recipient: this one | Owner, Manager, campaigns/people
 audienceRosterForSend | a client's person's | gets nothing | everybody
-audienceRosterSize | theirs, another member's, a member's, a Manager's, the Owner's | counts none | a member, but not campaigns/people
-audienceRosterSize | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns/people
-audienceRosterSize | a client's person's | counts none | everybody
-audienceSubscriberCount | theirs, another member's, a member's, a Manager's, the Owner's | counts none | a member, but not campaigns/people
-audienceSubscriberCount | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns/people
-audienceSubscriberCount | a client's person's | counts none | everybody
 audiences |  | gets nothing | a member, but not campaigns, a badge of a member with campaigns/write
 audiences |  | shows audience: theirs, another member's, a member's, a Manager's, the Owner's | Owner, Manager, campaigns, a badge of a member with campaigns/write
 consentEventsBySubscriber | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
@@ -731,15 +760,9 @@ consentEventsBySubscriber | a client's person's | gets nothing | everybody
 consentStatus | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
 consentStatus | theirs, another member's, a member's, a Manager's, the Owner's | names recipient: this one; shows consentEvent: this one | Owner, Manager, campaigns/people
 consentStatus | a client's person's | gets nothing | everybody
-deliveryCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts none | a member, but not campaigns/people
-deliveryCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns/people
-deliveryCounts | a client's person's | counts none | everybody
 journeyById | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns, a badge of a member with campaigns/write
 journeyById | theirs, another member's, a member's, a Manager's, the Owner's | names audience: this one; names senderIdentity: this one; names template: this one; shows journey: this one | Owner, Manager, campaigns, a badge of a member with campaigns/write
 journeyById | a client's person's | gets nothing | everybody
-journeyEnrollmentCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts none | a member, but not campaigns/people
-journeyEnrollmentCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns/people
-journeyEnrollmentCounts | a client's person's | counts none | everybody
 journeyEnrollmentsByStatus | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
 journeyEnrollmentsByStatus | theirs, another member's, a member's, a Manager's, the Owner's | names recipient: this one; shows journeyEnrollment: this one | Owner, Manager, campaigns/people
 journeyEnrollmentsByStatus | a client's person's | gets nothing | everybody
@@ -748,9 +771,9 @@ journeys |  | names audience: theirs, another member's, a member's, a Manager's,
 newsletterConsentById | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
 newsletterConsentById | theirs, another member's, a member's, a Manager's, the Owner's | names recipient: this one; shows consentEvent: this one | Owner, Manager, campaigns/people
 newsletterConsentById | a client's person's | gets nothing | everybody
-newsletterEngagementCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts none | a member, but not campaigns, a badge of a member with campaigns/write
 newsletterEngagementCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns, a badge of a member with campaigns/write
-newsletterEngagementCounts | a client's person's | counts none | everybody
+newsletterEngagementCounts | any | refused: capability_not_held (read app:campaigns) | a member, but not campaigns, a badge of a member with campaigns/write
+newsletterEngagementCounts | a client's person's | counts none | Owner, Manager, campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs, another member's, a member's, a Manager's, the Owner's | names audience: this one; names store: the organization's; shows newsletterBinding: this one | Owner, Manager, campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs in no account, the organization's, nobody's, a client's person's, a client's | gets nothing | everybody
@@ -1300,9 +1323,8 @@ packageDeploy | theirs | makes packageDeployment: this one | Owner, Manager, dep
 packageDeploy | any | refused: capability_not_held (execute app:deployables/deploy) | a member, but not deployables/build, a member with deployables/build and pipelines/connect
 packageDeploy | theirs | refused: credential_not_found | deployables/build
 packageDeploy | theirs in no account | refused: capability_not_held (this takes the permission …) | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
-packageDeploy | another member's, a member's, a Manager's | changes package: this one; makes packageDeployment: theirs | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
+packageDeploy | another member's, a member's, a Manager's, the organization's | changes package: this one; makes packageDeployment: theirs | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
 packageDeploy | the Owner's | refused: source is not active | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
-packageDeploy | the organization's | makes packageDeployment: theirs; refused: credential_not_found | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
 packageDeploy | nobody's | refused: capability_not_held (this takes the permission …) | Owner
 packageDeploy | nobody's | refused: packageById: row unavailable | Manager, deployables/build, a member with deployables/build and pipelines/connect
 packageDeploy | a client's person's, a client's | refused: packageById: row unavailable | Owner, Manager, deployables/build, a member with deployables/build and pipelines/connect
@@ -1423,7 +1445,7 @@ setPackageAutoDeploy | any | refused: capability_not_held (execute app:pipelines
 setPackageAutoDeploy | theirs, theirs in no account, another member's, a member's, a Manager's, the Owner's, the organization's | refused: it is not theirs to write | pipelines/connect
 setPackageAutoDeploy | theirs, another member's, a member's, a Manager's, the Owner's, the organization's | refused: organization_forbidden (this change belongs to an action of the app, or to the Owner) | Manager, a member with deployables/build and pipelines/connect
 setPackageAutoDeploy | theirs in no account | refused: organization_required | Owner, Manager, a member with deployables/build and pipelines/connect
-setPackageAutoDeploy | the organization's | changes package: this one; names sourceCredential: the Owner's; shows package: this one | Owner
+setPackageAutoDeploy | the organization's | changes package: this one; names sourceCredential: a Manager's; shows package: this one | Owner
 setPackageAutoDeploy | nobody's | refused: it is not theirs to write | Manager, pipelines/connect, a member with deployables/build and pipelines/connect
 setPackageAutoDeploy | nobody's | refused: organization_required | Owner
 setPackageAutoDeploy | a client's person's, a client's | changes package: this one; shows package: this one | Owner
@@ -1507,7 +1529,7 @@ customDomainsForSite | the organization's, nobody's | shows customDomain: this o
 packageById | theirs, theirs in no account, another member's, a member's, a Manager's, the Owner's, the organization's | gets nothing | a member, but not deployables, pipelines, a member with deployables/build and pipelines/connect
 packageById | theirs, another member's, a member's, a Manager's, the Owner's | names sourceCredential: this one; shows package: this one | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
 packageById | theirs in no account | names sourceCredential: theirs; shows package: this one | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
-packageById | the organization's | names sourceCredential: the Owner's; shows package: this one | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
+packageById | the organization's | names sourceCredential: a Manager's; shows package: this one | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
 packageById | nobody's | gets nothing | Manager, a member
 packageById | nobody's | names sourceCredential: the Owner's; shows package: this one | Owner
 packageById | a client's person's, a client's | gets nothing | everybody
@@ -1528,8 +1550,8 @@ packageDeployments | nobody's | gets nothing | Manager, a member
 packageDeployments | nobody's | shows packageDeployment: this one; shows site: this one; shows store: this one | Owner
 packageDeployments | a client's person's, a client's | gets nothing | everybody
 packagesTrackingRepos |  | gets nothing | a member, but not deployables, pipelines, a member with deployables/build and pipelines/connect
-packagesTrackingRepos |  | names sourceCredential: theirs, another member's, a member's, a Manager's, the Owner's; shows package: theirs, theirs in no account, another member's, a member's, a Manager's, the organization's | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
-packagesTrackingRepos |  | shows package: nobody's | Owner
+packagesTrackingRepos |  | names sourceCredential: the Owner's; shows package: nobody's | Owner
+packagesTrackingRepos |  | names sourceCredential: theirs, another member's, a member's, a Manager's; shows package: theirs, theirs in no account, another member's, a member's, a Manager's, the organization's | Owner, Manager, deployables, pipelines, a member with deployables/build and pipelines/connect
 siteByHostname | theirs, theirs in no account, another member's, a member's, a Manager's, the Owner's, the organization's | gets nothing | a member, but not deployables, a member with deployables/build and pipelines/connect
 siteByHostname | theirs, another member's, a member's, a Manager's, the Owner's | names package: this one; names store: the organization's; shows site: this one | Owner, Manager, deployables, a member with deployables/build and pipelines/connect
 siteByHostname | theirs in no account | names package: this one; names store: nobody's; shows site: this one | Owner, Manager, deployables, a member with deployables/build and pipelines/connect
@@ -1582,7 +1604,6 @@ appForMe, campaigns |  | offers campaignSaveSender.create, campaigns.migration, 
 appForMe, campaigns |  | offers campaigns.linkKeys | Owner, Manager
 appForMe, campaigns |  | refused: capability_not_held | a member, but not campaigns
 appForMe, campaigns, for one audience | theirs, another member's, a member's, a Manager's, the Owner's | offers audienceById.read, audiences.list, campaignCount.people, campaignCount.subscribers, campaignSendingReadiness.check, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Manager, campaigns
-appForMe, campaigns, for one audience | theirs, another member's, a member's, a Manager's, the Owner's | offers audienceRosterSize.size, audienceSubscriberCount.subscribers | Owner, Manager, campaigns/people
 appForMe, campaigns, for one audience | theirs, another member's, a member's, a Manager's, the Owner's | offers campaignSaveAudience.create, campaignSaveAudience.edit | Owner, Manager, campaigns/write
 appForMe, campaigns, for one audience | any | offers campaignSaveSender.create, campaigns.migration, campaigns.newsletter | Owner, Manager, campaigns/set-up
 appForMe, campaigns, for one audience | any | offers campaigns.linkKeys | Owner, Manager
@@ -1600,7 +1621,7 @@ appForMe, campaigns, for one journey | theirs, another member's, a member's, a M
 appForMe, campaigns, for one journey | theirs, another member's, a member's, a Manager's, the Owner's | offers campaignSaveAudience.create, campaigns.journeyEditor | Owner, Manager, campaigns/write
 appForMe, campaigns, for one journey | any | offers campaignSaveSender.create, campaigns.migration, campaigns.newsletter | Owner, Manager, campaigns/set-up
 appForMe, campaigns, for one journey | theirs, another member's, a member's, a Manager's, the Owner's | offers campaignSetJourneyState.activate, campaignSetJourneyState.archive, campaigns.retry | Owner, Manager, campaigns/send
-appForMe, campaigns, for one journey | theirs, another member's, a member's, a Manager's, the Owner's | offers campaigns.enrollments, journeyEnrollmentCounts.count | Owner, Manager, campaigns/people
+appForMe, campaigns, for one journey | theirs, another member's, a member's, a Manager's, the Owner's | offers campaigns.enrollments | Owner, Manager, campaigns/people
 appForMe, campaigns, for one journey | any | offers campaigns.linkKeys | Owner, Manager
 appForMe, campaigns, for one journey | any | refused: capability_not_held | a member, but not campaigns
 appForMe, campaigns, for one journey | a client's person's | offers audiences.list, campaignSendingReadiness.check, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Manager, campaigns
@@ -1642,7 +1663,7 @@ appForMe, fleet, for one machine | another member's, a member's, a Manager's, th
 appForMe, fleet, for one machine | another member's, a member's, a Manager's, the Owner's | offers fleetRemove.remove | Owner, Manager
 appForMe, fleet, for one machine | the Owner's | offers fleetLend.share, fleetPause.pause, fleetRename.rename, fleetUnlend.unshare | Owner
 appForMe, identity |  | offers accounts.list, authSessionsForSelf.read, authSessionsForSelfIncludingRevoked.read, badgesForSelf.read, clearMyAvatar.remove, currentUser.read, identity.activity, identity.avatar, identity.badges, identity.passkeys, identity.personalTokens, identity.privacy, identity.sessions, passkeysForSelf.read, patIdentitiesForSelf.read, signInIdentitiesForSelf.read, updateMyName.edit, updateMyPreferences.edit | everybody but a badge of the Owner
-appForMe, identity |  | offers identity.admission, identity.authoredAutomations, identity.configuration, identity.directory, identity.enrolmentLinks, identity.invitations, identity.machines, identity.revocation, identity.signInClients, identity.signIns | Owner, Manager
+appForMe, identity |  | offers accounts.rename, identity.admission, identity.authoredAutomations, identity.configuration, identity.directory, identity.enrolmentLinks, identity.invitations, identity.machines, identity.revocation, identity.signInClients, identity.signIns | Owner, Manager
 appForMe, identity |  | offers identity.audit, ownership.instance.transfer | Owner
 appForMe, identity |  | refused: capability_not_held | a badge of the Owner
 appForMe, people |  | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
@@ -1653,6 +1674,7 @@ appForMe, people, for one person | the Owner's | offers peopleGroups.list, peopl
 appForMe, people, for one person | the Owner's | refused: capability_not_held | everybody but Manager, a member
 appForMe, people, for one group | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
 appForMe, people, for one group | any | refused: capability_not_held | a badge of the Owner
+appForMe, people, for one invitation | the organization's | offers peopleCallOff.callOff | Owner, Manager
 appForMe, people, for one invitation | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
 appForMe, people, for one invitation | any | refused: capability_not_held | a badge of the Owner
 appForMe, pipelines |  | offers listPlatformRepositories.list | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect
@@ -1696,9 +1718,8 @@ fleetAnswer | the Owner's | says not_allowed | Manager, fleet/use
 fleetAsk, their own machines |  | changes fleet_account; changes fleet_call | Owner, Manager
 fleetAsk, their own machines |  | refused: capability_not_held (execute app:fleet/inference) | a member, but not fleet/use
 fleetAsk, their own machines |  | says no_machine | fleet/use
-fleetAsk, any machine |  | changes fleet_account; changes fleet_call | Owner, Manager
+fleetAsk, any machine |  | changes fleet_account; changes fleet_call | Owner, Manager, fleet/use
 fleetAsk, any machine |  | refused: capability_not_held (execute app:fleet/inference) | a member, but not fleet/use
-fleetAsk, any machine |  | says no_machine | fleet/use
 fleetCancel | theirs | changes fleet_call | Owner, Manager, fleet/use
 fleetCancel | any | refused: capability_not_held (execute app:fleet/inference) | a member, but not fleet/use
 fleetCancel | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/use
@@ -1720,8 +1741,8 @@ fleetLendSays | any | refused: capability_not_held (execute app:fleet/lend) | a 
 fleetLendSays | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/lend
 fleetLendSays | the Owner's | is answered | Owner
 fleetLendSays | the Owner's | refused: capability_not_held | Manager, fleet/lend
-fleetMachines |  | names machine: another member's, a member's, a Manager's, the Owner's | Owner, Manager, fleet/manage
-fleetMachines |  | names machine: theirs | Owner, Manager, fleet/see+add+lend+manage
+fleetMachines |  | names machine: another member's, a member's | Owner, Manager, fleet/manage
+fleetMachines |  | names machine: theirs, a Manager's, the Owner's | Owner, Manager, fleet/see+add+lend+manage
 fleetMachines |  | refused: capability_not_held (read app:fleet) | a member, but not fleet/see+add+lend+manage
 fleetManageRevoke | theirs, another member's, a member's, a Manager's, the Owner's | changes fleet_device; changes fleet_machine | Owner, Manager, fleet/manage
 fleetManageRevoke | any | refused: capability_not_held (execute app:fleet/manage) | a member, but not fleet/manage
@@ -1737,10 +1758,10 @@ fleetPause | any | refused: capability_not_held (execute app:fleet/machines) | a
 fleetPause | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/add
 fleetPause | the Owner's | changes fleet_device; changes fleet_machine; changes fleet_presence | Owner
 fleetPause | the Owner's | refused: capability_not_held | Manager, fleet/add
-fleetPrivate | theirs | is answered | Owner, Manager, fleet/add
+fleetPrivate | theirs | changes fleet_machine | Owner, Manager, fleet/add
 fleetPrivate | any | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
 fleetPrivate | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/add
-fleetPrivate | the Owner's | is answered | Owner
+fleetPrivate | the Owner's | changes fleet_machine | Owner
 fleetPrivate | the Owner's | refused: capability_not_held | Manager, fleet/add
 fleetRecipients |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | Owner, Manager, fleet/lend
 fleetRecipients |  | names: the Owner | Manager, fleet/lend
@@ -1773,15 +1794,15 @@ fleetSettings, reading them |  | is answered | Owner, Manager, fleet/manage
 fleetSettings, reading them |  | refused: capability_not_held (execute app:fleet/manage) | a member, but not fleet/manage
 fleetSettings, changing them |  | is answered | Owner, Manager, fleet/manage
 fleetSettings, changing them |  | refused: capability_not_held (execute app:fleet/manage) | a member, but not fleet/manage
-fleetShare | theirs | changes fleet_machine | Owner, Manager, fleet/lend
+fleetShare | theirs | is answered | Owner, Manager, fleet/lend
 fleetShare | any | refused: capability_not_held (execute app:fleet/lend) | a member, but not fleet/lend
 fleetShare | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/lend
-fleetShare | the Owner's | changes fleet_machine | Owner
+fleetShare | the Owner's | is answered | Owner
 fleetShare | the Owner's | refused: capability_not_held | Manager, fleet/lend
-fleetUnlend | theirs | is answered | Owner, Manager, fleet/add
+fleetUnlend | theirs | changes fleet_machine | Owner, Manager, fleet/add
 fleetUnlend | any | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
 fleetUnlend | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/add
-fleetUnlend | the Owner's | is answered | Owner
+fleetUnlend | the Owner's | changes fleet_machine | Owner
 fleetUnlend | the Owner's | refused: capability_not_held | Manager, fleet/add
 cancelUserDeletion |  | changes user: somebody's | Owner, Manager
 cancelUserDeletion |  | refused: capability_not_held (update principal) | a member
@@ -1807,9 +1828,11 @@ groupPeople | theirs | shows user: this one, a member's | Owner
 groupPeople | the organization's | shows user: theirs, a member's | Owner
 groupPeople | a client's | shows user: a client's person's, a client's owner's | Owner
 groupUpdate | any | refused: under_permissions | everybody
+personInvitationCallOff | the organization's | changes invitation: this one | Owner, Manager
+personInvitationCallOff | the organization's | refused: invitation_not_found | a member, but not a badge of the Owner
+personInvitationCallOff | any | refused: person_session_required | a badge of the Owner
 personInvitationCallOff | a client's | changes invitation: this one | Owner
 personInvitationCallOff | a client's | refused: invitation_not_found | everybody but Owner, a badge of the Owner
-personInvitationCallOff | a client's | refused: person_session_required | a badge of the Owner
 personInvite | the organization's | makes approvalLink: this one; makes invitation: this one | Owner, Manager
 personInvite | any | refused: person_session_required | a badge of the Owner
 personInvite | the organization's | refused: role_cannot_admit | a member, but not a badge of the Owner
@@ -1877,17 +1900,17 @@ accessRequestById | the organization's | refused: the role admin and those above
 accessRequestById | the organization's | shows accessRequest: this one | Owner, Manager
 accountById | theirs | shows account: this one | everybody
 accountById | another member's, a member's, a Manager's, a client's person's | gets nothing | everybody
-accountById | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
-accountById | the Owner's | shows account: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+accountById | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
+accountById | the Owner's | shows account: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 accountTokenById | theirs | names account: this one; shows identity: this one | everybody
 accountTokenById | another member's, a member's, a Manager's, a client's person's | gets nothing | everybody
-accountTokenById | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
-accountTokenById | the Owner's | names account: this one; shows identity: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+accountTokenById | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
+accountTokenById | the Owner's | names account: this one; shows identity: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 accountTokensForAccount | theirs | shows identity: this one | everybody
 accountTokensForAccount | another member's, a member's, a Manager's, a client's person's | gets nothing | everybody
-accountTokensForAccount | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
-accountTokensForAccount | the Owner's | shows identity: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
-accounts |  | shows account: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+accountTokensForAccount | the Owner's | gets nothing | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
+accountTokensForAccount | the Owner's | shows identity: this one | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
+accounts |  | shows account: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 accounts |  | shows account: theirs | everybody
 auditEventsBrowse | the organization's | gets nothing | Manager, a member
 auditEventsBrowse | the organization's | names identity: the Owner's; shows auditEvent: this one | Owner
@@ -1902,19 +1925,19 @@ auditEventsByTarget | a member's | names: a member; they stand as owner | Owner
 auditEventsByTarget | a Manager's | names: a Manager; they stand as owner | Owner
 auditEventsByTarget | the Owner's | gets nothing | everybody
 auditEventsByTarget | a client's person's | names: a client's person; they stand as owner | Owner
-authActivityForSelf |  | names authSession: the Owner's; names identity: the Owner's; shows authActivity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+authActivityForSelf |  | names authSession: the Owner's; names identity: the Owner's; shows authActivity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 authActivityForSelf |  | names authSession: theirs; names identity: theirs; shows authActivity: theirs | everybody
-authActivityForSelf |  | they stand as viewer | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
-authSessionsForSelf |  | shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+authActivityForSelf |  | they stand as viewer | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
+authSessionsForSelf |  | shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 authSessionsForSelf |  | shows authSession: theirs | everybody
-authSessionsForSelfIncludingRevoked |  | shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+authSessionsForSelfIncludingRevoked |  | shows authSession: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 authSessionsForSelfIncludingRevoked |  | shows authSession: theirs | everybody
 badgeIdentitiesForUser | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
 badgeIdentitiesForUser | theirs | shows identity: the Owner's | Owner
 badgeIdentitiesForUser | theirs, another member's, a member's, a Manager's, a client's person's | shows identity: this one | Owner, Manager
 badgeIdentitiesForUser | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
 badgeIdentitiesForUser | the Owner's | shows identity: this one | Manager
-badgesForSelf |  | shows identity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+badgesForSelf |  | shows identity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 badgesForSelf |  | shows identity: theirs | everybody
 clusterSettingsCurrent |  | names: the Owner | Manager
 clusterSettingsCurrent |  | refused: capability_not_held (create principal) | a member
@@ -1960,7 +1983,7 @@ membersOfGroup | a client's | shows groupMembership: a client's person's | Owner
 nodeTokenIdentitiesAdmin |  | names node: the organization's; shows identity: theirs, another member's, a member's, a Manager's, the Owner's, a client's person's | Owner, Manager
 nodeTokenIdentitiesAdmin |  | refused: capability_not_held (update principal) | a member
 passkeysForSelf |  | is answered | everybody
-patIdentitiesForSelf |  | shows identity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
+patIdentitiesForSelf |  | shows identity: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 patIdentitiesForSelf |  | shows identity: theirs | everybody
 patIdentitiesForUser | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
 patIdentitiesForUser | theirs | shows identity: the Owner's | Owner
@@ -2066,8 +2089,9 @@ interfaceVersionVote | a client's | refused: capability_not_held (no access to t
 interfaceViewRead | the organization's | is answered | everybody but a badge of the Owner
 interfaceViewRead | the organization's | refused: capability_not_held (no access to this account's screens) | a badge of the Owner
 interfaceViewRead | a client's | refused: capability_not_held (no access to this account's screens) | everybody
-peopleCallOff | any | refused: capability_not_held | Owner, Manager
+peopleCallOff | the organization's | changes invitation: this one | Owner, Manager
 peopleCallOff | any | refused: capability_not_held (execute app:people/manage) | a member
+peopleCallOff | nobody's, a client's | refused: capability_not_held | Owner, Manager
 peopleGroupAdd | any | refused: capability_not_held | Owner, Manager
 peopleGroupAdd | any | refused: capability_not_held (execute app:people/manage) | a member
 peopleGroupAddSays | any | refused: capability_not_held | Owner, Manager
@@ -2136,8 +2160,8 @@ revokeSourceCredential | theirs | refused: person_session_required | a badge of 
 revokeSourceCredential | another member's, a member's, a Manager's, a client's person's | refused: row-authz: update over … names id …, which has no row | Manager, a member
 revokeSourceCredential | another member's, a member's, a Manager's, a client's person's | refused: update(): no existing row for concept … id … (use insert() to create) | Owner
 revokeSourceCredential | the Owner's | changes sourceCredential: this one; shows sourceCredential: this one | Owner
-revokeSourceCredential | the Owner's | refused: person_session_required | a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write
-revokeSourceCredential | the Owner's | refused: row-authz: update over … names id …, which has no row | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, but not a badge of the Owner
+revokeSourceCredential | the Owner's | refused: person_session_required | a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
+revokeSourceCredential | the Owner's | refused: row-authz: update over … names id …, which has no row | Manager, a member, a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 closedChunkCompaction |  | refused: chunk compaction requires a cluster owner | Manager, a member
 closedChunkCompaction |  | says no_candidate | Owner
 conceptRetentionSweep |  | is answered | Owner
@@ -2354,9 +2378,9 @@ asks for their own access |  | is in the organization: true; is let into every a
 asks for their own access |  | is of the organization's staff: false | a member
 asks for their own access |  | is of the organization's staff: true | Owner, Manager
 asks for their own access |  | they stand as manager | Manager
-asks for their own access |  | they stand as member | a member, a badge of a member with campaigns/write, but not a badge of the Owner
+asks for their own access |  | they stand as member | a member, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 asks for their own access |  | they stand as owner | Owner
-asks for their own access |  | they stand as reader | a badge of the Owner, but not a badge of a member with campaigns/write
+asks for their own access |  | they stand as reader | a badge of the Owner, but not a badge of a member with campaigns/write, a badge of a member with commerce/sales
 asks for the kinds of record |  | is answered | everybody
 asks for the language |  | is answered | everybody
 asks for a badge of their own |  | makes identity: theirs | everybody but a badge of the Owner
@@ -2500,12 +2524,15 @@ asks for the settings of the sign-in |  | says badge_grant_restricted | a badge 
 asks for the websites that a program signs in from | the organization's | changes oauthClient: this one | Owner, Manager
 asks for the websites that a program signs in from | the organization's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for the websites that a program signs in from | the organization's | says badge_grant_restricted | a badge of the Owner
-the assistants' door |  | is answered | everybody but Owner, Manager, a member
-the assistants' door |  | refused: unauthenticated | Owner, Manager, a member
+the assistants' door |  | is answered | everybody but Owner, Manager, a member, a suspended member
+the assistants' door |  | refused: unauthenticated | Owner, Manager, a member, a suspended member
 at the owners' page: what they own |  | owns the instance; owns the organization | Owner
+at the owners' page: what they own |  | refused: 401 | a suspended member
 at the owners' page: what they own |  | refused: 403 | Manager, a member
-at the owners' page: the organization, to somebody else |  | refused: 403 | everybody
+at the owners' page: the organization, to somebody else |  | refused: 401 | a suspended member
+at the owners' page: the organization, to somebody else |  | refused: 403 | Owner, Manager, a member
 at the owners' page: the instance, to somebody else |  | is asked for a touch | Owner
+at the owners' page: the instance, to somebody else |  | refused: 401 | a suspended member
 at the owners' page: the instance, to somebody else |  | refused: 403 | Manager, a member
 at the passkeys' page: their own |  | changes identity: theirs; makes connectTicket: theirs; shows passkeys: 1 | everybody
 at the passkeys' page: those of an address | theirs | changes identity: this one; makes connectTicket: this one | everybody
@@ -2517,10 +2544,12 @@ at the passkeys' page: those of an address | a Manager's | names: a Manager; sho
 at the passkeys' page: those of an address | the Owner's | changes identity: theirs; makes connectTicket: theirs; refused: 403 | everybody
 a member's website: a passkey touched there |  | refused: 401 | everybody
 a member's website: a call with the browser's cookies |  | refused: unauthenticated | everybody
-a member's website: a token from the browser's cookies |  | changes authSession: theirs; the page cannot read the answer | everybody
+a member's website: a token from the browser's cookies |  | changes authSession: theirs; the page cannot read the answer | Owner, Manager, a member
+a member's website: a token from the browser's cookies |  | refused: invalid_grant | a suspended member
 the apps' own page: a passkey touched there |  | changes identity: theirs; makes authCode: theirs; the page can read the answer | everybody
 the apps' own page: a call with the browser's cookies |  | refused: unauthenticated | everybody
-the apps' own page: a token from the browser's cookies |  | changes authSession: theirs; the page can read the answer | everybody
+the apps' own page: a token from the browser's cookies |  | changes authSession: theirs; the page can read the answer | Owner, Manager, a member
+the apps' own page: a token from the browser's cookies |  | refused: invalid_grant | a suspended member
 asks for the end of a session | theirs | ends authSession: this one | everybody but a badge of the Owner
 asks for the end of a session | any | says badge_grant_restricted | a badge of the Owner
 asks for the end of a session | another member's, a member's, a Manager's, a client's person's | refused: no live session of yours has that id | everybody but a badge of the Owner
@@ -2611,7 +2640,7 @@ at the assistants' door: fleet runs fleetRename.rename | another member's, a cli
 at the assistants' door: fleet runs fleetLend.share | theirs | makes approvalRequest: this one; waits for a touch | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetLend.share | theirs | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetLend.share | another member's, a client's person's | refused: not_allowed | everybody
-at the assistants' door: fleet runs fleetUnlend.unshare | theirs | is answered | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: fleet runs fleetUnlend.unshare | theirs | changes fleet_machine | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetUnlend.unshare | theirs | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetUnlend.unshare | another member's, a client's person's | refused: not_allowed | everybody
 at the assistants' door: fleet runs fleetRemove.remove | theirs | makes approvalRequest: this one; waits for a touch | an agent provider of the Owner, an agent provider of a Manager
@@ -2619,10 +2648,11 @@ at the assistants' door: fleet runs fleetRemove.remove | theirs, another member'
 at the assistants' door: fleet runs fleetRemove.remove | another member's | makes approvalRequest: theirs; waits for a touch | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetRemove.remove | a client's person's | refused: not_allowed | everybody
 at the assistants' door: identity |  | is answered | everybody
-at the assistants' door: people |  | offers peopleCallOff.callOff, peopleGroupAdd.add after a touch, peopleGroupArchive.archive after a touch, peopleGroupRemove.takeOut, peopleGroupRename.rename after a touch, peopleSetRole.setRole after a touch | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people |  | offers peopleCallOff.callOff | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people |  | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
 at the assistants' door: people, for one person | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
 at the assistants' door: people, for one group | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
+at the assistants' door: people, for one invitation | the organization's | offers peopleCallOff.callOff | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people, for one invitation | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
 at the assistants' door: people reads peopleList.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleList.list |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
@@ -2633,12 +2663,9 @@ at the assistants' door: people reads peopleGroups.list |  | names: the Owner | 
 at the assistants' door: people reads peopleInvitations.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleInvitations.list |  | shows invitation: the organization's | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleRoles.list |  | is answered | everybody
-at the assistants' door: people runs peopleSetRole.setRole | any | refused: not_allowed | everybody
-at the assistants' door: people runs peopleCallOff.callOff | any | refused: not_allowed | everybody
-at the assistants' door: people runs peopleGroupAdd.add | any | refused: not_allowed | everybody
-at the assistants' door: people runs peopleGroupRemove.takeOut | any | refused: not_allowed | everybody
-at the assistants' door: people runs peopleGroupRename.rename | any | refused: not_allowed | everybody
-at the assistants' door: people runs peopleGroupArchive.archive | any | refused: not_allowed | everybody
+at the assistants' door: people runs peopleCallOff.callOff | the organization's | changes invitation: this one | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people runs peopleCallOff.callOff | the organization's | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people runs peopleCallOff.callOff | a client's | refused: not_allowed | everybody
 at the assistants' door: pipelines |  | is answered | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: pipelines |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: wholesale |  | is answered | an agent provider of the Owner, an agent provider of a Manager

@@ -281,7 +281,7 @@ read v1:deployables:package |  | shows sourceCredential: a client's person's | t
 read v1:deployables:package |  | shows sourceCredential: the Instance Owner's | Owner, a badge of the Owner
 read v1:deployables:package |  | shows sourceCredential: the Organization Owner's | Owner, Developer[O], Admin[O], Member[O], Viewer[O]
 make v1:deployables:package | theirs | makes package: this one | Owner, Developer[ODAM]
-make v1:deployables:package | theirs, theirs in no account, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's, nobody's | refused: capability_not_held (changing a source requires the repositories capability in its account) | Admin[ODAM], Member[ODAM], but not a badge of the Owner
+make v1:deployables:package | theirs, theirs in no account, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, nobody's | refused: capability_not_held (changing a source requires the repositories capability in its account) | Admin[ODAM], Member[ODAM], but not a badge of the Owner
 make v1:deployables:package | theirs, theirs in no account, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's, nobody's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V], Admin[V], Member[V]
 make v1:deployables:package | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you are not a member of the selected organization) | Developer[-], Admin[-], Member[-]
 make v1:deployables:package | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: person_session_required | a badge of the Owner
@@ -290,11 +290,12 @@ make v1:deployables:package | theirs in no account | makes package: theirs | Own
 make v1:deployables:package | theirs in no account | makes package: theirs in a client | the Owner at Client[M], a Developer at Client[D]
 make v1:deployables:package | theirs in no account, nobody's | refused: organization_forbidden (you are not a member of the selected organization) | Developer[-], Admin[-]
 make v1:deployables:package | theirs in no account, nobody's | refused: organization_required | Member[-], a badge of the Owner
-make v1:deployables:package | another Developer's, a Member's, the organization's | makes package: theirs | Developer[ODAM]
+make v1:deployables:package | another Developer's, a Member's | makes package: theirs | Developer[ODAM]
 make v1:deployables:package | another Developer's, a Member's, the organization's, nobody's | refused: capability_not_held (a new repository belongs to the caller) | Owner
 make v1:deployables:package | the Organization Owner's | makes package: theirs | Owner[O], Developer[ODAM]
 make v1:deployables:package | the Organization Owner's | refused: capability_not_held (a new repository belongs to the caller) | Owner[DAMV-]
 make v1:deployables:package | the Instance Owner's | makes package: theirs | Owner, Developer[ODAM]
+make v1:deployables:package | the organization's | refused: capability_not_held (source observations are server-written) | Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
 make v1:deployables:package | nobody's | makes package: theirs | Developer[ODAM], but not a Developer at Client[D]
 make v1:deployables:package | nobody's | makes package: theirs in a client | a Developer at Client[D]
 make v1:deployables:package | a client's person's, a client's | makes package: theirs in a client | a Developer in Client
@@ -309,16 +310,17 @@ change v1:deployables:package | theirs, another Developer's, a Member's, the Org
 change v1:deployables:package | theirs, the Instance Owner's | refused: person_session_required | a badge of the Owner
 change v1:deployables:package | any | refused: their role writes no records | Viewer, Client, Closed client
 change v1:deployables:package | theirs in no account | refused: organization_required | Owner, Developer, Admin, Member
-change v1:deployables:package | another Developer's, a Member's, the organization's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner
+change v1:deployables:package | another Developer's, a Member's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner
 change v1:deployables:package | another Developer's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[O], Admin[OAM], Member[OAM]
 change v1:deployables:package | another Developer's | refused: it is not theirs to write | Developer[DAM], Admin[D], Member[D-]
 change v1:deployables:package | a Member's, the organization's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[ODAM], Admin[ODAM], Member[ODAM]
 change v1:deployables:package | the Organization Owner's | changes package: this one | Owner[O], Developer[O]
-change v1:deployables:package | the Organization Owner's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner[DAMV-]
+change v1:deployables:package | the Organization Owner's, the organization's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | Owner[DAMV-]
 change v1:deployables:package | the Organization Owner's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[DAM], Admin[DAM], Member[DAM]
 change v1:deployables:package | the Organization Owner's | refused: capability_not_held (changing a source requires the repositories capability in its account) | Admin[O], Member[O]
 change v1:deployables:package | the Instance Owner's | changes package: this one | Owner
 change v1:deployables:package | the Instance Owner's | refused: capability_not_held (changing a credential-backed repository requires its owner) | Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+change v1:deployables:package | the organization's | changes package: this one | Owner[O]
 change v1:deployables:package | nobody's | refused: it is not theirs to write | Developer, Admin, Member
 change v1:deployables:package | nobody's | refused: organization_required | Owner
 change v1:deployables:package | a client's person's, a client's | refused: capability_not_held (a repository that somebody else connected is changed with a connection of the caller's own) | the Owner in Client[M]
@@ -1188,6 +1190,15 @@ updateClientAccount | any | refused: their role writes no records | Viewer, Clie
 updateClientAccount | a client's | changes account: this one; names: a client's owner; shows account: this one | Owner, Developer
 updateClientAccount | a client's, a closed client's | refused: it is not theirs to write | Admin
 updateClientAccount | a closed client's | changes account: this one; names: a closed client's owner; shows account: this one | Owner, Developer
+updateClientAccount, its name | the organization's | changes account: this one; changes group: the group of all its people; shows account: this one | Owner, Developer[ODA], Admin[O]
+updateClientAccount, its name | the organization's | names: the Organization Owner | Owner[DAMV-], Developer[DA]
+updateClientAccount, its name | the organization's | refused: it is not theirs to write | Admin[DA]
+updateClientAccount, its name | the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[MV-], Admin[MV-]
+updateClientAccount, its name | any | refused: the role admin and those above it may | Member
+updateClientAccount, its name | any | refused: their role writes no records | Viewer, Client, Closed client
+updateClientAccount, its name | a client's | changes account: this one; changes group: the group of all its people; names: a client's owner; shows account: this one | Owner, Developer
+updateClientAccount, its name | a client's, a closed client's | refused: it is not theirs to write | Admin
+updateClientAccount, its name | a closed client's | changes account: this one; names: a closed client's owner; shows account: this one | Owner, Developer
 clientAccountById | the organization's | gets nothing | Member[-], Viewer[-], Client, Closed client
 clientAccountById | the organization's | names: the Organization Owner | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-], Member[DAMV], Viewer[DAMV]
 clientAccountById | the organization's | shows account: this one; shows cluster: this one | Owner, Developer, Admin, Member[ODAMV], Viewer[ODAMV]
@@ -1391,6 +1402,12 @@ campaignSaveSender, one that is there | a client's person's | changes senderIden
 campaignSaveSender, one that is there | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveSender, one that is there | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveSender, one that is there | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
+campaignSaveSender, one of no series | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes senderIdentity: this one | Owner, a Member allowed Campaigns
+campaignSaveSender, one of no series | any | refused: capability_not_held (execute app:campaigns/set-up) | everybody but Owner, a Member allowed Campaigns
+campaignSaveSender, one of no series | a client's person's | changes senderIdentity: this one | the Owner in Client[M]
+campaignSaveSender, one of no series | a client's person's | refused: capability_not_held (campaign send requires write permission in this organization) | Owner, but not the Owner in Client[M]
+campaignSaveSender, one of no series | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
+campaignSaveSender, one of no series | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveTemplate, a new one | the organization's | makes template: theirs | Owner, a Member allowed Campaigns
 campaignSaveTemplate, a new one | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveTemplate, a new one | a client's | makes template: theirs in a client | the Owner in Client[M]
@@ -1403,6 +1420,12 @@ campaignSaveTemplate, one that is there | a client's person's | changes template
 campaignSaveTemplate, one that is there | a client's person's | refused: capability_not_held (template write permission is required in this organization) | Owner, but not the Owner in Client[M]
 campaignSaveTemplate, one that is there | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
 campaignSaveTemplate, one that is there | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
+campaignSaveTemplate, one of no series | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes template: this one | Owner, a Member allowed Campaigns
+campaignSaveTemplate, one of no series | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
+campaignSaveTemplate, one of no series | a client's person's | changes template: this one | the Owner in Client[M]
+campaignSaveTemplate, one of no series | a client's person's | refused: capability_not_held (template write permission is required in this organization) | Owner, but not the Owner in Client[M]
+campaignSaveTemplate, one of no series | a client's person's | refused: organization is not active or accessible | a Member allowed Campaigns
+campaignSaveTemplate, one of no series | a closed client's person's | refused: organization is not active or accessible | Owner, a Member allowed Campaigns
 campaignSaveTemplate, published | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, a Member allowed Campaigns
 campaignSaveTemplate, published | any | refused: capability_not_held (execute app:campaigns/write) | everybody but Owner, a Member allowed Campaigns
 campaignSaveTemplate, published | a client's person's | is answered | the Owner in Client[M]
@@ -1471,20 +1494,6 @@ audienceRosterForSend | another Developer's | shows recipient: this one | Owner,
 audienceRosterForSend | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
 audienceRosterForSend | a client's person's | shows recipient: this one | the Owner in Client[M], a Developer in Client
 audienceRosterForSend | a closed client's person's | gets nothing | everybody
-audienceRosterSize | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-audienceRosterSize | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-audienceRosterSize | another Developer's | counts none | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-audienceRosterSize | another Developer's | counts some | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-audienceRosterSize | a client's person's | counts none | everybody but the Owner in Client[M], a Developer in Client
-audienceRosterSize | a client's person's | counts some | the Owner in Client[M], a Developer in Client
-audienceRosterSize | a closed client's person's | counts none | everybody
-audienceSubscriberCount | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-audienceSubscriberCount | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-audienceSubscriberCount | another Developer's | counts none | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-audienceSubscriberCount | another Developer's | counts some | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-audienceSubscriberCount | a client's person's | counts none | everybody but the Owner in Client[M], a Developer in Client
-audienceSubscriberCount | a client's person's | counts some | the Owner in Client[M], a Developer in Client
-audienceSubscriberCount | a closed client's person's | counts none | everybody
 audiences |  | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 audiences |  | shows audience: a client's person's | the Owner in Client[M], a Developer in Client
 audiences |  | shows audience: another Developer's | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
@@ -1503,13 +1512,6 @@ consentStatus | another Developer's | names recipient: this one; shows consentEv
 consentStatus | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
 consentStatus | a client's person's | names recipient: this one; shows consentEvent: this one | the Owner in Client[M], a Developer in Client
 consentStatus | a closed client's person's | gets nothing | everybody
-deliveryCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-deliveryCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-deliveryCounts | another Developer's | counts none | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-deliveryCounts | another Developer's | counts some | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-deliveryCounts | a client's person's | counts none | everybody but the Owner in Client[M], a Developer in Client
-deliveryCounts | a client's person's | counts some | the Owner in Client[M], a Developer in Client
-deliveryCounts | a closed client's person's | counts none | everybody
 journeyById | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 journeyById | theirs, a Member's, the Organization Owner's, the Instance Owner's | names audience: this one; names senderIdentity: this one; names template: this one; shows journey: this one | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 journeyById | another Developer's | gets nothing | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
@@ -1517,13 +1519,6 @@ journeyById | another Developer's | names audience: this one; names senderIdenti
 journeyById | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
 journeyById | a client's person's | names audience: this one; names senderIdentity: this one; names template: this one; shows journey: this one | the Owner in Client[M], a Developer in Client
 journeyById | a closed client's person's | gets nothing | everybody
-journeyEnrollmentCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-journeyEnrollmentCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-journeyEnrollmentCounts | another Developer's | counts none | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-journeyEnrollmentCounts | another Developer's | counts some | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-journeyEnrollmentCounts | a client's person's | counts none | everybody but the Owner in Client[M], a Developer in Client
-journeyEnrollmentCounts | a client's person's | counts some | the Owner in Client[M], a Developer in Client
-journeyEnrollmentCounts | a closed client's person's | counts none | everybody
 journeyEnrollmentsByStatus | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 journeyEnrollmentsByStatus | theirs, a Member's, the Organization Owner's, the Instance Owner's | names recipient: this one; shows journeyEnrollment: this one | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 journeyEnrollmentsByStatus | another Developer's | gets nothing | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
@@ -1542,13 +1537,14 @@ newsletterConsentById | another Developer's | names recipient: this one; shows c
 newsletterConsentById | a client's person's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
 newsletterConsentById | a client's person's | names recipient: this one; shows consentEvent: this one | the Owner in Client[M], a Developer in Client
 newsletterConsentById | a closed client's person's | gets nothing | everybody
-newsletterEngagementCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-newsletterEngagementCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
-newsletterEngagementCounts | another Developer's | counts none | everybody but Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-newsletterEngagementCounts | another Developer's | counts some | Owner, Developer[O], Admin[OAMV], a Member allowed Campaigns
-newsletterEngagementCounts | a client's person's | counts none | everybody but the Owner in Client[M], a Developer in Client
+newsletterEngagementCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts none | Developer[-]
+newsletterEngagementCounts | theirs, a Member's, the Organization Owner's, the Instance Owner's | counts some | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+newsletterEngagementCounts | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+newsletterEngagementCounts | another Developer's | counts none | Developer[DAMV-], but not a Developer denied Campaigns
+newsletterEngagementCounts | another Developer's | counts some | Owner, Developer[O], a Member allowed Campaigns
+newsletterEngagementCounts | a client's person's | counts none | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
 newsletterEngagementCounts | a client's person's | counts some | the Owner in Client[M], a Developer in Client
-newsletterEngagementCounts | a closed client's person's | counts none | everybody
+newsletterEngagementCounts | a closed client's person's | counts none | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 newsletterForSite | theirs, a Member's, the Organization Owner's, the Instance Owner's | gets nothing | everybody but Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 newsletterForSite | theirs, a Member's, the Organization Owner's, the Instance Owner's | names audience: this one; names store: the organization's; shows newsletterBinding: this one | Owner, Developer[ODAMV], Admin[ODAMV], a Member allowed Campaigns
 newsletterForSite | theirs in no account, the organization's, nobody's, a client's, a closed client's person's, a closed client's | gets nothing | everybody
@@ -1923,7 +1919,8 @@ deployableDetails | another Developer's | refused: capability_not_held | Develop
 deployableDetails | a Member's, the Instance Owner's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork | Owner, but not the Owner at Client[M]
 deployableDetails | a Member's, the Organization Owner's, the Instance Owner's, the organization's | offers buildSettings, settings, stores; they healthAllowed | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
 deployableDetails | the Organization Owner's | offers sourceConnection, tracking | Owner, Developer[O], but not the Owner at Client[M]
-deployableDetails | the organization's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, sourceConnection, tracking, waitingReviews, wholesaleWork; shows customDomain: this one; shows site.domains: this one | Owner, but not the Owner at Client[M]
+deployableDetails | the organization's | offers accessFailed, accessPending, declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviewWork, reviews, siteAccess, tracking, waitingReviews, wholesaleWork; shows customDomain: this one; shows site.domains: this one | Owner, but not the Owner at Client[M]
+deployableDetails | the organization's | offers sourceConnection | Owner, Developer[O], but not the Owner at Client[M]
 deployableDetails | a client's person's, a client's | offers applications, buildSettings, history, release, settings, source, stores, wholesale; shows site: this one; they healthAllowed | the Owner at Client[M], a Developer at Client[D]
 deployableDetails | a client's person's | offers declinedReviews, domains, publishedReviews, removedReviews, reviewFollowup, reviewLog, reviewSettings, reviews, waitingReviews | the Owner at Client[M]
 deployableDetails | a client's person's, a client's | refused: capability_not_held | everybody but the Owner at Client[M], a Developer at Client[D]
@@ -2231,10 +2228,10 @@ packageDeploy | theirs, a Member's, the Organization Owner's, the Instance Owner
 packageDeploy | theirs in no account | refused: capability_not_held (package deployment requires access to the source account) | Owner, Developer
 packageDeploy | another Developer's | changes package: this one; makes packageDeployment: theirs | Owner, Developer[O]
 packageDeploy | another Developer's | refused: packageById: row unavailable | Developer[DAMV-]
-packageDeploy | a Member's, the organization's | makes packageDeployment: theirs; refused: credential_not_found | Owner, Developer[ODAM]
-packageDeploy | the Organization Owner's | changes package: this one | Owner[O], Developer[O]
-packageDeploy | the Organization Owner's | makes packageDeployment: theirs | Owner, Developer[ODAM]
-packageDeploy | the Organization Owner's | refused: credential_not_found | Owner[DAMV-], Developer[DAM]
+packageDeploy | a Member's | makes packageDeployment: theirs; refused: credential_not_found | Owner, Developer[ODAM]
+packageDeploy | the Organization Owner's, the organization's | changes package: this one | Owner[O], Developer[O]
+packageDeploy | the Organization Owner's, the organization's | makes packageDeployment: theirs | Owner, Developer[ODAM]
+packageDeploy | the Organization Owner's, the organization's | refused: credential_not_found | Owner[DAMV-], Developer[DAM]
 packageDeploy | the Instance Owner's | refused: source is not active | Owner, Developer[ODAMV]
 packageDeploy | nobody's | refused: capability_not_held (package deployment requires access to the source account) | Owner
 packageDeploy | nobody's | refused: packageById: row unavailable | Developer
@@ -2458,7 +2455,7 @@ setPackageAutoDeploy | another Developer's | refused: it is not theirs to write 
 setPackageAutoDeploy | a Member's, the Instance Owner's, the organization's | refused: capability_not_held (changing the automatic deployment policy requires its owner or the cluster owner) | Developer[ODAM]
 setPackageAutoDeploy | the Organization Owner's | changes package: this one; names sourceCredential: this one; shows package: this one | Owner, Developer[O]
 setPackageAutoDeploy | the Organization Owner's | refused: capability_not_held (changing the automatic deployment policy requires its owner or the cluster owner) | Developer[DAM]
-setPackageAutoDeploy | the organization's | changes package: this one; names sourceCredential: the Instance Owner's; shows package: this one | Owner
+setPackageAutoDeploy | the organization's | changes package: this one; names sourceCredential: the Organization Owner's; shows package: this one | Owner
 setPackageAutoDeploy | nobody's | refused: it is not theirs to write | Developer
 setPackageAutoDeploy | nobody's | refused: organization_required | Owner
 setPackageAutoDeploy | a client's person's | changes package: this one; names sourceCredential: this one; shows package: this one | the Owner in Client[M]
@@ -2646,7 +2643,7 @@ packageById | theirs, a Member's, the Organization Owner's, the Instance Owner's
 packageById | theirs in no account | names sourceCredential: theirs; shows package: this one | everybody
 packageById | another Developer's | gets nothing | Developer[DAMV-], Admin[D-], Member[D-], Viewer[D-], Client, Closed client
 packageById | another Developer's | names sourceCredential: this one; shows package: this one | Owner, Developer[O], Admin[OAMV], Member[OAMV], Viewer[OAMV]
-packageById | the organization's | names sourceCredential: the Instance Owner's; shows package: this one | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV]
+packageById | the organization's | names sourceCredential: the Organization Owner's; shows package: this one | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV]
 packageById | nobody's | gets nothing | everybody but Owner
 packageById | nobody's | names sourceCredential: the Instance Owner's; shows package: this one | Owner
 packageById | a client's person's, a client's | gets nothing | everybody but the Owner in Client[M], a Developer in Client
@@ -2679,9 +2676,10 @@ packageDeployments | a client's person's, a client's | gets nothing | everybody 
 packageDeployments | a client's person's | shows packageDeployment: this one; shows site: this one; shows store: a client's | the Owner in Client[M], a Developer in Client
 packageDeployments | a client's | shows packageDeployment: this one; shows site: this one; shows store: this one | the Owner in Client[M], a Developer in Client
 packageDeployments | a closed client's person's, a closed client's | gets nothing | everybody
-packagesTrackingRepos |  | names sourceCredential: a Member's, the Organization Owner's, the Instance Owner's; shows package: theirs, a Member's, the Organization Owner's, the organization's | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV]
+packagesTrackingRepos |  | names sourceCredential: a Member's, the Organization Owner's; shows package: theirs, a Member's, the Organization Owner's, the organization's | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV]
 packagesTrackingRepos |  | names sourceCredential: a client's person's; shows package: a client's person's, a client's | the Owner in Client[M], a Developer in Client
 packagesTrackingRepos |  | names sourceCredential: another Developer's; shows package: another Developer's | Owner, Developer[O], Admin[OAMV], Member[OAMV], Viewer[OAMV]
+packagesTrackingRepos |  | names sourceCredential: the Instance Owner's | Owner, a Developer in Client
 packagesTrackingRepos |  | names sourceCredential: theirs; shows package: theirs in no account | everybody
 packagesTrackingRepos |  | shows package: nobody's | Owner
 siteByHostname | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | gets nothing | Developer[-], Admin[-], Member[-], Viewer[-], Client, Closed client
@@ -2768,7 +2766,7 @@ appForMe, campaigns |  | offers campaignSendingReadiness.check | Owner, Develope
 appForMe, campaigns |  | offers campaigns.linkKeys | Owner, but not the Owner at Client[M]
 appForMe, campaigns |  | offers campaigns.migration | Owner
 appForMe, campaigns |  | refused: capability_not_held | Developer[-], Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
-appForMe, campaigns, for one audience | theirs, a Member's, the Organization Owner's, the Instance Owner's | offers audienceById.read, audienceRosterSize.size, audienceSubscriberCount.subscribers | Owner, Developer[ODAMV], a Member allowed Campaigns, but not the Owner at Client[M], a Developer at Client[D], a Developer denied Campaigns
+appForMe, campaigns, for one audience | theirs, a Member's, the Organization Owner's, the Instance Owner's | offers audienceById.read, campaignCount.people, campaignCount.subscribers | Owner, Developer[ODAMV], a Member allowed Campaigns, but not the Owner at Client[M], a Developer at Client[D], a Developer denied Campaigns
 appForMe, campaigns, for one audience | any | offers audiences.list, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
 appForMe, campaigns, for one audience | any | offers campaignSaveAudience.create, campaignSaveSender.create, campaigns.newsletter | Owner, a Member allowed Campaigns
 appForMe, campaigns, for one audience | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | offers campaignSaveAudience.edit | Owner, a Member allowed Campaigns, but not the Owner at Client[M]
@@ -2776,8 +2774,8 @@ appForMe, campaigns, for one audience | any | offers campaignSendingReadiness.ch
 appForMe, campaigns, for one audience | any | offers campaigns.linkKeys | Owner, but not the Owner at Client[M]
 appForMe, campaigns, for one audience | any | offers campaigns.migration | Owner
 appForMe, campaigns, for one audience | any | refused: capability_not_held | Developer[-], Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
-appForMe, campaigns, for one audience | another Developer's | offers audienceById.read, audienceRosterSize.size, audienceSubscriberCount.subscribers | Owner, Developer[O], a Member allowed Campaigns, but not the Owner at Client[M]
-appForMe, campaigns, for one audience | a client's person's | offers audienceById.read, audienceRosterSize.size, audienceSubscriberCount.subscribers | the Owner at Client[M], a Developer at Client[D]
+appForMe, campaigns, for one audience | another Developer's | offers audienceById.read, campaignCount.people, campaignCount.subscribers | Owner, Developer[O], a Member allowed Campaigns, but not the Owner at Client[M]
+appForMe, campaigns, for one audience | a client's person's | offers audienceById.read, campaignCount.people, campaignCount.subscribers | the Owner at Client[M], a Developer at Client[D]
 appForMe, campaigns, for one audience | a client's person's | offers campaignSaveAudience.edit | the Owner at Client[M]
 appForMe, campaigns, for one sender | any | offers audiences.list, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
 appForMe, campaigns, for one sender | any | offers campaignSaveAudience.create, campaignSaveSender.create, campaigns.newsletter | Owner, a Member allowed Campaigns
@@ -2791,16 +2789,16 @@ appForMe, campaigns, for one sender | another Developer's | offers senderIdentit
 appForMe, campaigns, for one sender | a client's person's | offers campaignSaveSender.edit | the Owner at Client[M]
 appForMe, campaigns, for one sender | a client's person's | offers senderIdentityById.read | the Owner at Client[M], a Developer at Client[D]
 appForMe, campaigns, for one journey | any | offers audiences.list, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+appForMe, campaigns, for one journey | theirs, a Member's, the Organization Owner's, the Instance Owner's | offers campaignCount.runs, campaigns.enrollments, journeyById.read | Owner, Developer[ODAMV], a Member allowed Campaigns, but not the Owner at Client[M], a Developer at Client[D], a Developer denied Campaigns
 appForMe, campaigns, for one journey | any | offers campaignSaveAudience.create, campaignSaveSender.create, campaigns.newsletter | Owner, a Member allowed Campaigns
 appForMe, campaigns, for one journey | any | offers campaignSendingReadiness.check | Owner, Developer[ODAM], a Member allowed Campaigns, but not a Developer denied Campaigns
 appForMe, campaigns, for one journey | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | offers campaignSetJourneyState.activate, campaignSetJourneyState.archive, campaigns.journeyEditor, campaigns.retry | Owner, a Member allowed Campaigns, but not the Owner at Client[M]
-appForMe, campaigns, for one journey | theirs, a Member's, the Organization Owner's, the Instance Owner's | offers campaigns.enrollments, journeyById.read, journeyEnrollmentCounts.count | Owner, Developer[ODAMV], a Member allowed Campaigns, but not the Owner at Client[M], a Developer at Client[D], a Developer denied Campaigns
 appForMe, campaigns, for one journey | any | offers campaigns.linkKeys | Owner, but not the Owner at Client[M]
 appForMe, campaigns, for one journey | any | offers campaigns.migration | Owner
 appForMe, campaigns, for one journey | any | refused: capability_not_held | Developer[-], Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
-appForMe, campaigns, for one journey | another Developer's | offers campaigns.enrollments, journeyById.read, journeyEnrollmentCounts.count | Owner, Developer[O], a Member allowed Campaigns, but not the Owner at Client[M]
+appForMe, campaigns, for one journey | another Developer's | offers campaignCount.runs, campaigns.enrollments, journeyById.read | Owner, Developer[O], a Member allowed Campaigns, but not the Owner at Client[M]
+appForMe, campaigns, for one journey | a client's person's | offers campaignCount.runs, campaigns.enrollments, journeyById.read | the Owner at Client[M], a Developer at Client[D]
 appForMe, campaigns, for one journey | a client's person's | offers campaignSetJourneyState.activate, campaignSetJourneyState.archive, campaigns.journeyEditor, campaigns.retry | the Owner at Client[M]
-appForMe, campaigns, for one journey | a client's person's | offers campaigns.enrollments, journeyById.read, journeyEnrollmentCounts.count | the Owner at Client[M], a Developer at Client[D]
 appForMe, campaigns, for one template | any | offers audiences.list, journeys.list, senderIdentitiesForAccount.list, templatesForAccount.list | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
 appForMe, campaigns, for one template | any | offers campaignSaveAudience.create, campaignSaveSender.create, campaigns.newsletter | Owner, a Member allowed Campaigns
 appForMe, campaigns, for one template | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | offers campaignSaveTemplate.archive, campaignSaveTemplate.classify, campaignSaveTemplate.save | Owner, a Member allowed Campaigns, but not the Owner at Client[M]
@@ -3288,12 +3286,17 @@ groupUpdate | a client's | shows user: a client's owner's | Client[DA], a Develo
 groupUpdate | a client's | they stand as admin | Client[A]
 groupUpdate | a client's | they stand as developer | Client[D], a Developer in Client[D]
 groupUpdate | a closed client's | refused: group_not_active | everybody but a badge of the Owner
+personInvitationCallOff | the organization's | changes account: this one | Member[ODA], Viewer[ODA]
+personInvitationCallOff | the organization's | changes invitation: this one | Owner, Developer[ODAM], Admin[ODAM], Member[ODA], Viewer[ODA]
+personInvitationCallOff | the organization's | refused: invitation_not_found | Member[MV-], Viewer[MV-], Client, Closed client, but not a badge of the Owner
+personInvitationCallOff | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V], Admin[V]
+personInvitationCallOff | the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-], Admin[-]
+personInvitationCallOff | any | refused: person_session_required | a badge of the Owner
 personInvitationCallOff | a client's | changes account: this one | Client[ODA]
 personInvitationCallOff | a client's | changes invitation: this one | Client[ODA], a Developer in Client[D]
 personInvitationCallOff | a client's | refused: account_access_refused (this account requires an owner, developer or admin) | the Owner in Client[M]
 personInvitationCallOff | a client's | refused: account_access_refused (this client account has not added you) | Owner, but not the Owner in Client[M]
 personInvitationCallOff | a client's | refused: invitation_not_found | everybody but Owner, Client[ODA], a Developer in Client[D], a badge of the Owner
-personInvitationCallOff | any | refused: person_session_required | a badge of the Owner
 personInvitationCallOff | a closed client's | refused: invitation_not_found | everybody but a badge of the Owner
 personInvite | the organization's | makes approvalLink: this one; makes invitation: this one | Owner, Developer[ODA], Admin[ODA]
 personInvite | the organization's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Developer[MV-], Admin[MV-]

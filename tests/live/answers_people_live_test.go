@@ -30,6 +30,9 @@ type asker struct {
 	comes     func(t *testing.T, w *answering) *livePerson
 	assistant bool // asks through the door for assistants
 	money     bool // is told of sums, where places decide
+	shut      bool // is kept out: no connection opens for them
+	// what they lose while they are connected, which they had when they came
+	loses []string
 }
 
 // The roles on the instance and the places in the organization, highest first, with the word

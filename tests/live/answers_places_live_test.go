@@ -7,6 +7,7 @@ package live
 // providers of some of them, and one client company that is somebody's from before.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,13 +16,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,6 +75,9 @@ func permission(name string) auth.Permission {
 // overlapping are two permissions that open some of the same records.
 var overlapping = []string{"deployables/build", "pipelines/connect"}
 
+// losing is what somebody has who loses it: some to see, some to change, and the money.
+var losing = []string{"campaigns/people", "campaigns/send", "commerce/sales", "deployables/build", "fleet/lend", "wholesale/decide"}
+
 // askersByPlace are all who are asked where places decide, in the order in which the file names
 // them: for each permission of the team there is a member who has it, with what it needs, so a new
 // one brings its own.
@@ -112,9 +117,19 @@ func askersByPlace() []asker {
 			w.isInTheOrganization(t, p, fm{"status": "removed", "removedAt": aTime})
 			return p
 		}},
+		asker{name: "somebody of a client's alone", like: aMemberIs, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
+			p := w.asksWithTicks(t)
+			w.isInTheOrganization(t, p, fm{"status": "removed", "removedAt": aTime})
+			w.writes(t, membershipKind, "acct-"+openClient+"-"+p.id, fm{"accountId": accountKind + ":" + openClient, "groupId": groupKind + ":acct-" + openClient, "userId": userKind + ":" + p.id,
+				"organizationRole": "admin", "status": "active", "origin": "added", "addedBy": w.owner.id, "ownerUserId": ""})
+			return p
+		}},
+		asker{name: "a member who loses ticks while connected", like: aMemberIs, loses: losing, comes: member(losing...)},
+		asker{name: "a suspended member", shut: true, comes: member(losing...)},
 		asker{name: "a badge of the Owner", like: aMemberIs, comes: badge(func(_ *testing.T, w *answering) *livePerson { return w.owner })},
 		asker{name: "a badge of a Manager", like: "a badge of the Owner", comes: badge(manager(ofMoney()...))},
 		asker{name: "a badge of a member with campaigns/write", like: "a badge of the Owner", comes: badge(member("campaigns/write"))},
+		asker{name: "a badge of a member with commerce/sales", like: "a badge of the Owner", comes: badge(member("commerce/sales"))},
 		asker{name: "an agent provider of the Owner", assistant: true, money: true, comes: provider(func(_ *testing.T, w *answering) *livePerson { return w.owner })},
 		asker{name: "an agent provider of a Manager", assistant: true, comes: provider(manager())},
 		asker{name: "an agent provider of a member with campaigns/write", assistant: true, comes: provider(member("campaigns/write"))},
@@ -278,32 +293,30 @@ func (w *answering) furnishesFromBefore(t *testing.T) {
 	}
 }
 
-// theSales are what every store here has sold, in cents and in the money itself. No other number
-// that anybody is told has these digits.
-const theSales = 7391846
-
-// tellsTheSales finds them, with the cents or without, and not in the digits of a time or an id.
-var tellsTheSales = regexp.MustCompile(`(?:^|[^0-9A-Za-z.])73[,. ]?918(?:[.,]?46)?(?:[^0-9A-Za-z]|$)`)
-
-// sells has every store say that it has sold for that much.
+// sells has every store say what it has sold, each a sum of its own.
 func (w *answering) sells(t *testing.T) {
 	t.Helper()
 	now := time.Now().UTC()
+	var stores []commerce.Store
 	for _, kind := range []string{storeKind, "store for trying"} {
-		for whose, store := range w.records[kind] {
-			account := w.accountOf(whose)
+		for _, whose := range slices.Sorted(maps.Keys(w.records[kind])) {
+			store, account := w.records[kind][whose], w.accountOf(whose)
 			if account == "" {
 				continue
 			}
 			domain, _ := w.filled(store).fields["domain"].(string)
 			trying, _ := store.fields["isDevelopment"].(bool)
-			if err := commerce.Publish(os.Getenv("MEMQL_COMMERCE_DIR"), commerce.Store{Account: account, ID: store.id, Binding: commerce.Binding{Domain: domain, Development: trying}},
-				commerce.Dataset{Currency: "USD", Zone: "America/Denver", Since: now.AddDate(0, 0, -55), AsOf: now, Events: []commerce.Event{
-					{At: now.Add(-time.Hour), Order: true}, {At: now.Add(-time.Hour), Total: theSales, Gross: theSales, Units: 1, Product: "Item"}}}); err != nil {
-				t.Fatal(err)
-			}
+			stores = append(stores, commerce.Store{Account: account, ID: store.id, Binding: commerce.Binding{Domain: domain, Development: trying}})
 		}
 	}
+	sales := theSales(len(stores))
+	for i, store := range stores {
+		if err := commerce.Publish(os.Getenv("MEMQL_COMMERCE_DIR"), store, commerce.Dataset{Currency: "USD", Zone: "America/Denver", Since: now.AddDate(0, 0, -55), AsOf: now, Events: []commerce.Event{
+			{At: now.Add(-time.Hour), Order: true}, {At: now.Add(-time.Hour), Total: sales[i], Gross: sales[i], Units: 1, Product: "Item"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.sums = sumsOf(sales)
 }
 
 // byPlaces starts an instance where places decide, with its Owner. Its parts are those of
@@ -324,6 +337,7 @@ func byPlaces(t *testing.T, ctx context.Context, what string) *answering {
 	sourceFixture(t).advance(t, aCommit, map[string]string{"dist/index.html": "Hello",
 		"memql-package.yaml": "formatVersion: 1\nname: sample\ndeployables: [{name: docs, kind: static, path: .}]"})
 	http.DefaultTransport = signInMailbox{&fakeACS{key: key, next: publicSource{http.DefaultTransport}}, w.letters}
+	http.DefaultTransport = readLetters{http.DefaultTransport, &w.posted}
 	t.Cleanup(func() { http.DefaultTransport = outside })
 	w.mailKey, w.files = base64.StdEncoding.EncodeToString(key), t.TempDir()
 	for name, value := range map[string]string{"MEMQL_DATABASE_DSN": dbtest.EmptyDatabase(t, what), "MEMQL_FILE_STORAGE_DIR": w.files, "MEMQL_DOMAIN": "example.test",
@@ -426,6 +440,14 @@ func (w *answering) signsIn(t *testing.T, address string) *livePerson {
 // withTicks is a member who has these ticks and what they need.
 func (w *answering) withTicks(t *testing.T, permissions ...string) *livePerson {
 	t.Helper()
+	p := w.comesIn(t)
+	w.ticks(t, p, withNeeds(t, permissions))
+	return p
+}
+
+// withNeeds are these permissions and what each needs.
+func withNeeds(t *testing.T, permissions []string) []string {
+	t.Helper()
 	all := slices.Clone(permissions)
 	for i := 0; i < len(all); i++ {
 		app, _, _ := strings.Cut(all[i], "/")
@@ -433,9 +455,7 @@ func (w *answering) withTicks(t *testing.T, permissions ...string) *livePerson {
 			all = append(all, app+"/"+need)
 		}
 	}
-	p := w.comesIn(t)
-	w.ticks(t, p, all)
-	return p
+	return all
 }
 
 // ticks has the Owner say what somebody may do: these and nothing else.
@@ -444,13 +464,39 @@ func (w *answering) ticks(t *testing.T, p *livePerson, permissions []string) {
 	w.does(t, w.owner, "builtin personPermissionsSet", fm{"userId": p.id, "permissions": permissions})
 }
 
-// theSalesAreFound holds that tellsTheSales finds them however they are written, and nothing else.
-func theSalesAreFound(t *testing.T) {
-	t.Helper()
-	for text, want := range map[string]bool{`{"total":7391846}`: true, `"$73,918.46"`: true, `73918.46`: true, `"73,918"`: true, `"total": 73918`: true,
-		`"2026-12-29T08:19:31.73918Z"`: false, `a73918462f`: false, `1739184`: false} {
-		if tellsTheSales.MatchString(text) != want {
-			t.Errorf("the sales in %s: %v", text, !want)
+// letterbox holds what was sent as an email and not read yet, whole as the mail provider got it.
+type letterbox struct {
+	sync.Mutex
+	letters []string
+}
+
+// opens is what has come since the last time.
+func (l *letterbox) opens() string {
+	l.Lock()
+	defer l.Unlock()
+	letters := strings.Join(l.letters, "\n")
+	l.letters = nil
+	return letters
+}
+
+// readLetters keeps each letter in the box on its way to the mail provider.
+type readLetters struct {
+	next http.RoundTripper
+	box  *letterbox
+}
+
+func (r readLetters) RoundTrip(q *http.Request) (*http.Response, error) {
+	if q.URL.Host == liveACSHost && q.Body != nil {
+		body, err := io.ReadAll(q.Body)
+		q.Body.Close()
+		if err != nil {
+			return nil, err
 		}
+		q = q.Clone(q.Context())
+		q.Body = io.NopCloser(bytes.NewReader(body))
+		r.box.Lock()
+		r.box.letters = append(r.box.letters, string(body))
+		r.box.Unlock()
 	}
+	return r.next.RoundTrip(q)
 }

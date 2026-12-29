@@ -30,7 +30,7 @@ func answersFile() string {
 type told struct {
 	Question, About string
 	Facts           []fact
-	Sales           bool // it tells a sum of the stores (theSales)
+	Sales           bool // it tells a sum of the stores (sales_test.go), in the answer or in a letter that came of it
 }
 
 // this is whose a record is that the question itself was about.
@@ -511,62 +511,55 @@ var nobodyIsAnsweredByRole = map[string]string{
 // nobodyIsAnsweredByPlace are those that there are only where places decide. Beside them stands
 // whatever is refused as under_permissions: an older way to say who may do what.
 var nobodyIsAnsweredByPlace = map[string]string{
-	"personPermissionsSet | the Owner's":                      "the Owner has all of them",
-	"personPermissionsSet | theirs":                           "nobody changes their own",
-	"at the owners' page: the organization, to somebody else": "whoever owns the instance hands on both at once",
-	"a member's website: a call with the browser's cookies":   noWayIn,
-	"a member's website: a passkey touched there":             noWayIn,
-	"asks for a person's role: a Developer":                   titlesAreGone,
-	"asks for a person's role: a Viewer":                      titlesAreGone,
-	"at the assistants' door: email":                          "no assistant changes the connection for mail",
-	"campaignSubscribe | another member's":                    onItsWebsite,
-	"campaignSubscribe | a member's":                          onItsWebsite,
-	"campaignSubscribe | a Manager's":                         onItsWebsite,
-	"createUser, a developer":                                 titlesAreGone,
-	"packageDeploy | the Owner's":                             "the source is put away",
-	"wholesaleSubmitApplication | another member's":           onItsWebsite,
-	"wholesaleSubmitApplication | a member's":                 onItsWebsite,
-	"wholesaleSubmitApplication | a Manager's":                onItsWebsite,
-	"peopleCallOff":          titlesAreGone,
-	"peopleGroupAdd":         titlesAreGone,
-	"peopleGroupAddSays":     titlesAreGone,
-	"peopleGroupArchive":     titlesAreGone,
-	"peopleGroupArchiveSays": titlesAreGone,
-	"peopleGroupCreate":      titlesAreGone,
-	"peopleGroupRemove":      titlesAreGone,
-	"peopleGroupRename":      titlesAreGone,
-	"peopleGroupRenameSays":  titlesAreGone,
-	"peopleInvite":           titlesAreGone,
-	"peopleInviteSays":       titlesAreGone,
-	"peopleSetRole":          titlesAreGone,
-	"peopleSetRoleSays":      titlesAreGone,
-	"at the assistants' door: people runs peopleCallOff.callOff":      titlesAreGone,
-	"at the assistants' door: people runs peopleGroupAdd.add":         titlesAreGone,
-	"at the assistants' door: people runs peopleGroupArchive.archive": titlesAreGone,
-	"at the assistants' door: people runs peopleGroupRemove.takeOut":  titlesAreGone,
-	"at the assistants' door: people runs peopleGroupRename.rename":   titlesAreGone,
-	"at the assistants' door: people runs peopleSetRole.setRole":      titlesAreGone,
-	"asks for a token for an account | another member's":              itsOwnAlone,
-	"asks for a token for an account | a member's":                    itsOwnAlone,
-	"asks for a token for an account | a Manager's":                   itsOwnAlone,
-	"asks for the end of a session | another member's":                itsOwnAlone,
-	"asks for the end of a session | a member's":                      itsOwnAlone,
-	"asks for the end of a session | a Manager's":                     itsOwnAlone,
-	"asks for the end of a token for an account | another member's":   itsOwnAlone,
-	"asks for the end of a token for an account | a member's":         itsOwnAlone,
-	"asks for the end of a token for an account | a Manager's":        itsOwnAlone,
-	"put away v1:pipelines:sourceCredential | another member's":       itsOwnAlone,
-	"put away v1:pipelines:sourceCredential | a member's":             itsOwnAlone,
-	"put away v1:pipelines:sourceCredential | a Manager's":            itsOwnAlone,
-	"revokeSitePreviewGrant | another member's":                       itsOwnAlone,
-	"revokeSitePreviewGrant | a member's":                             itsOwnAlone,
-	"revokeSitePreviewGrant | a Manager's":                            itsOwnAlone,
-	"revokeSourceCredential | another member's":                       itsOwnAlone,
-	"revokeSourceCredential | a member's":                             itsOwnAlone,
-	"revokeSourceCredential | a Manager's":                            itsOwnAlone,
-	"sourceCredentialRevoke | another member's":                       itsOwnAlone,
-	"sourceCredentialRevoke | a member's":                             itsOwnAlone,
-	"sourceCredentialRevoke | a Manager's":                            itsOwnAlone,
+	"personPermissionsSet | the Owner's":                            "the Owner has all of them",
+	"personPermissionsSet | theirs":                                 "nobody changes their own",
+	"at the owners' page: the organization, to somebody else":       "whoever owns the instance hands on both at once",
+	"a member's website: a call with the browser's cookies":         noWayIn,
+	"a member's website: a passkey touched there":                   noWayIn,
+	"asks for a person's role: a Developer":                         titlesAreGone,
+	"asks for a person's role: a Viewer":                            titlesAreGone,
+	"at the assistants' door: email":                                "no assistant changes the connection for mail",
+	"campaignSubscribe | another member's":                          onItsWebsite,
+	"campaignSubscribe | a member's":                                onItsWebsite,
+	"campaignSubscribe | a Manager's":                               onItsWebsite,
+	"createUser, a developer":                                       titlesAreGone,
+	"packageDeploy | the Owner's":                                   "the source is put away",
+	"wholesaleSubmitApplication | another member's":                 onItsWebsite,
+	"wholesaleSubmitApplication | a member's":                       onItsWebsite,
+	"wholesaleSubmitApplication | a Manager's":                      onItsWebsite,
+	"peopleGroupAdd":                                                titlesAreGone,
+	"peopleGroupAddSays":                                            titlesAreGone,
+	"peopleGroupArchive":                                            titlesAreGone,
+	"peopleGroupArchiveSays":                                        titlesAreGone,
+	"peopleGroupCreate":                                             titlesAreGone,
+	"peopleGroupRemove":                                             titlesAreGone,
+	"peopleGroupRename":                                             titlesAreGone,
+	"peopleGroupRenameSays":                                         titlesAreGone,
+	"peopleInvite":                                                  titlesAreGone,
+	"peopleInviteSays":                                              titlesAreGone,
+	"peopleSetRole":                                                 titlesAreGone,
+	"peopleSetRoleSays":                                             titlesAreGone,
+	"asks for a token for an account | another member's":            itsOwnAlone,
+	"asks for a token for an account | a member's":                  itsOwnAlone,
+	"asks for a token for an account | a Manager's":                 itsOwnAlone,
+	"asks for the end of a session | another member's":              itsOwnAlone,
+	"asks for the end of a session | a member's":                    itsOwnAlone,
+	"asks for the end of a session | a Manager's":                   itsOwnAlone,
+	"asks for the end of a token for an account | another member's": itsOwnAlone,
+	"asks for the end of a token for an account | a member's":       itsOwnAlone,
+	"asks for the end of a token for an account | a Manager's":      itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | another member's":     itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | a member's":           itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | a Manager's":          itsOwnAlone,
+	"revokeSitePreviewGrant | another member's":                     itsOwnAlone,
+	"revokeSitePreviewGrant | a member's":                           itsOwnAlone,
+	"revokeSitePreviewGrant | a Manager's":                          itsOwnAlone,
+	"revokeSourceCredential | another member's":                     itsOwnAlone,
+	"revokeSourceCredential | a member's":                           itsOwnAlone,
+	"revokeSourceCredential | a Manager's":                          itsOwnAlone,
+	"sourceCredentialRevoke | another member's":                     itsOwnAlone,
+	"sourceCredentialRevoke | a member's":                           itsOwnAlone,
+	"sourceCredentialRevoke | a Manager's":                          itsOwnAlone,
 }
 
 // everyCallIsAnswered holds that somebody gets an answer to each question, or that it is known why
@@ -614,6 +607,13 @@ func everyCallIsAnswered(t *testing.T, answers map[string][]told) {
 			t.Errorf("%s: refused to everybody (%s). Ask it as somebody could be answered (asked), or say in nobodyIsAnswered why nobody is.", about, strings.Join(inOrder(refused[about]), "; "))
 		}
 	}
+	if auth.PlacesDecide() {
+		for direct, call := range insteadOf {
+			if call, _, _ = strings.Cut(call, ","); !answered[direct] || !answered[call] {
+				t.Errorf("%s, and %s instead of it: one of them does nothing for anybody", direct, call)
+			}
+		}
+	}
 	for name := range reasons {
 		if _, asked := answered[name]; !asked {
 			t.Errorf("%s: in nobodyIsAnswered alone.", name)
@@ -651,7 +651,19 @@ whether there are any ("counts some"), and a yes or a no; what a page says that 
 `
 
 // theHeadByPlace is what the head says where places decide.
+// insteadOf are the calls that write a record straight away, which are the Owner's alone, each with
+// the call that does it for whoever has the permission. The app of a website asks for the same.
+var insteadOf = map[string]string{
+	"createPackage": "packageRegisterSource", "createSite": "packageDeploy, which places the websites of a repository", "createStore": "shopifyStorefrontStoreEnsure",
+	"removeCustomDomain": "customDomainRemove", "setPackageAutoDeploy": "packageSetAutoDeploy", "updateSiteBundle": "packagePublishSiteVersion", "updateSiteSettings": "siteSettingsSet",
+	"updateSiteShopperForms": "siteShopperFormsSet", "updateSiteStoreSettings": "siteStoreSettingsSet", "updateStore": "storeDetailsSet",
+}
+
 func theHeadByPlace(likes []string) string {
+	var writes []string
+	for _, call := range slices.Sorted(maps.Keys(insteadOf)) {
+		writes = append(writes, call+": "+insteadOf[call])
+	}
 	var ticks []string
 	for _, name := range ofTheTeam() {
 		says := name + ": " + permission(name).Says
@@ -680,6 +692,16 @@ permission is a member for whom that one is ticked, with what it needs, and noth
 campaigns/see+write are two of them, and campaigns alone is one for each permission of that app:
 
     ` + strings.Join(ticks, "\n    ") + `
+
+A record that is written straight away is the Owner's to write: with "make", "change" and "put
+away", and with these calls. Everybody else is refused there, also where they have the permission.
+For them another call asks for the permission and then does the work:
+
+    ` + strings.Join(writes, "\n    ") + `
+
+Three calls answer the same to everybody here and tell nothing: rbacGovernPrincipal and
+rbacCanCreatePrincipal, which say yes, and authCheckPermission, which says no. They go by roles, and
+nothing goes by their answer. What somebody may do is what personPermissions and myPermissions say.
 
 An agent provider asks for the person who has connected it. "everybody" is whoever was asked this,
 for not every question is put to all of them, and nobody is asked about themselves under another name:

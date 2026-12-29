@@ -22,7 +22,7 @@ var nowCalled = map[string]string{
 }
 
 // getsNothing is an answer by which somebody has nothing that they could miss.
-var getsNothing = regexp.MustCompile(` \| (refused: |says |gets nothing|is answered|lacks |counts none)[^|]*$`)
+var getsNothing = regexp.MustCompile(` \| (refused: |gets nothing|lacks )[^|]*$`)
 
 // theOwnerGetsAnother are the answers that the Owner does not get, by what a line says of one: the
 // question, whose record, and what whoever owned both got.
@@ -36,20 +36,19 @@ var theOwnerGetsAnother = []struct{ line, why string }{
 	{`accountAccessUpdate, .*`, "there is one organization, and nobody joins or leaves it: they are ticked"},
 	{`accountAccess \| .* \| they .*`, "nothing of it is changed that way"},
 	{`(accountlessPlace|accountlessPeople) \|.*`, "whoever is there is in the organization"},
-	{`(groupCreate|groupUpdate|groupArchive|groupMemberAdd|groupMemberRemove|peopleGroup\w+)( \||, ).*`, "nobody has anything by a group"},
-	{`(grantSet|roleCreate|roleUpdate|roleDeactivate)( \||, ).*`, "nobody has anything by a grant or by a role that somebody made"},
+	{`(groupCreate|groupUpdate|groupArchive|groupMemberAdd|groupMemberRemove|peopleGroup(Create|Add|AddSays|Remove|Rename|RenameSays|Archive|ArchiveSays)) \|.*`, "nobody has anything by a group"},
+	{`(grantSet(, a right (given|denied))?|grantRevoke|roleCreate|(roleUpdate|roleDeactivate), one (above an Admin|below a Viewer)) \|.*`, "nobody has anything by a grant or by a role that somebody made"},
 	{`createClientAccount \|.*`, "there is one organization"},
-	{`(peopleInvite|peopleCallOff|peopleSetRole)( \||, ).*`, "it gives a role in an account. What somebody may do is ticked"},
-	{`(appForMe, people|at the assistants' door: people).*(peopleGroup\w+\.\w+|peopleInvite|peopleCallOff|peopleSetRole).*`, "what does nothing is not offered"},
-	{`at the assistants' door: people runs .*`, "what does nothing is not offered"},
+	{`people(Invite|SetRole)(Says)?(, a developer)? \|.*`, "it gives a role in an account. What somebody may do is ticked"},
+	{`(appForMe, people|at the assistants' door: people)(, for one \w+)? \|.* \| offers people(Group(Create|Add|Remove|Rename|Archive)|Invite|SetRole)\.\w+( after a touch)?`, "what is refused is not offered"},
+	{`at the assistants' door: people runs people(Group(Create|Add|Remove|Rename|Archive)|Invite|SetRole)\.\w+ \|.*`, "what is refused is not offered"},
 	{`(createUser, a developer|asks for a person's role: .*|asks for an invitation: (a Developer|an Admin|a Viewer who is to own the account)) \|.*`, "there is no such title"},
 	{`appForMe, identity \|  \| offers identity\.(accounts|groups)`, "nothing is done with them"},
 	{`appForMe, identity \|  \| offers ownership\.ownership\.(disable|snooze)`, "one person owns all of it, so there is no reminder to give one half away"},
 	{`appForMe, identity \|  \| offers ownership\.organization\.transfer|at the owners' page: the organization, to somebody else \|.*`, "whoever owns the instance hands on all of it at once"},
 
-	{`(read .*|storeBy\w+|storeChoices|customDomain\w+|removeCustomDomain|storeDetailsSet) \|.*a client's`, "nobody works with what a client from before has"},
-	{`read v1:campaigns:suppression \|  \| names: a client's owner`, "nobody works with what a client from before has"},
-	{`appForMe, branding, for one kit \| a client's \|.*`, "nobody works with what a client from before has"},
+	{`(read v1:(deployables:(store|customDomain)|email:sendOperation|campaigns:suppression) \|  |(storeBy(Id|Domain)|storeChoices|customDomain(ById|sForSite|Remove)|storeDetailsSet) \| a client's|removeCustomDomain \| a client's \| names site: a client's).*`, "a read shows these of the one organization alone. What the Owner still does with a client's is done to the record itself, as removeCustomDomain and accountRowsMove do"},
+	{`appForMe, branding, for one kit \| a client's \|.*`, "a kit of a client is not shown, so nothing is offered for it"},
 	{`(shopifyStorefront(StoreEnsure|TokenSet)|storeDetailsSet) \| nobody's \|.*`, "a store is set up once it is in the organization"},
 
 	{`appForMe, deployables, for one website \| .* \| offers deployables\.storeOverrides`, "it is offered as deployables.storeSettings, by the permission for stores"},
@@ -58,8 +57,16 @@ var theOwnerGetsAnother = []struct{ line, why string }{
 
 	{`(asks for their own access|(at the assistants' door: fleet reads )?fleetRecipients(\.list)?) \|  \| shows group: .*`, "nobody has anything by a group"},
 	{`(invitationById|invitationsForAccount|pendingUserInvitations|peopleInvitations|at the assistants' door: people reads peopleInvitations\.list) \|.* \| names group: .*`, "this invitation is to no group"},
-	{`(groupPeople|groupsForUser|peopleGroups|read v1:identity:groupMembership|at the assistants' door: people reads peopleGroups\.list) \|.*`, "fewer of the people there are in a group"},
-	{`(auditEventsByActor|expiredAuditEvents|read v1:identity:auditEvent) \|.* \| (names group(Membership)?: .*|they stand as viewer)`, "nothing of the kind has been done there"},
+	{`(groupPeople|groupsForUser|peopleGroups|read v1:identity:groupMembership|at the assistants' door: people reads peopleGroups\.list) \| [^|]*\| .*another member('s)?`, "the other member is in no group there"},
+	{`groupsForUser \| a member's \| names group: the organization's`, "the member is in the group of all alone"},
+	{`at the assistants' door: people reads peopleGroups\.list \|  \| names: a Manager`, "the Manager is in no group there"},
+	{`at the assistants' door: people reads peopleGroups\.list \|  \| names group: the organization's`, "it is listed by a name there that says nothing of whose it is"},
+	{`accountRowsMove, a store, to the organization \| a client's \| says not_found`, "the Owner moves it there"},
+	{`read v1:identity:groupMembership \|  \| shows groupMembership(\.removed(At|By))?: somebody's`, "nobody has been taken out of a group there"},
+	{`(auditEventsBy(Actor|Target)|expiredAuditEvents|read v1:identity:auditEvent) \|.* \| (names group(Membership)?: .*|they stand as viewer|says ownership_accept)`, "nothing of the kind has been done there"},
+	{`(fleetShare|fleetUnlend|fleetPrivate|at the assistants' door: fleet runs fleetUnlend\.unshare) \|.*`, "the machines are lent to everybody there from the start, so another call changes something"},
+	{`change v1:deployables:package \| the organization's \|.*`, "it is read with a Manager's connection there, and whoever owned both had connected it"},
+	{`at the assistants' door: email \|  \| is answered`, "no program changes a connection"},
 	{`(effectiveAccessForSubject|effectiveCapabilitiesForActor) \|.*(shows grant: the organization's|holds read app:example)`, "the Owner there was given one by a grant"},
 	{`peopleList \|  \| shows user\.may: .*`, "a title is what one could give them there"},
 }

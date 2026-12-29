@@ -183,6 +183,8 @@ var others = map[string]struct {
 		"htmlBody": `<p>Hello.</p><p><a href="{{confirmUrl}}">Confirm</a></p><p><a href="{{unsubscribeUrl}}">Unsubscribe</a></p>`}},
 	"automation that is on":        {"v1:campaigns:journey", fm{"status": "active", "activatedAt": aTime}},
 	"newsletter":                   {"v1:campaigns:journey", fm{"trigger": fm{"kind": "newsletter", "audienceId": "{v1:campaigns:audience}"}}},
+	"letter of no series":          {"v1:campaigns:template", nil},
+	"sender of no series":          {"v1:campaigns:senderIdentity", nil},
 	"request that is given up":     {"v1:platform:inboundRequest", fm{"attempts": 4}},
 	"request that is held":         {"v1:platform:inboundRequest", fm{"nextAttemptAt": ""}},
 	"setting for new people":       {"v1:platform:globalVariable", fm{"name": "MEMQL_DEFAULT_USER_LANGUAGE"}},
@@ -198,7 +200,8 @@ var others = map[string]struct {
 
 // saysBy are the few records that are in another state than most.
 var saysBy = map[string]map[string]fm{
-	"v1:deployables:package": {theInstOwners: {"status": "archived"}},
+	"v1:deployables:package": {theInstOwners: {"status": "archived"},
+		theOrgs: {"credentialId": credentialKind + ":{managersConnection}", "connectedBy": userKind + ":{manager}"}},
 	"v1:deployables:packageDeployment": {theOrgOwners: {"status": "awaiting_confirm", "finishedAt": nil, "snapshotArtifactId": "blob://packages/snapshots/v1:deployables:package:{v1:deployables:package}/" + aCommit + ".tar.gz"},
 		aMembers: {"deployables": []any{fm{"siteId": siteKind + ":{v1:deployables:site}", "name": aWebsitesName, "bundleRef": "blob://sites/{v1:deployables:site}/first/"}}}},
 }
@@ -491,6 +494,10 @@ func (w *answering) fills(value any, one *held) any {
 					return names[0]
 				}
 				return id + "@example.test"
+			case "manager":
+				return w.people[theOrgOwners].id
+			case "managersConnection":
+				return w.records[credentialKind][theOrgOwners].id
 			case "word":
 				return one.word
 			case "digest":
