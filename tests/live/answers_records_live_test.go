@@ -88,7 +88,7 @@ func placed(c *nodes.Concept) bool { return slices.Contains(c.DeclaredFields(), 
 // sortsOf says whose the records of a kind can be.
 func (w *answering) sortsOf(c *nodes.Concept) []string {
 	person, required, only := personField(c), schemaOf(c).Required, onlyOf[c.Name]
-	return slices.DeleteFunc(slices.Clone(everySort), func(whose string) bool {
+	return slices.DeleteFunc(slices.Clone(sortsHere()), func(whose string) bool {
 		account := w.accountOf(whose)
 		switch {
 		case only != nil && !slices.Contains(only, whose), account == "" && slices.Contains(required, "accountId"):
@@ -694,7 +694,7 @@ func (w *answering) findsItsOwn(t *testing.T) {
 		if slices.Contains(itsOwn, one.kind) && one.kind != userKind {
 			w.byWord[cmp.Or(w.looks[one.id], one.id)] = one
 		}
-		if slices.Contains(itsOwn, one.kind) && slices.Contains(everySort, one.whose) && w.records[one.kind][one.whose] == nil {
+		if slices.Contains(itsOwn, one.kind) && slices.Contains(sortsHere(), one.whose) && w.records[one.kind][one.whose] == nil {
 			if w.records[one.kind] == nil {
 				w.records[one.kind] = map[string]*held{}
 			}
@@ -737,7 +737,7 @@ func (w *answering) whoseIs(one *held) string {
 	if !known {
 		in = " in another account"
 	}
-	for _, sort := range slices.Concat(everySort, []string{aClientOwners, aClosedOwners}) {
+	for _, sort := range slices.Concat(sortsHere(), []string{aClientOwners, aClosedOwners}) {
 		if p := w.people[sort]; p != nil && p.id == person {
 			if w.accountOf(sort) == account || !placed(c) {
 				return sort

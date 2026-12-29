@@ -31,8 +31,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
-	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // What the environment can say to this test: ANSWERS_WRITE=1 has it write the file anew.
@@ -40,7 +40,6 @@ import (
 // questions; it then prints their answers, and holds them against nothing. ANSWERS_RAW is a
 // folder into which it writes what each of them sent and got, word for word.
 func TestAnswersLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
 	who, into := os.Getenv("ANSWERS_ASKER"), os.Getenv("ANSWERS_INTO")
 	some := os.Getenv("ANSWERS_WHO")+os.Getenv("ANSWERS_WHAT") != ""
 	what, people := regexp.MustCompile(os.Getenv("ANSWERS_WHAT")), regexp.MustCompile(os.Getenv("ANSWERS_WHO"))
@@ -86,23 +85,26 @@ func TestAnswersLive(t *testing.T) {
 		return
 	}
 	is := linesOf(answers)
+	if auth.PlacesDecide() {
+		nobodyIsToldTheSales(t, answers, some)
+	}
 	if some {
 		t.Log("\n" + strings.Join(is, "\n"))
 		return
 	}
 	everyCallIsAnswered(t, answers)
 	if os.Getenv("ANSWERS_WRITE") != "" {
-		if err := os.WriteFile(answersFile, []byte(theHead()+strings.Join(is, "\n")+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(answersFile(), []byte(theHead()+strings.Join(is, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	text, err := os.ReadFile(answersFile)
+	text, err := os.ReadFile(answersFile())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(string(text), theHead()) {
-		t.Errorf("the head of %s is not what theHead says: write it anew with make answers", answersFile)
+		t.Errorf("the head of %s is not what theHead says: write it anew with make answers", answersFile())
 	}
 	was := slices.DeleteFunc(strings.Split(string(text), "\n"), func(line string) bool { return line == "" || strings.HasPrefix(line, "#") })
 	isAnother(t, was, is)
@@ -127,11 +129,36 @@ type question struct {
 	ends  bool // it can end the session or the connection in which it is asked, which is told a little later
 }
 
+// nobodyIsToldTheSales holds that no answer tells a sum of the stores to anybody who does not have
+// the money, and that whoever has it is told.
+func nobodyIsToldTheSales(t *testing.T, answers map[string][]told, some bool) {
+	t.Helper()
+	theSalesAreFound(t)
+	for _, a := range askers() {
+		is := slices.ContainsFunc(answers[a.name], func(one told) bool { return one.Sales })
+		if is && !a.money {
+			for _, one := range answers[a.name] {
+				if one.Sales {
+					t.Errorf("%s | %s: it tells %s a sum of the sales", one.Question, one.About, a.name)
+				}
+			}
+		}
+		if a.money && !a.assistant && !is && !some { // no assistant is offered the report
+			t.Errorf("%s has the money, and is told no sum: then this test finds nothing", a.name)
+		}
+	}
+}
+
 // answersOf has this one come to an instance of their own, and asks them everything.
 func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	w := newAnswering(t, ctx)
+	w := func() *answering {
+		if auth.PlacesDecide() {
+			return inThePlaces(t, ctx)
+		}
+		return newAnswering(t, ctx)
+	}()
 	all := askers()
 	is := all[slices.IndexFunc(all, func(a asker) bool { return a.name == who })]
 	p := is.comes(t, w)
@@ -152,7 +179,7 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 	var raw strings.Builder
 	defer func() {
 		if folder := os.Getenv("ANSWERS_RAW"); folder != "" {
-			if err := os.WriteFile(filepath.Join(folder, who+".txt"), []byte(raw.String()), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(folder, strings.ReplaceAll(who, "/", " ")+".txt"), []byte(raw.String()), 0o600); err != nil {
 				t.Error(err)
 			}
 		}
@@ -175,7 +202,11 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 				said = w.why.last
 			}
 			changes := w.written(t, at)
-			out = append(out, told{one.text, whose, w.comesTo(t, got, changes)})
+			facts := w.comesTo(t, got, changes)
+			for i := range facts {
+				facts[i].Whose = whoseIsIt(facts[i].Whose)
+			}
+			out = append(out, told{Question: one.text, About: whoseIsIt(whose), Facts: facts, Sales: tellsTheSales.MatchString(got.body)})
 			fmt.Fprintf(&raw, "%s | %s | %v | answered in %v, looked at in %v\n    %s\n    %s\n", one.text, whose, out[len(out)-1].Facts, took, time.Since(start)-took, got.asked, said)
 			w.putBack(t, at, changes)
 			if (got.ended || one.ends) && i < len(questions)-1 {
@@ -192,7 +223,7 @@ func (w *answering) ofCalls(t *testing.T, p *livePerson, who string) (out []ques
 	t.Helper()
 	for _, fn := range w.calls {
 		for _, one := range w.asksOf(fn) {
-			if one.by != nil && !one.by.MatchString(who) {
+			if one.by != nil && !one.by(who) {
 				continue
 			}
 			text := fn.Name
@@ -230,7 +261,12 @@ func (w *answering) furnishes(t *testing.T, p *livePerson, is asker) {
 	w.home = cmp.Or(is.home, w.home)
 	w.people[theirs], w.people[theirsUnplaced] = p, p
 	w.furnishesAccount(t, "self")
-	w.changesPlaces(t, w.owner, "self", fm{"operation": "groupMembers", "groupId": w.groups["self"], "userIds": []any{"somemember"}})
+	if auth.PlacesDecide() {
+		w.furnishesFromBefore(t)
+	} else {
+		w.groups["self"] = w.makesAGroup(t, "self")
+		w.changesPlaces(t, w.owner, "self", fm{"operation": "groupMembers", "groupId": w.groups["self"], "userIds": []any{"somemember"}})
+	}
 	if !is.stray { // who is in none of its groups
 		w.isInAGroup(t, p)
 	}
@@ -247,20 +283,24 @@ func (w *answering) furnishes(t *testing.T, p *livePerson, is asker) {
 	time.Sleep(time.Until(w.still))
 	// Once a minute every node adds to its entry how it reaches the others. Here each has before anybody asks.
 	w.runs(t, `UPDATE "`+theRecords+`" SET payload = payload || '{"mesh": {"receives": true}}' WHERE concept = 'v1:cluster:node' AND payload->'mesh' IS NULL`)
-	w.makeRecords(t, everySort)
+	w.makeRecords(t, sortsHere())
 	w.does(t, w.owner, "builtin fleetModelUse", fm{"size": "small", "model": aModel, "chosen": true})
-	for _, account := range theAccounts { // whose store was placed there
+	for _, account := range slices.DeleteFunc(slices.Clone(theAccounts), notHereToday) { // whose store was placed there
 		w.runs(t, `INSERT INTO account_row_moves (concept, row_id, to_account, moved_by) VALUES ($1, $2, $3, $4)`, storeKind, w.records[storeKind][account].id, w.accountOf(account), w.owner.id)
 	}
 	// A record of which nobody can tell yet in which account it belongs.
 	w.runs(t, `INSERT INTO account_assignment_conflict (concept, row_id, kind) VALUES ($1, $2, 'undetermined')`, audienceKind, w.records[audienceKind][aMembers].id)
-	w.closes(t)
+	if auth.PlacesDecide() {
+		w.sells(t)
+	} else {
+		w.closes(t)
+	}
 	w.findsItsOwn(t)
 	w.writesDown(t)
 }
 
 // furnishesAccount makes what only the apps make well: a brand kit with its pictures, the
-// looks of a screen, and a group.
+// looks of a screen.
 func (w *answering) furnishesAccount(t *testing.T, account string) {
 	t.Helper()
 	made := w.does(t, w.owner, "builtin brandKitCreate", fm{"accountId": account, "name": "Harbor", "light": lightKit, "dark": darkKit, "offered": true})[0]
@@ -271,7 +311,11 @@ func (w *answering) furnishesAccount(t *testing.T, account string) {
 		record := sha256.Sum256([]byte(strings.Join([]string{"interfaceVersion", accountKind + ":" + account, "os/home", id}, "\x00")))
 		w.screens[account], w.looks[hex.EncodeToString(record[:16])] = id, id
 	}
-	w.groups[account] = fmt.Sprint(w.does(t, w.owner, "builtin groupCreate", fm{"accountId": account, "name": "A group"})[0]["groupId"])
+}
+
+func (w *answering) makesAGroup(t *testing.T, account string) string {
+	t.Helper()
+	return fmt.Sprint(w.does(t, w.owner, "builtin groupCreate", fm{"accountId": account, "name": "A group"})[0]["groupId"])
 }
 
 // isInAGroup makes a group of the account that this person is in, with them in it.

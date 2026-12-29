@@ -2,7 +2,7 @@
 
 package live
 
-// answers_people_live_test.go -- who is asked in answers_live_test.go: one person for every
+// answers_people_live_test.go -- who is asked in answers_live_test.go where roles decide: one person for every
 // pair of a role on the instance and a place in the organization, and beside them the others
 // for whom a rule of its own holds. Each comes as people do, by the calls and pages that a
 // real instance has for it.
@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 )
 
@@ -28,6 +29,7 @@ type asker struct {
 	at        string // the account that they have chosen for their session, where they have
 	comes     func(t *testing.T, w *answering) *livePerson
 	assistant bool // asks through the door for assistants
+	money     bool // is told of sums, where places decide
 }
 
 // The roles on the instance and the places in the organization, highest first, with the word
@@ -38,7 +40,14 @@ var (
 )
 
 // askers are all of them, in the order in which the file names them.
-func askers() (out []asker) {
+func askers() []asker {
+	if auth.PlacesDecide() {
+		return askersByPlace()
+	}
+	return askersByRole()
+}
+
+func askersByRole() (out []asker) {
 	for _, role := range instanceRoles {
 		for _, place := range places {
 			out = append(out, asker{name: role.name + "[" + place.letter + "]", stray: place.word == "", comes: func(t *testing.T, w *answering) *livePerson {
@@ -175,6 +184,12 @@ func (w *answering) showsABadge(t *testing.T) *livePerson {
 	if err != nil || !reply.GetCreateBadgeResult().GetSuccess() {
 		t.Fatalf("a badge for the Instance Owner: %v %v", reply.GetCreateBadgeResult(), err)
 	}
+	return &livePerson{id: w.owner.id, token: w.badgeAt(t, terminal)}
+}
+
+// badgeAt is the token of whoever shows the badge at this terminal.
+func (w *answering) badgeAt(t *testing.T, terminal *livePerson) string {
+	t.Helper()
 	answer := pageRequest{method: http.MethodPost, address: w.signIn, host: identityHost, path: "/auth/badge/grant", authorization: "Bearer " + terminal.token, body: fm{"badgeId": "answers-badge"}}.send(t, w.ctx)
 	var grant struct{ AccessToken string }
 	if answer.status == http.StatusOK {
@@ -184,7 +199,7 @@ func (w *answering) showsABadge(t *testing.T) *livePerson {
 		t.Fatalf("the badge at the terminal: %s", said(answer))
 	}
 	connectionSecret("badge", grant.AccessToken)
-	return &livePerson{id: w.owner.id, token: grant.AccessToken}
+	return grant.AccessToken
 }
 
 // hasAnAssistant has somebody connect an assistant, which then asks for them.

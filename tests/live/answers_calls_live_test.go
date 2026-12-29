@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/deployables/sites"
@@ -23,14 +24,17 @@ import (
 type ask struct {
 	what  string // which of its uses, for a call with several
 	args  fm
-	about []string       // whose it is asked about, where that is not everybody whose it can be
-	page  string         // the call that says the revision which this one names
-	by    *regexp.Regexp // who asks it, where that is not everybody
+	about []string              // whose it is asked about, where that is not everybody whose it can be
+	page  string                // the call that says the revision which this one names
+	by    func(who string) bool // who asks it, where that is not everybody
 }
 
 // ofOneRole is whoever has one role, on the instance and in the organization alike or in one of
-// the two alone, and everybody beside the pairs.
-var ofOneRole = regexp.MustCompile(`^(?:Owner\[O|Developer\[D|Admin\[A|Member\[M|Viewer\[V|[A-Z][a-z]+\[-|Client|Closed client|an? |the )`)
+// the two alone, and everybody beside the pairs. Where places decide each has one place, and all of
+// them are asked.
+func ofOneRole(who string) bool { return auth.PlacesDecide() || hasOneRole.MatchString(who) }
+
+var hasOneRole = regexp.MustCompile(`^(?:Owner\[O|Developer\[D|Admin\[A|Member\[M|Viewer\[V|[A-Z][a-z]+\[-|Client|Closed client|an? |the )`)
 
 // stands is what an argument of that name is, where a call requires it.
 var stands = map[string]string{
@@ -624,7 +628,11 @@ func required(fn *memql.Function) fm {
 // arguments name. Nobody is asked about themselves twice.
 func (w *answering) aboutWhom(one ask) []string {
 	text, _ := json.Marshal(one.args)
-	out := w.whoseItCanBe(one, string(text))
+	can := w.whoseItCanBe(one, string(text))
+	out := slices.DeleteFunc(slices.Clone(can), notHereToday)
+	if len(out) == 0 && len(can) > 0 {
+		out = []string{theOrgs}
+	}
 	if strings.Contains(string(text), "{person}") {
 		out = slices.DeleteFunc(slices.Clone(out), func(sort string) bool {
 			p := w.people[sort]
@@ -647,7 +655,7 @@ func (w *answering) whoseItCanBe(one ask, args string) []string {
 			person = true
 		default:
 			var out []string
-			for _, sort := range everySort {
+			for _, sort := range sortsHere() {
 				if of := w.records[found[1]][sort]; of != nil && of.whose == sort {
 					out = append(out, sort)
 				}
@@ -659,7 +667,7 @@ func (w *answering) whoseItCanBe(one ask, args string) []string {
 	}
 	switch {
 	case person:
-		return slices.DeleteFunc(slices.Clone(everySort), func(sort string) bool { return sort == theirsUnplaced || nobodysIn(w.accountOf(sort)) == sort })
+		return slices.DeleteFunc(slices.Clone(sortsHere()), func(sort string) bool { return sort == theirsUnplaced || nobodysIn(w.accountOf(sort)) == sort })
 	case account:
 		return theAccounts
 	}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	signin "github.com/MemQL/Engine/component/identity"
@@ -58,6 +59,14 @@ const (
 	aKeptOut = "somebody's who is kept out"
 )
 
+// sortsHere are all of them, in the order in which the file names them.
+func sortsHere() []string { return slices.DeleteFunc(slices.Clone(everySort), notHereToday) }
+
+// notHereToday are those of the closed client company, which there is only where roles decide.
+func notHereToday(whose string) bool {
+	return auth.PlacesDecide() && slices.Contains([]string{aClosedOwners, aClosedPersons, aClosedClients}, whose)
+}
+
 var everySort = []string{theirs, theirsUnplaced, aDevelopers, aMembers, theOrgOwners, theInstOwners, theOrgs, nobodys, aClientPersons, aClients, aClosedPersons, aClosedClients}
 
 const (
@@ -66,6 +75,17 @@ const (
 
 	aCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
+
+// whoseIsIt is what the file calls it. Where places decide nobody is a Developer, and there is no
+// second owner.
+func whoseIsIt(whose string) string {
+	if auth.PlacesDecide() {
+		for was, is := range map[string]string{aDevelopers: "another member's", aMembers: "a member's", theOrgOwners: "a Manager's", theInstOwners: "the Owner's"} {
+			whose = strings.Replace(whose, strings.TrimSuffix(was, "'s"), strings.TrimSuffix(is, "'s"), 1)
+		}
+	}
+	return whose
+}
 
 // answering is the instance.
 type answering struct {
@@ -76,6 +96,7 @@ type answering struct {
 	web, api    string
 	sites       string
 	letters     chan string
+	hosted      string                 // the address of the one that signs people in by a letter, where places decide
 	owner, heir *livePerson            // the Instance Owner and the Organization Owner
 	people      map[string]*livePerson // by whose records are theirs
 	alsoCalled  map[string][]string    // the names and addresses that do not have a person's id in them
@@ -203,6 +224,7 @@ func newAnswering(t *testing.T, ctx context.Context) *answering {
 	} {
 		w.does(t, w.owner, "mutation createClientAccount", fm{"accountId": client.account, "name": "The " + client.account})
 		w.furnishesAccount(t, client.account)
+		w.groups[client.account] = w.makesAGroup(t, client.account)
 		owner := w.joinsClient(t, client.account, client.owner, "developer")
 		w.people[client.owners], w.people[client.persons] = owner, w.joinsClient(t, client.account, client.person, "member")
 		w.changesPlaces(t, w.owner, client.account, fm{"operation": "groupMembers", "groupId": w.groups[client.account], "userIds": []any{client.person}})
@@ -210,6 +232,14 @@ func newAnswering(t *testing.T, ctx context.Context) *answering {
 		w.changesPlaces(t, w.owner, client.account, fm{"operation": "transfer", "userId": client.owner})
 		w.changesPlaces(t, owner, client.account, fm{"operation": "members", "remove": true, "userIds": []any{w.owner.id}})
 	}
+	w.findsTheCalls(t)
+	return w
+}
+
+// findsTheCalls learns what a client can call, and for which records each app offers something.
+func (w *answering) findsTheCalls(t *testing.T) {
+	t.Helper()
+	w.calls = nil
 	for _, fn := range w.nodes[0].Engine().Functions().Snapshot() {
 		if fn.Enabled && !fn.ServerOnly {
 			w.calls = append(w.calls, fn)
@@ -232,7 +262,6 @@ func newAnswering(t *testing.T, ctx context.Context) *answering {
 		}
 	}
 	slices.SortFunc(w.calls, func(a, b *memql.Function) int { return strings.Compare(a.Origin+" "+a.Name, b.Origin+" "+b.Name) })
-	return w
 }
 
 // accountOf is the account in which a record of the sort stands.

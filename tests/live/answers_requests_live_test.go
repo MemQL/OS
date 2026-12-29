@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/MemQL/Engine/component/auth"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/siteaccess"
@@ -323,6 +324,9 @@ func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
 		}
 		// Everybody's assistant is asked for whatever the Instance Owner's is offered.
 		var is struct{ Reads, Actions []offered }
+		if auth.PlacesDecide() && app == "email" { // whose one task no assistant is offered
+			continue
+		}
 		owners.tell(t, w.ctx, "describe_app", fm{"app": app}, &is)
 		for _, read := range is.Reads {
 			inputs, about := w.inputsOf(app, read)
@@ -437,7 +441,7 @@ func (w *answering) ofWebsites(t *testing.T, p *livePerson) (out []question) {
 		return nil
 	}
 	website := "https://" + fmt.Sprint(w.filled(w.records[siteKind][aDevelopers]).fields["hostname"])
-	for _, from := range []struct{ who, origin string }{{"a Developer's website", website}, {"the apps' own page", shellOrigin}} {
+	for _, from := range []struct{ who, origin string }{{map[bool]string{true: "a member's website", false: "a Developer's website"}[auth.PlacesDecide()], website}, {"the apps' own page", shellOrigin}} {
 		out = append(out, question{text: from.who + ": a passkey touched there", about: []string{""}, asks: func(string) answered { return w.signsInAt(t, p, from.origin) }})
 		for _, one := range withCookies {
 			address := map[string]string{apiHost: w.web, identityHost: w.signIn}[one.host]

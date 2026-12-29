@@ -2,7 +2,7 @@
 # Runs the live Deployables cases against the locally built nodes and a fresh database.
 #
 # MEMQL_DATABASE_DSN names an empty database to use, as a superuser, for tests
-# make others beside it: some fifty at once where the answers are asked. Unset, a
+# make others beside it: some forty where the answers are asked. Unset, a
 # throwaway one is started from the engine's database image (LIVE_DB_IMAGE) on a
 # free local port and removed at the end, as the engine's own tests start theirs.
 #
@@ -106,7 +106,7 @@ function stop_nodes() {
     pids=()
 }
 
-# What everybody gets (tests/live/answers_live_test.go) is asked of some fifty instances, each with
+# What everybody gets (tests/live/answers_live_test.go) is asked of some forty instances, each with
 # a database of its own. On a Mac every question to a database goes through Docker's own port,
 # which takes most of the time, so there the test runs in Linux, beside the database.
 function test_answers_live() {
@@ -151,8 +151,10 @@ function main() {
     export MEMQL_IDENTITY_SIGNING_KEY_B64
 
     # The file of answers is written anew, by a test that asks none of the nodes here.
+    # The one of the older roles (MEMQL_PLACES=off) is compared, unless ANSWERS_WRITE says to write it.
     if [[ "${1:-}" == answers ]]; then
-        export ANSWERS_WRITE=1 MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
+        [[ "${MEMQL_PLACES:-}" == off ]] || export ANSWERS_WRITE=1
+        export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
         test_answers_live
         return
     fi
