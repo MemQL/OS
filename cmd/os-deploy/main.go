@@ -87,8 +87,10 @@ is refused by every later fetch and poll, and it cannot be turned back on.
 Use MEMQL_REPO_TOKEN for credential, MEMQL_STOREFRONT_TOKEN for store and
 sandbox-store, MEMQL_ACS_ACCESS_KEY for email-connection, and
 MEMQL_ACS_FEEDBACK_SECRET for email-feedback.
-Both store operations and the email-connection and email-feedback commands
-require a signed-in instance owner.
+Both store operations need the permission to connect a store, and the
+email-connection and email-feedback commands the one for the connection of
+the instance, from somebody signed in as themselves. On an instance that
+goes by the older roles they are the instance owner's alone.
 Sandbox-store only uses the staged testing binding. Sandbox returns the gated address.
 Email-connection sends no mail: it checks the key with one request to the
 resource, then seals the endpoint and the key in the instance.
