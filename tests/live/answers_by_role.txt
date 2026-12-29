@@ -4037,8 +4037,24 @@ grantSet, a right denied | a client's person's | makes grant: the organization's
 grantSet, a right denied | a client's person's | says grant_client_not_managed | Owner, Developer, but not a Developer in Client[D], a Developer denied Campaigns
 grantSet, a right denied | a closed client's person's | makes grant: the organization's | Owner, Developer, but not a Developer denied Campaigns
 myPermissions |  | refused: permissions_not_used | everybody
+peopleKeep | theirs, another Developer's, a Member's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+peopleKeep | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+peopleKeep | the Organization Owner's | refused: capability_not_held (update principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+peopleKeep | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+peopleKeep | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
+peopleKeep | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+peopleKeep | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
+peopleRemoved |  | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+peopleRemoved |  | refused: permissions_not_used | Owner, Developer, Admin
 permissionsOffered |  | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
 permissionsOffered |  | refused: permissions_not_used | Owner, Developer, Admin
+personBringBack | theirs, another Developer's, a Member's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+personBringBack | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personBringBack | the Organization Owner's | refused: capability_not_held (update principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personBringBack | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personBringBack | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
+personBringBack | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personBringBack | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
 personPermissions | theirs, another Developer's, a Member's | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
 personPermissions | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
 personPermissions | the Organization Owner's | refused: capability_not_held (read principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
@@ -4074,6 +4090,20 @@ personPermissionsSet, money | the Organization Owner's | refused: permissions_no
 personPermissionsSet, money | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
 personPermissionsSet, money | the Instance Owner's | refused: permissions_not_used | Developer, Admin
 personPermissionsSet, money | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
+personRemove | theirs, another Developer's, a Member's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+personRemove | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personRemove | the Organization Owner's | refused: capability_not_held (update principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personRemove | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personRemove | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
+personRemove | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personRemove | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
+personRemoveCheck | theirs, another Developer's, a Member's | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+personRemoveCheck | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personRemoveCheck | the Organization Owner's | refused: capability_not_held (read principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personRemoveCheck | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personRemoveCheck | the Instance Owner's | refused: capability_not_held (read principal) | everybody but Developer, Admin
+personRemoveCheck | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personRemoveCheck | a client's person's, a closed client's person's | refused: capability_not_held (read principal) | everybody but Owner, Developer, Admin
 personRolesCheck | theirs, another Developer's, a Member's | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
 personRolesCheck | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
 personRolesCheck | the Organization Owner's | refused: capability_not_held (read principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
