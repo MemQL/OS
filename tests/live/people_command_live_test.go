@@ -332,6 +332,19 @@ func TestPeopleCommandLive(t *testing.T) {
 	refuses(first, "could not connect", "my-access")
 	again(first, signIn)
 	opens("a viewer after a new sign-in", first)
+	// Somebody suspended is on no list. They are taken out all the same, and are out
+	// when they are let in again.
+	role(owner, ana, "wholesale", "viewer")
+	suspend(t, ctx, owner, anaID, true)
+	if out := runs(owner, "person-remove", "--person", "Ana@Example.test"); out["id"] != anaID || out["suspended"] != true || out["was"] != "wholesale" {
+		t.Errorf("person-remove answered %v for somebody suspended", out)
+	}
+	refuses(owner, "Ana Example is suspended and is not in this organization", "person-remove", "--person", ana)
+	suspend(t, ctx, owner, anaID, false)
+	refuses(owner, "Ana Example is not in this organization", "person-remove", "--person", ana)
+	again(first, signIn)
+	opens("removed while suspended", first)
+	role(owner, ana, "viewer", "")
 	// A client's organization has its own list, and none of the three roles.
 	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
 	invited = runs(owner, "person-invite", "--account", "client-b", "--email", "cleo@example.test", "--role", "member")
@@ -453,6 +466,16 @@ func TestPeopleCommandLive(t *testing.T) {
 	opens("removed by the Organization Owner", second)
 	again(&lost, hosted)
 	opens("removed, with the lost passkey", &lost)
+
+	// 5. Somebody suspended, taken out by the Organization Owner, who can look no
+	// address up and gives the id.
+	suspend(t, ctx, owner, anaID, true)
+	refuses(next, "If they are suspended, no list names them, and the Instance Owner runs: person-remove --person "+ana, "person-remove", "--person", ana)
+	if out := runs(next, "person-remove", "--person", anaID); out["suspended"] != true || out["was"] != nil {
+		t.Errorf("person-remove answered the Organization Owner %v for somebody suspended", out)
+	}
+	suspend(t, ctx, owner, anaID, false)
+	refuses(owner, "Ana Example is not in this organization", "person-remove", "--person", ana)
 }
 
 // codeOf takes the code out of the link a command printed, which is the page's.

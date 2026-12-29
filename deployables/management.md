@@ -21,7 +21,7 @@ Every step works by command, for the person it belongs to. Anybody with a sign-i
 | --- | --- | --- |
 | `people` | Lists the organization's people with their roles, and who has a sign-in and is outside it. | Either owner or an Admin |
 | `person-role --person ADDRESS --role ROLE` | Gives a role in place of the one the person held. Their other groups stay, and the answer names them. | Either owner or an Admin |
-| `person-remove --person ADDRESS` | Takes the person out of the organization. | Either owner or an Admin |
+| `person-remove --person ADDRESS` | Takes the person out of the organization, also while they are suspended. | Either owner or an Admin |
 | `person-invite --email ADDRESS --role ROLE` | Adds a sign-in and the role, and prints a link for the first passkey. | Whoever runs the instance |
 | `person-link --person ADDRESS` | Prints a link for another passkey. | Whoever runs the instance |
 | `person-roles` | Sets up the roles below, once. | Instance Owner |
@@ -56,7 +56,7 @@ The Organization Owner opens none of the three by being the owner. Nobody can gi
 
 In the last case these are roles of the instance too, and the Engine checks an open connection every 5 minutes. A command makes a new connection each time.
 
-Somebody who is removed keeps their sign-in on the instance. It opens nothing of the organization.
+Somebody who is removed keeps their sign-in on the instance. It opens nothing of the organization. Somebody who is suspended is removed in the same way and stays suspended, and the answer says so. `people` does not list them. Whoever runs the instance names them by their address. Anybody else who manages the organization needs their id.
 
 ### When somebody loses their passkey
 

@@ -56,7 +56,7 @@ type rosterPerson struct {
 	Email        string `json:"email"`
 	Role         string `json:"role"`
 	PrimaryStaff bool   `json:"primaryStaff"` // runs the instance itself
-	off          bool   // their sign-in is switched off, so nothing here would open for them
+	off          bool   // they are suspended: their sign-in is switched off, so nothing here would open for them
 }
 
 type rosterGroup struct {
@@ -183,7 +183,7 @@ func (r *roster) roleOf(p *rosterPerson) string {
 			held = append(held, role.name)
 		}
 	}
-	if len(held) == 0 || p.Role != string(auth.AccountViewer) {
+	if p.Role != "" && (len(held) == 0 || p.Role != string(auth.AccountViewer)) {
 		held = append([]string{p.Role}, held...)
 	}
 	return strings.Join(held, ",")
@@ -212,6 +212,14 @@ func (r *roster) check(p *rosterPerson, next auth.AccountRole) error {
 		return fmt.Errorf("you are its %s, so you can manage only people and roles below that", r.ActorRole)
 	}
 	return nil
+}
+
+// option names the organization in a command somebody runs next.
+func (r *roster) option() string {
+	if r.AccountID == primaryAccount {
+		return ""
+	}
+	return " --account " + r.AccountID
 }
 
 func notSeen(who string) error {
@@ -382,7 +390,29 @@ func PersonRole(ctx context.Context, c Call, account, who, role string) (map[str
 	return out, nil
 }
 
-// PersonRemove takes a person out of the organization, and out of its groups.
+// suspended finds somebody the organization has suspended. The instance leaves
+// them off its lists and keeps them in the organization's own group, by their id
+// alone. Whoever runs the instance can look up whose it is, and an address too.
+func (r *roster) suspended(ctx context.Context, c Call, who string) (*rosterPerson, error) {
+	inside := func(id string) bool {
+		return slices.ContainsFunc(r.Groups, func(g rosterGroup) bool { return g.Kind == "account" && slices.Contains(g.UserIDs, id) })
+	}
+	p, err := signIns(ctx, c, who)
+	switch {
+	case p != nil && p.off && !inside(p.ID):
+		return nil, fmt.Errorf("%s is suspended and is not in this organization", p.called())
+	case p != nil && p.off:
+		return p, nil
+	case p == nil && inside(bareOf(who)):
+		return &rosterPerson{ID: bareOf(who), off: true}, nil
+	case err != nil:
+		return nil, fmt.Errorf("%w. If they are suspended, no list names them, and the Instance Owner runs: person-remove --person %s%s (%w)", notSeen(who), who, r.option(), err)
+	}
+	return nil, notSeen(who)
+}
+
+// PersonRemove takes a person out of the organization, and out of its groups,
+// also somebody who is suspended.
 func PersonRemove(ctx context.Context, c Call, account, who string) (map[string]any, error) {
 	r, err := managedRoster(ctx, c, account)
 	if err != nil {
@@ -391,19 +421,31 @@ func PersonRemove(ctx context.Context, c Call, account, who string) (map[string]
 	who = strings.TrimSpace(who)
 	p := r.find(who)
 	if p == nil {
-		return nil, notSeen(who)
+		if p, err = r.suspended(ctx, c, who); err != nil {
+			return nil, err
+		}
 	}
-	if p.Role == "" {
+	if p.Role == "" && !p.off {
 		return nil, fmt.Errorf("%s is not in this organization", p.called())
 	}
 	if err := r.check(p, ""); err != nil {
 		return nil, err
 	}
 	out := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "was": r.roleOf(p), "role": ""}
-	if p.Role != string(auth.AccountViewer) {
+	switch {
+	case p.off:
+		out["suspended"] = true
+		out["note"] = "they were suspended, and stay suspended. The instance does not show the role of somebody suspended, so was is there only for the apps their groups opened"
+		if out["was"] == "" {
+			delete(out, "was")
+		}
+	case p.Role != string(auth.AccountViewer):
 		out["note"] = lingers
 	}
 	if err := r.update(ctx, c, map[string]any{"operation": "members", "userIds": []string{p.ID}, "remove": true}); err != nil {
+		if p.off {
+			err = fmt.Errorf("%s is suspended, and the instance does not show their role, which may be one you cannot take away: %w", p.called(), err)
+		}
 		return nil, err
 	}
 	return out, nil

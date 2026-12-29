@@ -196,7 +196,10 @@ reviews or email, which open that one app and nothing else, or several of those
 with commas between them. Only the main organization has these three, once
 person-roles has set them up.
 Person-remove takes the person out of the organization and of its groups. Their
-sign-in on the instance stays, and opens nothing of the organization.
+sign-in on the instance stays, and opens nothing of the organization. Somebody
+who is suspended is taken out too, and stays suspended: the answer says so. No
+list names them, so somebody who runs the instance gives their address, and
+anybody else who manages the organization their id.
 A change of wholesale, reviews and email counts at the person's next request,
 also where they are signed in already, and leaving the organization closes the
 connections they have open. Where one person is both Organization Owner and

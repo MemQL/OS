@@ -81,7 +81,7 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 		search, _ := args["search"].(string)
 		members, named := args["memberIds"].([]string)
 		for _, u := range f.users {
-			if named && slices.Contains(members, "v1:identity:user:"+u.ID) || !named && strings.Contains(u.Email, search) {
+			if named && slices.Contains(members, "v1:identity:user:"+u.ID) || !named && strings.Contains(u.Email, strings.ToLower(search)) {
 				found = append(found, map[string]any{"id": "v1:identity:user:" + u.ID, "displayName": u.Name, "primaryEmail": u.Email, "active": !slices.Contains(f.off, u.ID)})
 			}
 		}
@@ -136,6 +136,16 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 		}
 		f.revision++
 		remove := args["remove"] == true
+		if args["operation"] == "members" {
+			// Somebody suspended is only taken out, and by whoever stands above them.
+			u, next := f.user(ids[0]), auth.AccountRole("")
+			if !remove {
+				next = auth.AccountRole(args["role"].(string))
+			}
+			if slices.Contains(f.off, u.ID) && !remove || !auth.MayManageAccountMember(auth.AccountRole(f.actor), auth.AccountRole(u.Role), next) {
+				return nil, errRefused
+			}
+		}
 		switch args["operation"] {
 		case "createGroup":
 			f.groups = append(f.groups, rosterGroup{ID: fmt.Sprintf("g%d", len(f.groups)+1), Name: args["name"].(string), Kind: "custom"})
@@ -344,6 +354,69 @@ func TestPersonRemoveTakesEverythingAway(t *testing.T) {
 		f := anOrganization()
 		if _, err := PersonRemove(context.Background(), f.call, "", who); err == nil || !strings.Contains(err.Error(), says) || len(f.changes) != 0 {
 			t.Errorf("%s: %v after %q, want %q", who, err, f.changes, says)
+		}
+	}
+}
+
+// TestPersonRemoveTakesOutSomebodySuspended: the instance leaves whoever is
+// suspended off its lists, and in the organization's own group.
+func TestPersonRemoveTakesOutSomebodySuspended(t *testing.T) {
+	suspended := func(runs bool) *fakePeople {
+		f := anOrganization()
+		f.runs, f.off = runs, []string{"ana"}
+		f.groups[0].UserIDs = []string{"dev", "ana"}
+		return f
+	}
+	remove := func(f *fakePeople, who string) (map[string]any, error) {
+		return PersonRemove(context.Background(), f.call, "", who)
+	}
+	// Whoever runs the instance names them by address or id. Somebody who only
+	// manages the organization cannot look an address up, and has the id.
+	for _, tc := range []struct {
+		runs      bool
+		who, name string
+	}{{true, "Ana@example.test", "Ana"}, {true, "ana", "Ana"}, {false, "ana", ""}} {
+		f := suspended(tc.runs)
+		out, err := remove(f, tc.who)
+		if err != nil || out["id"] != "ana" || out["name"] != tc.name || out["suspended"] != true || out["was"] != "wholesale" || out["role"] != "" {
+			t.Errorf("%s: %v, %v", tc.who, out, err)
+		}
+		if note, _ := out["note"].(string); !strings.Contains(note, "stay suspended") {
+			t.Errorf("%s: noted %q", tc.who, note)
+		}
+		if want := []string{`members: ana "" remove=true`}; !reflect.DeepEqual(f.changes, want) || slices.ContainsFunc(f.groups, func(g rosterGroup) bool { return slices.Contains(g.UserIDs, "ana") }) {
+			t.Errorf("%s: did %q, left %v", tc.who, f.changes, f.groups)
+		}
+	}
+	// No list shows their role, so an answer that does not know it does not say "none".
+	f := suspended(true)
+	f.groups[1].UserIDs = nil
+	if out, err := remove(f, "ana"); err != nil || out["was"] != nil {
+		t.Errorf("a role nobody shows: %v, %v", out, err)
+	}
+	for name, tc := range map[string]struct {
+		runs bool
+		who  string
+		set  func(*fakePeople)
+		says []string
+	}{
+		// Not found is not the same as not looked up.
+		"an address nobody could look up": {false, "ana@example.test", func(*fakePeople) {}, []string{"is not among the people you see here", "If they are suspended", "the Instance Owner runs: person-remove --person ana@example.test", "ERR-1"}},
+		"suspended and not in it":         {true, "ana@example.test", func(f *fakePeople) { f.groups[0].UserIDs = nil }, []string{"Ana is suspended and is not in this organization"}},
+		"somebody at my level":            {true, "ana", func(f *fakePeople) { f.me, f.actor, f.user("ana").Role = "adm", "admin", "admin" }, []string{"Ana is suspended", "their role", "ERR-1"}},
+		"nobody":                          {true, "nobody@example.test", func(*fakePeople) {}, []string{"is not among the people you see here"}},
+	} {
+		f := suspended(tc.runs)
+		tc.set(f)
+		_, err := remove(f, tc.who)
+		if err == nil || len(f.changes) != 0 {
+			t.Errorf("%s: %v after %q", name, err, f.changes)
+			continue
+		}
+		for _, says := range tc.says {
+			if !strings.Contains(err.Error(), says) {
+				t.Errorf("%s: %v, want %q", name, err, says)
+			}
 		}
 	}
 }
