@@ -594,7 +594,11 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 			t.Error(err)
 		}
 	}
-	if got := shares(); got != both {
+	got := shares()
+	if auth.PlacesDecide() && strings.HasPrefix(got, `[{"id":"viewer-one"`) { // of two people, whoever came first
+		both = `[{"id":"viewer-one","kind":"person","name":"viewer"},{"id":"peer-one","kind":"person","name":"peer-one"}]`
+	}
+	if got != both {
 		t.Errorf("it is lent to %s, want %s", got, both)
 	}
 
