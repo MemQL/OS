@@ -3,8 +3,9 @@ package campaigns
 // linkkey.go -- campaignLinkKey: the instance's link key, the secret the links
 // an email carries are signed with. It is made inside the instance, for its
 // signed-in owner, or where places decide whoever has the permission for it, as
-// 32 random bytes sealed under the master key, and rotated keeping the key it replaces, so a link sent before still opens. No
-// key leaves the instance: an answer names one by its fingerprint. Each node
+// 32 random bytes sealed under the master key. A rotation keeps the key that it
+// replaces, so a link sent before still opens. No key leaves the instance: an
+// answer names one by its fingerprint. Each node
 // reads the key through the app's wiring. New, on the pattern of
 // deployables/storefront/token.go and email/connection.go; its two secrets
 // take the place of the source's unsubscribe secret and the one before it,
@@ -52,8 +53,8 @@ const (
 )
 
 var (
-	// errNotLinkKeyOwner refuses anyone but a signed-in instance owner, and where
-	// places decide anyone who is not signed in.
+	// errNotLinkKeyOwner refuses anyone but a signed-in instance owner, where
+	// places don't decide.
 	errNotLinkKeyOwner = forbidden("the link key requires a signed-in instance owner")
 	// errLinkKeyBusy is a change of the link key that found another one under
 	// way.
@@ -147,7 +148,7 @@ func (w *Worker) linkKeyOwner(ctx context.Context) (person string, writer contex
 	}
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return "", nil, errNotLinkKeyOwner
+		return "", nil, discovery.Refusal(errNotLinkKeyOwner, "campaigns/link-key")
 	}
 	err = errNotLinkKeyOwner
 	if !discovery.ByPlace(ac.IsClusterOwner, func() bool {

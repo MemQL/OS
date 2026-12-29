@@ -3,9 +3,9 @@ package email
 // connection.go -- the owner's builtin, which checks the instance's one ACS
 // connection and seals it as two instance secrets. Only a signed-in cluster
 // owner connects, or where places decide whoever has the permission for it. The
-// connection is checked with one signed POST to emails:send, of an empty object, which sends no mail: only the resource's
-// refusal of it, 400 BadRequest, which it gives only to a request signed with
-// its key, passes. Then the endpoint and the key are sealed under the master
+// connection is checked with one signed POST to emails:send, of an empty object,
+// which sends no mail: only the resource's refusal of it, 400 BadRequest, which it
+// gives only to a request signed with its key, passes. Then the endpoint and the key are sealed under the master
 // key and written over the rows that hold them now, under one hold, which keeps
 // two connections' writes from interleaving. A send that reads between the two
 // writes, or after a failed write of the key, pairs the new endpoint with the
@@ -32,10 +32,7 @@ import (
 // connectionHold is the gate a connection is checked and written under.
 const connectionHold = "email:connection"
 
-var (
-	errNotConnectionOwner     = fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)
-	errNoConnectionPermission = fmt.Errorf("%w: the permission for the mail connection is required", memql.ErrCapabilityNotHeld)
-)
+var errNotConnectionOwner = fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)
 
 // connectionOwner is the signed-in cluster owner a connection is made as. A
 // synthetic actor, the instance's own included, and an owner with no user are
@@ -54,12 +51,12 @@ func (s *Service) connectionOwner(ctx context.Context) (person string, writer co
 	}
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return "", nil, errNotConnectionOwner
+		return "", nil, discovery.Refusal(errNotConnectionOwner, "email/connection")
 	}
 	err = errNotConnectionOwner
 	if !discovery.ByPlace(ac.IsClusterOwner, func() bool {
 		if _, err = auth.RequirePersonSession(ctx); err == nil && !discovery.Permitted(ctx, s.rights, "self", "email/connection") {
-			err = errNoConnectionPermission
+			err = discovery.NotPermitted("email/connection")
 		}
 		return err == nil
 	}) {

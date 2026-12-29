@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // rights answers a question about a right with itself.
@@ -124,6 +125,24 @@ func TestNobodyElseMakesTheConnection(t *testing.T) {
 			}
 			if len(f.events) != 0 {
 				t.Errorf("%s by %s made %v, want nothing", capability, who, f.events)
+			}
+		}
+		undo()
+	}
+}
+
+// Whoever is refused is told the permission that it takes, where places decide.
+func TestARefusalNamesThePermission(t *testing.T) {
+	none := rights(func(context.Context, string, string, string) bool { return false })
+	for places, says := range map[bool]error{false: errNotConnectionOwner, true: discovery.NotPermitted("email/connection")} {
+		undo := auth.SetPlacesDecide(places)
+		for who, ctx := range map[string]context.Context{"nobody": context.Background(), "a Manager without it": signedIn("manager-1", auth.RoleManager, "", nil)} {
+			f := newConnectionFixture(t)
+			f.service.rights = none
+			for capability, args := range connectionCalls() {
+				if _, err := f.runReceiver(t, ctx, capability, args); err == nil || err.Error() != says.Error() {
+					t.Errorf("places %v: %s by %s: %v", places, capability, who, err)
+				}
 			}
 		}
 		undo()

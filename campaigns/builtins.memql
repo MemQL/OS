@@ -145,7 +145,7 @@ builtin campaignAddPerson {
 
 // The instance's link key (linkkey.go), which the links of its emails are
 // signed with: made and rotated inside the instance by its signed-in owner,
-// who alone holds the link key part. An answer names a key by its
+// who alone holds the link key part, or where places decide the Owner and the Manager. An answer names a key by its
 // fingerprint, and never holds one.
 
 @sdk

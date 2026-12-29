@@ -346,7 +346,7 @@ func mayMovePeople(ctx context.Context) bool {
 // write, decides again and writes.
 func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	if !mayMovePeople(ctx) {
-		return nil, errMoveOwner
+		return nil, discovery.Refusal(errMoveOwner, "campaigns/set-up")
 	}
 	p, err := parseMovedPerson(args["person"])
 	if err != nil {

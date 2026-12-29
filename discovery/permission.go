@@ -61,6 +61,13 @@ func NotPermitted(permission string) error {
 	return memql.ErrCapabilityNotHeld
 }
 
+// Refusal is how somebody is refused who may not at all: with the permission that it takes where
+// places decide, and with old elsewhere.
+func Refusal(old error, permission string) (says error) {
+	ByPlace(func() bool { says = old; return true }, func() bool { says = NotPermitted(permission); return true })
+	return says
+}
+
 // ByPlace answers with now where a person's place and what is ticked for them decide, and with
 // old elsewhere. The other of the two isn't asked. No other code of the apps reads which it is.
 func ByPlace(old, now func() bool) bool {

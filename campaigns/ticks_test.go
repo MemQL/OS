@@ -191,6 +191,23 @@ func TestAWebsiteOfOthersIsNotThere(t *testing.T) {
 	}
 }
 
+// Whoever turns a form's sign-ups on is asked for the permission once before the lock and once
+// under it.
+func TestTheSignUpsOfAWebsiteAskOnceBeforeAndUnderTheLock(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	nw := newNewsletterWorld(t)
+	may, asked := ticked("set-up"), 0
+	nw.w.capable = func(ctx context.Context, account, verb, resource string) bool {
+		if resource == setUpPart {
+			asked++
+		}
+		return may(ctx, account, verb, resource)
+	}
+	if _, err := nw.w.handleConfigureNewsletter(aMember(), newsletterArgs(nil), 0); err != nil || asked != 2 {
+		t.Errorf("asked %d times, %v", asked, err)
+	}
+}
+
 // Whoever sets sending up moves a person as the Owner does. The runs that are
 // here already count for them too, although no person but the Owner reads them.
 func TestAPersonIsMovedAlikeByEverybodyWhoMay(t *testing.T) {
@@ -309,6 +326,27 @@ func TestTheLinkKeyGoesByItsPermission(t *testing.T) {
 		if taken, _ := gate.snapshot(); len(taken) != 0 || len(table.statements()) != 0 {
 			t.Errorf("%s took %v and ran %d statements", who, taken, len(table.statements()))
 		}
+	}
+}
+
+// Whoever is refused is told the permission that it takes, where places decide.
+func TestARefusalNamesThePermission(t *testing.T) {
+	for places, says := range map[bool][2]string{
+		false: {errMoveOwner.Error(), errNotLinkKeyOwner.Error()},
+		true:  {discovery.NotPermitted("campaigns/set-up").Error(), discovery.NotPermitted("campaigns/link-key").Error()},
+	} {
+		undo := auth.SetPlacesDecide(places)
+		for who, ctx := range map[string]context.Context{"nobody": context.Background(), "the instance": instanceCall(t)} {
+			mw := newMoveWorld(t)
+			if _, err := mw.w.handleMovePerson(ctx, map[string]any{"siteId": "s1", "person": partwayRecord("someone@example.test")}, 0); err == nil || err.Error() != says[0] {
+				t.Errorf("places %v: %s moves a person: %v", places, who, err)
+			}
+			w, _, _ := linkKeyWorker(t)
+			if _, _, err := linkKeyAs(t, w, ctx, false); err == nil || err.Error() != says[1] {
+				t.Errorf("places %v: %s makes the link key: %v", places, who, err)
+			}
+		}
+		undo()
 	}
 }
 

@@ -62,7 +62,8 @@ func (w *Worker) newsletterRow(ctx context.Context, query, key, value string) (m
 
 // newsletterSite reads a site for its binding, and the organization that owns
 // it: a site with no organization or no owner takes no newsletter. In that
-// organization the caller must be able to send and to read its deployables.
+// organization the caller must be able to send, to read its deployables and to
+// set up its email.
 //
 // Where places decide, whoever sets sending up there may, whether or not they are
 // shown its websites. So the instance reads the site, and they are told of none in
@@ -96,7 +97,7 @@ func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]
 	if w.capable == nil || !w.capable(ctx, account, auth.VerbRead, "app:deployables") {
 		return nil, "", errNewsletterForbidden
 	}
-	return site, account, nil
+	return site, account, w.requirePart(ctx, account, setUpPart)
 }
 
 // handleConfigureNewsletter is campaignConfigureNewsletter: it binds a site to
@@ -117,11 +118,7 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	// organization, read its deployables and set up its email, so that
 	// somebody who may not costs no lock. Under it the site is read and asked
 	// again.
-	_, account, err := w.newsletterSite(ctx, siteID)
-	if err != nil {
-		return nil, err
-	}
-	if err := w.requirePart(ctx, account, setUpPart); err != nil {
+	if _, _, err := w.newsletterSite(ctx, siteID); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(ctx, newsletterLock("site", siteID), errNewsletterLocked)
@@ -131,9 +128,6 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	defer hold.Release()
 	site, account, err := w.newsletterSite(ctx, siteID)
 	if err != nil {
-		return nil, err
-	}
-	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	prior, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)

@@ -372,7 +372,8 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 		return nil, fmt.Errorf("deployment authority changed during build: %w", err)
 	}
 	out := make([]map[string]any, 0, len(stages))
-	for _, s := range stages {
+	staged, shelved := false, ""
+	for i, s := range stages {
 		if s.archived {
 			out = append(out, s.leftOut())
 			continue
@@ -387,8 +388,16 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("site authority changed during deployment: %w", err)
 		}
 		if err := p.stage(ctx, run, s); err != nil {
+			// The guard of the row refuses a website that has changed. One that was archived
+			// meanwhile stops none of the others.
+			if p.archivedSince(ctx, run, s) {
+				stages[i].archived, shelved = true, s.plan.Name
+				out = append(out, s.leftOut())
+				continue
+			}
 			return failedStages(out, stages, run.AccountID, false), err
 		}
+		staged = true
 		packages.Note(ctx, "staged")
 		result["siteId"], result["hostname"], result["candidateRef"] = s.siteID, s.hostname, s.ref
 		result["version"] = path.Base(strings.TrimSuffix(s.ref, "/"))
@@ -400,8 +409,23 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 		}
 		out = append(out, result)
 	}
+	if shelved != "" && !staged {
+		return out, fmt.Errorf("placement does not match existing site for %q", shelved)
+	}
 	return out, nil
 }
+
+// archivedSince is whether a website that a run was to stage is in the archive by now.
+func (p *publisher) archivedSince(ctx context.Context, run pipelines.Run, s siteStage) bool {
+	if s.prior == nil {
+		return false
+	}
+	now, err := p.rows(ctx, "sitesForPackage", map[string]any{"packageId": run.PackageID})
+	return err == nil && slices.ContainsFunc(now, func(row map[string]any) bool {
+		return sameSiteID(siteText(row, "id"), s.siteID) && siteText(row, "status") == "archived"
+	})
+}
+
 func (p *publisher) stage(ctx context.Context, run pipelines.Run, s siteStage) error {
 	args := map[string]any{"siteId": s.siteID, "candidateRef": s.ref}
 	name := "setSiteCandidate"

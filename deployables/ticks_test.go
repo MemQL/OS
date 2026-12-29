@@ -766,6 +766,62 @@ func TestARunLeavesArchivedWebsitesOut(t *testing.T) {
 	}
 }
 
+// archivedMeanwhile refuses to stage a website that was archived during the build, as its row's
+// guard does, and shows it as archived from then on.
+type archivedMeanwhile struct {
+	writtenDown
+	shelved []string
+	unread  bool
+}
+
+func (w *archivedMeanwhile) Execute(ctx context.Context, call string) (*memql.ExecuteResult, error) {
+	if strings.HasPrefix(call, "query ") && w.unread {
+		return nil, errors.New("the database is unreachable")
+	}
+	answer, err := w.writtenDown.Execute(ctx, call)
+	for _, name := range w.shelved {
+		if strings.HasPrefix(call, "mutation ") && strings.Contains(call, "site:"+name) {
+			return nil, errors.New("site status changed during deployment")
+		}
+	}
+	return answer, err
+}
+
+// A website that is archived while a run is under way is left out like one that was archived before,
+// and the others go on.
+func TestAWebsiteArchivedDuringARunIsLeftOut(t *testing.T) {
+	stage := func(name string) siteStage {
+		return siteStage{siteID: "v1:deployables:site:" + name, ref: "blob://sites/" + name + "/v1/", account: self, reviewed: true,
+			prior: map[string]any{"id": "v1:deployables:site:" + name, "status": "live"}, plan: packages.DeployableReport{Name: name, Kind: packages.KindStatic}}
+	}
+	run := func(w *archivedMeanwhile) ([]map[string]any, error) {
+		for _, name := range []string{"docs", "web"} {
+			status := "live"
+			if slices.Contains(w.shelved, name) {
+				status = "archived"
+			}
+			w.sites = append(w.sites, map[string]any{"id": "v1:deployables:site:" + name, "status": status})
+		}
+		p := &publisher{engine: w, capable: func(context.Context, string, string, string) bool { return true }}
+		return p.stageAll(t.Context(), pipelines.Run{PackageID: "v1:deployables:package:p1", AccountID: self}, []siteStage{stage("docs"), stage("web")})
+	}
+	code := func(outcome map[string]any) string {
+		note, _ := outcome["refusal"].(packages.Problem)
+		return note.Code
+	}
+	out, err := run(&archivedMeanwhile{shelved: []string{"docs"}})
+	if err != nil || len(out) != 2 || code(out[0]) != "deployable_archived" || out[0]["siteId"] != nil || out[1]["candidateRef"] != "blob://sites/web/v1/" {
+		t.Errorf("one of two is archived: %v, %v", out, err)
+	}
+	if out, err = run(&archivedMeanwhile{shelved: []string{"docs", "web"}}); err == nil || len(out) != 2 || code(out[0]) != "deployable_archived" || code(out[1]) != "deployable_archived" {
+		t.Errorf("both are archived: %v, %v", out, err)
+	}
+	// Where that can't be read it is no yes.
+	if out, err = run(&archivedMeanwhile{shelved: []string{"docs"}, unread: true}); err == nil || len(out) != 2 || code(out[0]) != "stage_unconfirmed" || code(out[1]) != "stage_not_attempted" {
+		t.Errorf("nobody knows whether it is archived: %v, %v", out, err)
+	}
+}
+
 // The next automatic build goes on while the website stays in the archive. Once it is back, one
 // is confirmed first, since nobody approved it for that website.
 func TestALeftOutWebsiteDoesNotStopTheNextBuild(t *testing.T) {

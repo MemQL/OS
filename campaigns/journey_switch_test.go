@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/email"
 )
 
 // The writes of somebody who saves a template, a list or a sender, which the send
@@ -332,8 +334,66 @@ func TestASenderThatARunningSeriesUsesIsItsSendersToChange(t *testing.T) {
 	}
 }
 
-// The locks of a switch meet those of a pass of the drain, a move, a sign-up and
-// the saves, and nobody waits for somebody who waits for them.
+// lentGate is a gate that lends the transaction of a hold to the holds taken within
+// it, as memql.GateHold does. What is taken within one is kept until that one ends.
+type lentGate struct {
+	*fakeGate
+	mu     sync.Mutex
+	lent   int
+	beside []string // what was taken in a transaction of its own while another was held
+	open   int
+}
+
+type lentHold struct {
+	gateHold
+	gate   *lentGate
+	within []gateHold
+}
+
+type lentKey struct{}
+
+func (h *lentHold) Context(ctx context.Context) context.Context {
+	return context.WithValue(ctx, lentKey{}, h)
+}
+
+// keptHold is one that was taken within another.
+type keptHold struct{ gateHold }
+
+func (keptHold) Release() {}
+
+func (h *lentHold) Release() {
+	for _, kept := range h.within {
+		kept.Release()
+	}
+	h.within = nil
+	h.gateHold.Release()
+	h.gate.mu.Lock()
+	defer h.gate.mu.Unlock()
+	h.gate.open--
+}
+
+func (g *lentGate) hold(ctx context.Context, keys ...string) (gateHold, error) {
+	taken, err := g.fakeGate.hold(ctx, keys...)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if outer, ok := ctx.Value(lentKey{}).(*lentHold); ok {
+		g.lent++
+		outer.within = append(outer.within, taken)
+		return keptHold{taken}, nil
+	}
+	if g.open > 0 {
+		g.beside = append(g.beside, strings.Join(keys, " "))
+	}
+	g.open++
+	return &lentHold{gateHold: taken, gate: g}, nil
+}
+
+// The locks of a switch meet those of a pass of the drain, a move, a sign-up, the
+// start of a newsletter and the saves, and nobody waits for somebody who waits for
+// them. The newsletter takes its second locks in the transaction that it has.
 func TestASwitchNeverWaitsInACircle(t *testing.T) {
 	if testing.Short() {
 		t.Skip("200 rounds")
@@ -345,7 +405,48 @@ func TestASwitchNeverWaitsInACircle(t *testing.T) {
 		w.now = mw.clock.read
 		return w
 	}
-	workers := []*Worker{node(), node(), node(), node(), node(), node(), node()}
+	workers := []*Worker{node(), node(), node(), node(), node(), node(), node(), node()}
+	lender := &lentGate{fakeGate: mw.g}
+	workers[7].hold, workers[7].newsletterPace = lender.hold, newHourlyLimiter(3600, mw.clock.read)
+	for _, row := range []map[string]any{secretRowOf("endpoint", email.EndpointSecret, "...test"), secretRowOf("key", email.AccessKeySecret, "...k3y9"), secretRowOf("links", linkKeySecret, "...a1b2")} {
+		mw.e.setRow("globalSecret", row)
+	}
+	mw.e.setRow("audience", audienceRow("letters", "self", nil))
+	reader := sendRecipientRow("reader", "self", "reader@example.test", "subscribed")
+	reader["joinedAt"], reader["confirmedAt"] = stepJoined.Format(time.RFC3339Nano), stepJoined.Add(time.Hour).Format(time.RFC3339Nano)
+	mw.e.setRow("recipient", reader)
+	// Somebody may save the email or the sender between the look and the start. Then
+	// it is looked at again.
+	newsletter := func() error {
+		args := map[string]any{"templateId": "t1", "audienceId": "letters", "senderIdentityId": "snd1"}
+		for range 20 {
+			delete(args, "confirm")
+			nodes, err := workers[7].handleSendNewsletter(ownerCall(), args, 0)
+			if err != nil {
+				return err
+			}
+			looked := commandAnswer(t, nodes)
+			if args["confirm"] = looked["confirm"]; looked["reason"] == "refused" {
+				return fmt.Errorf("the look: %v", looked)
+			}
+			if nodes, err = workers[7].handleSendNewsletter(ownerCall(), args, 0); err != nil {
+				return err
+			}
+			if started := commandAnswer(t, nodes); started["status"] == "active" {
+				return nil
+			} else if started["message"] != newsletterVoid {
+				return fmt.Errorf("the start: %v", started)
+			}
+		}
+		return errors.New("the newsletter never started")
+	}
+	forget := func() { // one email is a newsletter once
+		mw.e.mu.Lock()
+		defer mw.e.mu.Unlock()
+		id := newsletterJourneyID("self", "t1")
+		delete(mw.e.rows["journey"], id)
+		maps.DeleteFunc(mw.e.rows["journeyEnrollment"], func(_ string, run map[string]any) bool { return bare(str(run, "journeyId")) == id })
+	}
 	instance, err := asInstance(scheduled(), "journeys")
 	if err != nil {
 		t.Fatal(err)
@@ -384,6 +485,7 @@ func TestASwitchNeverWaitsInACircle(t *testing.T) {
 				_, err := workers[6].handleSaveAudience(ownerCall(), map[string]any{"audienceId": "a1", "accountId": "self", "name": "Letters", "description": "", "status": "active"}, 0)
 				return err
 			},
+			newsletter,
 		}
 		var together sync.WaitGroup
 		for i, call := range calls {
@@ -397,6 +499,10 @@ func TestASwitchNeverWaitsInACircle(t *testing.T) {
 		if t.Failed() {
 			break
 		}
+		forget()
+	}
+	if lender.lent == 0 || len(lender.beside) != 0 {
+		t.Errorf("the newsletter took locks %d times in the transaction it had, and beside it %q", lender.lent, lender.beside)
 	}
 	for _, event := range mw.g.events() {
 		if strings.HasPrefix(event, "busy ") {
