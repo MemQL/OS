@@ -307,7 +307,7 @@ func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mw := newMoveWorld(t)
 			_, err := mw.w.handleMovePerson(ctx, map[string]any{"siteId": "s1", "person": partwayRecord("someone@example.test")}, 0)
-			if !errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || err.Error() != "moving people needs a signed-in instance owner" {
+			if !errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || err.Error() != without(errMoveOwner, "set-up").Error() {
 				t.Errorf("the move answered %v, want the refusal of a capability not held", err)
 			}
 			mw.nothingTaken(t, 0, 0)

@@ -20,8 +20,8 @@ func RolesDecide(t *testing.T) {
 }
 
 // BothWays runs a test where places decide and where roles do. It is for one that says the same
-// of both. Without an instance of its own the test's people stand where the role of their call
-// puts them.
+// of both. A Developer and an Admin of the test are Managers where places decide. Without an
+// instance of its own its people stand where the role of their call puts them.
 func BothWays(t *testing.T, test func(*testing.T)) {
 	t.Helper()
 	t.Run("where places decide", func(t *testing.T) {
@@ -35,6 +35,18 @@ func BothWays(t *testing.T, test func(*testing.T)) {
 		test(t)
 	})
 }
+
+// Accounts are those that somebody can work in: the instance's own and a client's, and where places
+// decide the one organization.
+func Accounts() []string {
+	if auth.PlacesDecide() {
+		return []string{"self"}
+	}
+	return []string{"self", Client}
+}
+
+// AnAccount is the last of Accounts: a client's, and where places decide the one organization.
+func AnAccount() string { return Accounts()[len(Accounts())-1] }
 
 // ByTheirCalls lets everybody stand where the role of their call puts them: the Owner, a
 // Manager, or a member with nothing ticked.
@@ -56,7 +68,7 @@ func (byTheirCalls) StandingOf(ctx context.Context, id string) (auth.Standing, e
 		switch access.Role {
 		case auth.RoleOwner:
 			return auth.Standing{Place: auth.PlaceOwner}, nil
-		case auth.RoleManager:
+		case auth.RoleManager, auth.RoleDeveloper, auth.RoleAdmin:
 			return auth.Standing{Place: auth.PlaceManager}, nil
 		}
 		return auth.Standing{Place: auth.PlaceMember}, nil

@@ -116,8 +116,11 @@ func TestAnEntryIsForExactlyTheRolesThatMayDoAllItNames(t *testing.T) {
 // about who may do what. The entries name such steps, so the catalogue answers a
 // session of the person's own and neither of the two.
 func TestTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
-	discoverytest.RolesDecide(t)
-	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
+	discoverytest.BothWays(t, testTheCatalogueAnswersNoBadgeAndNoProgram)
+}
+
+func testTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
+	e := discoverytest.Instance(t, auth.RoleOwner, false, `{"Revision":"r1"}`)
 	for class, want := range map[string]error{"user": nil, "badge": memql.ErrCapabilityNotHeld, "app_session": memql.ErrCapabilityNotHeld} {
 		ctx := discoverytest.CallIn(auth.RoleOwner, "self", map[string]any{"class": class})
 		if _, err := Read(ctx, e, "appForMe", identityApp); !errors.Is(err, want) {
@@ -130,7 +133,10 @@ func TestTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
 // add people adds nobody for the address of somebody who has an account, or who is
 // suspended and can come back.
 func TestNobodyIsAddedForTheAddressOfAnother(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testNobodyIsAddedForTheAddressOfAnother)
+}
+
+func testNobodyIsAddedForTheAddressOfAnother(t *testing.T) {
 	people := []discoverytest.Row{user("other", "writer"), user("suspended", "writer"), user("deleted", "writer")}
 	people[1].Fields["active"], people[1].Fields["suspendedAt"] = false, "2026-01-01T00:00:00Z"
 	people[2].Fields["active"] = false

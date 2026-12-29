@@ -13,6 +13,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -198,7 +199,7 @@ func Instance(t *testing.T, role auth.Role, split bool, ownership string, more .
 	const user = "v1:identity:user:" + Person
 	var rows []Row
 	add := func(kind, id string, fields map[string]any) {
-		rows = append(slices.DeleteFunc(rows, func(r Row) bool { return r.Kind == kind && r.ID == id }), Row{kind, id, fields})
+		rows = append(slices.DeleteFunc(rows, func(r Row) bool { return r.Kind == kind && r.ID == id }), Row{kind, id, atTheirPlace(kind, fields)})
 	}
 	add("v1:identity:user", Person, map[string]any{"role": role, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"})
 	source, err := fs.ReadFile(dsl.Tree(), "rbac/seeds.memql")
@@ -400,8 +401,30 @@ func CallIn(role auth.Role, account string, claims map[string]any) context.Conte
 	return CallOf(Person, role, account, claims)
 }
 
+// placeFor is the role that somebody acts with who had this one: where places decide a Developer
+// and an Admin are Managers.
+func placeFor(role auth.Role) auth.Role {
+	if auth.PlacesDecide() && (role == auth.RoleDeveloper || role == auth.RoleAdmin) {
+		return auth.RoleManager
+	}
+	return role
+}
+
+// atTheirPlace is a person's record with the place that goes with the role in it, unless the record
+// names one. Any other record is as it was.
+func atTheirPlace(kind string, fields map[string]any) map[string]any {
+	role, named := fmt.Sprint(fields["role"]), fields["place"]
+	if kind != "v1:identity:user" || named != nil || placeFor(auth.Role(role)) == auth.Role(role) {
+		return fields
+	}
+	fields = maps.Clone(fields)
+	fields["place"] = string(auth.PlaceManager)
+	return fields
+}
+
 // CallOf is CallIn of somebody else, whose record is among the further ones of the instance.
 func CallOf(user string, role auth.Role, account string, claims map[string]any) context.Context {
+	role = placeFor(role)
 	all := map[string]any{"sub": user, "sid": "s1"}
 	for name, value := range claims {
 		all[name] = value
@@ -415,6 +438,11 @@ func CallOf(user string, role auth.Role, account string, claims map[string]any) 
 func OnTheTeam(id string, place auth.Place, permissions ...string) []Row {
 	rows := []Row{{Kind: "v1:identity:user", ID: id, Fields: map[string]any{"role": "viewer", "place": string(place), "active": true, "displayName": id, "primaryEmail": id + "@example.test"}},
 		{Kind: "v1:identity:groupMembership", ID: "acct-self-" + id, Fields: map[string]any{"groupId": "acct-self", "userId": "v1:identity:user:" + id, "status": "active", "accountId": "self"}}}
+	return append(rows, Ticked(id, permissions...)...)
+}
+
+// Ticked are the records of these permissions of somebody. They say nothing where roles decide.
+func Ticked(id string, permissions ...string) (rows []Row) {
 	for _, permission := range permissions {
 		rows = append(rows, Row{Kind: "v1:rbac:tick", ID: id + "-" + strings.ReplaceAll(permission, "/", "-"), Fields: map[string]any{"userId": id, "permission": permission, "active": true}})
 	}

@@ -197,7 +197,10 @@ func testTheRightOfAConnectionsPersonIsAskedAgainAfterABuild(t *testing.T) {
 // What somebody may do is asked as they would ask it themself, by the role that they have now and with
 // no more trust than their own call gets. Somebody who is gone may do nothing, and is not asked about.
 func TestWhatSomebodyMayDoIsAskedAsTheyAreNow(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testWhatSomebodyMayDoIsAskedAsTheyAreNow)
+}
+
+func testWhatSomebodyMayDoIsAskedAsTheyAreNow(t *testing.T) {
 	instance, err := memql.ContextAsInstance(t.Context(), pollActor)
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +212,11 @@ func TestWhatSomebodyMayDoIsAskedAsTheyAreNow(t *testing.T) {
 		allowed, err := s.asPerson(auth.ContextWithInternalOrigin(instance), who, func(ctx context.Context) (bool, error) {
 			asked = true
 			ac, _ := auth.AccessFromContext(ctx)
-			if ac == nil || ac.UserId != who || string(ac.Role) != role || ac.Synthetic || auth.OriginFromContext(ctx).IsInternal() || !memql.FreshReadFromContext(ctx) {
+			as := auth.Role(role)
+			if auth.PlacesDecide() {
+				as = placeFor(e.person).Role()
+			}
+			if ac == nil || ac.UserId != who || ac.Role != as || ac.Synthetic || auth.OriginFromContext(ctx).IsInternal() || !memql.FreshReadFromContext(ctx) {
 				t.Errorf("a %s is asked about as %+v, inside the server %v, from what is stored now %v", role, ac, auth.OriginFromContext(ctx).IsInternal(), memql.FreshReadFromContext(ctx))
 			}
 			return true, nil

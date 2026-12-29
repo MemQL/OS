@@ -390,7 +390,10 @@ func testSettingTheSameHostAgainWritesNothing(t *testing.T) {
 // read; and an organization the caller may use: one filed away, one the caller
 // cannot see and none at all are refused as requireOrganization refuses them.
 func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testSetLinkHostNeedsSendAuthority)
+}
+
+func testSetLinkHostNeedsSendAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		name, account string
 		capable       func(verb, resource string) bool // nil: as the world's
@@ -398,7 +401,7 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 		unseen        bool                             // the organization's account row is not answered
 		want          error
 	}{
-		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == setUpPart }, "", false, errNoSendAuthority},
+		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == setUpPart }, "", false, without(errNoSendAuthority, "see")},
 		{"no set-up part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", false, errNoPart(setUpPart)},
 		{"an organization filed away", "self", nil, "archived", false, errOrganizationClosed},
 		{"an organization the caller cannot see", "client-b", nil, "", true, errOrganizationClosed},
@@ -406,6 +409,9 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lw := newLinkHostWorld(t)
+			if auth.PlacesDecide() && tc.want == errNoPart(setUpPart) {
+				tc.want = errNoPart(appResource + "/see") // they hold nothing there
+			}
 			if tc.capable != nil {
 				lw.w.capable = func(_ context.Context, _, verb, resource string) bool { return tc.capable(verb, resource) }
 			}

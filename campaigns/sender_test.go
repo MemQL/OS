@@ -3,6 +3,7 @@ package campaigns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -254,11 +255,14 @@ func TestSaveSenderIsInertWhenNothingChanged(t *testing.T) {
 }
 
 func TestSaveSenderNeedsSendAuthority(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testSaveSenderNeedsSendAuthority)
+}
+
+func testSaveSenderNeedsSendAuthority(t *testing.T) {
 	sw := newSaveWorld(t)
 	sw.capable = func(string, string, string) bool { return false }
-	if _, err := sw.saveSender(saveSenderArgs()); err == nil || err.Error() != noSendAuthority {
-		t.Fatalf("error = %v, want %q", err, noSendAuthority)
+	if _, err := sw.saveSender(saveSenderArgs()); !errors.Is(err, without(errNoSendAuthority, "see")) {
+		t.Fatalf("error = %v, want %q", err, without(errNoSendAuthority, "see"))
 	}
 	if keys, _ := sw.gate.snapshot(); len(keys) != 0 {
 		t.Errorf("took the lock %v", keys)
@@ -266,7 +270,7 @@ func TestSaveSenderNeedsSendAuthority(t *testing.T) {
 	if got := sw.engine.statements("query senderIdentityById"); len(got) != 0 || len(sw.engine.writes()) != 0 {
 		t.Errorf("read the sender or wrote: %v %v", got, sw.engine.writes())
 	}
-	if len(sw.asked) != 1 || sw.asked[0] != (capabilityAsk{"self", auth.VerbUpdate, auth.ResourceData}) {
-		t.Errorf("asked %+v, want update on the organization's data", sw.asked)
+	if len(sw.asked) != 1 || sw.asked[0] != firstAsked() {
+		t.Errorf("asked %+v, want %+v", sw.asked, firstAsked())
 	}
 }

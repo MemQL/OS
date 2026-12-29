@@ -1146,10 +1146,13 @@ func TestTheCatalogueLooksAtTheGoalItself(t *testing.T) {
 // Whoever may read their work reads it, or is told that something could not be
 // read. They are not told that it is not theirs.
 func TestNoWorkIsRefusedForWhatWasNotRead(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testNoWorkIsRefusedForWhatWasNotRead)
+}
+
+func testNoWorkIsRefusedForWhatWasNotRead(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin} {
 		r := &Recorder{engine: discoverytest.Instance(t, role, false, "")}
-		for _, account := range []string{"self", discoverytest.Client} {
+		for _, account := range discoverytest.Accounts() {
 			discoverytest.NeverRefused(t, fmt.Sprintf("the work in %s of its %s", account, role), discoverytest.AssistantIn(role, account), func(ctx context.Context) error {
 				_, _, _, err := r.reader(ctx, discoverytest.Person)
 				return err

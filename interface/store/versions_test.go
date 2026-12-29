@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -230,14 +231,21 @@ func testGenerateCount(t *testing.T) {
 }
 
 func TestGenerateNeedsAManager(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testGenerateNeedsAManager)
+}
+
+func testGenerateNeedsAManager(t *testing.T) {
 	f := newFixture(t)
-	for _, who := range []string{admin, plainUser, viewer, stranger} {
+	refused, says := []string{admin, plainUser, viewer, stranger}, "only an owner or a developer of the account may change its screens"
+	if auth.PlacesDecide() {
+		refused, says = refused[1:], "this takes the permission"
+	}
+	for _, who := range refused {
 		_, err := f.call(who, opGenerate, signIn(nil))
 		if !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%s: %v", who, err)
 		}
-		if who != stranger && !strings.Contains(err.Error(), "only an owner or a developer of the account may change its screens") {
+		if who != stranger && !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", who, err)
 		}
 	}

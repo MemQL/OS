@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -62,9 +63,14 @@ func TestAPressIsOpenForHalfAnHour(t *testing.T) {
 // A press counts where it was made. In another of the person's accounts nothing
 // is open.
 func TestAPressIsShownWhereItWasMade(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAPressIsShownWhereItWasMade)
+}
+
+func testAPressIsShownWhereItWasMade(t *testing.T) {
 	p, _, _ := withAYard(t)
-	press(t, p, "u1", "a2")
+	if !auth.PlacesDecide() { // there is one organization there
+		press(t, p, "u1", "a2")
+	}
 	if got := status(t, p); got["open"] != false || got["until"] != nil {
 		t.Error("a press in another account shows here:", got)
 	}
@@ -77,7 +83,10 @@ func TestAPressIsShownWhereItWasMade(t *testing.T) {
 // The name is shown while the press is open, so that a page that is loaded anew
 // has it, and goes with it. Another press brings its own, or none.
 func TestTheNameGoesWithThePress(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testTheNameGoesWithThePress)
+}
+
+func testTheNameGoesWithThePress(t *testing.T) {
 	p, y, _ := withAYard(t)
 	pressNamed(t, p, "u1", "self", "Front desk")
 	if got := status(t, p); got["name"] != "Front desk" {
@@ -91,7 +100,9 @@ func TestTheNameGoesWithThePress(t *testing.T) {
 	if got := status(t, p); got["open"] != true || got["name"] != nil {
 		t.Error("after a press without a name:", got)
 	}
-	pressNamed(t, p, "u1", "a2", "Elsewhere")
+	if !auth.PlacesDecide() {
+		pressNamed(t, p, "u1", "a2", "Elsewhere")
+	}
 	if got := status(t, p); got["name"] != nil {
 		t.Error("the name of a press in another account shows here:", got)
 	}

@@ -272,7 +272,10 @@ func TestGeneratedDiagnostics(t *testing.T) {
 }
 
 func TestStatisticsScope(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testStatisticsScope)
+}
+
+func testStatisticsScope(t *testing.T) {
 	const account = "v1:accounts:account:self"
 	grant := false
 	reads := 0
@@ -291,14 +294,16 @@ func TestStatisticsScope(t *testing.T) {
 		for _, metric := range []string{"", "views", "visitors", "visits", "bounce", "depth", "requests", "errors", "missing", "latency", "bots", "bytes", "history-views", "history-requests", "history-history-views", "unknown"} {
 			readBefore := reads
 			out, err := r.one(context.Background(), account, "web", metric)
-			allowed := false
+			allowed, history := false, auth.PlacesDecide() && grant // told apart only where roles decide
 			switch metric {
 			case "", "views", "visits", "visitors", "depth", "bounce":
 				allowed = true
 			case "requests", "errors", "missing", "latency", "bots", "bytes":
 				allowed = grant
+			case "history-views", "history-requests":
+				allowed = history
 			}
-			if (err == nil) != allowed || allowed && (out["healthAllowed"] != grant || out["historyAllowed"] != false) || !allowed && reads != readBefore {
+			if (err == nil) != allowed || allowed && (out["healthAllowed"] != grant || out["historyAllowed"] != history) || !allowed && reads != readBefore {
 				t.Fatal("incorrect report access", metric, grant)
 			}
 		}

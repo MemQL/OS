@@ -113,7 +113,10 @@ func readinessOf(t *testing.T, w *Worker, args map[string]any) (map[string]any, 
 // selected organization's, with the sender named for it, and asking writes
 // nothing. Who may not send there is refused before anything is read.
 func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testSendingReadinessUsesSelectedOrganizationAndNeverSends)
+}
+
+func testSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 	news := senderRow("news", "self", "news@example.test", "Example News", "active")
 	for _, tc := range []struct {
 		name, account, sender, answered, reason string
@@ -145,7 +148,7 @@ func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 		name, account, want string
 		denied              bool
 	}{
-		{"an organization the caller may not send in", "client-b", noSendAuthority, true},
+		{"an organization the caller may not send in", "client-b", without(errNoSendAuthority, "see").Error(), true},
 		{"no organization", " ", "choose an organization", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1037,7 +1037,10 @@ func TestAGateThatCannotBeTakenIsASentence(t *testing.T) {
 // Archive and restore have no look before the lock at all, so the look under
 // it is the only one they get.
 func TestTheOrganizationAndPermissionAreCheckedAgainUnderTheLocks(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testTheOrganizationAndPermissionAreCheckedAgainUnderTheLocks)
+}
+
+func testTheOrganizationAndPermissionAreCheckedAgainUnderTheLocks(t *testing.T) {
 	requireNoWrite := func(t *testing.T, sw *saveWorld, before int) {
 		t.Helper()
 		if got := len(sw.engine.writes()); got != before {
@@ -1083,8 +1086,8 @@ func TestTheOrganizationAndPermissionAreCheckedAgainUnderTheLocks(t *testing.T) 
 	t.Run("permission withdrawn as the lock was taken", func(t *testing.T) {
 		sw := newSaveWorld(t)
 		sw.gate.taking = func() { sw.capable = func(string, string, string) bool { return false } }
-		if _, err := sw.save(saveTemplateArgs(readyContent())); err == nil || err.Error() != templateNeeds {
-			t.Fatalf("a save by somebody whose permission went before it decided: %v, want %q", err, templateNeeds)
+		if _, err := sw.save(saveTemplateArgs(readyContent())); !errors.Is(err, without(forbidden(templateNeeds), "see")) {
+			t.Fatalf("a save by somebody whose permission went before it decided: %v, want %q", err, without(forbidden(templateNeeds), "see"))
 		}
 		requireNoWrite(t, sw, 0)
 	})
@@ -1238,7 +1241,10 @@ func TestSaveTemplateRefusalsComeInOrder(t *testing.T) {
 // the permission are looked at before it as well (see
 // TestSomeoneWhoMayNotSaveCostsNoRenderAndNoLock).
 func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testSaveTemplateRefusalsInsideTheGate)
+}
+
+func testSaveTemplateRefusalsInsideTheGate(t *testing.T) {
 	t.Run("an inactive or unreadable organization", func(t *testing.T) {
 		for name, status := range map[string]string{"unknown": "", "archived": "archived"} {
 			sw := newSaveWorld(t)
@@ -1260,10 +1266,13 @@ func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
 	// who can neither create nor update is refused there. Which of the two a
 	// save needs is asked under the lock, on organization data.
 	t.Run("creating asks for create, editing asks for update, both on organization data", func(t *testing.T) {
+		if auth.PlacesDecide() {
+			t.Skip("the permission is all it takes there")
+		}
 		sw := newSaveWorld(t)
 		// Somebody who manages the campaigns and may update but not create.
 		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbUpdate || verb == auth.VerbExecute }
-		if _, err := sw.save(saveTemplateArgs(readyContent())); err == nil || err.Error() != templateNeeds {
+		if _, err := sw.save(saveTemplateArgs(readyContent())); !errors.Is(err, without(forbidden(templateNeeds), "see")) {
 			t.Fatalf("create without permission: %v", err)
 		}
 		if last := sw.asked[len(sw.asked)-1]; last != (capabilityAsk{"self", auth.VerbCreate, auth.ResourceData}) {
@@ -1274,7 +1283,7 @@ func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
 		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbCreate || verb == auth.VerbExecute }
 		sw.engine.setRow(storedTemplateRow("t1", "draft", nil))
 		args := saveTemplateArgs(readyContent(), func(a map[string]any) { a["expectedRevision"] = templateStored.Format(time.RFC3339Nano) })
-		if _, err := sw.save(args); err == nil || err.Error() != templateNeeds {
+		if _, err := sw.save(args); !errors.Is(err, without(forbidden(templateNeeds), "see")) {
 			t.Fatalf("edit without permission: %v", err)
 		}
 		if last := sw.asked[len(sw.asked)-1]; last != (capabilityAsk{"self", auth.VerbUpdate, auth.ResourceData}) {
@@ -1292,7 +1301,7 @@ func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
 			ac, _ := auth.AccessFromContext(ctx)
 			return ac != nil && ac.Role != auth.RoleReader
 		}
-		if _, err := sw.w.handleSaveTemplate(reader, saveTemplateArgs(readyContent()), 0); err == nil || err.Error() != templateNeeds {
+		if _, err := sw.w.handleSaveTemplate(reader, saveTemplateArgs(readyContent()), 0); !errors.Is(err, without(forbidden(templateNeeds), "write")) {
 			t.Fatalf("reader: %v", err)
 		}
 	})
@@ -2039,7 +2048,10 @@ func TestTheirPartIsAskedBeforeEveryLock(t *testing.T) {
 // the writer cannot see. A series that is not on asks nothing: starting it asks
 // for that right.
 func TestATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testATemplateThatARunningSeriesSendsIsItsSendersToChange)
+}
+
+func testATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
 	at := templateStored.Format(time.RFC3339Nano)
 	sends := func(id, account, status string, more map[string]any) map[string]any {
 		return storedJourneyRow(id, account, status, maps.Collect(func(yield func(string, any) bool) {
@@ -2092,8 +2104,8 @@ func TestATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
 					}
 					return
 				}
-				if !errors.Is(err, errTemplateRunning) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
-					t.Errorf("error = %v, want %q", err, errTemplateRunning)
+				if !errors.Is(err, alsoSends(errTemplateRunning)) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+					t.Errorf("error = %v, want %q", err, alsoSends(errTemplateRunning))
 				}
 				if writes := sw.engine.writes(); len(writes) != 0 {
 					t.Errorf("wrote %v", writes)

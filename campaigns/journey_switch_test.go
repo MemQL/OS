@@ -53,7 +53,7 @@ func quietSaver(w *Worker) *Worker {
 // takes, its write, and the refusal it gets from a series that is on.
 type switchedSave struct {
 	key, write string
-	running    error
+	running    forbidden
 	save       func(*Worker) ([]memorynodes.MemoryNode, error)
 }
 
@@ -125,7 +125,10 @@ func waitsFor(g *fakeGate, key string, asked int, done <-chan struct{}) bool {
 // it is turned on. A save that is on its way is waited for, and the series is
 // judged by what it left; a save that comes later waits, and is refused.
 func TestASeriesIsSwitchedOnOverWhatWasChecked(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testASeriesIsSwitchedOnOverWhatWasChecked)
+}
+
+func testASeriesIsSwitchedOnOverWhatWasChecked(t *testing.T) {
 	for kind := range seriesSwitches(nil) {
 		for what, change := range switchedSaves("letters") {
 			t.Run(kind+", "+what+" on its way", func(t *testing.T) {
@@ -186,7 +189,7 @@ func TestASeriesIsSwitchedOnOverWhatWasChecked(t *testing.T) {
 					t.Fatalf("the switch: %v", err)
 				}
 				<-saved
-				if !errors.Is(err, change.running) || len(sg.e.statements(change.write)) != 0 {
+				if !errors.Is(err, alsoSends(change.running)) || len(sg.e.statements(change.write)) != 0 {
 					t.Errorf("a series that is on let it change: %v", err)
 				}
 			})
@@ -288,7 +291,10 @@ func TestASeriesThatChangedWhileItWaitedIsNotTurnedOn(t *testing.T) {
 // A sender that a series that is on sends from is changed, and turned off or on,
 // only by somebody who may send.
 func TestASenderThatARunningSeriesUsesIsItsSendersToChange(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testASenderThatARunningSeriesUsesIsItsSendersToChange)
+}
+
+func testASenderThatARunningSeriesUsesIsItsSendersToChange(t *testing.T) {
 	with := func(key, value string) map[string]any {
 		return saveSenderArgs(func(a map[string]any) { a[key] = value })
 	}
@@ -324,8 +330,8 @@ func TestASenderThatARunningSeriesUsesIsItsSendersToChange(t *testing.T) {
 				sw.capable = func(_, _, resource string) bool { return tc.sending || resource != sendPart }
 				got, err := sw.saveSender(change.args)
 				if tc.refused && change.asks {
-					if !errors.Is(err, errSenderRunning) || !errors.Is(err, memql.ErrCapabilityNotHeld) || len(sw.engine.writes()) != 0 {
-						t.Errorf("answered %v after %d writes, want %q", err, len(sw.engine.writes()), errSenderRunning)
+					if !errors.Is(err, alsoSends(errSenderRunning)) || !errors.Is(err, memql.ErrCapabilityNotHeld) || len(sw.engine.writes()) != 0 {
+						t.Errorf("answered %v after %d writes, want %q", err, len(sw.engine.writes()), alsoSends(errSenderRunning))
 					}
 					return
 				}

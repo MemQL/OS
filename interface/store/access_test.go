@@ -201,10 +201,13 @@ func TestAReadCutShortIsNotAnsweredForTheLookAndTheView(t *testing.T) {
 // Whoever may use an account's screens is let in, or is told that something could
 // not be read. They are not told that the screens are not theirs.
 func TestNoScreenIsRefusedForWhatWasNotRead(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testNoScreenIsRefusedForWhatWasNotRead)
+}
+
+func testNoScreenIsRefusedForWhatWasNotRead(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
-		s := &service{people: discoverytest.Instance(t, role, false, "")}
-		for _, account := range []string{"self", discoverytest.Client} {
+		s := &service{people: discoverytest.Instance(t, role, false, "", discoverytest.Ticked(discoverytest.Person, "branding/see")...)}
+		for _, account := range discoverytest.Accounts() {
 			discoverytest.NeverRefused(t, fmt.Sprintf("the screens of %s for its %s", account, role), discoverytest.CallIn(role, account, nil), func(ctx context.Context) error {
 				_, _, _, err := s.enter(ctx, "v1:accounts:account:"+account)
 				return err

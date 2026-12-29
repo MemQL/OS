@@ -10,7 +10,10 @@ import (
 )
 
 func TestPlacementFenceUnderPackageLock(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testPlacementFenceUnderPackageLock)
+}
+
+func testPlacementFenceUnderPackageLock(t *testing.T) {
 	const id = "v1:deployables:package:docs"
 	const actor = "v1:identity:user:person"
 	when := time.Now().UTC()
@@ -23,6 +26,9 @@ func TestPlacementFenceUnderPackageLock(t *testing.T) {
 		t.Fatal("missing placement review")
 	}
 	for k, v := range map[string]any{"id": "other", "createdAt": when.Add(time.Second), "ownerUserId": "other", "status": "archived", "autoDeploy": true} {
+		if k == "ownerUserId" && auth.PlacesDecide() {
+			continue // whoever added it, the permission is all it takes
+		}
 		old := row[k]
 		row[k] = v
 		if placementCurrent(checked, row) {

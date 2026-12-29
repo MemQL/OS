@@ -16,10 +16,7 @@ import (
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
-const (
-	notNew    = "This cannot be saved under this id."
-	needsRead = "campaign read permission is required in this organization"
-)
+const notNew = "This cannot be saved under this id."
 
 // makes are the four calls that make a record under an id of the caller's, each
 // with the query that reads it, its lock and a stored record to lose.
@@ -43,7 +40,11 @@ var makes = map[string]struct {
 }
 
 func TestARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testARecordIsOnlyMadeWhereNoneIsStored)
+}
+
+func testARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
+	needsRead := without(forbidden("campaign read permission is required in this organization"), "see").Error()
 	lost := errors.New("the database is unreachable")
 	noRead := func(_, verb, resource string) bool { return verb != auth.VerbRead || resource != appResource }
 	for what, m := range makes {
@@ -94,7 +95,11 @@ func TestARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
 				if before != nil && !reflect.DeepEqual(sw.engine.rows[m.id], before) {
 					t.Errorf("the stored record is now %v, want %v", sw.engine.rows[m.id], before)
 				}
-				if keys, held := sw.gate.snapshot(); held != 0 || !reflect.DeepEqual(keys, []string{m.lock}) {
+				locks := []string{m.lock}
+				if auth.PlacesDecide() && c.want == needsRead && m.lock != "campaign-template:t1" {
+					locks = nil // refused before it
+				}
+				if keys, held := sw.gate.snapshot(); held != 0 || !reflect.DeepEqual(keys, locks) {
 					t.Errorf("took the locks %v, %d still held", keys, held)
 				}
 			})
@@ -105,7 +110,10 @@ func TestARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
 // The same holds for what the app makes under an id of its own: the binding of a
 // site, a newsletter, and a person added by hand.
 func TestWhatTheAppNamesItselfIsOnlyMadeWhereNoneIsStored(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testWhatTheAppNamesItselfIsOnlyMadeWhereNoneIsStored)
+}
+
+func testWhatTheAppNamesItselfIsOnlyMadeWhereNoneIsStored(t *testing.T) {
 	const other = "v1:identity:user:somebody-else"
 	t.Run("a binding", func(t *testing.T) {
 		nw := newNewsletterWorld(t)
@@ -135,8 +143,12 @@ func TestWhatTheAppNamesItselfIsOnlyMadeWhereNoneIsStored(t *testing.T) {
 		row := sendRecipientRow(id, "self", "new.person@example.test", "unsubscribed")
 		row["ownerUserId"], row["audienceId"] = other, "letters"
 		sw.e.setRow("recipient", row)
-		if got, err := sw.add(nil); err != nil || got["reason"] != "refused" || got["message"] != notNew {
-			t.Errorf("answered %v, %v, want refused as %q", got, err, notNew)
+		says := notNew
+		if auth.PlacesDecide() { // whoever adds people may read all of them
+			says = addOptedOut
+		}
+		if got, err := sw.add(nil); err != nil || got["reason"] != "refused" || got["message"] != says {
+			t.Errorf("answered %v, %v, want refused as %q", got, err, says)
 		}
 		if wrote := sw.written(); len(wrote) != 0 {
 			t.Errorf("wrote %v", wrote)

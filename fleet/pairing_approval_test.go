@@ -320,7 +320,10 @@ func testAMachineIsAddedAfterOneTouch(t *testing.T) {
 // Nothing is added but for the person who touched, in the account and within
 // the half hour of their press, once.
 func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAMachineIsAddedOnlyForWhoeverPressed)
+}
+
+func testAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
 	for what, c := range map[string]struct {
 		press func(*testing.T, *provider, *yard)
 		by    string
@@ -360,6 +363,9 @@ func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
 			y.kept.windows["u3"] = window{"self", readAt, readAt.Add(time.Minute), ""}
 		}, "u3", "not_allowed", nil},
 	} {
+		if auth.PlacesDecide() && (what == "they pressed in another account" || what == "they pressed in one account and then in another") {
+			continue // there is one organization
+		}
 		p, y, page := withAYard(t)
 		c.press(t, p, y)
 		mac := studio()
@@ -380,7 +386,10 @@ func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
 // person ever pressed stays without effect when they do, however long the
 // stranger's machine waits before it asks what became of it.
 func TestAPressHasToComeFirst(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAPressHasToComeFirst)
+}
+
+func testAPressHasToComeFirst(t *testing.T) {
 	minute := func(p *provider, n int) {
 		p.now = func() time.Time { return readAt.Add(time.Duration(n) * time.Minute) }
 	}
@@ -398,6 +407,9 @@ func TestAPressHasToComeFirst(t *testing.T) {
 		"a second press beside the first": {func(t *testing.T, p *provider) { minute(p, -1); press(t, p, "u1", "self") },
 			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "self") }, "added"},
 	} {
+		if auth.PlacesDecide() && what == "the press of before was elsewhere" {
+			continue // there is one organization
+		}
 		p, y, page := withAYard(t)
 		c.before(t, p)
 		minute(p, 0)
@@ -677,11 +689,18 @@ func TestAMachineIsToldItsOwnCompany(t *testing.T) {
 // After a wrong touch somebody has to find the machine that it added. One line
 // says which that was and for whom, and nothing that opens anything.
 func TestAnAddedMachineIsOnTheLog(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAnAddedMachineIsOnTheLog)
+}
+
+func testAnAddedMachineIsOnTheLog(t *testing.T) {
 	p, _, page := withAYard(t)
 	var log bytes.Buffer
 	p.log = slog.New(slog.NewJSONHandler(&log, nil))
-	pressNamed(t, p, "u1", "a2", "Front desk")
+	in := "a2"
+	if auth.PlacesDecide() {
+		in = "self"
+	}
+	pressNamed(t, p, "u1", in, "Front desk")
 	mac := studio()
 	mac.begin(t, p)
 	page.touch(mac.request, "u1")
@@ -692,7 +711,7 @@ func TestAnAddedMachineIsOnTheLog(t *testing.T) {
 		t.Fatal("added twice")
 	}
 	var line map[string]any
-	if err := json.Unmarshal(log.Bytes(), &line); err != nil || line["person"] != "u1" || line["account"] != "a2" || line["machine"] == "" || line["machine"] == nil {
+	if err := json.Unmarshal(log.Bytes(), &line); err != nil || line["person"] != "u1" || line["account"] != in || line["machine"] == "" || line["machine"] == nil {
 		t.Errorf("the log has %s", log.String())
 	}
 	for _, secret := range []string{mac.secret, mac.request, "flm_", "Front desk", "Studio Mac"} {

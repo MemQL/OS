@@ -82,6 +82,9 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 		test.row[test.key] = old
 	}
 	for _, g := range []string{partPrefix + "preview", partPrefix + "deploy", "app:pipelines/repositories"} {
+		if auth.PlacesDecide() {
+			break // the permission for stores is all it takes there
+		}
 		grants[g] = false
 		if page().changes["registerTestStore"].name != "" {
 			t.Fatal("missing grant", g)

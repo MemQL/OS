@@ -148,8 +148,11 @@ func TestWhoIsNotAddedByHand(t *testing.T) {
 }
 
 func TestAddingByHandNeedsTheRightsAndTheLocks(t *testing.T) {
-	discoverytest.RolesDecide(t)
-	for _, missing := range []error{errNoSendAuthority, errNoPart(writePart)} {
+	discoverytest.BothWays(t, testAddingByHandNeedsTheRightsAndTheLocks)
+}
+
+func testAddingByHandNeedsTheRightsAndTheLocks(t *testing.T) {
+	for _, missing := range toSend(writePart) {
 		sw := addingWorld(t)
 		sw.w.capable = withoutRight(missing)
 		if _, err := sw.add(nil); !errors.Is(err, missing) {

@@ -488,7 +488,10 @@ func TestConfigureNewsletterAnUnreadableRevisionIsAFault(t *testing.T) {
 }
 
 func TestConfigureNewsletterRefusals(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testConfigureNewsletterRefusals)
+}
+
+func testConfigureNewsletterRefusals(t *testing.T) {
 	const siteLock = "campaign-newsletter:site:s1"
 	deny := func(verb, resource string) func(*newsletterWorld) {
 		return func(nw *newsletterWorld) {
@@ -560,6 +563,15 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		{name: "the audience as its own testing list", call: testingList("aud-1"), sentence: newsletterTestingApart, locked: true},
 		{name: "the audience as its own testing list, by its canonical id", call: testingList("v1:campaigns:audience:aud-1"), sentence: newsletterTestingApart, locked: true},
 	} {
+		if auth.PlacesDecide() && tc.sentence == errNoSendAuthority.Error() {
+			continue // the permission is all it takes there
+		}
+		if auth.PlacesDecide() && tc.sentence == newsletterPermission {
+			continue // whoever sets sending up need not see the websites there
+		}
+		if auth.PlacesDecide() && tc.sentence == errNoPart(setUpPart).Error() {
+			tc.sentence, tc.forbidden = newsletterOwnedDeployable, false // they are told of no website
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			nw := newNewsletterWorld(t)
 			if tc.world != nil {

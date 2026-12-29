@@ -110,11 +110,17 @@ func TestAFailedReadIsNoRefusalOfTheCall(t *testing.T) {
 // call's time runs out in the middle of it. Whichever read that meets, nobody is
 // told that something is not theirs: the answer is that failure.
 func TestNobodyIsRefusedForWhatWasNotRead(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testNobodyIsRefusedForWhatWasNotRead)
+}
+
+func testNobodyIsRefusedForWhatWasNotRead(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
 		e := discoverytest.Instance(t, role, false, `{"Revision":"r1"}`)
-		for _, account := range []string{"self", discoverytest.Client} {
+		for _, account := range discoverytest.Accounts() {
 			for op, args := range map[string]map[string]any{"myApps": nil, "appForMe": {"app": "identity"}} {
+				if auth.PlacesDecide() && (role == auth.RoleWriter || role != auth.RoleOwner && op == "appForMe") {
+					continue // their assistant has nothing to do there
+				}
 				what := fmt.Sprintf("%s of %s in %s", op, role, account)
 				discoverytest.NeverRefused(t, what, discoverytest.AssistantIn(role, account), func(ctx context.Context) error {
 					_, err := Read(ctx, e, op, args)

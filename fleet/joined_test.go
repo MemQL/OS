@@ -18,7 +18,10 @@ import (
 // day it was added, so that the words of a later touch tell it from another one,
 // and its owner lends, renames and removes it. Its name came from the press.
 func TestAMachineThatJoinedIsLikeAnyOther(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAMachineThatJoinedIsLikeAnyOther)
+}
+
+func testAMachineThatJoinedIsLikeAnyOther(t *testing.T) {
 	yard, y, page := withAYard(t)
 	pressNamed(t, yard, "u1", "self", "Front desk")
 	mac := studio()
@@ -46,12 +49,17 @@ func TestAMachineThatJoinedIsLikeAnyOther(t *testing.T) {
 		return m
 	}
 	const added = `It was added on 2 January 2026, and has "Apple M4 Max" and 64 GiB.`
-	to := map[string]any{"id": id, "capability": "inference", "kind": "group", "who": "g1"}
+	to, name := map[string]any{"id": id, "capability": "inference", "kind": "group", "who": "g1"}, `the group "Studio"`
+	want := queue.Share{Groups: []string{"g1"}}
+	if auth.PlacesDecide() { // where nothing is lent to a group
+		to["kind"], to["who"], name = "person", "u3", `"Ben Ito"`
+		want = queue.Share{People: []string{"u3"}}
+	}
 	var w words
-	if payload(t, p, helper, "lendSays", to, &w); w.Says != `Let the group "Studio" use inference on "Front desk".` || w.Details[0] != added {
+	if payload(t, p, helper, "lendSays", to, &w); w.Says != `Let `+name+` use inference on "Front desk".` || w.Details[0] != added {
 		t.Errorf("lending it is approved as %q", w)
 	}
-	if m := does("lend", to); !reflect.DeepEqual(m.Share.Groups, []string{"g1"}) {
+	if m := does("lend", to); !reflect.DeepEqual(m.Share.Groups, want.Groups) || want.Groups == nil && !reflect.DeepEqual(m.Share.People, want.People) {
 		t.Errorf("it is lent to %+v", m.Share)
 	}
 	if m := does("rename", map[string]any{"name": "Reading room"}); m.Name != "Reading room" {

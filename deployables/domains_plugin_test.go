@@ -13,6 +13,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/domains"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -79,6 +80,7 @@ func (f *pluginFake) writes() []pluginCall {
 
 func newTestDomains(f *pluginFake) *customDomains {
 	return &customDomains{
+		asker:    discovery.Asks(func(context.Context, string, string, string) bool { return true }),
 		call:     f.call,
 		free:     func(context.Context, string, string) error { return nil },
 		cfg:      domains.Config{EdgeHost: "memql.example.net", MaxPerSite: 2},
@@ -101,7 +103,10 @@ func resultOf(t *testing.T, nodes []memorynodes.MemoryNode) map[string]any {
 }
 
 func TestCustomDomainAddMintsTheTokenAndWritesAsTheCaller(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCustomDomainAddMintsTheTokenAndWritesAsTheCaller)
+}
+
+func testCustomDomainAddMintsTheTokenAndWritesAsTheCaller(t *testing.T) {
 	t.Setenv("MEMQL_DOMAIN", "memql.example.net")
 	f := &pluginFake{site: map[string]any{"id": "v1:deployables:site:s1"}}
 	c := newTestDomains(f)
@@ -146,7 +151,10 @@ func TestCustomDomainAddMintsTheTokenAndWritesAsTheCaller(t *testing.T) {
 }
 
 func TestCustomDomainAddRefusesBeforeWriting(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCustomDomainAddRefusesBeforeWriting)
+}
+
+func testCustomDomainAddRefusesBeforeWriting(t *testing.T) {
 	t.Setenv("MEMQL_DOMAIN", "memql.example.net")
 	live := func(host string) map[string]any { return map[string]any{"hostname": host, "status": "live"} }
 	for _, tc := range []struct {
@@ -180,7 +188,10 @@ func TestCustomDomainAddRefusesBeforeWriting(t *testing.T) {
 }
 
 func TestCustomDomainGuidanceReadsAsTheCaller(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCustomDomainGuidanceReadsAsTheCaller)
+}
+
+func testCustomDomainGuidanceReadsAsTheCaller(t *testing.T) {
 	f := &pluginFake{domains: []map[string]any{{
 		"id": CustomDomainConcept + ":d1", "hostname": "example.com", "token": "tok", "status": "verifying",
 		"failureReason": "dns_token_missing", "failureDetail": "no TXT record",

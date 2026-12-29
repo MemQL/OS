@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
@@ -54,7 +55,10 @@ func testAppearanceDefaults(t *testing.T) {
 }
 
 func TestAppearanceSet(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAppearanceSet)
+}
+
+func testAppearanceSet(t *testing.T) {
 	f := newFixture(t)
 	a := f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain"}))
 	if a.Look != "paper" || a.Draw != "plain" || !a.MayManage {
@@ -82,11 +86,15 @@ func TestAppearanceSet(t *testing.T) {
 	}
 
 	before := len(f.rows.seen())
-	for _, who := range []string{admin, plainUser, viewer} {
+	refused, says := []string{admin, plainUser, viewer}, "only an owner or a developer"
+	if auth.PlacesDecide() { // where an Admin is a Manager, and may
+		refused, says = refused[1:], "this takes the permission"
+	}
+	for _, who := range refused {
 		// A person who may not manage is told so before any complaint about a look.
 		for _, look := range []string{"paper", "loud"} {
 			_, err := f.appearance(who, opAppearanceSet, self(map[string]any{"look": look, "draw": "plain"}))
-			if !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), "only an owner or a developer") {
+			if !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), says) {
 				t.Errorf("%s sets %s: %v", who, look, err)
 			}
 		}

@@ -77,7 +77,7 @@ func TestReviewManualAnalysis(t *testing.T) {
 	if _, ok := ReviewStaleAnalysis(source, run); ok {
 		t.Fatal("manual current analysis is not stale")
 	}
-	if _, ok := ReviewManualAnalysis(t.Context(), source, run, "other"); ok {
+	if _, ok := ReviewManualAnalysis(t.Context(), source, run, "other"); ok && !auth.PlacesDecide() { // where the permission is all it takes
 		t.Fatal("different person can cancel")
 	}
 	// Whoever looks after the repository cancels what waits on it, whoever began it.
@@ -136,7 +136,10 @@ func TestReviewManualAnalysis(t *testing.T) {
 }
 
 func TestConnectionRecoveryOnlyPassesAParkedAnalysisByHand(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testConnectionRecoveryOnlyPassesAParkedAnalysisByHand)
+}
+
+func testConnectionRecoveryOnlyPassesAParkedAnalysisByHand(t *testing.T) {
 	const pkg = packageConcept + ":sample"
 	const account = accountConcept + ":self"
 	const user = "v1:identity:user:operator"
@@ -191,7 +194,7 @@ func TestConnectionRecoveryOnlyPassesAParkedAnalysisByHand(t *testing.T) {
 	if busy, err := review.ConnectionBusy(owner, source, runs, boss); busy || err != nil {
 		t.Fatal("the Instance Owner cannot connect what somebody else added", busy, err)
 	}
-	if _, err := review.ConnectionBusy(developer, source, runs, boss); err != memql.ErrCapabilityNotHeld {
+	if _, err := review.ConnectionBusy(developer, source, runs, boss); err != memql.ErrCapabilityNotHeld && !auth.PlacesDecide() {
 		t.Fatal("anybody connects what somebody else added", err)
 	}
 	source["autoDeploy"], run["automatic"], run["id"] = true, true, deploymentConcept+":auto-"+strings.Repeat("a", 64)

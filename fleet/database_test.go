@@ -246,10 +246,13 @@ func TestAnAccountThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 // transaction has can run out there. Whichever read that meets, the queue hears
 // it. It never takes them for somebody who may do less.
 func TestARightIsReadWholeOrNotAtAll(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testARightIsReadWholeOrNotAtAll)
+}
+
+func testARightIsReadWholeOrNotAtAll(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin} {
 		p := &provider{engine: discoverytest.Instance(t, role, false, "")}
-		for _, account := range []string{"self", discoverytest.Client} {
+		for _, account := range discoverytest.Accounts() {
 			who := queue.Actor{Account: account, Person: discoverytest.Person}
 			whole, err := p.authority(t.Context(), who)
 			if err != nil || !whole.Allows(queue.Read) {

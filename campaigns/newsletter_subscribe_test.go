@@ -197,7 +197,7 @@ func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
 	}
 
 	e, g, err := try(calledBy(owner, "self"), false)
-	newsletterForbiddenAs(t, err, errNoSendAuthority.Error())
+	newsletterForbiddenAs(t, err, without(errNoSendAuthority, "see").Error())
 	signupTookNothing(t, e, g)
 
 	nobody := auth.ContextWithCallAccount(auth.ContextWithAnonymousActor(auth.ContextWithClientOrigin(context.Background())), "self")

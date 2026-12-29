@@ -153,8 +153,15 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 // also when they were made a developer meanwhile, until the person has shown that the address is
 // theirs, and over a stream from before that. Nobody else is asked anything new.
 func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testATeamIsNamedOnceAnAddressIsShown)
+}
+
+func testATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 	ended := errors.New("the credential has ended")
+	role, place := auth.RoleDeveloper, ""
+	if auth.PlacesDecide() {
+		role, place = auth.RoleManager, "manager"
+	}
 	byALink := map[string]any{"letInBy": "an-invitation"}
 	shown := map[string]any{"letInBy": "an-invitation", "addressShownAt": "2026-12-24T10:00:00Z"}
 	reached := func(err error) bool { return err != nil && strings.Contains(err.Error(), "set the store up first") }
@@ -171,7 +178,7 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 		}},
 		"their stream from before the address was shown": {shown, ended, func(err error) bool { return errors.Is(err, ended) }},
 	} {
-		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": auth.RoleDeveloper, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
+		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": auth.RoleDeveloper, "place": place, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
 		maps.Copy(row.Fields, c.person)
 		e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", row,
 			discoverytest.Row{Kind: "v1:rbac:capability", ID: "manages", Fields: map[string]any{"roleSlug": "developer", "verb": "execute", "resourceType": "app:wholesale/manage"}})
@@ -182,7 +189,7 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := auth.ContextWithCredentialStanding(discoverytest.CallIn(auth.RoleDeveloper, "self", nil), discoverytest.Person, func() error { return c.stands })
+		ctx := auth.ContextWithCredentialStanding(discoverytest.CallIn(role, "self", nil), discoverytest.Person, func() error { return c.stands })
 		if _, err := e.Execute(ctx, text); !c.want(err) {
 			t.Errorf("%s names a team: %v", who, err)
 		}

@@ -25,11 +25,14 @@ import (
 // fails there, or the time runs out, nothing is written. They are not told that it
 // was not theirs to do, or that something has changed.
 func TestNoSourceIsRefusedForWhatWasNotRead(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testNoSourceIsRefusedForWhatWasNotRead)
+}
+
+func testNoSourceIsRefusedForWhatWasNotRead(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const source, site = "v1:deployables:package:shop", "v1:deployables:site:shop"
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper} {
-		for _, id := range []string{"self", discoverytest.Client} {
+		for _, id := range discoverytest.Accounts() {
 			account := "v1:accounts:account:" + id
 			e := discoverytest.Instance(t, role, false, "",
 				discoverytest.Row{Kind: "v1:deployables:package", ID: "shop", Fields: map[string]any{

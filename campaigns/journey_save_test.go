@@ -723,7 +723,10 @@ func TestJourneyStateMovesOnlyAlongItsLifecycle(t *testing.T) {
 // An organization that is not active holds its automations' sends, and an
 // owner's change to one is refused with the same sentence.
 func TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testAJourneyChangeNeedsTheRightToSendInAnActiveOrganization)
+}
+
+func testAJourneyChangeNeedsTheRightToSendInAnActiveOrganization(t *testing.T) {
 	stored := templateStored.Format(time.RFC3339Nano)
 	changes := []struct {
 		name string
@@ -749,14 +752,14 @@ func TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization(t *testing.T) {
 			sw := world(t)
 			sw.capable = func(account, verb, resource string) bool { return account != "self" }
 			err := change.call(sw)
-			if !errors.Is(err, errNoSendAuthority) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
-				t.Fatalf("error = %v, want %q", err, errNoSendAuthority)
+			if !errors.Is(err, without(errNoSendAuthority, "see")) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Fatalf("error = %v, want %q", err, without(errNoSendAuthority, "see"))
 			}
 			if reads := sw.engine.statements("query clientAccountById"); len(reads) != 0 {
 				t.Errorf("read the organization before the right to send: %v", reads)
 			}
-			if !slices.Contains(sw.asked, capabilityAsk{"self", auth.VerbUpdate, auth.ResourceData}) {
-				t.Errorf("asked %+v, want update on the organization's data", sw.asked)
+			if !slices.Contains(sw.asked, firstAsked()) {
+				t.Errorf("asked %+v, want %+v", sw.asked, firstAsked())
 			}
 			noWritesSince(t, sw.engine, 0)
 			if keys, _ := sw.gate.snapshot(); len(keys) != 0 {
