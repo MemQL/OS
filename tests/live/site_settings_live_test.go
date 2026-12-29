@@ -420,6 +420,18 @@ func helps(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 	return p
 }
 
+// hasNoPlace writes down that somebody was taken out of the organization.
+func hasNoPlace(t *testing.T, id string) {
+	t.Helper()
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	fields, _ := json.Marshal(fm{"accountId": accountKind + ":self", "groupId": groupKind + ":acct-self", "userId": userKind + ":" + id, "status": "removed", "removedAt": aTime, "origin": "added", "ownerUserId": ""})
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO "`+theRecords+`" (id, "createdAt", "createdBy", concept, type, schema, payload, provenance)
+		VALUES ($1, now(), 'system:sample', $2, 'object', '{}', $3, '{"kind":"system","name":"sample"}')`, membershipKind+":acct-self-"+id, membershipKind, string(fields)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // joins puts somebody into the instance's own organization. Where places decide they are there from
 // the start, and these permissions are ticked for them.
 func joins(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {

@@ -824,6 +824,27 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	}
 	t.Log("the viewer, placed in acct-self, added a passkey and signed in at the page; its like is kept; interfaceDefaultSelect is refused with PermissionDenied capability_not_held")
 
+	// Somebody without a place still signs in. The page says so by the code of the refusal, and by
+	// that alone: what it reads on every path has it.
+	if auth.PlacesDecide() {
+		hasNoPlace(t, "viewer-one")
+		pg.signInAt(viewer)
+		if r := pg.api(viewer, "query", "currentUser", nil); r.code != "" || len(r.rows) != 1 || r.rows[0]["displayName"] != "viewer-one" {
+			t.Errorf("currentUser without a place: %v, refused %q %q", r.rows, r.code, r.protocol)
+		}
+		if mine, _ := pg.one(viewer, "builtin", "myAccounts", nil)["accounts"].([]any); len(mine) != 0 {
+			t.Errorf("myAccounts without a place: %v", mine)
+		}
+		for name, args := range map[string]map[string]any{
+			"interfaceViewRead": {"accountId": "self", "screen": "os/home"}, "interfaceLookRead": {"accountId": "self"}, "deployablesInventory": {"accountId": "self"},
+		} {
+			if r := pg.api(viewer, "builtin", name, args); r.code != "PermissionDenied" || r.protocol != "no_place" || len(r.rows) != 0 {
+				t.Errorf("%s without a place: %d rows, refused %q %q", name, len(r.rows), r.code, r.protocol)
+			}
+		}
+		t.Log("the viewer, taken out of the organization, signs in and reads their own row and no account; everything else is refused with PermissionDenied no_place")
+	}
+
 	// 9. The sandbox, while the developer is signed in: a draft site, opened
 	// through the page with the token of the developer's sign-in.
 	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
