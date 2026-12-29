@@ -411,6 +411,9 @@ func refusalOfAction(ctx context.Context, m discovery.Mark, err error) error {
 	return refusalOf(ctx, err)
 }
 
+// notThere is said of an app that the instance does not have, whoever asks.
+const notThere = "This instance does not have this app. Nothing was deleted. The Owner or a Manager can say more."
+
 // unavailableSeconds is how long to wait before a call the Engine could not
 // take is made again.
 const unavailableSeconds = 5
@@ -433,6 +436,11 @@ func refusalOf(ctx context.Context, err error) error {
 	if !errors.As(err, &engine) {
 		response.Logger(ctx).ErrorContext(ctx, "the door for assistants could not do what was asked", "cause", err)
 		return err
+	}
+	if engine.Code == memql.ErrNotLicensed.Code {
+		gone := refuse("not_allowed")
+		gone.Message = notThere
+		return gone
 	}
 	switch engine.Status {
 	case http.StatusForbidden:

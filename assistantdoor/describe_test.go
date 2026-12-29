@@ -287,6 +287,8 @@ func TestDescribeAppRefusals(t *testing.T) {
 	}{
 		{"no such app", recorded{}, map[string]any{"app": "nothing"}, refused("not_offered", ""), 0},
 		{"a role that does not allow it", recorded{err: engineSays(memql.CodeCapabilityNotHeld, 403)}, fleet, refused("not_allowed", ""), 1},
+		{"an app that the instance does not have", recorded{err: engineSays("not_licensed", 400)}, fleet, strings.Replace(refused("not_allowed", ""), refusalMessages["not_allowed"], notThere, 1), 1},
+		{"a record in such an app", recorded{err: engineSays("not_licensed", 400)}, record, strings.Replace(refused("not_allowed", ""), refusalMessages["not_allowed"], notThere, 1), 1},
 		{"an answer with no app", recorded{answer: discovery.Answer{Version: 1}}, fleet, refused("not_allowed", ""), 1},
 		{"a record that is too long", recorded{}, map[string]any{"app": "fleet", "record": strings.Repeat("m", 129)}, refused("invalid_input", `,"inputs":["record"]`), 0},
 		{"a record type with no record", recorded{}, map[string]any{"app": "fleet", "recordType": "machine"}, refused("invalid_input", `,"inputs":["record"]`), 0},

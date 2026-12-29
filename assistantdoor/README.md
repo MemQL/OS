@@ -139,6 +139,7 @@ What the Engine says of a call becomes one of the answers below in one place,
 | 400: the call is wrong as it was given. | `invalid_input` |
 | 403: the person may not do this, or is no longer in the account. | `not_allowed` |
 | 403 `person_session_required`: only the person may, signed in. | `needs_confirmation` |
+| 400 `not_licensed`: the instance does not have the app. | `not_allowed`, "This instance does not have this app. Nothing was deleted. The Owner or a Manager can say more." |
 | 503: the call did not run. | `try_again` |
 | Anything else, an operation it does not know, or a call it did not send. | a failure |
 

@@ -526,6 +526,9 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			answer.App = d
 		}
 		sort.Slice(answer.Apps, func(i, j int) bool { return answer.Apps[i].ID < answer.Apps[j].ID })
+		if op == "appForMe" && answer.App == nil && notThere(auth.AppOfResource(apps[id].Resource)) {
+			return denied, memql.ErrNotLicensed
+		}
 		if op == "appForMe" && answer.App == nil {
 			return denied, memql.ErrCapabilityNotHeld
 		}

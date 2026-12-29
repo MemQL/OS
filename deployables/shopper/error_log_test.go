@@ -35,6 +35,7 @@ func TestConstructErrorsLogOnlyCodeAndClass(t *testing.T) {
 		{"a busy gate", fmt.Errorf("%w: %s", memql.ErrWriteGateBusy, sensitive), "busy", "undeclared"},
 		{"a lost gate", fmt.Errorf("%w: %s", memql.ErrWriteGateLost, sensitive), "lost", "undeclared"},
 		{"a missing capability", fmt.Errorf("%w: %s", memql.ErrCapabilityNotHeld, sensitive), "refused", "undeclared"},
+		{"an app that is not there", fmt.Errorf("%w: %s", memql.ErrNotLicensed, sensitive), "refused", "undeclared"},
 		{"an invalid argument", fmt.Errorf("%w: %s", memql.ErrInvalidArgument, sensitive), "refused", "undeclared"},
 		{"an ended context", fmt.Errorf("%w: %s", context.DeadlineExceeded, sensitive), "ended", "undeclared"},
 	} {

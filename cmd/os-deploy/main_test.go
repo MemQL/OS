@@ -109,6 +109,15 @@ func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 	}
 }
 
+// What belongs to an app that the instance does not have is told in a sentence, and never in the
+// instance's own words.
+func TestAnAppThatIsNotThereIsSaid(t *testing.T) {
+	err := publicCallError(&client.QueryError{Code: "InvalidArgument", ProtocolCode: "not_licensed", Message: "private request"})
+	if says := err.Error(); !strings.Contains(says, "does not have the app") || strings.Contains(says, "private") {
+		t.Error(says)
+	}
+}
+
 // A failure without a reason is what a call gets that the instance does not know.
 func TestAFailureWithoutAReasonIsTold(t *testing.T) {
 	for _, c := range []struct {

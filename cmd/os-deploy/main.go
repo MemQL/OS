@@ -450,6 +450,9 @@ func publicCallError(err error) error {
 	case errors.As(err, &closed):
 		reference = closed.Reason
 	}
+	if q != nil && q.ProtocolCode == "not_licensed" {
+		return errors.New("this instance does not have the app that this belongs to; nothing was deleted, and the Owner or a Manager can say more")
+	}
 	err = errors.New("the instance could not complete the operation")
 	if publicerror.IsRef(reference) {
 		err = fmt.Errorf("the instance refused or could not complete the operation; reference %s", reference)
