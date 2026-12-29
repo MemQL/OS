@@ -1,11 +1,14 @@
 package fleet
 
 import (
+	"maps"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/cockpit"
+	"github.com/MemQL/OS/fleet/queue"
 	"github.com/MemQL/OS/internal/licensetest"
 )
 
@@ -46,5 +49,34 @@ func TestNoMachineIsAddedWithoutTheApp(t *testing.T) {
 	license.Change("fleet")
 	if code, _ := mac.tell(p, "join", map[string]any{"proof": digest(mac.secret)}); code != 200 || len(page.asked) != 1 {
 		t.Error("with the app", code, page.asked)
+	}
+}
+
+// While nothing is decided a machine goes on working for whoever it was, and so a job costs it no
+// try. Without the app nobody has a right to one.
+func TestAMachineGoesOnWhileNothingIsDecided(t *testing.T) {
+	p, _ := byPlace(t, "fleet/see", "fleet/add")
+	who := queue.Actor{Account: "self", Person: discoverytest.Person}
+	grants := func() map[queue.Area]bool {
+		access, err := p.authority(t.Context(), who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return access.PersonGrants
+	}
+	before := grants()
+	if !before[queue.Machines] || before[queue.Lend] {
+		t.Fatal("before there is a license", before)
+	}
+	license := licensetest.Names(t, "fleet")
+	license.Undecided()
+	if now := grants(); !maps.Equal(now, before) {
+		t.Errorf("while nothing is decided they have %v, and had %v", now, before)
+	}
+	license.Change()
+	for area, has := range grants() {
+		if has {
+			t.Error("without the app they have", area)
+		}
 	}
 }
