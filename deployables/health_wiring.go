@@ -11,6 +11,7 @@ import (
 	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/internal/nodedb"
 )
 
 // Enable separately on the sites and API nodes only after installing schema.sql.
@@ -23,11 +24,11 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 		}
 		return nil
 	}
-	open := w.PluginContext().BunDB
-	if open == nil || open() == nil {
+	db := nodedb.Of(w.PluginContext().BunDB)
+	if db == nil {
 		return errors.New("request health requires the instance database")
 	}
-	store := health.Store{DB: open().DB, Writer: id.NewShortId()}
+	store := health.Store{DB: db, Writer: id.NewShortId()}
 	if p != nil {
 		if os.Getenv("MEMQL_CONSENTED_AUDIENCE") == "on" {
 			p.overview = store.ReadOverview

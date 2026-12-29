@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
@@ -74,7 +75,7 @@ func testWaitingForAChange(t *testing.T) {
 		// The machine gets another name after five seconds.
 		after(store, 5*time.Second, "renamed", func() { rename(t, store, "attic") })
 		held := make(chan int, 1)
-		go func() { time.Sleep(3 * time.Second); held <- p.db.Stats().InUse }()
+		go func() { time.Sleep(3 * time.Second); held <- p.db.(*sql.DB).Stats().InUse }()
 		renamed, took, err := wait(t, p, ownersCall(nil), mark)
 		if err != nil || renamed == mark || took != 6*time.Second {
 			t.Errorf("with a new name: %q %v after %v", renamed, err, took)

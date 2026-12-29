@@ -441,8 +441,9 @@ func TestAWebsiteIsWhatAnAssistantIsTold(t *testing.T) {
 	for _, status := range offeredtest.Words(t, "v1:deployables:customDomain", "status") {
 		domains = append(domains, map[string]any{"accountId": account, "siteId": id, "hostname": status + ".example.test", "status": status})
 	}
-	store := health.Store{DB: sql.OpenDB(oneWebsite{new(int)})}
-	t.Cleanup(func() { store.DB.Close() })
+	db := sql.OpenDB(oneWebsite{new(int)})
+	t.Cleanup(func() { db.Close() })
+	store := health.Store{DB: db}
 	r := inventoryReader{can: func(string) bool { return true },
 		read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
 			if name == "customDomainsForSite" {
