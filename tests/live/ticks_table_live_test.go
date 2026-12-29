@@ -253,7 +253,7 @@ var alsoThem = map[string]string{
 
 // waits are calls that a permission is not yet enough for, and the reason with which the member
 // or the Manager who has it is refused, or both of them. Whoever is not named gets through, but for
-// money, which the Manager never gets. later says more where the reason alone doesn't.
+// money, which a Manager has only where the Owner ticks it. later says more where the reason alone doesn't.
 type waits struct {
 	both, member, manager string
 	calls                 []string
@@ -408,7 +408,7 @@ var notHere = map[string][]string{
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",
-		"peopleSetRoleSays"},
+		"peopleSetRoleSays", "teamPeople"},
 	"it is about accounts and who is in them, which goes by the place somebody has there": {
 		"accountAccess", "accountAccessUpdate", "accountAssignmentStatus", "accountConflictLeaveOut", "accountInventory", "accountMoves", "accountNoticesSend",
 		"accountOwnerChangePreview", "accountRows", "accountRowsMove", "accountSwitch", "accountUnplaced", "accountlessPeople", "accountlessPlace", "archiveClientAccount",

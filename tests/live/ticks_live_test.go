@@ -5,7 +5,8 @@ package live
 // ticks_live_test.go -- what a tick opens, on an instance where places decide. For each
 // permission that the team can be given there is a member who has it, with what it needs, and
 // nothing else. They get through each call of that permission. A member with every other tick of
-// the team does not, nor does one with nothing ticked. A Manager gets through but for money.
+// the team does not, nor does one with nothing ticked. A Manager gets through but for money, and
+// one for whom the Owner has ticked the money gets that too.
 //
 // Somebody gets through who gets all that the Owner gets of the same call, field by field, but
 // for the few things in allowed. The calls stand in ticks_table_live_test.go, by hand. How each
@@ -63,21 +64,15 @@ func TestATickIsEnoughLive(t *testing.T) {
 	w := newTicking(t, ctx)
 	theTeams := everyTick(t, enough)
 
-	invited := w.invites(t)
-	manager := w.signsIn(t, invited)
-	// No call names a Manager yet, so the server writes it into their record here.
-	inside := auth.ContextWithToken(auth.ContextWithInternalOrigin(auth.ContextWithAccess(ctx, auth.SystemActor("ticks-live-test"))), &auth.TokenInfo{Subject: "ticks-live-test"})
-	if _, err := w.nodes[0].Engine().Execute(inside, fmt.Sprintf(`mutation updateUser(userId: %s, payload: {place: "manager"})`, parser.QuoteString(userKind+":"+manager.id))); err != nil {
-		t.Fatal(err)
-	}
-	manager = w.signsIn(t, invited) // a change of what somebody is ends their session
-	w.manager = manager
+	manager, trusted := w.becomesManager(t), w.becomesManager(t)
+	w.managers = []*livePerson{manager, trusted}
+	w.ticks(t, trusted, slices.DeleteFunc(slices.Clone(theTeams), func(p string) bool { return registered(t, p).Money != auth.IsMoney }))
 	nothing, everyOther, members := w.comesIn(t), w.comesIn(t), map[string]*livePerson{}
 	for _, name := range inOrder(enough) {
 		members[name] = w.withTicks(t, strings.Split(name, " + ")...)
 	}
 	// Whoever is asked about a repository of their own has one.
-	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members))), 7)
+	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members)), []*livePerson{trusted}), 7)
 
 	some := regexp.MustCompile(os.Getenv("TICKS_WHAT")) // a pattern that has it ask only some of them
 	asked, reasons := 0, map[string]bool{}
@@ -110,8 +105,12 @@ func TestATickIsEnoughLive(t *testing.T) {
 			if part != "" && !is.tells(part) {
 				t.Errorf("%s: %s tells the Owner no %s: %v", name, one.text, part, is.facts)
 			}
-			for who, p := range map[string]*livePerson{"member": members[name], "Manager": manager} {
-				w.money, w.counts = money && who == "member", who == "member"
+			asks := map[string]*livePerson{"member": members[name], "Manager": manager}
+			if money {
+				asks[withMoney] = trusted
+			}
+			for who, p := range asks {
+				w.money, w.counts = money && who != "Manager", who == "member"
 				got := w.gets(t, p, one, &is)
 				w.money, w.counts = false, false
 				if own := theirOwn[one.text]; own != "" && !got.all[own] {
@@ -176,7 +175,7 @@ func TestATickIsEnoughLive(t *testing.T) {
 func waitsFor(name, text, who string) string {
 	for _, one := range notYet[name] {
 		if slices.Contains(one.calls, text) {
-			return cmp.Or(one.both, map[string]string{"member": one.member, "Manager": one.manager}[who])
+			return cmp.Or(one.both, map[string]string{"member": one.member, "Manager": one.manager, withMoney: one.manager}[who])
 		}
 	}
 	return ""
@@ -345,7 +344,7 @@ type ticking struct {
 	*answering
 	hosted, confirms string
 	money, counts    bool
-	manager          *livePerson
+	managers         []*livePerson
 	used             map[string]bool
 	answersThem      map[string]bool
 }
@@ -420,6 +419,22 @@ func newTicking(t *testing.T, ctx context.Context) *ticking {
 func (w *ticking) comesIn(t *testing.T) *livePerson {
 	t.Helper()
 	return w.signsIn(t, w.invites(t))
+}
+
+// withMoney is what the test calls the Manager for whom the Owner has ticked the money.
+const withMoney = "Manager with the money"
+
+// becomesManager is somebody new who is a Manager. No call names one yet, so the server writes it
+// into their record here.
+func (w *ticking) becomesManager(t *testing.T) *livePerson {
+	t.Helper()
+	address := w.invites(t)
+	p := w.signsIn(t, address)
+	inside := auth.ContextWithToken(auth.ContextWithInternalOrigin(auth.ContextWithAccess(w.ctx, auth.SystemActor("ticks-live-test"))), &auth.TokenInfo{Subject: "ticks-live-test"})
+	if _, err := w.nodes[0].Engine().Execute(inside, fmt.Sprintf(`mutation updateUser(userId: %s, payload: {place: "manager"})`, parser.QuoteString(userKind+":"+p.id))); err != nil {
+		t.Fatal(err)
+	}
+	return w.signsIn(t, address) // a change of what somebody is ends their session
 }
 
 // invites has the Owner invite somebody, who takes the link. It returns their address.
@@ -745,7 +760,7 @@ func (w *ticking) lacks(p *livePerson, one use, is, owners got) []string {
 	}
 	found := func(what string) {
 		may := slices.ContainsFunc(allowed, func(may allowance) bool {
-			return may.call == one.text && slices.Contains(may.parts, what) && !(may.memberOnly && (p == w.manager || p == w.owner))
+			return may.call == one.text && slices.Contains(may.parts, what) && !(may.memberOnly && (slices.Contains(w.managers, p) || p == w.owner))
 		})
 		if part := moneyIn[one.text]; may && !(w.money && strings.Contains(what, part)) {
 			if w.counts {

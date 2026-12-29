@@ -1154,6 +1154,7 @@ accountlessPlace | a closed client's | refused: account_unavailable | Owner
 myAccounts |  | is answered | everybody but Client, the Owner in Client[M], a Developer in Client, a badge of the Owner
 myAccounts |  | names: a client | Client, the Owner in Client[M], a Developer in Client
 myAccounts |  | refused: person_session_required | a badge of the Owner
+teamPeople |  | refused: permissions_not_used | everybody
 selfAccountAbsent |  | refused: the server alone asks this | Owner, Developer, Admin, Member
 selfAccountAbsent |  | refused: their role writes no records | Viewer, Client, Closed client
 archiveClientAccount | the organization's | refused: it is not theirs to write | Admin[DA]
@@ -3212,10 +3213,24 @@ personInvitationCallOff | a client's | refused: account_access_refused (this cli
 personInvitationCallOff | a client's | refused: invitation_not_found | everybody but Owner, Client[ODA], a Developer in Client[D], a badge of the Owner
 personInvitationCallOff | any | refused: person_session_required | a badge of the Owner
 personInvitationCallOff | a closed client's | refused: invitation_not_found | everybody but a badge of the Owner
-personInvite | any | refused: invitation_delivery_unavailable | everybody but a badge of the Owner
+personInvite | the organization's | makes approvalLink: this one; makes invitation: this one | Owner, Developer[ODA], Admin[ODA]
+personInvite | the organization's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Developer[MV-], Admin[MV-]
 personInvite | any | refused: person_session_required | a badge of the Owner
-personInviteCheck | any | refused: invitation_delivery_unavailable | everybody but a badge of the Owner
+personInvite | the organization's | refused: role_cannot_admit | everybody but Owner, Developer, Admin, a badge of the Owner
+personInvite | a client's | makes approvalLink: the organization's; makes invitation: this one | Client[ODA], a Developer in Client[D]
+personInvite | a client's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Client[MV]
+personInvite | a client's | refused: account_invitation_role_refused (account_access_refused: this client account has not added you) | everybody but Owner, Developer, Client, a badge of the Owner
+personInvite | a client's | refused: account_invitation_role_refused (you can invite only into a role below your own in that account) | Owner, Developer, but not a Developer in Client[D]
+personInvite | a closed client's | refused: account_invitation_role_refused (account_unavailable: this account is not active) | everybody but a badge of the Owner
+personInviteCheck | the organization's | is answered | Owner, Developer[ODA], Admin[ODA]
+personInviteCheck | the organization's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Developer[MV-], Admin[MV-]
 personInviteCheck | any | refused: person_session_required | a badge of the Owner
+personInviteCheck | the organization's | refused: role_cannot_admit | everybody but Owner, Developer, Admin, a badge of the Owner
+personInviteCheck | a client's | is answered | Client[ODA], a Developer in Client[D]
+personInviteCheck | a client's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Client[MV]
+personInviteCheck | a client's | refused: account_invitation_role_refused (account_access_refused: this client account has not added you) | everybody but Owner, Developer, Client, a badge of the Owner
+personInviteCheck | a client's | refused: account_invitation_role_refused (you can invite only into a role below your own in that account) | Owner, Developer, but not a Developer in Client[D]
+personInviteCheck | a closed client's | refused: account_invitation_role_refused (account_unavailable: this account is not active) | everybody but a badge of the Owner
 revokeUserSession | theirs | ends authSession: this one | Owner, Developer, Admin
 revokeUserSession | any | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
 revokeUserSession | another Developer's, the Instance Owner's | ends authSession: this one | Owner
@@ -3691,12 +3706,15 @@ peopleInvitations |  | names group: a client's; shows invitation: a client's | t
 peopleInvitations |  | names group: the organization's; shows invitation: the organization's | Owner, Developer[ODA], Admin[ODA], Member[ODA], Viewer[ODA], but not the Owner at Client[M], a Developer at Client[D]
 peopleInvitations |  | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner
 peopleInvitations |  | shows invitation.may: a client's | a Developer at Client[D]
+peopleInvite |  | makes approvalLink: the organization's | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
+peopleInvite |  | makes invitation: a client's | a Developer at Client[D]
+peopleInvite |  | makes invitation: the organization's | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M], a Developer at Client[D]
 peopleInvite |  | refused: capability_not_held | Developer[MV-], Admin[MV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
-peopleInvite |  | refused: people_inviting_no_way | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
 peopleInvite, a developer |  | refused: capability_not_held | Developer[DAMV-], Admin[DAMV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
 peopleInvite, a developer |  | refused: people_role_not_by_link | Owner, Developer[O], Admin[O], but not the Owner at Client[M]
+peopleInviteSays |  | is answered | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M], a Developer at Client[D]
+peopleInviteSays |  | names: a client | a Developer at Client[D]
 peopleInviteSays |  | refused: capability_not_held | Developer[MV-], Admin[MV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
-peopleInviteSays |  | refused: people_inviting_no_way | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
 peopleInviteSays, a developer |  | refused: capability_not_held | Developer[DAMV-], Admin[DAMV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
 peopleInviteSays, a developer |  | refused: people_role_not_by_link | Owner, Developer[O], Admin[O], but not the Owner at Client[M]
 peopleList |  | is answered | Developer[MV], Admin[MV], Member[MV], Viewer[MV], but not a badge of the Owner

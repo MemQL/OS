@@ -377,11 +377,10 @@ func TestPeopleLive(t *testing.T) {
 				t.Errorf("inviting %s is answered %q, %q", id, code, why.Message)
 			}
 		}
-		// The owner's own session has no page to be shown a link on, and the instance here
-		// sends no email. The role is refused before that.
+		// The owner may invite in their own session too, and is refused the same role there.
 		var reply *client.QueryError
-		for role, want := range map[string]string{"admin": "role_not_by_link", "viewer": "invitation_delivery_unavailable"} {
-			if _, err := owner.queries.ExecuteNamed(ctx, "personInviteCheck", call(t, "builtin personInviteCheck", fm{"accountId": "self", "email": finn, "role": role})); !errors.As(err, &reply) || reply.ProtocolCode != want {
+		for role, want := range map[string]string{"admin": "role_not_by_link", "viewer": ""} {
+			if _, err := owner.queries.ExecuteNamed(ctx, "personInviteCheck", call(t, "builtin personInviteCheck", fm{"accountId": "self", "email": finn, "role": role})); want == "" && err != nil || want != "" && (!errors.As(err, &reply) || reply.ProtocolCode != want) {
 				t.Errorf("asked about inviting as %s by the owner, signed in, the Engine says %v, want %s", role, err, want)
 			}
 		}

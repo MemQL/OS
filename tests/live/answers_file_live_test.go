@@ -340,7 +340,8 @@ func isAnother(t *testing.T, was, is []string) {
 const (
 	theServerAsks       = "the server alone asks this, at its own times"
 	permissionsNotGiven = "permissions are given to people by themselves only where places decide (MEMQL_PLACES)"
-	noLetterIsSent      = "an invitation goes out as a letter, which this instance does not send, and nobody's own session gets its link"
+	placesNotDeciding   = "who is on the team is told only where places decide (MEMQL_PLACES)"
+	notByALink          = "whoever looks after the instance does not come in by a link"
 	buyersAlone         = "a website's visitor is answered this, and nobody by a call"
 	nothingIsShown      = "nothing is shown of a website that is off"
 	noWayIn             = "whoever has a website open has not signed in to anything there"
@@ -424,13 +425,12 @@ var nobodyIsAnswered = map[string]string{
 	"packageDeploy | the Instance Owner's":                    "the source is put away",
 	"packagePollUpstream":                                     theServerAsks,
 	"packageReconcileDeployedVersion":                         theServerAsks,
-	"peopleInvite":                                            noLetterIsSent,
-	"peopleInviteSays":                                        noLetterIsSent,
-	"personInvite":                                            noLetterIsSent,
-	"personInviteCheck":                                       noLetterIsSent,
+	"peopleInvite, a developer":                               notByALink,
+	"peopleInviteSays, a developer":                           notByALink,
 	"publishedProductReviews":                                 buyersAlone,
 	"reviewsDraftFromLink":                                    buyersAlone,
 	"reviewsSubmitFromLink":                                   buyersAlone,
+	"teamPeople":                                              placesNotDeciding,
 	"selfAccountAbsent":                                       theServerAsks,
 	"usersDueDeletionReminder":                                theServerAsks,
 	"wholesaleNotifyTeam":                                     theServerAsks,
