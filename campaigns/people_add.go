@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"unicode"
@@ -22,6 +23,8 @@ const (
 	addNeedsAutomation   = "No automation that is on asks this list's new people to confirm, so they would never be asked. Turn it on first."
 	addOptedOut          = "This address unsubscribed, bounced or complained, so nobody can add it. Somebody who unsubscribed can come back themselves, with the preferences link of an email they got."
 	addListFull          = "This list is full."
+	// addTaken is told of every address to somebody who may not see who is on a list.
+	addTaken = "They are asked to confirm. Somebody who is on the list already, or may not be mailed, stays as they are."
 )
 
 // handleAddPerson is campaignAddPerson.
@@ -34,6 +37,10 @@ func (w *Worker) handleAddPerson(ctx context.Context, args map[string]any, _ int
 // sign-up would have, so the form and this command never make two people of it.
 // Somebody on the list already is answered as they stand and nothing is
 // written. The address is in no log line.
+//
+// Whoever may not see who gets the emails (seesPeople) is told the same of every
+// address. What the list itself is refused for is asked first, and what the address
+// would be refused for is left unsaid.
 func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string) (map[string]any, error) {
 	if !plausibleAddress(address) || len(address) > 320 || len(name) > 120 || strings.IndexFunc(address+name, unicode.IsControl) >= 0 {
 		return nil, refusal(addNeedsAddress)
@@ -52,6 +59,11 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 	if w.hold == nil {
 		return nil, errSignupUncoordinated
 	}
+	sees, err := w.seesPeople(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]any{"audienceId": audience.ID, "message": addTaken}
 
 	// The audience's lock, as a sign-up takes it, then the mailbox's, as an
 	// opt-out does.
@@ -65,7 +77,20 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 	}
 	defer locks.release()
 
-	reply, err := w.addDecision(locks.phase, audience.ID, address)
+	reading, err := asInstanceByPlace(locks.phase, "people")
+	if err != nil {
+		return nil, err
+	}
+	if !sees {
+		if err := w.addListTakes(locks.phase, reading, audience.ID); err != nil {
+			return nil, locks.fail(err)
+		}
+	}
+	reply, err := w.addDecision(locks.phase, reading, audience.ID, address)
+	var no refusal
+	if !sees && (reply != nil || errors.As(err, &no)) {
+		return taken, nil
+	}
 	if err != nil {
 		return nil, locks.fail(err)
 	}
@@ -73,7 +98,9 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 		return reply, nil
 	}
 	id := newsletterRecipientID(newsletterSignupID(audience.ID, address))
-	if err := w.requireNew(locks.phase, account, "recipientById", "recipientId", id); err != nil {
+	if err := w.requireNew(locks.phase, account, "recipientById", "recipientId", id); errors.Is(err, errNotNew) && !sees {
+		return taken, nil
+	} else if err != nil {
 		return nil, locks.fail(err)
 	}
 	if err := locks.write(func(ctx context.Context) error {
@@ -81,27 +108,67 @@ func (w *Worker) addPerson(ctx context.Context, audienceID, address, name string
 	}); err != nil {
 		return nil, err
 	}
+	if !sees {
+		return taken, nil
+	}
 	return map[string]any{"audienceId": audience.ID, "recipientId": id, "added": true, "stands": standsPending}, nil
 }
 
-// addDecision says, under the locks, why the person is not added: a refusal, or
-// how the one who is on the list already stands. Neither is a person to add.
-func (w *Worker) addDecision(ctx context.Context, audienceID, address string) (map[string]any, error) {
+// addListTakes refuses for what the list is, whoever would be added: under the locks,
+// its people counted as reading.
+func (w *Worker) addListTakes(ctx, reading context.Context, audienceID string) error {
+	audience, err := w.addAudience(ctx, audienceID)
+	if err != nil {
+		return err
+	}
+	return w.addRoom(ctx, reading, audience)
+}
+
+// addAudience is the list, when it is one that takes a person by hand.
+func (w *Worker) addAudience(ctx context.Context, audienceID string) (Audience, error) {
 	audience, found, err := w.store.AudienceByID(ctx, audienceID)
 	switch {
 	case err != nil:
-		return nil, err
+		return audience, err
 	case !found || audience.Status == "archived":
-		return nil, errNewsletterAudience
+		return audience, errNewsletterAudience
 	case audience.Confirmation != "required":
-		return nil, refusal(addNeedsConfirmation)
+		return audience, refusal(addNeedsConfirmation)
+	}
+	return audience, nil
+}
+
+// addRoom refuses a list that asks nobody to confirm, or is full.
+func (w *Worker) addRoom(ctx, reading context.Context, audience Audience) error {
+	if asks, err := w.asksToConfirm(ctx, audience); err != nil {
+		return err
+	} else if !asks {
+		return refusal(addNeedsAutomation)
+	}
+	size, err := w.store.RosterSize(reading, audience.ID)
+	if err != nil {
+		return err
+	}
+	if size >= w.maxAudience {
+		return refusal(addListFull)
+	}
+	return nil
+}
+
+// addDecision says, under the locks, why the person is not added: a refusal, or
+// how the one who is on the list already stands. Neither is a person to add. The
+// people of the list are read as reading.
+func (w *Worker) addDecision(ctx, reading context.Context, audienceID, address string) (map[string]any, error) {
+	audience, err := w.addAudience(ctx, audienceID)
+	if err != nil {
+		return nil, err
 	}
 	if _, blocked, err := w.store.SuppressionForSend(ctx, audience.AccountID, EmailDigest(address)); err != nil {
 		return nil, err
 	} else if blocked {
 		return nil, refusal(addOptedOut)
 	}
-	members, err := w.store.MailboxMembers(ctx, audience.ID, address)
+	members, err := w.store.MailboxMembers(reading, audience.ID, address)
 	if err != nil {
 		return nil, err
 	}
@@ -114,19 +181,7 @@ func (w *Worker) addDecision(ctx context.Context, audienceID, address string) (m
 		state, _ := members[0].stands(nil)
 		return map[string]any{"audienceId": audience.ID, "recipientId": members[0].ID, "added": false, "stands": state}, nil
 	}
-	if asks, err := w.asksToConfirm(ctx, audience); err != nil {
-		return nil, err
-	} else if !asks {
-		return nil, refusal(addNeedsAutomation)
-	}
-	size, err := w.store.RosterSize(ctx, audience.ID)
-	if err != nil {
-		return nil, err
-	}
-	if size >= w.maxAudience {
-		return nil, refusal(addListFull)
-	}
-	return nil, nil
+	return nil, w.addRoom(ctx, reading, audience)
 }
 
 // asksToConfirm reports whether an automation that is on asks the people who

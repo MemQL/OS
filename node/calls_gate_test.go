@@ -41,6 +41,7 @@ var clientCalls = map[string]string{
 	"campaigns campaignActiveJourneys":            `its handler: only a pass over the automations`,
 	"campaigns campaignAddPerson":                 `@requiresCapability("execute", "app:campaigns/write")`,
 	"campaigns campaignConfigureNewsletter":       `@requiresCapability("execute", "app:campaigns/set-up")`,
+	"campaigns campaignCount":                     `@requiresCapability("read", "app:campaigns")`,
 	"campaigns campaignJourneyAdvance":            `its handler: only a step of an automation's run`,
 	"campaigns campaignJourneyAwaitConfirmation":  `its handler: only a step of an automation's run`,
 	"campaigns campaignJourneyComplete":           `its handler: only a step of an automation's run`,

@@ -12,7 +12,7 @@ func init() {
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
 		{ID: "linkKeys", Title: "Manage email link keys", Operations: "campaignLinkKey", Check: linkAdministration},
 		{ID: "journeyEditor", Title: "Edit automation triggers and steps", Operations: "campaignSaveJourney", Check: editAutomation},
-		{ID: "enrollments", Title: "Review enrollment history", Operations: "journeyEnrollmentsByStatus", Check: selectedJourney},
+		{ID: "enrollments", Title: "Review enrollment history", Operations: "journeyEnrollmentsByStatus", Check: withPeople(selectedJourney)},
 		{ID: "retry", Title: "Review failed enrollments", Operations: "campaignRetryEnrollments", Check: inspectFailures},
 		{ID: "templateHistory", Title: "Review a saved template revision", Operations: "templateAtRevision", Check: selectedTemplate},
 		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: sendingSetup},
@@ -48,8 +48,9 @@ func init() {
 				Outputs: []string{"id", "name", "description", "status", "confirmation"},
 			},
 			audienceSave(false), audienceSave(true),
-			{Operation: "audienceRosterSize", Channel: "query", Subject: "audience", Intent: "size", Effect: "Count all people in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
-			{Operation: "audienceSubscriberCount", Channel: "query", Subject: "audience", Intent: "subscribers", Effect: "Count subscribers in the selected audience.", Shape: "one", RequiresRecord: true, Check: selectedAudience, Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
+			{Operation: "audienceRosterSize", Channel: "query", Subject: "audience", Intent: "size", Effect: "Count all people in the selected audience.", Shape: "one", RequiresRecord: true, Check: withPeople(selectedAudience), Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
+			{Operation: "audienceSubscriberCount", Channel: "query", Subject: "audience", Intent: "subscribers", Effect: "Count subscribers in the selected audience.", Shape: "one", RequiresRecord: true, Check: withPeople(selectedAudience), Inputs: map[string]string{"audienceId": discovery.Record}, Outputs: []string{"count", "atLeast"}},
+			numbers("people", "audience", "Count all people in the selected audience."), numbers("subscribers", "audience", "Count subscribers in the selected audience."), numbers("runs", "journey", "Count runs for this journey."),
 			{Operation: "campaignSendingReadiness", Channel: "builtin", Subject: "delivery", Intent: "check", Effect: "Check whether this organization can send mail.", Shape: "one",
 				Inputs: map[string]string{"accountId": discovery.Account, "senderIdentityId": discovery.Previous}, Outputs: []string{"ready", "reason"},
 				Check: func(ctx context.Context, r discovery.Request) bool {
@@ -61,7 +62,7 @@ func init() {
 			senderSave(false), senderSave(true),
 			{Operation: "senderIdentityById", Channel: "query", Subject: "sender", Intent: "read", Effect: "Inspect the selected sender.", Shape: "one", RecordType: "sender", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"senderIdentityId": discovery.Record}, Outputs: []string{"id", "address", "fromName", "replyTo", "status"}},
 			{Operation: "journeyById", Channel: "query", Subject: "journey", Intent: "read", Effect: "Inspect the selected journey and its revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record}, Outputs: []string{"id", "name", "description", "status", "createdAt"}},
-			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person, "exitReason": discovery.Person}, Outputs: []string{"count", "atLeast"}},
+			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: withPeople(campaignRecord), Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person, "exitReason": discovery.Person}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSetJourneyState", Channel: "builtin", Subject: "journey", Intent: "change", Effect: "Change this journey at its current revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Confirm: true,
 				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
 			{
@@ -79,6 +80,43 @@ func init() {
 				Outputs: []string{"id", "fromName", "status"},
 			},
 		}})
+}
+
+// withPeople is check, where places decide for those alone who may see who gets the
+// emails: what is offered reads the people themselves.
+func withPeople(check discovery.Check) discovery.Check {
+	return func(ctx context.Context, r discovery.Request) bool {
+		w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+		return check(ctx, r) && discovery.ByPlace(func() bool { return true }, func() bool {
+			return ok && discovery.Permitted(ctx, discovery.Asks(w.capable), r.Session.Account.AccountID, "campaigns/people")
+		})
+	}
+}
+
+// numbers is the offer of a count that names nobody, where places decide. Elsewhere the
+// counts beside it are enough.
+func numbers(of, subject, effect string) discovery.Binding {
+	inputs := map[string]string{"of": discovery.Fixed, subject + "Id": discovery.Record}
+	if of == "runs" {
+		inputs["status"], inputs["stepId"], inputs["exitReason"] = discovery.Person, discovery.Person, discovery.Person
+	}
+	var unused []string
+	for _, input := range []string{"audienceId", "templateId", "journeyId", "status", "stepId", "exitReason", "providerStatus"} {
+		if inputs[input] == "" {
+			inputs[input], unused = discovery.Person, append(unused, input)
+		}
+	}
+	return discovery.Binding{Operation: "campaignCount", Channel: "builtin", Subject: subject, Intent: of, Effect: effect, Shape: "one", RecordType: subject, RequiresRecord: true,
+		Inputs: inputs, Outputs: []string{"count", "atLeast"},
+		Check: func(ctx context.Context, r discovery.Request) bool {
+			w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+			return ok && r.Target.Kind == subject && campaignRecord(ctx, r) && discovery.ByPlace(func() bool { return false }, func() bool {
+				return w.requireRead(ctx, r.Session.Account.AccountID) == nil
+			})
+		},
+		Variants: func(context.Context, discovery.Request) []discovery.Variant {
+			return []discovery.Variant{{Fixed: map[string]any{"of": of}, Omit: unused}}
+		}}
 }
 
 // audienceSave is the offer to create an audience, or to edit the selected one.

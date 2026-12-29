@@ -130,6 +130,20 @@ func (w *Worker) requirePart(ctx context.Context, account, part string) error {
 	return nil
 }
 
+// seesPeople says whether whoever calls may be told whose addresses the
+// organization mails. Where places decide that takes a permission of its own, and a
+// call that cannot read it has no answer yet. Elsewhere the app's read tells it.
+func (w *Worker) seesPeople(ctx context.Context, account string) (sees bool, err error) {
+	if discovery.NeedsDataRight() {
+		return true, nil
+	}
+	err = discovery.Reads(ctx, func(ctx context.Context) error {
+		sees = discovery.Permitted(ctx, discovery.Asks(w.capable), bare(account), "campaigns/people")
+		return nil
+	})
+	return sees, err
+}
+
 // requireRead asks the app's read of the caller in the organization.
 func (w *Worker) requireRead(ctx context.Context, account string) error {
 	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbRead, appResource) {

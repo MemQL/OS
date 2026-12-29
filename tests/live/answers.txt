@@ -1280,6 +1280,38 @@ campaignConfigureNewsletter | another Developer's, a Member's, the Organization 
 campaignConfigureNewsletter | a client's person's | makes newsletterBinding: theirs in a client | the Owner in Client[M]
 campaignConfigureNewsletter | a client's person's | refused: choose an organization-owned deployable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignConfigureNewsletter | a closed client's person's | refused: choose an organization-owned deployable | Owner, a Member allowed Campaigns
+campaignCount, people | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, people | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, people | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, people | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, people | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, people | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, people | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, people | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, subscribers | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, subscribers | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, subscribers | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, subscribers | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, subscribers | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, subscribers | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, subscribers | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, subscribers | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, runs | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, runs | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, runs | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, runs | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, runs | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, runs | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, runs | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, runs | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, messages | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, messages | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, messages | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, messages | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, messages | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, messages | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, messages | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, messages | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignJourneyAdvance |  | refused: the server alone asks this | everybody
 campaignJourneyAwaitConfirmation |  | refused: the server alone asks this | everybody
 campaignJourneyComplete |  | refused: the server alone asks this | everybody
@@ -1309,6 +1341,14 @@ campaignPeople | another Developer's | shows audience: this one; shows recipient
 campaignPeople | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
 campaignPeople | a client's person's | shows audience: this one; shows recipient: this one | the Owner in Client[M], a Developer in Client
 campaignPeople | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignPeople, how many | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignPeople, how many | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignPeople, how many | theirs, a Member's, the Organization Owner's, the Instance Owner's | shows audience: this one | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignPeople, how many | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignPeople, how many | another Developer's | shows audience: this one | Owner, Developer[O], a Member allowed Campaigns
+campaignPeople, how many | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignPeople, how many | a client's person's | shows audience: this one | the Owner in Client[M], a Developer in Client
+campaignPeople, how many | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignRetireJourney |  | refused: the server alone asks this | everybody
 campaignRetryEnrollments | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journeyEnrollment: this one | Owner, a Member allowed Campaigns
 campaignRetryEnrollments | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
@@ -3827,7 +3867,7 @@ effectiveAccessForSubject | the Organization Owner's | refused: access_caller_no
 effectiveAccessForSubject | the Instance Owner's | refused: access_caller_not_permitted (reading somebody's access needs a cluster role at admin rank or above) | everybody but Developer, Admin
 effectiveAccessForSubject | the Instance Owner's | refused: access_subject_outranks_caller | Developer, Admin
 effectiveCapabilitiesForActor |  | holds create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role; lacks read group | Owner, Developer, Admin
-effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | Owner, Developer
+effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | Owner, Developer
 effectiveCapabilitiesForActor |  | holds create data, delete data, execute app:fleet/machines, read app:fleet, update data | Owner, Developer, Admin, Member
 effectiveCapabilitiesForActor |  | holds execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:campaigns/send, execute app:campaigns/set-up, execute app:campaigns/write, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | Owner
 effectiveCapabilitiesForActor |  | holds execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Member allowed Campaigns
@@ -3836,7 +3876,7 @@ effectiveCapabilitiesForActor |  | holds read app:campaigns | Owner, Developer, 
 effectiveCapabilitiesForActor |  | holds read app:example by name; shows grant: the organization's | Owner, a badge of the Owner
 effectiveCapabilitiesForActor |  | holds read construct | Admin
 effectiveCapabilitiesForActor |  | holds read group; lacks create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role | Member, Viewer, Client, Closed client
-effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
+effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
 effectiveCapabilitiesForActor |  | lacks create data, delete data, execute app:fleet/machines, read app:fleet, update data | Viewer, Client, Closed client
 effectiveCapabilitiesForActor |  | lacks execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | everybody but Owner
 effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Developer denied Campaigns

@@ -3,10 +3,12 @@ package campaigns
 import (
 	"context"
 	"errors"
+	"regexp"
 	"time"
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 )
 
@@ -99,7 +101,7 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 		switch {
 		case reset:
 			retried++
-			reasons[str(scanned, "lastError")] = true
+			reasons[str(scanned, "lastError")], reasons[saidOfSeries(str(scanned, "lastError"))] = true, true
 		case mayHaveGone:
 			unconfirmed++
 		}
@@ -112,11 +114,23 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 	return resultNode("campaignRetryEnrollments", map[string]any{"retried": retried, "unconfirmed": unconfirmed})
 }
 
+// addressPattern finds an address in what a provider says.
+var addressPattern = regexp.MustCompile(`[^\s<>"'` + "`" + `,;:()]+@[^\s<>"'` + "`" + `,;:()]+`)
+
+// saidOfSeries is why a run failed as the automation says it. Whoever sees the
+// automation reads that, so where places decide it names no address.
+func saidOfSeries(why string) string {
+	if discovery.NeedsDataRight() {
+		return why
+	}
+	return addressPattern.ReplaceAllString(why, "[address]")
+}
+
 // clearRetriedJourneyError clears the automation's error once a retry has
 // restarted the runs it describes and none is failed any more. The drain clears
 // it when an email goes out, but a restarted run can also leave without one (the
 // person unsubscribed), and then nothing would. A failed run's error and the
-// automation's are the same text; an error that is not a restarted run's own
+// automation's are the same text, but for an address (saidOfSeries); an error that is not a restarted run's own
 // (why sends wait, say) is the drain's to keep, and a run that fails again notes
 // its reason again. It reads the automation and its failed runs under the
 // journey gate the drain notes the error under.

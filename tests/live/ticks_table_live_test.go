@@ -32,9 +32,12 @@ var enough = map[string][]use{
 	"branding/change": about(theOrgs, "brandKitCreate", "brandKitUpdate", "brandKitSetPalette", "brandKitSelectDefault", "brandKitDelete", "brandAssetUpload", "brandAssetDelete",
 		"interfaceAppearanceSet", "interfaceVersionGenerate", "interfaceDefaultSelect"),
 
-	"campaigns/see": about(aDevelopers, "audiences", "audienceById", "audienceRosterSize", "audienceSubscriberCount", "templates", "templatesForAccount", "templateById", "templateAtRevision",
-		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById", "journeyEnrollmentCounts", "deliveryCounts",
-		"newsletterEngagementCounts", "campaignSendingReadiness"),
+	"campaigns/see": about(aDevelopers, "audiences", "audienceById", "templates", "templatesForAccount", "templateById", "templateAtRevision",
+		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById",
+		"newsletterEngagementCounts", "campaignSendingReadiness", "campaignPeople, how many",
+		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages"),
+	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend", "audienceRosterSize", "audienceSubscriberCount", "journeyEnrollmentCounts", "deliveryCounts",
+		"consentEventsBySubscriber", "consentStatus", "journeyEnrollmentsByStatus", "newsletterConsentById", "newsletterSignupById", "recipientById", "recipientInAudienceByDigest"),
 	"campaigns/write": append(about(theOrgs, "campaignSaveTemplate, a new one", "campaignSaveAudience, a new one"),
 		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveAudience, one that is there",
 			"campaignSaveJourney, a new one", "campaignSaveJourney, one that is there", "campaignAddPerson")...),
@@ -142,7 +145,7 @@ var askedHere = map[string]ask{
 }
 
 // readers are the builtins that only read. What is done on a page of theirs changes something.
-var readers = []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead", "campaignSendingReadiness", "commerceStatistics",
+var readers = []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead", "campaignCount", "campaignPeople", "campaignSendingReadiness", "commerceStatistics",
 	"deployableInventory", "deployableSource", "deployableDetails", "deployableHealth", "deployableSection", "deployablePlacement",
 	"fleetMachines", "fleetChanges", "fleetExpected", "fleetRecipients", "fleetModels", "fleetRemoveSays", "fleetLendSays", "fleetAnswer", "customDomainDNSGuidance", "listPlatformRepositories", "automationGraph"}
 
@@ -209,6 +212,14 @@ func doing(names ...string) []string {
 	return out
 }
 
+// taken are the parts of an answer about one person.
+func taken(call string, parts ...string) (out []string) {
+	for _, part := range parts {
+		out = append(out, "tells data[]."+call+".payload."+part)
+	}
+	return out
+}
+
 const (
 	aRelease = "deployableSection, release"
 	anOffOne = "deployableSection, release when it is off"
@@ -222,6 +233,7 @@ const (
 	byDecide = "a decision takes wholesale/decide"
 	byPages  = "each of these pages goes by the permission for what is on it"
 	byAction = "each action goes by the permission for it"
+	byPeople = "who is on a list takes campaigns/people, so the answer is the same for everybody"
 	bySetUp  = "opening and closing a store takes wholesale/set-up"
 
 	whoseToken    = "everybody is shown their own GitHub connections and nobody else's"
@@ -265,6 +277,13 @@ var allowed = []allowance{
 	aMemberMay("deployableSection, applications, one approved", byDecide, append(doing("a text", "revoke"), "offers revoke", "offers grantVerified", "offers prepareGrant", "offers grantFailed")...),
 	aMemberMay("deployableSection, wholesale", bySetUp, "offers close", "shows site another Developer's: records", tellsIn+"records[].id close", tellsIn+"records[].label a text", tellsIn+"records[].note a text"),
 	aMemberMay("deployableSection, wholesale", byDecide, "offers enableFollowUp", "offers publishMapPolicy", "offers publishPriceSheet", "offers publishTerms", tellsIn+"records[].id a text"),
+
+	aMemberMay("campaignTestEmail", byPeople, "it has tells data[].campaignTestEmailSent.payload.note a text"),
+	aMemberMay("campaignAddPerson", byPeople, taken("campaignAddPerson", "added true", "recipientId a text", "stands pending")...),
+	aMemberMay("campaignAddPerson", byPeople, "it has tells data[].campaignAddPerson.payload.message a text"),
+	aMemberMay("campaignMovePerson", byPeople, taken("campaignMovePerson", "consents 0", "differs 0", "inDoubt 0", "open 0", "optOuts 0", "outcome moved",
+		"recipients a number", "runs 0", "signups 0", "suppressions 0")...),
+	aMemberMay("campaignMovePerson", byPeople, "it has tells data[].campaignMovePerson.payload.outcome taken"),
 
 	aMemberMay("fleetRecipients", "a name that is the beginning of an address is told to whoever manages people", tellsIn+"recipients[].name somemember"),
 	aMemberMay("fleetMachines, everybody's", "a name that is the beginning of an address is told to whoever manages people", tellsIn+"machines[].owner somemember"),
@@ -344,9 +363,6 @@ var notHere = map[string][]string{
 		"updateSiteBundle", "updateSiteSettings", "updateSiteShopperForms", "updateSiteStoreSettings"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
 		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer"},
-	"it shows people's addresses, or what one person has agreed to, and seeing newsletters is not enough for that": {
-		"audienceRosterForSend", "campaignPeople", "consentEventsBySubscriber", "consentStatus", "journeyEnrollmentsByStatus", "newsletterConsentById",
-		"newsletterSignupById", "recipientById", "recipientInAudienceByDigest"},
 	"it takes fleet/add besides, for a machine of one's own": {
 		"fleetAsk, their own machines"},
 	"whoever has connected GitHub can end that, and needs no permission for it": {

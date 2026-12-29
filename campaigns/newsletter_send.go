@@ -16,6 +16,9 @@ package campaigns
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -25,6 +28,7 @@ import (
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // newsletterKind is the trigger of a newsletter, and the id of its one step.
@@ -93,17 +97,26 @@ type newsletterPlan struct {
 	tracked  bool           // the provider records opens and followed links
 	people   []Recipient    // one per mailbox, in the order of their ids
 	leftOut  map[string]int // the others of the list, by where they stand
+	seal     string         // the instance's link key where places decide, else ""
 }
 
 // confirm is the value a person hands back to say "exactly this": a digest of
 // the email's revision, the sender, whether it is tracked, and every person of
-// the list with the address and the membership they confirmed.
+// the list with the address and the membership they confirmed. Where places decide
+// it is sealed with a key of the instance's, so that nobody checks a guess at the
+// list against it.
 func (p newsletterPlan) confirm() string {
 	parts := []string{p.audience.ID, p.template.ID, p.template.Revision, p.senderID, p.sentAs, strconv.FormatBool(p.tracked)}
 	for _, person := range p.people {
 		parts = append(parts, person.ID, EmailDigest(person.Email), timeText(person.JoinedAt))
 	}
-	return sha256Hex("campaign-newsletter-confirm\x00" + strings.Join(parts, "\x00"))[:16]
+	said := "campaign-newsletter-confirm\x00" + strings.Join(parts, "\x00")
+	if p.seal != "" {
+		mac := hmac.New(sha256.New, []byte(p.seal))
+		mac.Write([]byte(said))
+		return hex.EncodeToString(mac.Sum(nil))[:16]
+	}
+	return sha256Hex(said)[:16]
 }
 
 // steps is the plan as the newsletter's one step keeps it.
@@ -116,7 +129,8 @@ func (p newsletterPlan) steps() []journeyStep {
 
 // planNewsletter reads what a newsletter would be, or says why there is none:
 // the instance cannot send, the email or the sender cannot be used, or nobody
-// confirmed. It reads the list as the caller.
+// confirmed. It reads the list as the caller, or where places decide as the
+// instance: whoever sends has the permission for that, and is told numbers.
 func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, senderID string, tracked bool) (newsletterPlan, error) {
 	plan := newsletterPlan{template: tmpl, senderID: bare(senderID), tracked: tracked, leftOut: map[string]int{}}
 	account := tmpl.AccountID
@@ -164,7 +178,20 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 		return plan, refusal(err.Error())
 	}
 
-	if err := w.chooseNewsletterPeople(ctx, &plan); err != nil {
+	if !discovery.NeedsDataRight() {
+		keys, err := w.linkKeys(ctx)
+		if err != nil {
+			return plan, err
+		}
+		if plan.seal = keys.Current; plan.seal == "" {
+			return plan, refusal(linkKeyNotMade)
+		}
+	}
+	reading, err := asInstanceByPlace(ctx, "newsletters")
+	if err != nil {
+		return plan, err
+	}
+	if err := w.chooseNewsletterPeople(reading, &plan); err != nil {
 		return plan, err
 	}
 	return plan, plan.blanks()

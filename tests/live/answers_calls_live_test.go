@@ -109,8 +109,11 @@ var asked = map[string][]ask{
 
 	// Campaigns.
 	"campaignConfigureNewsletter": {{args: fm{"siteId": "{v1:deployables:site}", "audienceId": "{v1:campaigns:audience}", "consentText": "Yes, write to me about {word}.", "enabled": true, "expectedRevision": "{v1:campaigns:newsletterBinding.at}"}}},
-	"campaignLinkKey":             {{}, {what: "a new one", args: fm{"rotate": true}}},
-	"campaignMovePerson":          {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
+	"campaignCount": {{what: "people", args: fm{"of": "people", "audienceId": "{v1:campaigns:audience}"}}, {what: "subscribers", args: fm{"of": "subscribers", "audienceId": "{v1:campaigns:audience}"}},
+		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}}},
+	"campaignPeople":     {{args: fm{"audienceId": "{v1:campaigns:audience}"}}, {what: "how many", args: fm{"audienceId": "{v1:campaigns:audience}", "countOnly": true}}},
+	"campaignLinkKey":    {{}, {what: "a new one", args: fm{"rotate": true}}},
+	"campaignMovePerson": {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
 	"campaignSaveAudience": {{what: "a new one", args: fm{"audienceId": "{word}", "accountId": "{account}", "name": "{word}"}, about: theAccounts},
 		{what: "one that is there", args: fm{"audienceId": "{v1:campaigns:audience}", "accountId": "{account}", "name": "{word}"}}},
 	"campaignSaveJourney": {{what: "a new one", args: fm{"journeyId": "{word}", "accountId": "{account}", "name": "{word}", "trigger": aTrigger, "steps": aJourney}, about: inEach},

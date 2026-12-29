@@ -32,10 +32,12 @@ import (
 var tree embed.FS
 
 // appResource is the app's read, which every organization-owned row asks in its
-// account. The three parts are what a change asks there: to write the emails,
+// account, and peopleResource the read of what is about the people who get the
+// emails. The three parts are what a change asks there: to write the emails,
 // lists and series, to send them, and to set up who they come from and where.
 const (
-	appResource = "app:campaigns"
+	appResource    = "app:campaigns"
+	peopleResource = "app:campaigns/people"
 
 	writePart, sendPart, setUpPart = "app:campaigns/write", "app:campaigns/send", "app:campaigns/set-up"
 
@@ -97,6 +99,24 @@ var organizationOwned = []string{
 	emailLinksConcept,
 }
 
+// shownBy is the permission that shows the rows of each concept where places
+// decide. A send receipt is the sending's own, and nobody is shown one.
+var shownBy = map[string]string{
+	"v1:campaigns:audience":          "campaigns/see",
+	"v1:campaigns:template":          "campaigns/see",
+	"v1:campaigns:senderIdentity":    "campaigns/see",
+	"v1:campaigns:newsletterBinding": "campaigns/see",
+	"v1:campaigns:journey":           "campaigns/see",
+	engagementConcept:                "campaigns/see",
+	emailLinksConcept:                "campaigns/see",
+	"v1:campaigns:recipient":         "campaigns/people",
+	"v1:campaigns:consentEvent":      "campaigns/people",
+	"v1:campaigns:delivery":          "campaigns/people",
+	"v1:campaigns:newsletterSignup":  "campaigns/people",
+	"v1:campaigns:journeyEnrollment": "campaigns/people",
+	"v1:campaigns:suppression":       "campaigns/people",
+}
+
 // gateHold is an open write gate: the transaction holding a change's locks. The
 // holder gives them up when it is done, and can ask whether they are still held
 // (memql.GateHold) before it writes what they exist to protect.
@@ -148,6 +168,9 @@ func init() {
 	dsl.RegisterTree("campaigns", tree)
 	for _, concept := range organizationOwned {
 		memql.RegisterOrganizationOwned(concept, appResource)
+	}
+	for concept, permission := range shownBy {
+		memql.RegisterShownBy(concept, permission)
 	}
 	for concept := range rowClasses {
 		memql.RegisterWriteGuard(concept, guardWrite)
@@ -205,6 +228,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "testEmail", Description: "Send one of an organization's emails once, to one address, as a test", Handler: w.handleTestEmail},
 		{Name: "sendNewsletter", Description: "Show what a newsletter would send and to how many, and start it once that is confirmed", Handler: w.handleSendNewsletter},
 		{Name: "people", Description: "List or count an audience's people and where each stands", Handler: w.handlePeople},
+		{Name: "count", Description: "Count an audience's people, an automation's runs or an email's messages", Handler: w.handleCount},
 		{Name: "addPerson", Description: "Add one person to an audience by hand, to be asked to confirm", Handler: w.handleAddPerson},
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},

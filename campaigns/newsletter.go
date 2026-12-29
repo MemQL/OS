@@ -472,6 +472,12 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	if err != nil {
 		return nil, err
 	}
+	// Where places decide, a person who may write there need not see who is on the
+	// list. What they were asked is asked (subscribeBinding), and the rest is the
+	// app's own work, as it is for a visitor.
+	if _, own := workOf(ctx); !own && !discovery.NeedsDataRight() {
+		ctx = forOrganization(ctx, "signups", callerUserID(ctx), str(row, "accountId"))
+	}
 	audienceID := signupAudience(row, args)
 	signupID := newsletterSignupID(audienceID, address)
 	if settled, err := w.signupSettled(ctx, row, signupID, address); err != nil {

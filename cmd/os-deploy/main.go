@@ -552,7 +552,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "email-retry":
 		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
 	case "email-status":
-		return deploycmd.EmailStatus(ctx, call, v["account"])
+		return deploycmd.EmailStatus(ctx, deploycmd.WithCounts(call), v["account"])
 	case "organization-name":
 		return deploycmd.OrganizationName(ctx, call, v["account"], v["name"])
 	case "email-link-key":
@@ -604,9 +604,9 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "newsletter-send":
 		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"], v["track"] != "")
 	case "newsletter-status":
-		return deploycmd.NewsletterStatus(ctx, call, v["id"])
+		return deploycmd.NewsletterStatus(ctx, deploycmd.WithCounts(call), v["id"])
 	case "email-report":
-		return deploycmd.EmailReport(ctx, call, v["account"], v["template"])
+		return deploycmd.EmailReport(ctx, deploycmd.WithCounts(call), v["account"], v["template"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

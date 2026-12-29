@@ -372,12 +372,16 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.readAutomations(ctx); err != nil {
 		return nil, err
 	}
+	sees, err := w.seesPeople(ctx, m.account)
+	if err != nil {
+		return nil, m.moveFailed("organization", err)
+	}
 	d, err := m.decide(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if dryRun, _ := args["dryRun"].(bool); dryRun {
-		return d.answer()
+		return d.answer(sees)
 	}
 
 	// The keys, taken directly: a gate that cannot take one would log it, and
@@ -414,7 +418,7 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.write(phase, hold, d); err != nil {
 		return nil, err
 	}
-	return d.answer()
+	return d.answer(sees)
 }
 
 // moveFailed answers err, met at the row of kind. The app's own refusals say
@@ -631,7 +635,8 @@ type moveDecision struct {
 	optedOutAs string
 }
 
-// decide reads, fresh and as the caller, what the newsletter holds of the
+// decide reads, fresh and as the caller (where places decide as the instance, for the
+// caller may not be shown the people), what the newsletter holds of the
 // mailbox -- its rows in the audience, each read again by its id, the sign-up
 // under the record's id, the organization's opt-out of the address -- and
 // decides what the move writes:
@@ -663,9 +668,10 @@ type moveDecision struct {
 func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 	w, p := m.w, m.p
 	// The queries of a run show it to the instance owner and the instance alone, and
-	// where places decide the caller need not be that owner. What is read with them
-	// is of the automations that the caller's own reads named (readAutomations).
-	runs, err := asInstanceByPlace(ctx, "moves")
+	// where places decide the caller need not be that owner, nor see who gets the
+	// emails. What is read here is of the newsletter and the automations that the
+	// caller's own reads named (readNewsletter, readAutomations).
+	ctx, err := asInstanceByPlace(ctx, "moves")
 	if err != nil {
 		return moveDecision{}, m.moveFailed("run", err)
 	}
@@ -801,7 +807,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				break
 			}
 			if d.own != nil {
-				existing, err := w.store.serverRows(runs, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(run.JourneyID, m.recipientID, joined)})
+				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(run.JourneyID, m.recipientID, joined)})
 				if err != nil {
 					return moveDecision{}, m.moveFailed("run", err)
 				}
@@ -853,7 +859,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 			// before them and waits for a pass. A run triggered before the look-back
 			// never becomes the newest. The automation's key is held, so no
 			// enrollment moves the look-back meanwhile.
-			since, err := w.enrollSince(runs, j)
+			since, err := w.enrollSince(ctx, j)
 			if err != nil {
 				return moveDecision{}, m.moveFailed("run", err)
 			}
@@ -861,7 +867,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				continue
 			}
 			if d.own != nil {
-				existing, err := w.store.serverRows(runs, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(j.ID, m.recipientID, joined)})
+				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(j.ID, m.recipientID, joined)})
 				if err != nil {
 					return moveDecision{}, m.moveFailed("run", err)
 				}
@@ -952,7 +958,11 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 			return m.moveFailed("recipient", err)
 		}
 		m.wrote = true
-		rows, err := w.store.rows(phase, "recipientById", map[string]any{"recipientId": m.recipientID})
+		reading, err := asInstanceByPlace(phase, "moves")
+		if err != nil {
+			return m.moveFailed("recipient", err)
+		}
+		rows, err := w.store.rows(reading, "recipientById", map[string]any{"recipientId": m.recipientID})
 		if err == nil && (len(rows) == 0 || str(rows[0], "emailDigest") == "" || templateTime(rows[0]["joinedAt"]).IsZero()) {
 			err = errors.New("campaigns: a moved person does not read back")
 		}
@@ -1045,8 +1055,12 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 }
 
 // answer is a move's answer: its outcome and counts, never an address or an
-// id.
-func (d moveDecision) answer() ([]memorynodes.MemoryNode, error) {
+// id. They say whether somebody was here already, so whoever may not see who gets
+// the emails is told only that the person was taken.
+func (d moveDecision) answer(sees bool) ([]memorynodes.MemoryNode, error) {
+	if !sees {
+		return resultNode("campaignMovePerson", map[string]any{"outcome": "taken"})
+	}
 	c := d.counts
 	return resultNode("campaignMovePerson", map[string]any{
 		"outcome": d.outcome, "recipients": c.Recipients, "signups": c.Signups, "consents": c.Consents, "suppressions": c.Suppressions,

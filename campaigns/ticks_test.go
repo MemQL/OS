@@ -29,7 +29,7 @@ func ticked(permissions ...string) func(context.Context, string, string, string)
 		if account != "self" || len(permissions) == 0 {
 			return false
 		}
-		return verb == auth.VerbRead && resource == appResource || verb == auth.VerbExecute && slices.Contains(permissions, strings.TrimPrefix(resource, appResource+"/"))
+		return verb == auth.VerbRead && (resource == appResource || resource == peopleResource && slices.Contains(permissions, "people")) || verb == auth.VerbExecute && slices.Contains(permissions, strings.TrimPrefix(resource, appResource+"/"))
 	}
 }
 
@@ -155,7 +155,7 @@ func TestATickIsEnoughForCampaigns(t *testing.T) {
 			if err := json.Unmarshal(nodes[0].Payload, &said); err != nil || said["reason"] == "refused" {
 				t.Errorf("with campaigns/%s: %s, %v", c.permission, nodes[0].Payload, err)
 			}
-			others := slices.DeleteFunc([]string{"write", "send", "set-up", "link-key"}, func(p string) bool { return p == c.permission })
+			others := slices.DeleteFunc([]string{"people", "write", "send", "set-up", "link-key"}, func(p string) bool { return p == c.permission })
 			if c.permission == "see" {
 				others = nil // each of the others needs it
 			}
@@ -217,7 +217,7 @@ func TestAPersonIsMovedAlikeByEverybodyWhoMay(t *testing.T) {
 		defer auth.SetPlacesDecide(places)()
 		mw := newMoveWorld(t)
 		if places {
-			mw.w.capable = ticked("set-up")
+			mw.w.capable = ticked("set-up", "people")
 		}
 		move := func(record map[string]any) {
 			nodes, err := mw.w.handleMovePerson(ctx, map[string]any{"siteId": "s1", "person": record}, 0)
@@ -371,7 +371,7 @@ func TestTheCatalogueOffersWhatIsTicked(t *testing.T) {
 		"the link key":   {"link-key", linkAdministration},
 	}
 	for what, offer := range offers {
-		for _, permission := range []string{"see", "write", "send", "set-up", "link-key"} {
+		for _, permission := range []string{"see", "people", "write", "send", "set-up", "link-key"} {
 			sw := newSaveWorld(t)
 			sw.w.capable = ticked(permission)
 			engine, err := memql.New(nil)

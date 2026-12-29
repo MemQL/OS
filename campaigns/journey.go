@@ -376,7 +376,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			return err
 		}
 		if status == "failed" {
-			return noteJourney(sendErr.Error())
+			return noteJourney(saidOfSeries(sendErr.Error()))
 		}
 		return nil
 	}

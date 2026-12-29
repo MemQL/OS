@@ -60,6 +60,9 @@ func EmailTest(ctx context.Context, c Call, templateID, senderID, to string) (ma
 	}
 	out := picked(row, "templateId", "revision", "templateStatus", "subject", "sender", "unfilled")
 	out["status"] = "sent"
+	if note := col(row, "note"); note != "" {
+		out["note"] = note
+	}
 	return out, nil
 }
 
@@ -76,6 +79,10 @@ func EmailAdd(ctx context.Context, c Call, audienceID, address, name string) (ma
 	row, err := asked(ctx, c, "builtin campaignAddPerson", args)
 	if err != nil {
 		return nil, err
+	}
+	// Somebody who may not see who is on the list is told nothing of the person.
+	if col(row, "stands") == "" && col(row, "message") != "" {
+		return picked(row, "audienceId", "message"), nil
 	}
 	return picked(row, "audienceId", "recipientId", "added", "stands"), nil
 }
