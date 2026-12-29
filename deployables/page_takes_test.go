@@ -441,3 +441,23 @@ func TestThePageOffersWholesaleByItsPermissions(t *testing.T) {
 		}
 	}
 }
+
+// Whose a website's domains are to see is told by the rule that holds here.
+func TestTheWordsForItsDomainsGoByPlace(t *testing.T) {
+	says := func() string {
+		for _, m := range discovery.Marks() {
+			if m.Operation == "deployableDetails" {
+				at := slices.IndexFunc(m.Offered.Read.Fields, func(field discovery.OfferedField) bool { return field.Name == "domains" })
+				return m.Offered.Read.Fields[at].Says
+			}
+		}
+		return ""
+	}
+	if got := says(); !strings.Contains(got, "only the instance's owner") {
+		t.Errorf("without places: %s", got)
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	if got := says(); strings.Contains(got, "owner") || !strings.Contains(got, `the permission "Web addresses"`) {
+		t.Errorf("with places: %s", got)
+	}
+}

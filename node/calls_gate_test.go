@@ -90,6 +90,7 @@ var clientCalls = map[string]string{
 	"deployables sitePreviewOpen":                 `@requiresCapability("execute", "app:deployables/preview")`,
 	"deployables siteArchive":                     `@requiresCapability("execute", "app:deployables/retire")`,
 	"deployables siteRestore":                     `@requiresCapability("execute", "app:deployables/retire")`,
+	"deployables siteStoreSettingsSet":            `@requiresCapability("execute", "app:deployables/store")`,
 	"deployables siteSandboxAuthorizeBrowser":     `its handler: only an owner or a developer of the site's account, signed in themselves`,
 	"discovery appDiscoveryGaps":                  `@requiresCapability("execute", "app:interface")`,
 	"discovery appForMe":                          `@requiresCapability("read", "app:interface")`,

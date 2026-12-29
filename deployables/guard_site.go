@@ -168,8 +168,12 @@ func siteRequirements(prior, row map[string]any) []requirement {
 			if f.id {
 				moved = memql.BareShortId(text(prior, f.field)) != memql.BareShortId(text(row, f.field))
 			}
+			parts := f.parts
+			if f.field == "storeSettings" && !discovery.NeedsDataRight() {
+				parts = []string{"store"} // as everything else about its stores
+			}
 			if moved {
-				need(f.field, f.parts...)
+				need(f.field, parts...)
 			}
 		}
 	}

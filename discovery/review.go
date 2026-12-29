@@ -70,7 +70,7 @@ var routes = func() map[string]route {
 	add("deployables", "source service", "package auto-deploy policy write", backing, "setPackageAutoDeploy")
 	add("deployables", "store service", "store resolution and existing binding checks", backing, "sitesBoundToStore storeByDomain")
 	add("deployables", "store operator", "first binding during production or sandbox setup", protected, "bindSitePreviewStoreIfUnbound bindSiteStoreIfUnbound")
-	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings")
+	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings siteStoreSettingsSet")
 	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore shopifySandboxTokenSet shopifyStorefrontTokenSet")
 	add("deployables", "placement manager", "account-scoped placement and private recovery review", protected, "deployablePlacement")
 	add("deployables", "repository manager", "account source review with caller-scoped connections", protected, "deployableSource")

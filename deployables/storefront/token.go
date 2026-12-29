@@ -105,6 +105,7 @@ func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
 		{Name: "sandboxTokenSet", Handler: s.sandboxSet},
 		{Name: "sandboxStoreEnsure", Handler: s.sandboxEnsure},
 		{Name: "storefrontStoreEnsure", Handler: s.handleEnsure},
+		{Name: "storeSettingsSet", Handler: s.handleSettings},
 	}
 }
 func (s *tokenSetter) handle(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -268,7 +269,7 @@ func (s *tokenSetter) writer(ctx context.Context, siteID string) (by storeWriter
 	}, func() bool {
 		ac, ok := auth.AccessFromContext(ctx)
 		if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-			err = errNoStores
+			err = errNoStores()
 			return false
 		}
 		if by.person, err = auth.RequirePersonSession(ctx); err != nil {
@@ -284,7 +285,7 @@ func (s *tokenSetter) writer(ctx context.Context, siteID string) (by storeWriter
 				return nil
 			}
 			if by.account = field(sites[0], "accountId"); by.account == "" || !discovery.Permitted(ctx, s.asker, by.account, "deployables/store") {
-				return errNoStores
+				return errNoStores()
 			}
 			return nil
 		})
@@ -294,6 +295,20 @@ func (s *tokenSetter) writer(ctx context.Context, siteID string) (by storeWriter
 		return storeWriter{}, "", err
 	}
 	return by, reason, nil
+}
+
+// still asks for the permission again, where places decide: the store was asked about the token
+// meanwhile, and that takes a while.
+func (s *tokenSetter) still(ctx context.Context, by storeWriter) error {
+	if by.account == "" {
+		return nil
+	}
+	return by.reads(ctx, false, func(ctx context.Context) error {
+		if !discovery.Permitted(ctx, s.asker, by.account, "deployables/store") {
+			return errNoStores()
+		}
+		return nil
+	})
 }
 
 func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string]any, error) {
@@ -397,6 +412,9 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 		if err := hold.Verify(ctx); err != nil {
 			return nil, err
 		}
+		if err := s.still(ctx, by); err != nil {
+			return nil, err
+		}
 		_, err = s.call(by.stores(ctx), "mutation setGlobalSecret", map[string]any{"id": secretID, "name": name, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key", "addedBy": by.person})
 		if err != nil {
 			return nil, err
@@ -411,6 +429,11 @@ func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain,
 		return nil, err
 	}
 	if target.ref != ref {
+		if !begun {
+			if err := s.still(ctx, by); err != nil {
+				return nil, err
+			}
+		}
 		_, err = s.call(by.stores(ctx), "mutation updateStore", map[string]any{"storeId": target.id, "storefrontTokenRef": ref})
 		if err != nil {
 			return nil, err

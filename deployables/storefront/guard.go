@@ -26,7 +26,7 @@ func tokenName(id string) string {
 func init() {
 	memql.RegisterWriteGuard(storeConcept, func(ctx context.Context, w *memql.GuardedWrite) error {
 		if !mayChangeStores(ctx, w) {
-			return errNoStores
+			return errNoStores()
 		}
 		if first, _ := ctx.Value(registerOnly{}).(bool); first && w.Prior != nil {
 			return fmt.Errorf("%w: store already registered", memql.ErrInvalidArgument)
@@ -43,7 +43,7 @@ func init() {
 }
 
 // errNoStores names the permission as Deployables declares it.
-var errNoStores = fmt.Errorf("%w: this takes the permission \"Connect a store\"", memql.ErrCapabilityNotHeld)
+func errNoStores() error { return discovery.NotPermitted("deployables/store") }
 
 // Unasked is whom the guards of a store and of a custom domain do not ask for a permission: the
 // instance with nobody behind it. Where places don't decide they ask nobody, since the kind's

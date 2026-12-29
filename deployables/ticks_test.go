@@ -79,6 +79,7 @@ func TestEachChangeOfAWebsiteTakesItsPermission(t *testing.T) {
 		"a version to try":       {"build", was, with("candidateRef", "c1")},
 		"taking it offline":      {"publish", was, with("status", "disabled")},
 		"its settings":           {"publish", was, with("settings", map[string]any{"a": "b"})},
+		"its settings per store": {"store", was, with("storeSettings", map[string]any{"s1": map[string]any{"a": "b"}})},
 		"its store":              {"store", was, with("binding", map[string]any{"storeId": "s1"})},
 		"another version live":   {"publish", was, with("bundleRef", "b2")},
 		"archiving it":           {"archive", was, archived},
@@ -944,6 +945,30 @@ func TestThePageBuildsBesideAnArchivedWebsite(t *testing.T) {
 		docs["status"] = status
 		if _, said := page(); !strings.Contains(said, "1 of 1 sandboxes match") || !strings.Contains(said, "It was archived, so it was left out.") {
 			t.Errorf("when docs is %s the run says %s", status, said)
+		}
+	}
+}
+
+// The settings per store go by the permission for stores, in what is offered too. The Owner's own
+// way there is offered where places don't decide.
+func TestSettingsPerStoreAreOfferedWithThePermissionForStores(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for _, c := range []struct {
+		ticks []string
+		told  bool
+	}{{[]string{"deployables/see", "deployables/store"}, true}, {[]string{"deployables/see", "deployables/publish"}, false}} {
+		e := discoverytest.Instance(t, auth.RoleMember, false, "", discoverytest.OnTheTeam(discoverytest.Person, auth.PlaceMember, c.ticks...)...)
+		r := discovery.Request{Engine: e, Facts: websiteFacts{storefront: true, sections: []string{"stores"}}, Session: memql.DiscoverySession{Account: memql.PersonAccount{AccountID: "self", Primary: true}}}
+		ctx := discoverytest.CallIn(auth.RoleMember, "self", nil)
+		if told := storeSettingsAllowed(ctx, r); told != c.told {
+			t.Errorf("with %v: offered %t", c.ticks, told)
+		}
+		if storeOverridesAllowed(ctx, r) {
+			t.Errorf("with %v: the other way is offered too", c.ticks)
+		}
+		// The catalogue asks this first.
+		if _, ok := e.DiscoverableFunction(ctx, "siteStoreSettingsSet"); ok != c.told {
+			t.Errorf("with %v: it can be found: %t", c.ticks, ok)
 		}
 	}
 }

@@ -2296,6 +2296,13 @@ siteSandboxAuthorizeBrowser | another Developer's, a Member's, the Organization 
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs | Client[OD]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs in a client | a Developer in Client[D]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | refused: capability_not_held (sandbox authorization required) | everybody but Client[OD], a Developer in Client[D]
+siteStoreSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner
+siteStoreSettingsSet | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer
+siteStoreSettingsSet | any | refused: capability_not_held (storefront credentials require a signed-in instance owner) | Developer
+siteStoreSettingsSet | theirs in no account, nobody's | refused: organization_required | Owner
+siteStoreSettingsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M]
+siteStoreSettingsSet | a client's person's, a client's | says site_not_writable | Owner, but not the Owner in Client[M]
+siteStoreSettingsSet | a closed client's person's, a closed client's | says site_not_writable | Owner
 bindSitePreviewStoreIfUnbound | the organization's | changes instance_hostnames; changes site: this one; names package: this one; shows site: this one | Owner, Developer[ODAM]
 bindSitePreviewStoreIfUnbound | any | refused: capability_not_held (execute app:deployables/store) | Admin, Member
 bindSitePreviewStoreIfUnbound | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]

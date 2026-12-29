@@ -71,11 +71,17 @@ func sandboxDomain(site map[string]any, runs []map[string]any, siteID, candidate
 	return ""
 }
 
-func (s *tokenSetter) sandboxTarget(ctx context.Context, by storeWriter, site map[string]any, store tokenTarget) (tokenTarget, string, error) {
+// siteVersion is the version of a site as it was read, or no time.
+func siteVersion(site map[string]any) time.Time {
 	when, ok := site["createdAt"].(time.Time)
 	if !ok {
 		when, _ = time.Parse(time.RFC3339Nano, field(site, "createdAt"))
 	}
+	return when
+}
+
+func (s *tokenSetter) sandboxTarget(ctx context.Context, by storeWriter, site map[string]any, store tokenTarget) (tokenTarget, string, error) {
+	when := siteVersion(site)
 	if when.IsZero() {
 		return tokenTarget{}, "site_not_writable", nil
 	}

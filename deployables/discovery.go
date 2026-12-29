@@ -27,6 +27,7 @@ func init() {
 		{ID: "domainGuidance", Title: "Review verification instructions for a domain", Operations: "customDomainDNSGuidance", Check: domainGuidanceAllowed},
 		{ID: "storeSetup", Title: "Configure storefront credentials", Operations: "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure shopifySandboxTokenSet shopifyStorefrontTokenSet", Check: storeSetupAllowed},
 		{ID: "storeOverrides", Title: "Manage per-store settings", Operations: "updateSiteStoreSettings", Check: storeOverridesAllowed},
+		{ID: "storeSettings", Title: "Manage per-store settings", Operations: "siteStoreSettingsSet", Check: storeSettingsAllowed},
 		{ID: "preview", Title: "Open the private sandbox", Operations: "sitePreviewOpen", Check: sandboxAllowed},
 	},
 
@@ -58,7 +59,9 @@ func init() {
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record},
 				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "reportUnread", "latest", "source"},
 				Check:   siteAvailable,
-				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{ByPlace: map[string]string{
+					"domains": "The account's own domains that lead to it, separated by commas; shown with the permission \"Web addresses\" alone, and one still being set up is left out.",
+				}, Fields: []discovery.OfferedField{
 					{Name: "hostname", Says: "Its main address, a host name without https://; status says whether visitors can open it."},
 					{Name: "kind", Says: "spa (an app in one page), static (separate pages) or shopify_storefront (a shop whose checkout is Shopify's)."},
 					{Name: "status", Says: siteStatuses},
@@ -442,7 +445,13 @@ const heldInstruction = "Record an instruction for staff. This stays held and ch
 
 func storeOverridesAllowed(ctx context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(websiteFacts)
-	return ok && f.storefront && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", partPrefix+"publish") && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "update", "data")
+	return ok && f.storefront && discovery.NeedsDataRight() && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", partPrefix+"publish") && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "update", "data")
+}
+
+// storeSettingsAllowed is storeOverridesAllowed where places decide: they go by the permission for
+// stores, like the rest of a website's store, and by a call of their own.
+func storeSettingsAllowed(ctx context.Context, r discovery.Request) bool {
+	return !discovery.NeedsDataRight() && storeSetupAllowed(ctx, r)
 }
 func storeSetupAllowed(ctx context.Context, r discovery.Request) bool {
 	ac, ok := auth.AccessFromContext(ctx)

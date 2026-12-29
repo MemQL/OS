@@ -170,6 +170,7 @@ var asked = map[string][]ask{
 	"shopifySandboxTokenSet":        {{args: fm{"siteId": "{v1:deployables:site}", "candidateRef": "blob://sites/{v1:deployables:site}/third/", "expectedDomain": "{store for trying.domain}", "token": aToken}, about: inEach}},
 	"shopifyStorefrontStoreEnsure":  {{args: fm{"siteId": "{v1:deployables:site}", "domain": "{v1:deployables:store.domain}"}}},
 	"shopifyStorefrontTokenSet":     {{args: fm{"siteId": "{v1:deployables:site}", "token": aToken, "expectedDomain": "{v1:deployables:store.domain}"}}},
+	"siteStoreSettingsSet":          {{args: fm{"siteId": "{v1:deployables:site}", "storeSettings": fm{"{v1:deployables:store}": fm{"greeting": "new"}}}}},
 	"siteByHostname":                {{args: fm{"hostname": "{v1:deployables:site.hostname}"}}},
 	"siteSandboxAuthorizeBrowser":   {{args: fm{"siteId": "{alias}", "hostname": sites.SandboxPrefix + "{v1:deployables:site.hostname}", "challenge": aChallenge}}},
 	"sitesBoundToStore":             {{args: fm{"storeIds": []any{"{v1:deployables:store}"}}}},

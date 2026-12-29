@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -51,7 +52,7 @@ func (w *storeWorld) fails(ctx context.Context, op string) bool {
 func newStoreWorld(t *testing.T, may holds) *storeWorld {
 	f := newTokenFixture(t)
 	w := &storeWorld{
-		site:  map[string]any{"id": "v1:deployables:site:s", "accountId": "v1:accounts:account:self", "kind": storefrontKind, "packageId": "p", "packageDeployableName": "web"},
+		site:  map[string]any{"id": "v1:deployables:site:s", "accountId": "v1:accounts:account:self", "kind": storefrontKind, "packageId": "p", "packageDeployableName": "web", "createdAt": "2026-01-02T03:04:05Z"},
 		store: map[string]any{"id": "v1:deployables:store:demo", "accountId": "v1:accounts:account:self", "domain": "demo.myshopify.com"},
 	}
 	w.setter = f.setter
@@ -92,6 +93,8 @@ func newStoreWorld(t *testing.T, may holds) *storeWorld {
 		case "mutation createStore":
 			account, _ := auth.CallAccountFromContext(ctx)
 			w.store = map[string]any{"id": "v1:deployables:store:demo", "accountId": account, "domain": args["domain"]}
+		case "mutation updateSiteStoreSettings":
+			w.site["storeSettings"] = args["storeSettings"]
 		case "mutation setGlobalSecret":
 			w.secret = args
 		case "mutation updateStore":
@@ -159,6 +162,43 @@ func TestAStoreTakesItsPermission(t *testing.T) {
 				t.Errorf("%s of %s: %v after %d calls and %d writes", what, who, err, w.calls, w.wrote)
 			}
 		}
+	}
+}
+
+// Whoever loses the permission while the store is asked about their token stores nothing.
+func TestAStoresTokenTakesThePermissionWhenItIsStored(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for what, token := range map[string]string{"a token": "private-fixture", "no token": ""} {
+		left := 1
+		w := newStoreWorld(t, func(ctx context.Context, account, resource string) bool {
+			left--
+			return left >= 0 && holding("store", "app:deployables")(ctx, account, resource)
+		})
+		w.store["storefrontTokenRef"] = tokenName("other")
+		if _, err := w.setter.set(person(nil), "s", token); !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), `"Connect a store"`) || w.wrote != 0 {
+			t.Errorf("%s: %v after %d writes", what, err, w.wrote)
+		}
+	}
+}
+
+// What the settings per store say is written by the instance, for whoever has the permission.
+func TestSettingsPerStoreTakeThePermissionForStores(t *testing.T) {
+	settings := map[string]any{"demo": map[string]any{"greeting": "hello"}}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	w := newStoreWorld(t, holding("store", "app:deployables"))
+	if r, err := w.setter.setSettings(person(nil), "s", settings); err != nil || r["reason"] != "ok" || !reflect.DeepEqual(w.site["storeSettings"], settings) || w.wrote != 1 {
+		t.Errorf("with it: %v, %v, %d writes", r, err, w.wrote)
+	}
+	w = newStoreWorld(t, holding(append(otherParts, "app:deployables")...))
+	if _, err := w.setter.setSettings(person(nil), "s", settings); !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), `"Connect a store"`) || w.wrote != 0 {
+		t.Errorf("with all the others: %v, %d writes", err, w.wrote)
+	}
+	w = newStoreWorld(t, holding("store", "app:deployables"))
+	if _, err := w.setter.setSettings(person(map[string]any{"pat_id": "pat-1"}), "s", settings); !auth.IsPersonSessionRequired(err) || w.wrote != 0 {
+		t.Errorf("an access token: %v, %d writes", err, w.wrote)
+	}
+	if _, err := w.setter.setSettings(person(nil), "s", nil); !errors.Is(err, memql.ErrInvalidArgument) || w.wrote != 0 {
+		t.Errorf("no settings: %v, %d writes", err, w.wrote)
 	}
 }
 
