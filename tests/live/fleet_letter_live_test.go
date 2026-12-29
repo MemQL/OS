@@ -118,7 +118,12 @@ func mailbox(t *testing.T) signInMailbox {
 // theirs.
 func comesByTheLink(t *testing.T, ctx context.Context, owner *livePerson, signIn, api, account, role, address string) *livePerson {
 	t.Helper()
-	at := invitationLink(t, ctx, owner, account, role, address)
+	return comesByThis(t, ctx, owner, signIn, api, invitationLink(t, ctx, owner, account, role, address))
+}
+
+// comesByThis has somebody take that link.
+func comesByThis(t *testing.T, ctx context.Context, owner *livePerson, signIn, api, at string) *livePerson {
+	t.Helper()
 	link, err := url.Parse(at)
 	if err != nil {
 		t.Fatal("the invitation has no link")
@@ -146,12 +151,25 @@ func invitationLink(t *testing.T, ctx context.Context, owner *livePerson, accoun
 	if auth.PlacesDecide() {
 		invite["task"], invite["inputs"] = "teamInvite.invite", fm{"email": address, "roles": strings.Join(aNewcomersRoles(t, ctx, owner), ",")}
 	}
-	var asked struct{ Approval struct{ ID string } }
+	at, _ := approvedLink(t, ctx, door, invite)
+	return at
+}
+
+// approvedLink is the link of an invitation that the person of the door approves, and what they
+// read before.
+func approvedLink(t *testing.T, ctx context.Context, door atDoor, invite fm) (at string, read []string) {
+	t.Helper()
+	var asked struct {
+		Approval struct {
+			ID, Says string
+			Details  []string
+		}
+	}
 	if code := door.ask(t, ctx, "run_action", invite, &asked); asked.Approval.ID == "" {
 		t.Fatalf("inviting waits for no touch: %q", code)
 	}
 	connectionSecret("approval", asked.Approval.ID)
-	touched := touch(t, ctx, owner, map[string]string{"purpose": "approve", "request": asked.Approval.ID})
+	touched := touch(t, ctx, door.person, map[string]string{"purpose": "approve", "request": asked.Approval.ID})
 	connectionSecret("link key", touched.LinkKey)
 	invite["approval"] = asked.Approval.ID
 	if code := door.ask(t, ctx, "run_action", invite, new(any)); code != "" {
@@ -159,7 +177,7 @@ func invitationLink(t *testing.T, ctx context.Context, owner *livePerson, accoun
 	}
 	var left struct{ Link struct{ URL string } }
 	fromPage(t, ctx, "/approve/link", map[string]string{"request": asked.Approval.ID, "key": touched.LinkKey}, &left)
-	return left.Link.URL
+	return left.Link.URL, append([]string{asked.Approval.Says}, asked.Approval.Details...)
 }
 
 // theId is somebody's id, as they read it.
