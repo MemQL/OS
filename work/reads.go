@@ -225,6 +225,9 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 			if err != nil {
 				return nil, fmt.Errorf("work: the name of a person: %w", err)
 			}
+			if name == "" && !discovery.NeedsDataRight() {
+				name = discovery.NoName
+			}
 			names[id] = cmp.Or(name, id)
 		}
 		page.Records[i].Person = names[id]
@@ -235,7 +238,8 @@ func (r *Recorder) account(ctx context.Context, args map[string]any) (any, error
 	return r.done(page, runs), nil
 }
 
-// done is a page of goals with their actions and without their words.
+// done is a page of goals with their actions and without their words. A step keeps the app and the
+// task as an agent provider sent them, whatever they say, so only registered ones are shown.
 func (r *Recorder) done(page goalPage, runs map[string][]*goalRun) donePage {
 	out := donePage{Records: []doneSummary{}, Next: page.Next}
 	for _, goal := range page.Records {
@@ -243,7 +247,14 @@ func (r *Recorder) done(page goalPage, runs map[string][]*goalRun) donePage {
 			StartedAt: goal.StartedAt, LastActivityAt: goal.LastActivityAt, Steps: goal.Steps, Actions: []actionSummary{}}
 		for _, run := range runs[goal.ID] {
 			for _, step := range r.runDetail(run).Steps {
-				is.Actions = append(is.Actions, actionSummary{App: step.App, Task: step.Task, Status: step.Status, Refusal: step.Refusal,
+				app, task := step.App, step.Task
+				if _, _, ok := discovery.Registered(app); !ok {
+					app = ""
+				}
+				if !discovery.RegisteredTask(app, task) {
+					task = ""
+				}
+				is.Actions = append(is.Actions, actionSummary{App: app, Task: task, Status: step.Status, Refusal: step.Refusal,
 					ErrorRef: step.ErrorRef, StartedAt: step.StartedAt, FinishedAt: step.FinishedAt})
 			}
 		}

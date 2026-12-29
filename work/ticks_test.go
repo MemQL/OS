@@ -15,11 +15,34 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
+// registered puts two apps in the catalogue, of which one offers fleetPause.pause and its other
+// form fleetPause.resume.
+func registered() {
+	if _, _, ok := discovery.Registered("fleet"); ok {
+		return
+	}
+	discovery.Register(discovery.App{ID: "fleet", Domain: "fleet", Resource: "app:fleet", Tasks: []discovery.Binding{{Channel: "builtin", Operation: "fleetPause", Intent: "pause",
+		Offered: &discovery.Offered{Action: &discovery.OfferedAction{Intents: []discovery.OfferedIntent{{Intent: "resume", Effect: "Resume it."}}}}}}})
+	discovery.Register(discovery.App{ID: "deployables", Domain: "deployables", Resource: "app:deployables"})
+}
+
+func TestOnlyARegisteredTaskIsKnown(t *testing.T) {
+	registered()
+	for at, want := range map[[2]string]bool{{"fleet", "fleetPause.pause"}: true, {"fleet", "fleetPause.resume"}: true, {"fleet", "fleetPause.stop"}: false,
+		{"fleet", "fleetPause"}: false, {"fleet", ""}: false, {"deployables", "fleetPause.pause"}: false, {"", "fleetPause.pause"}: false} {
+		if got := discovery.RegisteredTask(at[0], at[1]); got != want {
+			t.Errorf("%v is known: %t", at, got)
+		}
+	}
+}
+
 func TestEverybodysWorkIsSeenWithoutTheirWords(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
+	registered()
 	r, store, now := fixture()
 	r.engine = discoverytest.Instance(t, auth.RoleOwner, false, "", slices.Concat(
 		discoverytest.OnTheTeam("manager", auth.PlaceManager), discoverytest.OnTheTeam("member", auth.PlaceMember, "deployables/see", "campaigns/see"))...)
@@ -32,12 +55,17 @@ func TestEverybodysWorkIsSeenWithoutTheirWords(t *testing.T) {
 	second := begin(t, r, theirs, Step{App: "deployables", Task: "deployableChange.promote"})
 	*now = now.Add(time.Second)
 	end(t, r, second, "failed", "", "ERR-0123")
+	third := begin(t, r, theirs, Step{App: "call-this-number", Task: "or.read-this"})
+	*now = now.Add(time.Second)
+	end(t, r, third, "refused", "not_offered", "")
 	store.names = map[string]string{"member": "Ana Diaz"}
 	at := func(seconds int) string { return stored(began.Add(time.Duration(seconds) * time.Second)) }
-	want := map[string]any{"id": first.Goal, "person": "Ana Diaz", "client": "helper", "surface": "chat", "state": "active", "startedAt": at(0), "lastActivityAt": at(2), "steps": 2.0,
+	want := map[string]any{"id": first.Goal, "person": "Ana Diaz", "client": "helper", "surface": "chat", "state": "active", "startedAt": at(0), "lastActivityAt": at(3), "steps": 3.0,
 		"actions": []any{
 			map[string]any{"app": "fleet", "task": "fleetPause.pause", "status": "refused", "refusal": "not_allowed", "errorRef": "", "startedAt": at(0), "finishedAt": at(1)},
-			map[string]any{"app": "deployables", "task": "deployableChange.promote", "status": "failed", "refusal": "", "errorRef": "ERR-0123", "startedAt": at(1), "finishedAt": at(2)},
+			// Only the names that an app has registered are shown: anything can stand in the others.
+			map[string]any{"app": "deployables", "task": "", "status": "failed", "refusal": "", "errorRef": "ERR-0123", "startedAt": at(1), "finishedAt": at(2)},
+			map[string]any{"app": "", "task": "", "status": "refused", "refusal": "not_offered", "errorRef": "", "startedAt": at(2), "finishedAt": at(3)},
 		}}
 	for who, role := range map[string]auth.Role{discoverytest.Person: auth.RoleOwner, "manager": auth.RoleManager} {
 		page, err := ask(discoverytest.CallOf("v1:identity:user:"+who, role, "self", nil), r, "account", nil)
@@ -51,6 +79,11 @@ func TestEverybodysWorkIsSeenWithoutTheirWords(t *testing.T) {
 		if all, _ := json.Marshal(page); strings.Contains(string(all), "cousin") || strings.Contains(string(all), "statement") || strings.Contains(string(all), "the-record") {
 			t.Errorf("%s is told the words: %s", who, all)
 		}
+	}
+	store.names = nil
+	page, err := ask(discoverytest.CallOf("v1:identity:user:"+discoverytest.Person, auth.RoleOwner, "self", nil), r, "account", nil)
+	if err != nil || !slices.Equal(listed(t, page, "person"), []string{discovery.NoName}) {
+		t.Errorf("somebody who gave no name: %v %v", page, err)
 	}
 	member := discoverytest.CallOf("v1:identity:user:member", auth.RoleMember, "self", nil)
 	store.reads = nil
