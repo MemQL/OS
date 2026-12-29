@@ -293,6 +293,25 @@ func TestHomeSaysThatEarlierAccessEnded(t *testing.T) {
 	t.Fatal("home has no step access-ended")
 }
 
+// TestHomeSaysThatSomebodyHasNoPlace holds what somebody reads who has signed in and is not on the
+// team: that, whom to ask, and the way out.
+func TestHomeSaysThatSomebodyHasNoPlace(t *testing.T) {
+	home, _ := Screen("os/home")
+	for _, s := range home.Contents.Steps {
+		if s.ID != "no-place" {
+			continue
+		}
+		if s.Title != "You aren't on the team here" || !strings.Contains(s.Lead, "ask its Owner or a Manager") {
+			t.Errorf("the step says %q %q", s.Title, s.Lead)
+		}
+		if len(s.Actions) != 1 || s.Actions[0].Does != "signOut" || len(s.Facts)+len(s.Fields) != 0 || s.Busy {
+			t.Errorf("the step holds more than its sentences and the way out: %+v", s)
+		}
+		return
+	}
+	t.Fatal("home has no step no-place")
+}
+
 // unsaved are the notices of a save of picks that did not go through, as
 // home's cards and Your look give them to the welcome: the same on both.
 const unsaved = "unsaved/problem/Your picks weren't saved. Try again. " +

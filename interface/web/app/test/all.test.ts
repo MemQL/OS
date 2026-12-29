@@ -46,6 +46,7 @@ import "./welcome.applied.test";
 import "./preview.welcome.test";
 import "./aftersignin.test";
 import "./earlieraccess.test";
+import "./noplace.test";
 import "./pickagain.test";
 import "./pieces.shared.test";
 import "./pieces.figures.test";

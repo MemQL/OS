@@ -88,7 +88,7 @@ export interface Clock {
 }
 
 /** The protocol codes of a refusal the page reads (errors[0].metadata.code): a closed list. */
-export const PROTOCOL_CODES = ["VALIDATION_FAILED", "address_not_shown"] as const;
+export const PROTOCOL_CODES = ["VALIDATION_FAILED", "address_not_shown", "no_place"] as const;
 
 /** A protocol code of PROTOCOL_CODES. */
 export type ProtocolCode = (typeof PROTOCOL_CODES)[number];

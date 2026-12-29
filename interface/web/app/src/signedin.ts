@@ -28,6 +28,7 @@ import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
 import { ADD_PASSKEY_STEPS, addOwnPasskeyFlow } from "./flow/addpasskey";
 import { keepTold, toldFlow, TOLD_STEPS, yetToTell, type ToldKeep } from "./earlieraccess";
+import { NO_PLACE_STEPS, noPlaceFlow } from "./noplace";
 import { LOOK_STEPS, lookFlow, type Examples, type LookName } from "./flow/look";
 import { httpLookNames, kitsIn } from "./http/looks";
 import { signOut as endSession } from "./flow/session";
@@ -107,6 +108,7 @@ export function startSignedIn(
   const ending = (port: ApiPort): ApiPort => {
     const seenEnd = (o: ApiOutcome) => {
       if (o.kind === "signedOut") ended();
+      else if (o.kind === "refused" && o.protocol === "no_place") outside();
       return o;
     };
     return { call: (name, args) => port.call(name, args).then(seenEnd), query: (name) => port.query(name).then(seenEnd) };
@@ -122,6 +124,9 @@ export function startSignedIn(
   let addingPasskey = false;
   // The link is read once, from the hash the page held at load.
   const link = place.pathname === "/sandbox" ? readSandboxLink(place.hash, deps.ownHost) : null;
+
+  /** They have no place in the organization, so every path says that and nothing else. */
+  let placeless = false;
 
   /** Counts the screens opened: work for an older one changes nothing. */
   let generation = 0;
@@ -327,6 +332,17 @@ export function startSignedIn(
   };
 
   /**
+   * The instance answers that the person has no place in the organization. A
+   * screen that is open already gives way to the page that says so; what they
+   * have yet to be told comes first, and the first screen opens by itself.
+   */
+  const outside = () => {
+    if (stopped || placeless) return;
+    placeless = true;
+    if (generation > 0 && untold === undefined) open(place.pathname);
+  };
+
+  /**
    * The person asks to sign out. The signed-out screen comes once the
    * sign-in node says the session is ended; otherwise the notice for why it
    * is not, and the person stays signed in where they were.
@@ -380,6 +396,7 @@ export function startSignedIn(
       const at = addingPasskey ? { screen: "identity/add-passkey", steps: ADD_PASSKEY_STEPS } : { screen: "os/home", steps: TOLD_STEPS };
       return { app: undefined, sandbox: false, screens: false, look: false, ...at };
     }
+    if (placeless) return { app: undefined, sandbox: false, screens: false, look: false, screen: "os/home", steps: NO_PLACE_STEPS };
     const app = apps.find((a) => a.path === path);
     const sandbox = path === "/sandbox" && link !== null;
     const screens = path === "/screens";
@@ -516,7 +533,7 @@ export function startSignedIn(
         },
       }, goOn);
     };
-    const flow = untold !== undefined ? tell(untold) : app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
+    const flow = untold !== undefined ? tell(untold) : placeless ? noPlaceFlow(deps.clock, signOutOf(mine)) : app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
       ...options, reports:{
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
         remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),
