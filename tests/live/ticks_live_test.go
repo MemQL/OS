@@ -45,6 +45,7 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
+	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -362,6 +363,50 @@ func TestEveryUseHasItsPermission(t *testing.T) {
 			}
 		}
 	}
+}
+
+// goesOn has every call that an app says goes on after its answer, and no other. This needs no
+// instance.
+func TestWhatGoesOnAfterItsAnswerIsNamed(t *testing.T) {
+	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
+	lasts := map[string]bool{}
+	for _, plugin := range memql.RegisteredPlugins() {
+		provider, err := plugin.Factory(pluginsNeed(e))
+		if err != nil {
+			t.Fatalf("%s: %v", plugin.Name, err)
+		}
+		if provider == nil {
+			t.Errorf("%s is not there, so what of it goes on is not known", plugin.Name)
+			continue
+		}
+		for _, c := range provider.Capabilities() {
+			if c.Outlasts {
+				lasts["integration."+provider.IntegrationName()+"."+c.Name] = true
+			}
+		}
+	}
+	want, named := map[string]bool{}, map[string]bool{}
+	for _, f := range e.Functions().Snapshot() {
+		if lasts[f.Executor] {
+			want[f.Name] = true
+		}
+	}
+	for call := range goesOn {
+		name, _, _ := strings.Cut(call, ", ")
+		named[name] = true
+	}
+	if len(want) == 0 || !maps.Equal(named, want) {
+		t.Errorf("goesOn names %v, and the apps say %v", slices.Sorted(maps.Keys(named)), slices.Sorted(maps.Keys(want)))
+	}
+}
+
+// pluginsNeed is what an app is made with where nothing of it runs.
+func pluginsNeed(e *memql.MemQLEngine) memql.PluginContext {
+	none := func(context.Context, string) (string, error) { return "", nil }
+	return memql.PluginContext{Logger: e.Logger, Concepts: e.Concepts(), InvalidateConcept: e.InvalidateCacheForConcept, Engine: e,
+		BunDB: func() *bun.DB { return nil }, DirectBunDB: func() *bun.DB { return nil }, GateDB: func() *sql.DB { return new(sql.DB) },
+		ResolvePartitionFromContext: e.ResolvePartitionFromContext, ResolveVariable: none, ResolveSystemVariable: none, ResolveSecret: none, ResolveSystemSecret: none,
+		AdmitSourceRow: memql.AdmitSourceRow}
 }
 
 // registered is a permission as its app declares it.

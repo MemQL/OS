@@ -252,7 +252,9 @@ func (s *Sources) revokeCredential(ctx context.Context, args map[string]any, _ i
 	return nodes(map[string]any{"credentialId": id, "status": "revoked"})
 }
 func (s *Sources) setAutoDeploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	set := func() error { return s.write(ctx, "setPackageAutoDeploy", args) }
+	set := func() error {
+		return s.write(ctx, "setPackageAutoDeploy", map[string]any{"packageId": args["packageId"], "autoDeploy": args["autoDeploy"]})
+	}
 	if byPlace() {
 		set = func() error { return s.setAutoDeployByPlace(ctx, args) }
 	}

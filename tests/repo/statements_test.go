@@ -17,6 +17,7 @@ import (
 var composed = map[string]string{
 	"deployables/siteaccess/http.go: statement": "h.run is given what the reviewed gate of the website makes of a form, by its own names and with RenderCall",
 	"interface/store/rows.go: concept":          "each caller of row names one of the store's own concepts",
+	"people/provider.go: statement":             "ask is given what call has made with RenderCall",
 	"cmd/memql-owner/ticket.go: text":           "the owner's own program, which passes on what it has rendered",
 }
 
@@ -108,6 +109,11 @@ func textsIn(file *ast.File) (statements int, problems []textProblem) {
 				for _, part := range unsafeParts(call.Args[len(call.Args)-1], f, constants) {
 					problems = append(problems, textProblem{part.Pos(), textOf(part), "a statement is made with parser.RenderCall, and a value in it is quoted with parser.QuoteString"})
 				}
+			case name == "WalkQueryPages" && len(call.Args) == 5:
+				statements++
+				for _, part := range unsafeParts(call.Args[2], f, constants) {
+					problems = append(problems, textProblem{part.Pos(), textOf(part), "a statement is made with parser.RenderCall, and a value in it is quoted with parser.QuoteString"})
+				}
 			case name == "RenderCall" && len(call.Args) == 2:
 				for _, part := range parts(call.Args[0]) {
 					switch part := part.(type) {
@@ -128,8 +134,9 @@ func textsIn(file *ast.File) (statements int, problems []textProblem) {
 	return statements, problems
 }
 
-// passedOnWhole are the calls that a handler makes with the very arguments that it was given. Their
-// names are text in the statement, and any name can be among them.
+// passedOnWhole are the calls that a handler makes with the very arguments that it was given, or with
+// a copy of them: RenderCall itself, or a function of the app that is told the operation by its name
+// and hands them on to it. Their names are text in the statement, and any name can be among them.
 func passedOnWhole(f *ast.FuncDecl) (problems []textProblem) {
 	look := func(params *ast.FieldList, body *ast.BlockStmt) {
 		if params == nil || len(params.List) != 3 || len(params.List[1].Names) != 1 {
@@ -138,10 +145,34 @@ func passedOnWhole(f *ast.FuncDecl) (problems []textProblem) {
 		if count, ok := params.List[2].Type.(*ast.Ident); !ok || count.Name != "int" {
 			return
 		}
-		given := params.List[1].Names[0].Name
+		if _, ok := params.List[1].Type.(*ast.MapType); !ok {
+			return
+		}
+		given := map[string]bool{params.List[1].Names[0].Name: true}
+		whole := func(e ast.Expr) bool {
+			if call, ok := e.(*ast.CallExpr); ok && textOf(call.Fun) == "maps.Clone" && len(call.Args) == 1 {
+				e = call.Args[0]
+			}
+			name, ok := e.(*ast.Ident)
+			return ok && given[name.Name]
+		}
 		ast.Inspect(body, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok && calledName(call) == "RenderCall" && len(call.Args) == 2 && textOf(call.Args[1]) == given {
-				problems = append(problems, textProblem{call.Pos(), given, "a handler names the arguments that it passes on"})
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				for i, left := range n.Lhs {
+					if name, ok := left.(*ast.Ident); ok && len(n.Lhs) == len(n.Rhs) && whole(n.Rhs[i]) {
+						given[name.Name] = true
+					}
+				}
+			case *ast.CallExpr:
+				named := calledName(n) == "RenderCall"
+				for _, arg := range n.Args {
+					if named && whole(arg) {
+						problems = append(problems, textProblem{n.Pos(), textOf(arg), "a handler names the arguments that it passes on"})
+					}
+					text, ok := arg.(*ast.BasicLit)
+					named = named || ok && text.Kind == token.STRING
+				}
 			}
 			return true
 		})
@@ -260,14 +291,24 @@ func TestAComposedStatementIsSeen(t *testing.T) {
 		`e.Execute(ctx, "concept==a && name=="+parser.QuoteString(who))`:  false,
 		`b, _ := json.Marshal(who); e.Execute(ctx, "row.id=="+string(b))`: false,
 		`e.Execute(ctx, "concept==a && name=="+who)`:                      true,
-		`e.Execute(ctx, who)`:                                                                  true,
-		`e.Execute(ctx, fmt.Sprintf("name==%q", who))`:                                         true,
-		`q, _ := parser.RenderCall("query a", x); q += who; e.Execute(ctx, q)`:                 true,
-		`q, _ := parser.RenderCall("query a", x); if a { q = who }; e.Execute(ctx, q)`:         true,
-		`b := []byte(who); e.Execute(ctx, "row.id=="+string(b))`:                               true,
-		`q, _ := parser.RenderCall("query "+text(args, "name"), x); e.Execute(ctx, q)`:         true,
-		`q, _ := parser.RenderCall("query a", args); e.Execute(ctx, q)`:                        true,
-		`run := func(q string) { e.Execute(ctx, q) }; q, _ := parser.RenderCall(a, x); run(q)`: true,
+		`e.Execute(ctx, who)`:                                                                      true,
+		`e.Execute(ctx, fmt.Sprintf("name==%q", who))`:                                             true,
+		`q, _ := parser.RenderCall("query a", x); q += who; e.Execute(ctx, q)`:                     true,
+		`q, _ := parser.RenderCall("query a", x); if a { q = who }; e.Execute(ctx, q)`:             true,
+		`b := []byte(who); e.Execute(ctx, "row.id=="+string(b))`:                                   true,
+		`q, _ := parser.RenderCall("query "+text(args, "name"), x); e.Execute(ctx, q)`:             true,
+		`q, _ := parser.RenderCall("query a", args); e.Execute(ctx, q)`:                            true,
+		`memql.WalkQueryPages(ctx, e.Execute, "query a()", 9, see)`:                                false,
+		`q, _ := parser.RenderCall("query a", x); memql.WalkQueryPages(ctx, e.Execute, q, 9, see)`: false,
+		`memql.WalkQueryPages(ctx, e.Execute, "name=="+who, 9, see)`:                               true,
+		`s.write(ctx, "setThing", map[string]any{"id": text(args, "id")})`:                         false,
+		`s.write(ctx, "setThing", args)`:                                                           true,
+		`s.write(ctx, "setThing", maps.Clone(args))`:                                               true,
+		`x := maps.Clone(args); x["by"] = who; s.write(ctx, "setThing", x)`:                        true,
+		`set := func() error { return s.write(ctx, "setThing", args) }; return set()`:              true,
+		`x := args; q, _ := parser.RenderCall("query a", x); e.Execute(ctx, q)`:                    true,
+		`q, _ := parser.RenderCall("query a", maps.Clone(args)); e.Execute(ctx, q)`:                true,
+		`run := func(q string) { e.Execute(ctx, q) }; q, _ := parser.RenderCall(a, x); run(q)`:     true,
 	} {
 		file, err := parser.ParseFile(token.NewFileSet(), "a.go", "package a\nfunc handle(ctx C, args map[string]any, _ int) { "+body+" }", 0)
 		if err != nil {
