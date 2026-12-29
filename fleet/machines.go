@@ -48,7 +48,11 @@ type shareRow struct {
 	Kind queue.Kind `json:"kind"`
 	ID   string     `json:"id"`
 	Name *string    `json:"name"`
+	Note string     `json:"note,omitempty"`
 }
+
+// givesNothing is said of a share with a group where a group borrows nothing.
+const givesNothing = "It gives nobody the machine, and can be taken back."
 
 // orNull is a value, or null when there is none.
 func orNull[T comparable](v T) *T {
@@ -191,10 +195,7 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		// What is kept of a machine's sharing is the sharing of its inference.
 		shares := []shareRow{}
 		if m.Share.Everyone {
-			shares = append(shares, shareRow{queue.Everyone, string(queue.Everyone), orNull("Everyone")})
-		}
-		if !groupsBorrow() {
-			m.Share.Groups = nil
+			shares = append(shares, shareRow{Kind: queue.Everyone, ID: string(queue.Everyone), Name: orNull("Everyone")})
 		}
 		for _, kept := range []struct {
 			kind queue.Kind
@@ -205,7 +206,11 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 				if err != nil {
 					return row, err
 				}
-				shares = append(shares, shareRow{kept.kind, id, name})
+				share := shareRow{Kind: kept.kind, ID: id, Name: name}
+				if kept.kind == queue.Group && !groupsBorrow() {
+					share.Note = givesNothing
+				}
+				shares = append(shares, share)
 			}
 		}
 		for _, c := range capabilities {

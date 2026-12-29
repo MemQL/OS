@@ -36,7 +36,8 @@ func init() {
 			{Channel: "builtin", Operation: "fleetUnlend", Subject: "machine", Intent: "unshare", Effect: "Stop sharing at once with one person, one group or everyone. Whoever has it through a group too keeps it.", Shape: "one", RequiresRecord: true,
 				Inputs:  map[string]string{"id": discovery.Record, "capability": discovery.Person, "kind": discovery.Person, "who": discovery.Person},
 				Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: ownsMachine,
-				Offered: &discovery.Offered{Action: &discovery.OfferedAction{}}},
+				Variants: withoutGroups(discovery.Variant{Effect: "Stop sharing at once with one person, one group or everyone."}),
+				Offered:  &discovery.Offered{Action: &discovery.OfferedAction{}}},
 			{Channel: "builtin", Operation: "fleetRemove", Subject: "machine", Intent: "remove", Effect: "Remove this machine for good. To use it again, its owner disconnects it on the machine too and adds it again.", Shape: "one", RequiresRecord: true, Confirm: true,
 				Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: mayRemove,
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "fleetRemoveSays"}}},
@@ -65,10 +66,13 @@ func init() {
 			},
 			{Channel: "builtin", Operation: "fleetRecipients", Subject: "recipient", Intent: "list", Effect: "List the people and groups a machine can be shared with.", Shape: "many", Outputs: []string{"recipients"}, Check: fleetArea(queue.Lend),
 				Variants: withoutGroups(discovery.Variant{Effect: "List the people a machine can be shared with."}),
-				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "recipients", Key: "id", ReadAgainSeconds: 300, Fields: []discovery.OfferedField{
+				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "recipients", Key: "id", ReadAgainSeconds: 300, ByPlace: map[string]string{
+					"kind":   "person; the record is this, a dot and the id that fleetLend takes as who.",
+					"detail": "A person's email address, or their place on the team.",
+				}, Fields: []discovery.OfferedField{
 					{Name: "kind", Says: "person or group; the record is this, a dot and the id that fleetLend takes as who."},
 					{Name: "name", Says: "The name; two can have the same one."},
-					{Name: "detail", Says: "A person's email address or their place on the team, or how many are in the group."},
+					{Name: "detail", Says: "A person's email address, or how many are in the group."},
 				}}}},
 			{Channel: "builtin", Operation: "fleetModels", Subject: "model", Intent: "list", Effect: "List which models do which size of work in the whole account.", Shape: "many", Outputs: []string{"sizes"}, Check: fleetArea(queue.Manage),
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "sizes", Key: "size", Fields: []discovery.OfferedField{

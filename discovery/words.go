@@ -32,6 +32,9 @@ const likeQuotes = "\u02ba\u02dd\u02ee\u02f5\u02f6\u05f4\u2033\u2036\u2057\u3003
 // blanks are letters and signs that show as a gap, which is what they count as here.
 const blanks = "\u115f\u1160\u2800\u3164\uffa0"
 
+// NoName stands in a list for the name of somebody who never gave one.
+const NoName = "No name given yet"
+
 // Shown is a text on one line, of characters that can be seen and single spaces.
 func Shown(text string) string {
 	text = strings.Map(func(r rune) rune {

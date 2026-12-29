@@ -33,7 +33,7 @@ func (p *provider) removeSays(ctx context.Context, a queue.Actor, args map[strin
 		switch owner {
 		case "":
 			owner = "somebody who is gone"
-		case noName:
+		case discovery.NoName:
 			owner = unnamed
 		default:
 			owner = discovery.Quoted(owner, longestName)

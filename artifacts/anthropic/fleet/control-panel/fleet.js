@@ -673,7 +673,7 @@ function bay(m, c) {
       c.shares.map(s => {
         const whom = { ...s, gone: !s.name && s.kind !== 'everyone', name: s.name || leftover(s) }, ending = ways.get(`unshare:${m.id}:${c.id}:${s.kind}.${s.id}`);
         return token({ ...whom, name: title(whom.name) }, {
-          state: ending ? (needsPerson(ending) ? standing(ending) : 'leaving') : null, note: s.kind === 'everyone' && 'in the company', more: needsPerson(ending) && card(ending, todo),
+          state: ending ? (needsPerson(ending) ? standing(ending) : 'leaving') : null, note: s.note || (s.kind === 'everyone' && 'in the company'), more: needsPerson(ending) && card(ending, todo),
           remove: canStop && !needsPerson(ending) && { label: `Stop sharing with ${whom.name}`, run: () => unshare(m, c, whom) },
         });
       }),

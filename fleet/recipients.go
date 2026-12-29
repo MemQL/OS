@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
@@ -104,9 +105,6 @@ func groupsBorrow() bool { return discovery.NeedsDataRight() }
 // placeNames are the places in the words of a list.
 var placeNames = map[auth.Place]string{auth.PlaceOwner: "Owner", auth.PlaceManager: "Manager", auth.PlaceMember: "Team member"}
 
-// noName stands in a list for the name of somebody who never gave one.
-const noName = "No name given yet"
-
 // onTheTeam are the people with a place, whom the Engine tells everybody on the team of by name
 // and place, and nothing else.
 func (d engineDirectory) onTheTeam(ctx context.Context) ([]recipient, error) {
@@ -124,7 +122,7 @@ func (d engineDirectory) onTheTeam(ctx context.Context) ([]recipient, error) {
 		place := auth.Place(text(person, "place"))
 		one := recipient{Kind: queue.Person, who: text(person, "id"), Name: text(person, "name"), Detail: placeNames[place], place: place}
 		if one.Name == "" {
-			one.Name, one.unnamed = noName, true
+			one.Name, one.unnamed = discovery.NoName, true
 		}
 		known = append(known, one)
 	}
@@ -193,36 +191,61 @@ func (d engineDirectory) name(ctx context.Context, kind queue.Kind, id string) (
 	return name, nil
 }
 
-// naming answers what people and groups are called, each asked for once. Where the caller may not
-// read somebody's record, everybody on the team is asked for, once too.
+// naming answers what people and groups are called, each asked for once. Where places decide,
+// everybody on the team is asked for first, once too: a name as it is stored can be an address, or
+// the beginning of one. Whoever may read people's records, and so their addresses, is told it as it
+// is, and of the team when there is none.
 func (p *provider) naming(ctx context.Context) func(queue.Kind, string) (string, error) {
 	type entry struct {
 		kind queue.Kind
 		id   string
 	}
-	known, asked := map[entry]string{}, false
+	known := map[entry]string{}
+	people, isTeam := p.people.(team)
+	var everybody map[string]string
+	onTheTeam := func(id string) (string, error) {
+		if everybody == nil {
+			list, err := people.onTheTeam(ctx)
+			if err != nil {
+				return "", err
+			}
+			everybody = map[string]string{}
+			for _, one := range list {
+				everybody[one.who] = one.Name
+			}
+		}
+		return everybody[id], nil
+	}
+	addresses := sync.OnceValues(func() (may bool, err error) {
+		err = discovery.Reads(ctx, func(ctx context.Context) error {
+			may = p.engine.OrganizationCapable(ctx, "", auth.VerbRead, auth.ResourcePrincipal)
+			return nil
+		})
+		return may, err
+	})
+	find := func(kind queue.Kind, id string) (string, error) {
+		if kind != queue.Person || !isTeam || discovery.NeedsDataRight() {
+			return p.people.name(ctx, kind, id)
+		}
+		may, err := addresses()
+		if err != nil {
+			return "", fmt.Errorf("%w: reading whom a name is for: %w", unread, err)
+		}
+		if may {
+			if name, err := p.people.name(ctx, kind, id); name != "" || err != nil {
+				return name, err
+			}
+		}
+		return onTheTeam(id)
+	}
 	return func(kind queue.Kind, id string) (string, error) {
 		at := entry{kind, id}
 		if name, ok := known[at]; ok {
 			return name, nil
 		}
-		name, err := p.people.name(ctx, kind, id)
+		name, err := find(kind, id)
 		if err != nil {
 			return "", err
-		}
-		people, ok := p.people.(team)
-		if name == "" && kind == queue.Person && ok && !asked && !discovery.NeedsDataRight() {
-			everybody, err := people.onTheTeam(ctx)
-			if err != nil {
-				return "", err
-			}
-			asked = true
-			for _, one := range everybody {
-				if of := (entry{queue.Person, one.who}); known[of] == "" {
-					known[of] = one.Name
-				}
-			}
-			name = known[at]
 		}
 		known[at] = name
 		return name, nil

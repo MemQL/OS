@@ -41,7 +41,9 @@ func holds(t *testing.T, p *provider, ticks ...string) {
 	rows = append(rows, discoverytest.OnTheTeam("u3", auth.PlaceMember)...)
 	rows = append(rows, discoverytest.OnTheTeam("u4", auth.PlaceMember)...)
 	rows = append(rows, discoverytest.OnTheTeam("u5", auth.PlaceMember)...)
-	names := map[string]string{"boss": "Mia Lang", "u2": "Cleo Park", "u3": "Ben Ito", "u4": "Ben Ito", "u5": "u5"}
+	rows = append(rows, discoverytest.OnTheTeam("u6", auth.PlaceMember)...)
+	// The name of u5 is the beginning of their address, and that of u6 is an address.
+	names := map[string]string{"boss": "Mia Lang", "u2": "Cleo Park", "u3": "Ben Ito", "u4": "Ben Ito", "u5": "u5", "u6": "dana@example.test"}
 	for _, row := range rows {
 		if name := names[row.ID]; name != "" && row.Kind == "v1:identity:user" {
 			row.Fields["displayName"] = name
@@ -73,6 +75,7 @@ var theMember = onTheTeam(discoverytest.Person, auth.RoleMember)
 func TestAMemberLendsToPeopleByNameAndPlace(t *testing.T) {
 	p, store := byPlace(t, "fleet/see", "fleet/add", "fleet/lend")
 	const want = `{"recipients":[{"id":"person.u5","kind":"person","name":"No name given yet","detail":"Team member"},` +
+		`{"id":"person.u6","kind":"person","name":"No name given yet","detail":"Team member"},` +
 		`{"id":"person.u3","kind":"person","name":"Ben Ito","detail":"Team member"},{"id":"person.u4","kind":"person","name":"Ben Ito","detail":"Team member"},` +
 		`{"id":"person.u2","kind":"person","name":"Cleo Park","detail":"Team member"},{"id":"person.boss","kind":"person","name":"Mia Lang","detail":"Manager"}]}`
 	for who, ctx := range map[string]context.Context{"a member": theMember, "their agent provider": discoverytest.AssistantIn(auth.RoleMember, "self")} {
@@ -86,7 +89,7 @@ func TestAMemberLendsToPeopleByNameAndPlace(t *testing.T) {
 	for who, c := range map[string]struct{ says, about string }{
 		"boss": {`Let "Mia Lang" use inference on "studio".`, "This is a Manager. People choose their own names."},
 		"u3":   {`Let "Ben Ito" use inference on "studio".`, "This is a team member. Somebody else has the same name, and this may not be the one you mean."},
-		"u5":   {`Let somebody who has given no name yet use inference on "studio".`, "This is a team member."},
+		"u5":   {`Let somebody who has given no name yet use inference on "studio".`, "This is a team member. Somebody else has given no name either, and this may not be the one you mean."},
 	} {
 		var w words
 		payload(t, p, theMember, "lendSays", to("person", who), &w)
@@ -104,7 +107,7 @@ func TestAMemberLendsToPeopleByNameAndPlace(t *testing.T) {
 	// What could not be read is said to be that, and nobody is left out in silence.
 	discoverytest.NeverRefused(t, "the recipients", theMember, func(ctx context.Context) error {
 		list, err := p.people.roster(ctx, "self")
-		if err == nil && len(list) != 6 {
+		if err == nil && len(list) != 7 {
 			return memql.ErrCapabilityNotHeld
 		}
 		return err
@@ -141,7 +144,9 @@ func TestAGroupIsLentNothingByPlace(t *testing.T) {
 	if access, err := p.authority(t.Context(), queue.Actor{Account: "self", Person: "u3"}); err != nil || len(access.Groups) != 0 {
 		t.Errorf("a group gives %v, %v", access.Groups, err)
 	}
-	if got := sees(discoverytest.Person); strings.Contains(got, "group") || strings.Contains(got, "Studio") {
+	// The owner of the machine sees that it is shared, and that this gives nothing.
+	const kept = `"shares":[{"kind":"group","id":"g1","name":null,"note":"It gives nobody the machine, and can be taken back."}]`
+	if got := sees(discoverytest.Person); !strings.Contains(got, kept) {
 		t.Errorf("the owner of the machine sees %s", got)
 	}
 	group := map[string]any{"id": "m1", "capability": "inference", "kind": "group", "who": "g1"}
@@ -178,9 +183,35 @@ func TestAGroupIsLentNothingByPlace(t *testing.T) {
 		if record != "" && !strings.Contains(string(said), "Let one person of fleetRecipients") {
 			t.Errorf("the catalogue does not offer lending: %s", said)
 		}
+		if record != "" && !strings.Contains(string(said), "Stop sharing at once with one person, one group or everyone.\"") {
+			t.Errorf("the catalogue does not offer to take a share back: %s", said)
+		}
 		if text := string(said); strings.Contains(text, "one person or group of") || strings.Contains(text, "people and groups") || !strings.Contains(text, "fleetRecipients") {
 			t.Errorf("the catalogue offers a group: %s", text)
 		}
+	}
+}
+
+// What an assistant is told of the list goes by the same rule.
+func TestTheWordsForWhomItCanBeLentToGoByPlace(t *testing.T) {
+	says := func() map[string]string {
+		for _, m := range discovery.Marks() {
+			if m.Operation == "fleetRecipients" {
+				told := map[string]string{}
+				for _, field := range m.Offered.Read.Fields {
+					told[field.Name] = field.Says
+				}
+				return told
+			}
+		}
+		return nil
+	}
+	if got := says(); got["detail"] != "A person's email address, or how many are in the group." || !strings.HasPrefix(got["kind"], "person or group;") {
+		t.Errorf("without places: %v", got)
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	if got := says(); got["detail"] != "A person's email address, or their place on the team." || !strings.HasPrefix(got["kind"], "person;") {
+		t.Errorf("with places: %v", got)
 	}
 }
 
@@ -188,25 +219,52 @@ func TestAGroupIsLentNothingByPlace(t *testing.T) {
 func TestAMemberSeesWhoseMachineItIs(t *testing.T) {
 	p, store := byPlace(t, "fleet/see", "fleet/add", "fleet/lend")
 	store.second, store.lent = "attic", "boss"
-	var list struct {
-		Machines []struct {
-			Name, Owner  string
-			Capabilities []struct{ Shares []struct{ ID, Name string } }
-		}
+	var machine queue.StoredMachine
+	if err := json.Unmarshal(store.stored, &machine); err != nil {
+		t.Fatal(err)
 	}
-	payload(t, p, theMember, "machines", nil, &list)
-	owners := map[string]string{}
-	var shared []string
-	for _, m := range list.Machines {
-		owners[m.Name] = m.Owner
-		for _, c := range m.Capabilities {
-			for _, share := range c.Shares {
-				shared = append(shared, share.ID+" "+share.Name)
+	machine.Share.People = []string{"u2", "u5", "u6"}
+	store.stored, _ = json.Marshal(machine)
+	sees := func(ctx context.Context) (owners map[string]string, shared []string) {
+		t.Helper()
+		var list struct {
+			Machines []struct {
+				Name, Owner  string
+				Capabilities []struct{ Shares []struct{ ID, Name string } }
 			}
 		}
+		payload(t, p, ctx, "machines", nil, &list)
+		owners = map[string]string{}
+		for _, m := range list.Machines {
+			owners[m.Name] = m.Owner
+			for _, c := range m.Capabilities {
+				for _, share := range c.Shares {
+					shared = append(shared, share.ID+" "+share.Name)
+				}
+			}
+		}
+		return owners, shared
 	}
-	if !reflect.DeepEqual(owners, map[string]string{"studio": "u1", "attic": "Mia Lang"}) || !slices.Equal(shared, []string{"u2 Cleo Park"}) {
-		t.Errorf("the owners are %v, and it is shared with %v", owners, shared)
+	// An address is no name, and neither is the beginning of one.
+	for who, ctx := range map[string]context.Context{"a member": theMember, "their agent provider": discoverytest.AssistantIn(auth.RoleMember, "self")} {
+		owners, shared := sees(ctx)
+		if !reflect.DeepEqual(owners, map[string]string{"studio": discovery.NoName, "attic": "Mia Lang"}) ||
+			!slices.Equal(shared, []string{"u2 Cleo Park", "u5 " + discovery.NoName, "u6 " + discovery.NoName}) {
+			t.Errorf("%s is told that the owners are %v, and that it is shared with %v", who, owners, shared)
+		}
+	}
+	// What could not be read is said to be that.
+	discoverytest.NeverRefused(t, "the names", theMember, func(ctx context.Context) error {
+		name, err := p.naming(ctx)(queue.Person, "u6")
+		if err == nil && name != discovery.NoName {
+			return memql.ErrCapabilityNotHeld
+		}
+		return err
+	})
+	// Whoever may see the addresses is told the names as they are.
+	name, err := p.naming(onTheTeam("boss", auth.RoleManager))(queue.Person, "u6")
+	if err != nil || name != "dana@example.test" {
+		t.Errorf("a Manager is told %q, %v", name, err)
 	}
 }
 
