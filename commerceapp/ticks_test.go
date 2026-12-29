@@ -27,11 +27,14 @@ func TestTheSalesGoByTheirPermission(t *testing.T) {
 		discoverytest.OnTheTeam("sells", auth.PlaceMember, "commerce/sales"),
 		discoverytest.OnTheTeam("listed", auth.PlaceMember, "deployables/see", "deployables/publish", "deployables/store"),
 		discoverytest.OnTheTeam("manages", auth.PlaceManager),
+		discoverytest.OnTheTeam("trusted", auth.PlaceManager, "commerce/sales"), // by the Owner
+		discoverytest.OnTheTeam("both", auth.PlaceMember, "commerce/sales", "deployables/see"),
 		[]discoverytest.Row{
 			{Kind: "v1:deployables:site", ID: "shop", Fields: map[string]any{"accountId": account, "hostname": "shop.example.test", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "v1:deployables:store:store"}}},
 			{Kind: "v1:deployables:site", ID: "foreign", Fields: map[string]any{"accountId": "v1:accounts:account:" + discoverytest.Client, "hostname": "foreign.example.test", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "v1:deployables:store:store"}}},
 			{Kind: "v1:deployables:store", ID: "store", Fields: map[string]any{"accountId": account, "domain": "example.myshopify.com"}},
 		})...)
+	discoverytest.Plugin(t, engine, "packages")
 	p := &provider{engine}
 	if err := engine.RegisterIntegration(p); err != nil {
 		t.Fatal(err)
@@ -40,7 +43,8 @@ func TestTheSalesGoByTheirPermission(t *testing.T) {
 		who  string
 		role auth.Role
 		sees bool
-	}{{discoverytest.Person, auth.RoleOwner, true}, {"sells", auth.RoleMember, true}, {"listed", auth.RoleMember, false}, {"manages", auth.RoleManager, false}} {
+	}{{discoverytest.Person, auth.RoleOwner, true}, {"sells", auth.RoleMember, true}, {"listed", auth.RoleMember, false}, {"manages", auth.RoleManager, false},
+		{"trusted", auth.RoleManager, true}, {"both", auth.RoleMember, true}} {
 		call := discoverytest.CallOf(c.who, c.role, "self", nil)
 		store, _, err := p.authorizedReport(call, "self", "shop", "production")
 		if c.sees && (err != nil || store.Domain != "example.myshopify.com") || !c.sees && !errors.Is(err, memql.ErrCapabilityNotHeld) {
@@ -52,6 +56,16 @@ func TestTheSalesGoByTheirPermission(t *testing.T) {
 		answer, err := discovery.Read(call, engine, "myApps", nil)
 		if err != nil || slices.ContainsFunc(answer.Apps, func(a discovery.Summary) bool { return a.ID == "commerce" }) != c.sees {
 			t.Errorf("%s is offered %+v, %v", c.who, answer.Apps, err)
+		}
+		app, err := discovery.Read(call, engine, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "production"})
+		if offered := err == nil && len(app.App.Tasks) > 0; offered != c.sees {
+			t.Errorf("%s is offered the report: %v, %v", c.who, offered, err)
+		}
+		if c.who != "sells" { // who doesn't see websites
+			page, err := discoverytest.Builtin(call, engine, "deployableDetails", map[string]any{"accountId": "self", "siteId": "shop"})
+			if err != nil || (page["reportPlacements"] != nil) != c.sees {
+				t.Errorf("%s has on the website's page %v, %v", c.who, page["reportPlacements"], err)
+			}
 		}
 		if _, _, err := p.authorizedReport(call, "self", "foreign", "production"); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%s asks for the sales of another account's website: %v", c.who, err)
