@@ -228,6 +228,69 @@ func TestSettingsPerStoreByAProgramOrABadge(t *testing.T) {
 	}
 }
 
+// A store's API version and whether it is for development are set for whoever has the
+// permission for stores in its account, and the instance writes them. Where places don't decide
+// it is the caller's own change.
+func TestAStoresDetailsTakeThePermissionForStores(t *testing.T) {
+	asks := func(may holds, account string, claims, args map[string]any) (reply map[string]any, wrote []map[string]any, instance bool, err error) {
+		s := &tokenSetter{asker: may, call: func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			ac, _ := auth.AccessFromContext(ctx)
+			switch {
+			case op == "mutation updateStore":
+				wrote, instance = append(wrote, args), ac.Synthetic
+				if auth.ActorFromContext(ctx) != "member-1" {
+					t.Errorf("on record for %q", auth.ActorFromContext(ctx))
+				}
+			case op != "query storeById" || ac.Synthetic:
+				t.Errorf("unexpected %s", op)
+			case args["storeId"] != "demo":
+				return nil, nil
+			}
+			return []map[string]any{{"id": "v1:deployables:store:demo", "accountId": account, "domain": "demo.myshopify.com", "createdAt": "2026-01-02T03:04:05Z"}}, nil
+		}}
+		reply, err = s.setDetails(person(claims), args)
+		return reply, wrote, instance, err
+	}
+	const ours = "v1:accounts:account:self"
+	may := holding("store", "app:deployables")
+	both := map[string]any{"storeId": "demo", "apiVersion": "2026-07", "isDevelopment": false}
+	if r, wrote, instance, err := asks(nil, ours, map[string]any{"class": "app_session"}, both); err != nil || r["storeId"] != "demo" || len(wrote) != 1 || !reflect.DeepEqual(wrote[0], both) || instance {
+		t.Errorf("without places: %v, %v, %v", r, wrote, err)
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for _, args := range []map[string]any{both, {"storeId": "demo", "apiVersion": "2026-07"}, {"storeId": "demo", "isDevelopment": true}, {"storeId": "demo", "apiVersion": ""}} {
+		if r, wrote, instance, err := asks(may, ours, nil, args); err != nil || r["storeId"] != "demo" || len(wrote) != 1 || !reflect.DeepEqual(wrote[0], args) || !instance {
+			t.Errorf("%v: %v, %v, %v", args, r, wrote, err)
+		}
+	}
+	notHeld := func(err error) bool { return errors.Is(err, memql.ErrCapabilityNotHeld) }
+	invalid := func(err error) bool { return errors.Is(err, memql.ErrInvalidArgument) }
+	unread := holds(func(ctx context.Context, _, _ string) bool {
+		auth.NoteReadFailure(ctx, errors.New("the database is unreachable"))
+		return false
+	})
+	for who, no := range map[string]struct {
+		may     holds
+		account string
+		claims  map[string]any
+		args    map[string]any
+		is      func(error) bool
+	}{
+		"all the others":  {holding(append(otherParts, "app:deployables")...), ours, nil, both, notHeld},
+		"another account": {may, "v1:accounts:account:other", nil, both, notHeld},
+		"no such store":   {may, ours, nil, map[string]any{"storeId": "none", "isDevelopment": true}, notHeld},
+		"an access token": {may, ours, map[string]any{"pat_id": "pat-1"}, both, auth.IsPersonSessionRequired},
+		"a program":       {may, ours, map[string]any{"class": "app_session"}, both, auth.IsPersonSessionRequired},
+		"a failed read":   {unread, ours, nil, both, discoverytest.TriesAgain},
+		"nothing to set":  {may, ours, nil, map[string]any{"storeId": "demo"}, invalid},
+		"no version":      {may, ours, nil, map[string]any{"storeId": "demo", "apiVersion": "newest"}, invalid},
+	} {
+		if _, wrote, _, err := asks(no.may, no.account, no.claims, no.args); err == nil || !no.is(err) || len(wrote) != 0 {
+			t.Errorf("%s: %v, %v", who, err, wrote)
+		}
+	}
+}
+
 // The instance reads every account's stores. A website gets none but its own account's, and
 // one that moves meanwhile gets none.
 func TestAStoreOfAnotherAccountStaysClosed(t *testing.T) {

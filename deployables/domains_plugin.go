@@ -78,6 +78,7 @@ func (c *customDomains) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
 		{Name: "add", Handler: c.add},
 		{Name: "dnsGuidance", Handler: c.guidance},
+		{Name: "remove", Handler: c.remove},
 		{Name: "reconcile", Handler: c.reconcile},
 	}
 }

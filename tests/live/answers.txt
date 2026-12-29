@@ -1706,6 +1706,8 @@ customDomainAdd | a closed client's person's, a closed client's | refused: no si
 customDomainDNSGuidance | any | refused: capability_not_held (execute app:deployables/domains) | everybody but Owner
 customDomainDNSGuidance | any | shows customDomain: this one | Owner
 customDomainReconcile |  | refused: capability_not_held (custom-domain reconciliation requires the schedule) | everybody
+customDomainRemove | any | changes customDomain: this one; shows customDomain: this one | Owner
+customDomainRemove | any | refused: capability_not_held (execute app:deployables/domains) | everybody but Owner
 deployableChange, release: pause | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O], but not the Owner at Client[M]
 deployableChange, release: pause | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, release: pause | any | refused: person_session_required | a badge of the Owner
@@ -2336,6 +2338,30 @@ siteSandboxAuthorizeBrowser | another Developer's, a Member's, the Organization 
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs | Client[OD]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs in a client | a Developer in Client[D]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | refused: capability_not_held (sandbox authorization required) | everybody but Client[OD], a Developer in Client[D]
+siteSettingsSet | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner, Developer[ODAM]
+siteSettingsSet | any | refused: capability_not_held (execute app:deployables/publish) | everybody but Owner, Developer
+siteSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+siteSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+siteSettingsSet | theirs in no account | refused: organization_required | Owner, Developer
+siteSettingsSet | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O]
+siteSettingsSet | another Developer's | refused: it is not theirs to write | Developer[DAM]
+siteSettingsSet | nobody's | refused: it is not theirs to write | Developer
+siteSettingsSet | nobody's | refused: organization_required | Owner
+siteSettingsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M], a Developer in Client
+siteSettingsSet | a client's person's, a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, but not the Owner in Client[M], a Developer in Client
+siteSettingsSet | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer
+siteShopperFormsSet | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner, Developer[ODAM]
+siteShopperFormsSet | any | refused: capability_not_held (execute app:deployables/publish) | everybody but Owner, Developer
+siteShopperFormsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+siteShopperFormsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+siteShopperFormsSet | theirs in no account | refused: organization_required | Owner, Developer
+siteShopperFormsSet | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O]
+siteShopperFormsSet | another Developer's | refused: it is not theirs to write | Developer[DAM]
+siteShopperFormsSet | nobody's | refused: it is not theirs to write | Developer
+siteShopperFormsSet | nobody's | refused: organization_required | Owner
+siteShopperFormsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M], a Developer in Client
+siteShopperFormsSet | a client's person's, a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, but not the Owner in Client[M], a Developer in Client
+siteShopperFormsSet | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer
 siteStoreSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner
 siteStoreSettingsSet | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer
 siteStoreSettingsSet | any | refused: capability_not_held (storefront credentials require a signed-in instance owner) | Developer
@@ -2343,6 +2369,15 @@ siteStoreSettingsSet | theirs in no account, nobody's | refused: organization_re
 siteStoreSettingsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M]
 siteStoreSettingsSet | a client's person's, a client's | says site_not_writable | Owner, but not the Owner in Client[M]
 siteStoreSettingsSet | a closed client's person's, a closed client's | says site_not_writable | Owner
+storeDetailsSet | any | changes store: this one | Owner
+storeDetailsSet | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer
+storeDetailsSet | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+storeDetailsSet | the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+storeDetailsSet | the organization's | refused: the Instance Owner alone writes it | Developer[ODAM]
+storeDetailsSet | nobody's | refused: the Instance Owner alone writes it | Developer
+storeDetailsSet | a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer, but not a Developer in Client
+storeDetailsSet | a client's | refused: the Instance Owner alone writes it | a Developer in Client
+storeDetailsSet | a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer
 bindSitePreviewStoreIfUnbound | the organization's | changes instance_hostnames; changes site: this one; names package: this one; shows site: this one | Owner, Developer[ODAM]
 bindSitePreviewStoreIfUnbound | any | refused: capability_not_held (execute app:deployables/store) | Admin, Member
 bindSitePreviewStoreIfUnbound | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]

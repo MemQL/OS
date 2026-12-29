@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -111,7 +112,7 @@ func TestDomainStatesItsRecords(t *testing.T) {
 
 func TestDomainRemoveAsksForTheBindingToComeDown(t *testing.T) {
 	var seen []recorded
-	call := fakeCall(map[string][]map[string]any{"mutation removeCustomDomain": {{"id": "v1:deployables:customDomain:d1", "hostname": "www.example.com", "status": "removing"}}}, &seen)
+	call := fakeCall(map[string][]map[string]any{"builtin customDomainRemove": {{"domainId": "v1:deployables:customDomain:d1", "hostname": "www.example.com", "status": "removing"}}}, &seen)
 	out, err := DomainRemove(context.Background(), call, "v1:deployables:customDomain:d1")
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +130,7 @@ func TestSettingsReplaceTheSitesSettings(t *testing.T) {
 		testing  bool
 		mutation string
 		field    string
-	}{{false, "mutation updateSiteSettings", "settings"}, {true, "mutation updateSiteSandboxSettings", "sandboxSettings"}} {
+	}{{false, "builtin siteSettingsSet", "settings"}, {true, "mutation updateSiteSandboxSettings", "sandboxSettings"}} {
 		var seen []recorded
 		want := map[string]any{"greeting": "hello"}
 		call := fakeCall(map[string][]map[string]any{
@@ -162,14 +163,14 @@ func TestShopperFormsSwitchTheSitesFormsAndReads(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		var seen []recorded
 		call := fakeCall(map[string][]map[string]any{
-			"mutation updateSiteShopperForms": {{"id": "v1:deployables:site:s1"}},
-			"query siteById":                  {{"id": "v1:deployables:site:s1", "shopperForms": on}},
+			"builtin siteShopperFormsSet": {{"id": "v1:deployables:site:s1"}},
+			"query siteById":              {{"id": "v1:deployables:site:s1", "shopperForms": on}},
 		}, &seen)
 		out, err := ShopperForms(context.Background(), call, "s1", on)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(seen) != 2 || seen[0].op != "mutation updateSiteShopperForms" || !reflect.DeepEqual(seen[0].args, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) ||
+		if len(seen) != 2 || seen[0].op != "builtin siteShopperFormsSet" || !reflect.DeepEqual(seen[0].args, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) ||
 			seen[1].op != "query siteById" || !reflect.DeepEqual(seen[1].args, map[string]any{"siteId": "v1:deployables:site:s1"}) {
 			t.Fatalf("called %v, want the switch and then the site read back", seen)
 		}
@@ -191,8 +192,8 @@ func TestShopperFormsReportsTheSwitchAsReadBack(t *testing.T) {
 	} {
 		var seen []recorded
 		call := fakeCall(map[string][]map[string]any{
-			"mutation updateSiteShopperForms": {{"id": "v1:deployables:site:s1"}},
-			"query siteById":                  {row},
+			"builtin siteShopperFormsSet": {{"id": "v1:deployables:site:s1"}},
+			"query siteById":              {row},
 		}, &seen)
 		out, err := ShopperForms(context.Background(), call, "s1", true)
 		if err != nil {
@@ -218,7 +219,7 @@ func TestShopperFormsReturnsWhatFailed(t *testing.T) {
 		}
 	}
 	var seen []recorded
-	if out, err := ShopperForms(context.Background(), failing("mutation updateSiteShopperForms", &seen), "s1", true); !errors.Is(err, refused) || out != nil {
+	if out, err := ShopperForms(context.Background(), failing("builtin siteShopperFormsSet", &seen), "s1", true); !errors.Is(err, refused) || out != nil {
 		t.Fatalf("a refused switch answered %v, %v; want its error", out, err)
 	}
 	if len(seen) != 1 {
@@ -230,5 +231,22 @@ func TestShopperFormsReturnsWhatFailed(t *testing.T) {
 	}
 	if len(seen) != 2 {
 		t.Fatalf("called %v, want the switch and the read", seen)
+	}
+}
+
+// An instance that does not know a call is to be updated first. One that gave its reason is not.
+func TestAnOlderInstanceIsToBeUpdatedFirst(t *testing.T) {
+	refused := errors.New("the instance refused or could not complete the operation")
+	for name, run := range map[string]func(Call) error{
+		"domain-remove": func(c Call) error { _, err := DomainRemove(t.Context(), c, "d1"); return err },
+		"settings":      func(c Call) error { _, err := Settings(t.Context(), c, "s1", nil, false); return err },
+		"shopper-forms": func(c Call) error { _, err := ShopperForms(t.Context(), c, "s1", true); return err },
+	} {
+		for older, err := range map[bool]error{true: NoReason{Err: refused}, false: refused} {
+			got := run(func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, err })
+			if !errors.Is(got, refused) || strings.Contains(got.Error(), "older than this os-deploy. If it is, update it first") != older {
+				t.Errorf("%s, older %t: %v", name, older, got)
+			}
+		}
 	}
 }

@@ -437,10 +437,14 @@ func publicCallError(err error) error {
 	case errors.As(err, &closed):
 		reference = closed.Reason
 	}
+	err = errors.New("the instance could not complete the operation")
 	if publicerror.IsRef(reference) {
-		return fmt.Errorf("the instance refused or could not complete the operation; reference %s", reference)
+		err = fmt.Errorf("the instance refused or could not complete the operation; reference %s", reference)
 	}
-	return errors.New("the instance could not complete the operation")
+	if q != nil && q.Code == "Internal" && q.ProtocolCode == "" {
+		return deploycmd.NoReason{Err: err}
+	}
+	return err
 }
 
 // connect opens the API's message stream, over a web socket at the API's web

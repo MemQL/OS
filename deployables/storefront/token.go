@@ -106,6 +106,7 @@ func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
 		{Name: "sandboxStoreEnsure", Handler: s.sandboxEnsure},
 		{Name: "storefrontStoreEnsure", Handler: s.handleEnsure},
 		{Name: "storeSettingsSet", Handler: s.handleSettings},
+		{Name: "storeDetailsSet", Handler: s.handleDetails},
 	}
 }
 func (s *tokenSetter) handle(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {

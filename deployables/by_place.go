@@ -25,8 +25,8 @@ type asks = discovery.Asks
 
 // ownersWrites are the mutations that state no right, or write a record whose rule keeps it
 // for the Instance Owner, each with the permission of the page's action that makes them. Where
-// places decide the page asks for it and the instance writes. Called directly they stay the
-// Owner's.
+// places decide the page and the calls of direct_calls.go ask for it, and the instance writes.
+// Called directly they stay the Owner's.
 var ownersWrites = map[string]string{
 	"mutation updateSiteSettings":     "publish",
 	"mutation updateSiteShopperForms": "publish",

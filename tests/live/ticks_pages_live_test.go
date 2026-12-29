@@ -6,7 +6,8 @@ package live
 // done there, on an instance where places decide: a pipeline and its notices, an analysis that is
 // out of date, and the way of an application for wholesale. Whoever has the permission alone goes
 // all the way, and so does a Manager. Before each step somebody with every other permission is
-// refused it. What can be done at once stands in ticks_table_live_test.go.
+// refused it. What can be done at once stands in ticks_table_live_test.go. The commands of os-deploy
+// that change a website for whoever has the permission are here too.
 
 import (
 	"context"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables"
+	"github.com/MemQL/OS/internal/deploycmd"
 )
 
 func TestATickIsEnoughForEachStepLive(t *testing.T) {
@@ -30,7 +32,7 @@ func TestATickIsEnoughForEachStepLive(t *testing.T) {
 	theTeams := everyTick(t, enough)
 	manager, other := w.becomesManager(t), w.comesIn(t)
 	members := map[string]*livePerson{}
-	for _, name := range []string{"pipelines/connect", "deployables/build + pipelines/connect", "wholesale/decide", "wholesale/set-up"} {
+	for _, name := range []string{"pipelines/connect", "deployables/build + pipelines/connect", "wholesale/decide", "wholesale/set-up", "deployables/publish", "deployables/domains", "deployables/store"} {
 		members[name] = w.withTicks(t, strings.Split(name, " + ")...)
 	}
 	w.managers = []*livePerson{manager}
@@ -180,6 +182,63 @@ pipeline:
 		step(p, second, "prepareRejectionNotice", nil)
 		step(p, program, "waiveTerms", nil)
 		step(p, program, "disableFollowUp", nil)
+	})
+
+	// What os-deploy does for them, with the calls that it makes.
+	commands := func(p *livePerson) deploycmd.Call {
+		return func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			_, name, _ := strings.Cut(op, " ")
+			result, err := p.queries.ExecuteNamed(ctx, name, call(t, op, args))
+			if err != nil {
+				return nil, err
+			}
+			return result.Rows(), nil
+		}
+	}
+	// runs one command as them, after somebody without this permission was refused it.
+	runs := func(p *livePerson, command string, run func(deploycmd.Call) (map[string]any, error)) map[string]any {
+		t.Helper()
+		if out, err := run(commands(other)); err == nil || !strings.Contains(err.Error(), "capability_not_held") {
+			t.Errorf("%s by a member without the permission: %v, %v", command, out, err)
+		}
+		out, err := run(commands(p))
+		if err != nil {
+			t.Fatalf("%s: %v", command, err)
+		}
+		return out
+	}
+	ours := memql.BareShortId(w.of(siteKind, theOrgs).id)
+	each("deployables/publish", func(p *livePerson, who string) {
+		if out := runs(p, "settings", func(c deploycmd.Call) (map[string]any, error) {
+			return deploycmd.Settings(ctx, c, ours, map[string]string{"greeting": who}, false)
+		}); fmt.Sprint(out["settings"]) != fmt.Sprint(fm{"greeting": who}) {
+			t.Errorf("%s: the settings are %v", who, out)
+		}
+		for _, on := range []bool{true, false} {
+			if out := runs(p, "shopper-forms", func(c deploycmd.Call) (map[string]any, error) { return deploycmd.ShopperForms(ctx, c, ours, on) }); out["shopperForms"] != on {
+				t.Errorf("%s: the forms are %v, want %t", who, out, on)
+			}
+		}
+	})
+	each("deployables/domains", func(p *livePerson, who string) {
+		added := w.does(t, p, "builtin customDomainAdd", fm{"siteId": ours, "hostname": "www." + strings.ToLower(memql.BareShortId(p.id)) + ".example"})[0]
+		if out := runs(p, "domain-remove", func(c deploycmd.Call) (map[string]any, error) {
+			return deploycmd.DomainRemove(ctx, c, fmt.Sprint(added["domainId"]))
+		}); out["status"] != "removing" || out["hostname"] != added["hostname"] {
+			t.Errorf("%s: %v, after %v was added", who, out, added)
+		}
+	})
+	each("deployables/store", func(p *livePerson, who string) {
+		store := memql.BareShortId(w.of(storeKind, theOrgs).id)
+		for _, version := range []string{"2026-04", "2026-07"} {
+			runs(p, "the store's API version", func(c deploycmd.Call) (map[string]any, error) {
+				_, err := c(ctx, "builtin storeDetailsSet", fm{"storeId": store, "apiVersion": version, "isDevelopment": version == "2026-04"})
+				return nil, err
+			})
+			if row := w.does(t, p, "query storeById", fm{"storeId": store})[0]; row["apiVersion"] != version || row["isDevelopment"] != (version == "2026-04") {
+				t.Errorf("%s: the store is %v", who, row)
+			}
+		}
 	})
 
 	// Every change of a page is made here or stands in the table.

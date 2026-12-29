@@ -19,6 +19,7 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/language/parser"
@@ -226,6 +227,150 @@ func TestDomainsTakeTheirPermission(t *testing.T) {
 		if _, err := c.add(ctx, add, 0); !discoverytest.TriesAgain(err) || heard.Err() == nil || slices.ContainsFunc(*calls, func(c askedOf) bool { return strings.HasPrefix(c.op, "mutation") }) {
 			t.Errorf("adding when %s could not be read: %v, %v", what, err, *calls)
 		}
+	}
+}
+
+// A web address is removed for whoever has the permission, in a session of their own, and the
+// instance writes it. Where places don't decide it is the caller's own change.
+func TestAWebAddressIsRemovedWithItsPermission(t *testing.T) {
+	const id = CustomDomainConcept + ":d0"
+	world := func(may asks, account string) (*customDomains, *[]askedOf) {
+		calls := &[]askedOf{}
+		return &customDomains{asker: may, call: func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			*calls = append(*calls, askedOf{op, args, whose(ctx), auth.ActorFromContext(ctx)})
+			row := map[string]any{"id": id, "accountId": account, "hostname": "www.example.org", "status": "live", "createdAt": "2026-01-02T03:04:05Z"}
+			if op == "mutation removeCustomDomain" { // which answers with the record as it is stored
+				row = map[string]any{"id": id, "payload": map[string]any{"accountId": account, "hostname": "www.example.org", "status": "removing"}}
+			}
+			if args["domainId"] != id {
+				return nil, nil
+			}
+			return []map[string]any{row}, nil
+		}}, calls
+	}
+	args := map[string]any{"domainId": id}
+	removed := map[string]any{"domainId": id, "hostname": "www.example.org", "status": "removing"}
+	wrote := func(calls []askedOf) (n int) {
+		for _, c := range calls {
+			if strings.HasPrefix(c.op, "mutation ") {
+				n++
+			}
+		}
+		return n
+	}
+
+	c, calls := world(nil, self)
+	nodes, err := c.remove(member(map[string]any{"class": "app_session"}), args, 0)
+	if err != nil || !maps.Equal(resultOf(t, nodes), removed) || len(*calls) != 1 || (*calls)[0].op != "mutation removeCustomDomain" || (*calls)[0].synthetic {
+		t.Errorf("without places: %v after %v", err, *calls)
+	}
+
+	t.Cleanup(auth.SetPlacesDecide(true))
+	c, calls = world(ticked("domains"), self)
+	nodes, err = c.remove(member(nil), args, 0)
+	if err != nil || !maps.Equal(resultOf(t, nodes), removed) || wrote(*calls) != 1 {
+		t.Fatalf("with it: %v after %v", err, *calls)
+	}
+	for _, call := range *calls {
+		if call.synthetic == strings.HasPrefix(call.op, "query ") || call.by != "member-1" {
+			t.Errorf("%s: the instance's %v, on record for %q", call.op, call.synthetic, call.by)
+		}
+	}
+	_, missing := c.remove(member(nil), map[string]any{"domainId": "none"}, 0)
+	for who, no := range map[string]struct {
+		may     asks
+		account string
+		claims  map[string]any
+		is      func(error) bool
+	}{
+		"all the others":  {ticked(allBut("domains")...), self, nil, func(err error) bool { return errors.Is(err, memql.ErrCapabilityNotHeld) }},
+		"another account": {ticked("domains"), "v1:accounts:account:other", nil, func(err error) bool { return errors.Is(err, memql.ErrCapabilityNotHeld) }},
+		"an access token": {ticked("domains"), self, map[string]any{"pat_id": "pat-1"}, auth.IsPersonSessionRequired},
+		"a program":       {ticked("domains"), self, map[string]any{"class": "app_session"}, auth.IsPersonSessionRequired},
+		"a failed read":   {unreadRight, self, nil, discoverytest.TriesAgain},
+	} {
+		c, calls := world(no.may, no.account)
+		if _, err := c.remove(member(no.claims), args, 0); err == nil || !no.is(err) || wrote(*calls) != 0 {
+			t.Errorf("%s: %v after %v", who, err, *calls)
+		}
+	}
+	if !errors.Is(missing, memql.ErrInvalidArgument) {
+		t.Errorf("one that is not there: %v", missing)
+	}
+}
+
+type integrationHandler = func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error)
+
+// siteCalls answers for one website, and keeps what was asked.
+type siteCalls struct {
+	memql.IntegrationEngineAccess
+	site  map[string]any
+	asked []askedOf
+}
+
+func (s *siteCalls) Execute(ctx context.Context, call string) (*memql.ExecuteResult, error) {
+	s.asked = append(s.asked, askedOf{op: call, synthetic: whose(ctx), by: auth.ActorFromContext(ctx)})
+	if s.site == nil {
+		return memql.NewResultWithOutput([]map[string]any{}), nil
+	}
+	return memql.NewResultWithOutput([]map[string]any{s.site}), nil
+}
+
+// The settings and the forms of a website are set by a call of their own for whoever may put
+// websites live, in a session of their own, and the instance writes them. Where places don't
+// decide it is the caller's own change.
+func TestTheSettingsOfAWebsiteAreSetWithThePermission(t *testing.T) {
+	const id = sites.SiteConcept + ":web"
+	for name, c := range map[string]struct {
+		call func(*publisher) integrationHandler
+		args map[string]any
+		none map[string]any
+	}{
+		"mutation updateSiteSettings":     {func(p *publisher) integrationHandler { return p.setSettings }, map[string]any{"siteId": id, "settings": map[string]any{"greeting": "hello"}}, map[string]any{"siteId": id}},
+		"mutation updateSiteShopperForms": {func(p *publisher) integrationHandler { return p.setShopperForms }, map[string]any{"siteId": id, "shopperForms": true}, map[string]any{"siteId": id}},
+	} {
+		asks := func(may asks, account string, claims, args map[string]any) (*siteCalls, error) {
+			e := &siteCalls{site: map[string]any{"id": id, "accountId": account, "createdAt": "2026-01-02T03:04:05Z"}}
+			nodes, err := c.call(&publisher{engine: e, capable: may})(member(claims), args, 0)
+			if err == nil && resultOf(t, nodes)["siteId"] != id {
+				t.Errorf("%s answers %s", name, nodes[0].Payload)
+			}
+			return e, err
+		}
+		writes := func(e *siteCalls) []askedOf {
+			return slices.DeleteFunc(slices.Clone(e.asked), func(a askedOf) bool { return !strings.HasPrefix(a.op, "mutation ") })
+		}
+		func() {
+			t.Cleanup(auth.SetPlacesDecide(false))
+			e, err := asks(nil, self, map[string]any{"class": "app_session"}, c.args)
+			if err != nil || len(e.asked) != 1 || !strings.HasPrefix(e.asked[0].op, name) || e.asked[0].synthetic {
+				t.Errorf("%s without places: %v after %v", name, err, e.asked)
+			}
+		}()
+		undo := auth.SetPlacesDecide(true)
+		e, err := asks(ticked("publish"), self, nil, c.args)
+		if wrote := writes(e); err != nil || len(wrote) != 1 || !strings.HasPrefix(wrote[0].op, name) || !wrote[0].synthetic || wrote[0].by != "member-1" {
+			t.Errorf("%s with it: %v after %v", name, err, e.asked)
+		}
+		for who, no := range map[string]struct {
+			may     func(context.Context, string, string, string) bool
+			account string
+			claims  map[string]any
+			args    map[string]any
+			is      func(error) bool
+		}{
+			"all the others":  {ticked(allBut("publish")...), self, nil, c.args, func(err error) bool { return strings.HasSuffix(err.Error(), `"Put live"`) }},
+			"another account": {ticked("publish"), "v1:accounts:account:other", nil, c.args, func(err error) bool { return errors.Is(err, memql.ErrCapabilityNotHeld) }},
+			"an access token": {ticked("publish"), self, map[string]any{"pat_id": "pat-1"}, c.args, auth.IsPersonSessionRequired},
+			"a program":       {ticked("publish"), self, map[string]any{"class": "app_session"}, c.args, auth.IsPersonSessionRequired},
+			"a failed read":   {unreadRight, self, nil, c.args, discoverytest.TriesAgain},
+			"nothing to set":  {ticked("publish"), self, nil, c.none, func(err error) bool { return errors.Is(err, memql.ErrInvalidArgument) }},
+		} {
+			if e, err := asks(no.may, no.account, no.claims, no.args); err == nil || !no.is(err) || len(writes(e)) != 0 {
+				t.Errorf("%s by %s: %v after %v", name, who, err, e.asked)
+			}
+		}
+		undo()
 	}
 }
 
