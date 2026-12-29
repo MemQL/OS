@@ -7,9 +7,14 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestExpectedDomainMustMatchBeforeTheTokenProbe(t *testing.T) {
+	discoverytest.BothWays(t, testExpectedDomainMustMatchBeforeTheTokenProbe)
+}
+
+func testExpectedDomainMustMatchBeforeTheTokenProbe(t *testing.T) {
 	f := newTokenFixture(t)
 	f.setter.probe = func(context.Context, string, string, string) bool {
 		t.Fatal("token was submitted to an unexpected destination")
@@ -26,6 +31,10 @@ func TestExpectedDomainMustMatchBeforeTheTokenProbe(t *testing.T) {
 }
 
 func TestStoreRegistrationComparesTheManifestAndPreservesAnExistingStore(t *testing.T) {
+	discoverytest.BothWays(t, testStoreRegistrationComparesTheManifestAndPreservesAnExistingStore)
+}
+
+func testStoreRegistrationComparesTheManifestAndPreservesAnExistingStore(t *testing.T) {
 	f := newTokenFixture(t)
 	const domain = "demo.myshopify.com"
 	var mu sync.Mutex
@@ -45,7 +54,7 @@ func TestStoreRegistrationComparesTheManifestAndPreservesAnExistingStore(t *test
 				t.Error("wrong store registration")
 			}
 			writes++
-			store = map[string]any{"id": "v1:deployables:store:demo", "domain": domain, "apiVersion": "2026-07", "storefrontTokenRef": "SHOPIFY_DEMO_STOREFRONT_TOKEN"}
+			store = map[string]any{"id": "v1:deployables:store:demo", "accountId": "self", "domain": domain, "apiVersion": "2026-07", "storefrontTokenRef": "SHOPIFY_DEMO_STOREFRONT_TOKEN"}
 			return nil, nil
 		default:
 			return f.call(ctx, op, args)
@@ -58,7 +67,7 @@ func TestStoreRegistrationComparesTheManifestAndPreservesAnExistingStore(t *test
 	if err != nil || r["reason"] != "store_domain_mismatch" || writes != 0 {
 		t.Fatal("registered a different domain")
 	}
-	if _, err := ensure(auth.ContextWithAccess(f.ctx, &auth.AccessContext{UserId: "dev", Role: auth.RoleDeveloper}), domain, "2026-07"); err == nil || writes != 0 {
+	if _, err := ensure(auth.ContextWithClaims(auth.ContextWithAccess(f.ctx, &auth.AccessContext{UserId: "person", Role: auth.RoleDeveloper}), map[string]any{"sub": "person"}), domain, "2026-07"); err == nil || writes != 0 {
 		t.Fatal("developer registered a store")
 	}
 	var wg sync.WaitGroup

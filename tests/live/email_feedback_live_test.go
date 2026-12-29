@@ -5,7 +5,7 @@ package live
 // email_feedback_live_test.go -- the receiver of the delivery reports Azure
 // Event Grid posts for the instance's ACS resource, on a fresh instance. The
 // owner connects the resource and sets the receiver with os-deploy, which
-// never prints its secret; a developer cannot. One message is sent through the
+// never prints its secret; a member cannot. One message is sent through the
 // API node, for a person of the organization's whose delivery row is written.
 // Then a stand-in for Event Grid posts to the sites node at the interface's
 // host, which answers every other method 405: a validation with the wrong
@@ -75,7 +75,7 @@ func TestEmailFeedbackLive(t *testing.T) {
 	_, sites, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, signIn)
 	owner.connect(t, ctx, api)
-	developer := enrol(t, ctx, signIn, owner, "developer")
+	member := enrol(t, ctx, signIn, owner, "viewer")
 
 	// osDeploy runs os-deploy as person, with env added, and fails the test if
 	// it prints the receiver's secret.
@@ -94,7 +94,7 @@ func TestEmailFeedbackLive(t *testing.T) {
 		return out, err
 	}
 
-	// 2. The owner connects the resource and sets the receiver; a developer
+	// 2. The owner connects the resource and sets the receiver; a member
 	// cannot set it. The receiver prints itself and its secret's fingerprint.
 	if out, err := osDeploy(owner, []string{"MEMQL_ACS_ACCESS_KEY=" + base64.StdEncoding.EncodeToString(key)},
 		"email-connection", "--endpoint", "https://"+liveACSHost); err != nil || out["status"] != "connected" {
@@ -102,8 +102,8 @@ func TestEmailFeedbackLive(t *testing.T) {
 	}
 	receiver := []string{"email-feedback", "--account", "self", "--subscription", subscription, "--topic", topic}
 	withSecret := []string{"MEMQL_ACS_FEEDBACK_SECRET=" + bearer}
-	if out, err := osDeploy(developer, withSecret, receiver...); err == nil {
-		t.Fatalf("a developer set the receiver: %v", out)
+	if out, err := osDeploy(member, withSecret, receiver...); err == nil {
+		t.Fatalf("a member set the receiver: %v", out)
 	}
 	set, err := osDeploy(owner, withSecret, receiver...)
 	if want := map[string]any{"accountId": "self", "subscription": subscription, "topic": topic, "status": "set", "fingerprint": secret.Fingerprint(bearer)}; err != nil || !mapsEqual(set, want) {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -91,6 +92,10 @@ func asTheInstance(t *testing.T, call engineCall) {
 }
 
 func TestRetryEnrollmentsRefusesAnotherOrganizationsJourney(t *testing.T) {
+	discoverytest.BothWays(t, testRetryEnrollmentsRefusesAnotherOrganizationsJourney)
+}
+
+func testRetryEnrollmentsRefusesAnotherOrganizationsJourney(t *testing.T) {
 	sw := newSaveWorld(t)
 	sw.engine.setRow(storedJourneyRow("j1", "client-b", "active", map[string]any{"lastError": runFailed}))
 	sw.engine.setRow(recipientRow("r1", "client-b"))
@@ -100,8 +105,8 @@ func TestRetryEnrollmentsRefusesAnotherOrganizationsJourney(t *testing.T) {
 	sw.capable = func(account, verb, resource string) bool { return account == "self" }
 
 	_, err := sw.retry()
-	if !errors.Is(err, errNoSendAuthority) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
-		t.Fatalf("error = %v, want %q", err, errNoSendAuthority)
+	if !errors.Is(err, without(errNoSendAuthority, "see")) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Fatalf("error = %v, want %q", err, without(errNoSendAuthority, "see"))
 	}
 	if after := sw.engine.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, before) {
 		t.Errorf("the refused retry changed the run: %v", after)

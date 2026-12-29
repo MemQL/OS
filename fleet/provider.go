@@ -3,7 +3,6 @@ package fleet
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -24,6 +23,7 @@ import (
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/fleet/cockpit"
 	"github.com/MemQL/OS/fleet/queue"
+	"github.com/MemQL/OS/internal/nodedb"
 )
 
 //go:embed *.memql memql.toml
@@ -34,7 +34,7 @@ var schema string
 
 type provider struct {
 	engine  *memql.MemQLEngine
-	db      *sql.DB
+	db      nodedb.DB
 	now     func() time.Time
 	resolve func(context.Context, queue.Actor) (queue.Access, error)
 	people  directory
@@ -122,10 +122,11 @@ func wire(w *app.Wiring) error {
 		return nil
 	}
 	open := w.PluginContext().BunDB
-	if open == nil || open() == nil {
+	db := nodedb.Of(open)
+	if db == nil {
 		return unavailable
 	}
-	p.db = open().DB
+	p.db = db
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := p.install(ctx); err != nil {

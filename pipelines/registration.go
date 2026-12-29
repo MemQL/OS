@@ -44,7 +44,8 @@ func readRegistrationSource(values map[string]any, idField string) (registration
 }
 
 func (source registrationSource) matches(row map[string]any, ownerID string) bool {
-	if !same(ownerID, value(row, "ownerUserId")) || value(row, "status") != "active" || value(row, "sourceKind") != "repo" {
+	// A source of the organization that nobody added is nobody's still.
+	if owner := value(row, "ownerUserId"); owner != ownerID && !same(ownerID, owner) || value(row, "status") != "active" || value(row, "sourceKind") != "repo" {
 		return false
 	}
 	stored, err := readRegistrationSource(row, "id")

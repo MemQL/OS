@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // offer creates a kit named name, offered or not, through the catalog's own
@@ -90,6 +91,10 @@ func TestOfferedMustBeTrueOrFalse(t *testing.T) {
 }
 
 func TestOnlyWhoMayChangeAKitMarksIt(t *testing.T) {
+	discoverytest.BothWays(t, testOnlyWhoMayChangeAKitMarksIt)
+}
+
+func testOnlyWhoMayChangeAKitMarksIt(t *testing.T) {
 	for _, op := range operations {
 		if (op.name == "create" || op.name == "update") && !op.write {
 			t.Errorf("%s is not a change, so anyone who may read could mark a kit", op.name)

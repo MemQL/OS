@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -500,7 +501,11 @@ func TestANewsletterThatCannotGoSaysWhy(t *testing.T) {
 }
 
 func TestANewsletterNeedsTheRightsToSend(t *testing.T) {
-	for _, missing := range []error{errNoSendAuthority, errNoPart(sendPart)} {
+	discoverytest.BothWays(t, testANewsletterNeedsTheRightsToSend)
+}
+
+func testANewsletterNeedsTheRightsToSend(t *testing.T) {
+	for _, missing := range toSend(sendPart) {
 		sg := newSendingWorld(t)
 		confirm := str(sg.ask(""), "confirm")
 		sg.w.capable = withoutRight(missing)

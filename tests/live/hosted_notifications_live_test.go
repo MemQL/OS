@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/OS/pipelines"
 )
@@ -165,7 +166,11 @@ func hostedInboxReview(t *testing.T, ctx context.Context, sources *pipelines.Sou
 	}
 	// What cannot be read at the moment is asked again by the next pass. It keeps no other
 	// notice waiting.
-	for _, unread := range []string{"v1:identity:user", "v1:accounts:account", "v1:deployables:package", "v1:rbac:grant"} {
+	reads := []string{"v1:identity:user", "v1:accounts:account", "v1:deployables:package"}
+	if !auth.PlacesDecide() { // where they do, nobody has anything by a grant
+		reads = append(reads, "v1:rbac:grant")
+	}
+	for _, unread := range reads {
 		back := unreadable(t, q.DB, unread)
 		got, err := sources.DeliverNotifications(ctx, 10)
 		back()

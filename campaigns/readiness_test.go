@@ -11,6 +11,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -71,7 +72,7 @@ func readinessWorker(t *testing.T, connection map[string][]map[string]any, sende
 	answerEmailLinks(t, engine, "client-b", "s3", "b-shop.example.test")
 	w.holder = registerHolder(linkHostRegister())
 	w.capable = func(_ context.Context, account, verb, resource string) bool {
-		return (account == "self" || account == "client-b") && verb == auth.VerbUpdate && resource == auth.ResourceData
+		return (account == "self" || account == "client-b") && (verb == auth.VerbUpdate && resource == auth.ResourceData || verb == auth.VerbRead && resource == appResource)
 	}
 	return w, engine
 }
@@ -112,6 +113,10 @@ func readinessOf(t *testing.T, w *Worker, args map[string]any) (map[string]any, 
 // selected organization's, with the sender named for it, and asking writes
 // nothing. Who may not send there is refused before anything is read.
 func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessUsesSelectedOrganizationAndNeverSends)
+}
+
+func testSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 	news := senderRow("news", "self", "news@example.test", "Example News", "active")
 	for _, tc := range []struct {
 		name, account, sender, answered, reason string
@@ -143,7 +148,7 @@ func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 		name, account, want string
 		denied              bool
 	}{
-		{"an organization the caller may not send in", "client-b", noSendAuthority, true},
+		{"an organization the caller may not send in", "client-b", without(errNoSendAuthority, "see").Error(), true},
 		{"no organization", " ", "choose an organization", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,6 +174,10 @@ func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 // without reading the reason. A missing connection is the reason before the
 // sender's, and the sender's refusal is still said.
 func TestSendingReadinessNamesTheSenderRefusal(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessNamesTheSenderRefusal)
+}
+
+func testSendingReadinessNamesTheSenderRefusal(t *testing.T) {
 	senders := []map[string]any{
 		senderRow("news", "self", "news@example.test", "Example News", "active"),
 		senderRow("off", "self", "news@example.test", "Example News", "disabled"),
@@ -210,6 +219,10 @@ func TestSendingReadinessNamesTheSenderRefusal(t *testing.T) {
 // read brings along are not rows of the secret. The answer never carries a
 // sealed value.
 func TestSendingReadinessNeedsTheConnection(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessNeedsTheConnection)
+}
+
+func testSendingReadinessNeedsTheConnection(t *testing.T) {
 	endpoint := secretRowOf("endpoint-1", email.EndpointSecret, "...test")
 	key := secretRowOf("key-1", email.AccessKeySecret, "...k3y9")
 	deleted := secretRowOf("key-0", email.AccessKeySecret, "...old0")
@@ -287,6 +300,10 @@ func TestSendingReadinessNeedsTheConnection(t *testing.T) {
 // fails is the node's failure, not a reason for the page. The caller is told a
 // code and a reference, and the engine's words are never in an answer.
 func TestSendingReadinessAnswersAFailedSenderReadAsAnError(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessAnswersAFailedSenderReadAsAnError)
+}
+
+func testSendingReadinessAnswersAFailedSenderReadAsAnError(t *testing.T) {
 	w, engine := readinessWorker(t, connectedRows())
 	engine.answers[rendered(t, "query senderIdentityById", map[string]any{"senderIdentityId": "news"})] = fakeAnswer{err: errors.New("storage unavailable at db-7")}
 	nodes, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": "self", "senderIdentityId": "news"}, 0)
@@ -313,6 +330,10 @@ func TestSendingReadinessAnswersAFailedSenderReadAsAnError(t *testing.T) {
 // every node needs the same master key. The connection's reason comes first,
 // and the sender's after. The answer never carries a sealed value or a key.
 func TestSendingReadinessNeedsTheLinkKey(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessNeedsTheLinkKey)
+}
+
+func testSendingReadinessNeedsTheLinkKey(t *testing.T) {
 	const (
 		makeLinkKeySentence   = "Make this instance's link key with os-deploy email-link-key."
 		unreadableKeySentence = "This node cannot read the link key. Every node needs the same MEMQL_MASTER_KEY."
@@ -411,6 +432,10 @@ func TestSendingReadinessNeedsTheLinkKey(t *testing.T) {
 // read fresh as the instance, and a read of them that fails is the node's
 // failure, not a reason.
 func TestSendingReadinessNeedsTheLinkHost(t *testing.T) {
+	discoverytest.BothWays(t, testSendingReadinessNeedsTheLinkHost)
+}
+
+func testSendingReadinessNeedsTheLinkHost(t *testing.T) {
 	const (
 		makeLinkKeySentence = "Make this instance's link key with os-deploy email-link-key."
 		turnedOff           = "The sender news@example.test is turned off. Turn it on to send this email."

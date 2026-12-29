@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedSourceConnection(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg = "v1:deployables:package:project"
 	const account = "v1:accounts:account:self"
@@ -165,6 +167,7 @@ func TestGeneratedSourceConnection(t *testing.T) {
 // why and since when. Afterwards the page is about their own, and whoever added the repository reads
 // that it is somebody else's.
 func TestTheConnectionOfSomebodyElse(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg, account, at = "v1:deployables:package:project", "v1:accounts:account:self", "2026-12-08T09:00:00Z"
 	const adder, other = "v1:identity:user:adder", "v1:identity:user:other"

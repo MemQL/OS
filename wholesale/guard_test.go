@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
@@ -137,6 +138,10 @@ func (h *holding) holds(account, resource string) bool {
 // keeps them asks for nothing. Their order counts, and a list that is no
 // declaration is a change.
 func TestTheGuardAsksTheRevealPartOfAChangeOfTheDeclaredFields(t *testing.T) {
+	discoverytest.BothWays(t, testTheGuardAsksTheRevealPartOfAChangeOfTheDeclaredFields)
+}
+
+func testTheGuardAsksTheRevealPartOfAChangeOfTheDeclaredFields(t *testing.T) {
 	stored := asStored(t, sealingDeclaration()...)
 	respelled := []any{
 		map[string]any{"enum": []any{"A", "B"}, "name": "segment", "required": true, "sealed": false},

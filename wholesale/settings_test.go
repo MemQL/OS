@@ -14,6 +14,8 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/fields"
 )
 
@@ -46,6 +48,10 @@ func siteRow(id, owner, account, store string) map[string]any {
 // One row per store, at the bare store id: a second set-up of a store is a
 // new version of its one row, and two stores never share one.
 func TestSettingsAreOneRowPerStore(t *testing.T) {
+	discoverytest.BothWays(t, testSettingsAreOneRowPerStore)
+}
+
+func testSettingsAreOneRowPerStore(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs(theSite), aSite())
 	f.answer(t, "siteById", siteArgs("site-dev"), siteRow("site-dev", theOwner, theAccount, "store-dev"))
@@ -72,6 +78,7 @@ func TestSettingsAreOneRowPerStore(t *testing.T) {
 // else is refused before anything is read, and an existing row keeps its
 // owner, never moved to whoever wrote.
 func TestSettingsAreSetByAnOperatorOrInternalOriginOnly(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	refused := newEngine()
 	_, err := providerOn(refused).setSettings(asAWriter(), setUp(theStore, theSite, true), 0)
 	if err == nil || err.Error() != "wholesale: a store's wholesale settings are set by the cluster's operators" {
@@ -97,6 +104,10 @@ func TestSettingsAreSetByAnOperatorOrInternalOriginOnly(t *testing.T) {
 
 // The set-up's own refusals, before anything is written.
 func TestOnlyAnOperatorOrInternalOriginSetsUpAStore(t *testing.T) {
+	discoverytest.BothWays(t, testOnlyAnOperatorOrInternalOriginSetsUpAStore)
+}
+
+func testOnlyAnOperatorOrInternalOriginSetsUpAStore(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs("site-2"), siteRow("site-2", "v1:identity:user:owner-2", "v1:accounts:account:client-b", theStore))
 	f.answer(t, "siteById", siteArgs("site-x"), siteRow("site-x", theOwner, theAccount, "store-other"))
@@ -130,6 +141,10 @@ func TestOnlyAnOperatorOrInternalOriginSetsUpAStore(t *testing.T) {
 // A new store's settings are its site's: the site's owner and account, in
 // canonical form, and the site's id. A site that cannot own them is refused.
 func TestANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
+	discoverytest.BothWays(t, testANewStoresSettingsAreOwnedByItsSitesOwner)
+}
+
+func testANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		site    map[string]any
@@ -147,6 +162,9 @@ func TestANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
 		f := newEngine()
 		if c.site != nil {
 			f.answer(t, "siteById", siteArgs(theSite), c.site)
+		}
+		if auth.PlacesDecide() && c.name == "a site of no account" {
+			c.refusal = "is not readable by this caller" // nobody has a permission there
 		}
 		_, err := providerOn(f).setSettings(asAnOperator(), c.args, 0)
 		if c.refusal != "" {
@@ -170,6 +188,10 @@ func TestANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
 // matches: a new row's from its site, and an existing row's own, whatever
 // form they were held in.
 func TestACopiedOwnerIsStoredInTheFormTheReadPredicateMatches(t *testing.T) {
+	discoverytest.BothWays(t, testACopiedOwnerIsStoredInTheFormTheReadPredicateMatches)
+}
+
+func testACopiedOwnerIsStoredInTheFormTheReadPredicateMatches(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs("site-new"), siteRow("site-new", "owner-2", theAccount, "store-new"))
 	if _, err := providerOn(f).setSettings(asAnOperator(), setUp("store-new", "site-new", true), 0); err != nil {
@@ -195,6 +217,10 @@ func TestACopiedOwnerIsStoredInTheFormTheReadPredicateMatches(t *testing.T) {
 // The row that decides whose the settings are is read, as the system, at the
 // id the write then goes to, whichever form the store was named in.
 func TestTheSettingsOwnerIsReadAtTheIdTheWriteGoesTo(t *testing.T) {
+	discoverytest.BothWays(t, testTheSettingsOwnerIsReadAtTheIdTheWriteGoesTo)
+}
+
+func testTheSettingsOwnerIsReadAtTheIdTheWriteGoesTo(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs(theSite), aSite())
 	existing := openSettings()
@@ -221,6 +247,7 @@ func TestTheSettingsOwnerIsReadAtTheIdTheWriteGoesTo(t *testing.T) {
 // refused, and the store's settings as the system, which no caller may read;
 // it writes as the caller, at internal origin, under the app's permit.
 func TestTheSetUpReadsTheSiteAsTheCallerAndWritesAsTheCaller(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs(theSite), aSite())
 	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
@@ -246,6 +273,10 @@ func TestTheSetUpReadsTheSiteAsTheCallerAndWritesAsTheCaller(t *testing.T) {
 // refused, whichever form the store is named in. Nothing but the site and the
 // store's settings is read to refuse it.
 func TestASiteOfAnotherOrganizationIsRefusedOnTheStoresSettings(t *testing.T) {
+	discoverytest.BothWays(t, testASiteOfAnotherOrganizationIsRefusedOnTheStoresSettings)
+}
+
+func testASiteOfAnotherOrganizationIsRefusedOnTheStoresSettings(t *testing.T) {
 	for _, store := range []string{theStore, "v1:deployables:store:" + theStore} {
 		f := newEngine()
 		f.answer(t, "siteById", siteArgs("site-s"), siteRow("site-s", "v1:identity:user:owner-2", "v1:accounts:account:client-b", theStore))
@@ -266,6 +297,10 @@ func TestASiteOfAnotherOrganizationIsRefusedOnTheStoresSettings(t *testing.T) {
 // A set-up naming a site of another owner than the store's settings is refused:
 // the row keeps its owner, so it is tied only to a site of that owner.
 func TestASetUpNamingAnotherOwnersSiteIsRefused(t *testing.T) {
+	discoverytest.BothWays(t, testASetUpNamingAnotherOwnersSiteIsRefused)
+}
+
+func testASetUpNamingAnotherOwnersSiteIsRefused(t *testing.T) {
 	f := newEngine()
 	f.answer(t, "siteById", siteArgs("site-2"), siteRow("site-2", "v1:identity:user:owner-2", theAccount, theStore))
 	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
@@ -279,6 +314,10 @@ func TestASetUpNamingAnotherOwnersSiteIsRefused(t *testing.T) {
 // A store named in its canonical form reaches its one row, at the bare id,
 // set up or not yet.
 func TestTheCanonicalFormOfAStoreIdReachesItsOneSettingsRow(t *testing.T) {
+	discoverytest.BothWays(t, testTheCanonicalFormOfAStoreIdReachesItsOneSettingsRow)
+}
+
+func testTheCanonicalFormOfAStoreIdReachesItsOneSettingsRow(t *testing.T) {
 	canonical := "v1:deployables:store:" + theStore
 	for name, existing := range map[string]map[string]any{"a store set up": openSettings(), "a new store": nil} {
 		f := newEngine()
@@ -303,6 +342,10 @@ func TestTheCanonicalFormOfAStoreIdReachesItsOneSettingsRow(t *testing.T) {
 // one on the row being absent. One that loses its fence asks to reload; a row
 // with no version to save against is refused.
 func TestASetUpIsFencedOnWhatItRead(t *testing.T) {
+	discoverytest.BothWays(t, testASetUpIsFencedOnWhatItRead)
+}
+
+func testASetUpIsFencedOnWhatItRead(t *testing.T) {
 	for name, existing := range map[string]map[string]any{"an existing row": openSettings(), "no row": nil} {
 		f := newEngine()
 		f.answer(t, "siteById", siteArgs(theSite), aSite())
@@ -355,10 +398,14 @@ func declarationOfWrite(t *testing.T, w ranWrite) []map[string]any {
 // declaration is for whoever holds the reveal part, which the operator here
 // holds.
 func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
+	discoverytest.BothWays(t, testTheSettingsKeepTheirFieldsUnlessGiven)
+}
+
+func testTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
 	revealing := func(f *fakeEngine) *Provider {
 		p := providerOn(f)
 		p.capable = (&partsHeld{held: map[string][]string{
-			"v1:identity:user:operator-1": {"read data", "read app:wholesale", "execute app:wholesale/reveal"},
+			"v1:identity:user:operator-1": {"read data", "read app:wholesale", "execute app:wholesale/manage", "execute app:wholesale/reveal"},
 		}}).capable
 		return p
 	}
@@ -420,6 +467,10 @@ func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
 // A declaration that breaks a rule is refused, naming the field, before
 // anything is read or written.
 func TestABrokenDeclarationIsRefusedBeforeAnyRead(t *testing.T) {
+	discoverytest.BothWays(t, testABrokenDeclarationIsRefusedBeforeAnyRead)
+}
+
+func testABrokenDeclarationIsRefusedBeforeAnyRead(t *testing.T) {
 	for name, decl := range map[string]any{
 		"a stamped name":  []any{map[string]any{"name": "storeId"}},
 		"a pack field":    []any{map[string]any{"name": "companyName"}},
@@ -518,6 +569,7 @@ func storeDeclaring(t *testing.T, decl []map[string]any) *fakeEngine {
 // unseals a field, clears them or declares a store's first ones. The part is
 // asked for in the store's account, nothing is written and no line is left.
 func TestADeveloperIsRefusedAChangeOfTheDeclaredFields(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	unsealed := []any{
 		map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
 		map[string]any{"name": "taxId", "maxLength": int64(20)},
@@ -562,6 +614,7 @@ func TestADeveloperIsRefusedAChangeOfTheDeclaredFields(t *testing.T) {
 // stored fields again in another spelling, and a new store's first set-up
 // that declares none.
 func TestADeveloperOpensAndClosesAStoreAndKeepsItsFields(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	developer := signedIn(theDeveloper, auth.RoleDeveloper)
 	respelled := []any{
 		map[string]any{"enum": []any{"A", "B"}, "required": true, "name": "segment", "numeric": false, "sealed": false},
@@ -622,6 +675,10 @@ func TestADeveloperOpensAndClosesAStoreAndKeepsItsFields(t *testing.T) {
 // person's work at internal origin, and a call there with no actor, are asked
 // like any other and refused without the part.
 func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
+	discoverytest.BothWays(t, testWhoMayRevealChangesTheDeclaredFields)
+}
+
+func testWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 	run := func(ctx context.Context) (*fakeEngine, *partsHeld, error) {
 		f := storeDeclaring(t, sealingDeclaration())
 		p := providerOn(f)
@@ -641,8 +698,11 @@ func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 		t.Fatalf("the owner wrote the fields %v, want %v", got, want)
 	}
 	// The question is the guard's: the data and the app read, and the part.
-	if want := []string{theOwner + " " + theAccount + " read data", theOwner + " " + theAccount + " read app:wholesale",
-		askedToReveal(theOwner)}; !slices.Equal(h.asked, want) {
+	want := []string{theOwner + " " + theAccount + " read data", theOwner + " " + theAccount + " read app:wholesale", askedToReveal(theOwner)}
+	if !discovery.NeedsDataRight() { // the permission to set up comes first, as with every change
+		want = slices.Insert(want, 0, theOwner+" "+theAccount+" execute app:wholesale/manage")
+	}
+	if !slices.Equal(h.asked, want) {
 		t.Fatalf("the owner was asked %v, want %v", h.asked, want)
 	}
 
@@ -675,6 +735,10 @@ func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 // whether its declared fields changed. The line is pinned whole, so it holds
 // nothing else: no declared value, no bound, no enum member.
 func TestEverySettingsWriteLeavesOneLine(t *testing.T) {
+	discoverytest.BothWays(t, testEverySettingsWriteLeavesOneLine)
+}
+
+func testEverySettingsWriteLeavesOneLine(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		ctx     context.Context

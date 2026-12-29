@@ -90,6 +90,13 @@ func newDesk(t *testing.T) *desk {
 	return d
 }
 
+// setsUp has whoever calls set stores up, also where places decide.
+func (d *desk) setsUp() {
+	if auth.PlacesDecide() {
+		d.p.capable = ticked("wholesale/see", "wholesale/set-up")
+	}
+}
+
 func (d *desk) review(app string) program.Review {
 	d.t.Helper()
 	var row map[string]any
@@ -738,7 +745,12 @@ func (d *desk) asked(app, kind string) {
 }
 
 func TestChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
+	discoverytest.BothWays(t, testChoosingWhatApplicantsAreWrittenWith)
+}
+
+func testChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
 	d := newDesk(t)
+	d.setsUp()
 	d.conf = nil
 	choose := func(change map[string]any) (map[string]any, error) {
 		args := map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore, "senderId": theSender, "termsTemplateId": "t-terms", "rejectedTemplateId": "t-rejected"}
@@ -782,6 +794,9 @@ func TestChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
 		t.Fatalf("clearing it answered %v", err)
 	}
 	// Neither a signed-in person nor the shopper surface's borrowed owner chooses.
+	if auth.PlacesDecide() {
+		d.p.capable = ticked("wholesale/see")
+	}
 	if _, err := d.p.setEmails(asTheOwner(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore}, 0); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Fatalf("the site's owner chose: %v", err)
 	}
@@ -1027,7 +1042,12 @@ func TestTheSecondOfTwoAcceptancesIsToldTheLinkIsUsed(t *testing.T) {
 
 // A change made to emails that somebody has written since is refused.
 func TestAChangeOfEmailsThatMovedOnIsRefused(t *testing.T) {
+	discoverytest.BothWays(t, testAChangeOfEmailsThatMovedOnIsRefused)
+}
+
+func testAChangeOfEmailsThatMovedOnIsRefused(t *testing.T) {
 	d := newDesk(t)
+	d.setsUp()
 	choose := func(readAt string) map[string]any {
 		nodes, err := d.p.setEmails(asAnOperator(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore,
 			"senderId": theSender, "rejectedTemplateId": "t-rejected", "readAt": readAt}, 0)
@@ -1051,7 +1071,12 @@ func TestAChangeOfEmailsThatMovedOnIsRefused(t *testing.T) {
 // A template that says nothing but what the applicant typed can come out with no
 // subject, which no email goes without.
 func TestATemplateWhoseSubjectCanComeOutEmptyIsNotChosen(t *testing.T) {
+	discoverytest.BothWays(t, testATemplateWhoseSubjectCanComeOutEmptyIsNotChosen)
+}
+
+func testATemplateWhoseSubjectCanComeOutEmptyIsNotChosen(t *testing.T) {
 	d := newDesk(t)
+	d.setsUp()
 	d.templates["t-terms"]["subject"] = "{{fields.applicantName}}"
 	nodes, err := d.p.setEmails(asAnOperator(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore, "senderId": theSender, "termsTemplateId": "t-terms"}, 0)
 	if err != nil {

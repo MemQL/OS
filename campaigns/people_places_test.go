@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -153,6 +154,7 @@ func TestTheNumbersStay(t *testing.T) {
 		{map[string]any{"of": "runs", "journeyId": "j1", "status": "failed"}, "journeyEnrollmentCounts", map[string]any{"journeyId": "j1", "status": "failed"}},
 		{map[string]any{"of": "messages", "journeyId": "j1", "status": "sent"}, "deliveryCounts", map[string]any{"journeyId": "j1", "status": "sent"}},
 		{map[string]any{"of": "messages", "templateId": "t1", "providerStatus": "bounced"}, "deliveryCounts", map[string]any{"templateId": "t1", "providerStatus": "bounced"}},
+		{map[string]any{"of": "engagement", "journeyId": "j1", "kind": "opened"}, "newsletterEngagementCounts", map[string]any{"journeyId": "j1", "kind": "opened"}},
 	} {
 		got, err := count(c.args)
 		want, _ := parser.RenderCall("query "+c.runs, c.with)
@@ -167,6 +169,8 @@ func TestTheNumbersStay(t *testing.T) {
 		"a series that is not there": {"of": "runs", "journeyId": "none"},
 		"messages of nothing":        {"of": "messages"},
 		"one of two that is missing": {"of": "messages", "templateId": "t1", "journeyId": "none"},
+		"openings of nothing":        {"of": "engagement", "kind": "opened"},
+		"a newsletter's something":   {"of": "engagement", "journeyId": "j1"},
 		"something else":             {"of": "addresses", "audienceId": "letters"},
 	} {
 		if got, err := count(args); err != nil || got["reason"] != "refused" || len(asked) > 0 {
@@ -295,6 +299,7 @@ func TestATestEmailDoesNotSayHowItsSendingEnded(t *testing.T) {
 
 // A newsletter goes to the people of its list, and what confirms it fits no guess.
 func TestANewsletterIsSentWithoutSeeingItsPeople(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	sg := newSendingWorld(t)
 	before := sg.ask("")
 	withoutPeople(t, sg.w, "send")
@@ -467,7 +472,7 @@ func TestTheCatalogueOffersThePeopleByTheirPermission(t *testing.T) {
 		places          bool
 		permission      string
 		people, howMany bool
-	}{{false, "see", true, false}, {true, "see", false, true}, {true, "people", true, true}, {true, "", false, false}} {
+	}{{false, "see", true, true}, {true, "see", false, true}, {true, "people", true, true}, {true, "", false, false}} {
 		undo := auth.SetPlacesDecide(c.places)
 		w := newSaveWorld(t).w
 		if w.capable = ticked(c.permission); c.permission == "" {

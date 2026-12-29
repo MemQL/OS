@@ -34,6 +34,7 @@ type answered struct {
 	refused string // the rule by which, where somebody is
 	ended   bool   // the connection
 	more    []fact // what is not in the body
+	raw     string // all that came, where the body is not all of it
 }
 
 func (w *answering) asks(p *livePerson, name, statement string) answered {
@@ -45,6 +46,7 @@ func (w *answering) asks(p *livePerson, name, statement string) answered {
 	}
 	out := answered{asked: statement}
 	if err != nil {
+		out.raw = err.Error()
 		var refused *client.QueryError
 		if out.ended = !errors.As(err, &refused); !out.ended {
 			out.refused = whyOf(w.why.of(refused.Reference), fmt.Sprint(refused.Code), refused.ProtocolCode)

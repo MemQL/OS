@@ -89,7 +89,9 @@ func (f *noticeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f.endToEndACS.RoundTrip(r)
 }
 
-func TestWholesaleNoticeLive(t *testing.T) {
+func TestWholesaleNoticeLive(t *testing.T) { eachWay(t, testWholesaleNoticeLive) }
+
+func testWholesaleNoticeLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -130,11 +132,13 @@ func TestWholesaleNoticeLive(t *testing.T) {
 
 	// A person of the organization who may decide on its applications.
 	merchant := enrol(t, ctx, signIn, owner, "user")
-	for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"read", "data"}, {"create", "data"}, {"execute", "app:deployables/wholesale"}} {
-		owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one",
-			"verb": part.verb, "resourceType": part.resource, "effect": "allow"}))
+	if !auth.PlacesDecide() {
+		for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"read", "data"}, {"create", "data"}, {"execute", "app:deployables/wholesale"}} {
+			owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one",
+				"verb": part.verb, "resourceType": part.resource, "effect": "allow"}))
+		}
 	}
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "user-one"}))
+	joins(t, ctx, owner, "user-one", "wholesale/decide")
 	merchant.signIn(t, ctx, signIn, "merchant")
 	merchant.connect(t, ctx, api)
 
@@ -595,7 +599,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	owner.connect(t, ctx, api)
 	const nextOwner = "next@example.test"
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	handOrganizationOver(t, ctx, hosted, owner, next, nextOwner, "Next Owner", func() string {
+	handOver(t, ctx, hosted, owner, next, nextOwner, "Next Owner", func() string {
 		for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			if letters := acs.sent(nextOwner); len(letters) > 0 {
 				return letters[0].Text
@@ -603,9 +607,12 @@ func TestWholesaleNoticeLive(t *testing.T) {
 		}
 		return ""
 	})
+	first := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]
+	if auth.PlacesDecide() {
+		owner = next // there is one Owner
+	}
 	owner.signIn(t, ctx, hosted, "owners")
 	owner.connect(t, ctx, api)
-	first := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]
 	if organization := owner.mustRows(t, ctx, "clientAccountById", call(t, "query clientAccountById", map[string]any{"accountId": "v1:accounts:account:self"}))[0]; organization["ownerUserId"] == nil || organization["ownerUserId"] == first {
 		t.Fatalf("step 9: the organization was not handed over: %v", organization)
 	}

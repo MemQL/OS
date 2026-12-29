@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 
 	// The shared reads, served apart from any interface.
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/discovery/reads"
 )
 
@@ -54,6 +55,7 @@ func navigationScope(t *testing.T, raw string) string {
 }
 
 func TestAppDiscoveryLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "discovery"))
@@ -111,7 +113,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	owner.mustRows(t, ctx, "campaignSaveAudience", call(t, "builtin campaignSaveAudience", map[string]any{"accountId": "self", "audienceId": "letters", "name": "Letters"}))
 	after := discoveryRead(t, ctx, owner, "appForMe", target)
-	if !strings.Contains(after, "audienceSubscriberCount") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
+	if !strings.Contains(after, "campaignCount.subscribers") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
 		t.Errorf("missing selected audience tasks")
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "identity", "recordId": "other"})
@@ -334,6 +336,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 }
 
 func TestDiscoverySwitchLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "switch"))
@@ -445,6 +448,7 @@ func identityEntries(t *testing.T, ctx context.Context, p *livePerson) string {
 // the instance's own. An entry is shown to whom all its steps are open, and to
 // nobody else. A client's account shows what is a person's own.
 func TestIdentityStepsLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "identity steps"))
@@ -521,7 +525,7 @@ func TestIdentityStepsLive(t *testing.T) {
 	}
 
 	const (
-		everything = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory audit revocation groups accounts configuration authoredAutomations machines signInClients"
+		everything = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory audit signIns revocation groups accounts configuration authoredAutomations machines signInClients"
 		theirOwn   = "sessions passkeys badges personalTokens activity avatar privacy accounts"
 		instance   = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory revocation groups accounts configuration machines signInClients"
 	)
@@ -641,7 +645,7 @@ func TestIdentityStepsLive(t *testing.T) {
 				{"audit", "query auditEventsByActor", fm{"userId": owner.id}},
 				{"audit", "query auditEventsByTarget", fm{"targetId": guest}},
 				{"audit", "query recentAuditEvents", nil},
-				{"audit", "query recentAuthActivity", nil},
+				{"signIns", "query recentAuthActivity", nil},
 				{"revocation", "query sessionsForSubjectAdmin", fm{"subject": guest}},
 				{"revocation", "builtin revokeUserSession", fm{"sessionId": connectionClaims(t, g.token).ID}},
 				{"revocation", "query badgeIdentitiesForUser", fm{"userId": guest}},

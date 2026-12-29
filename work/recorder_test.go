@@ -287,7 +287,7 @@ func fixture() (*Recorder, *memoryRows, *time.Time) {
 }
 
 var (
-	chat  = Origin{Person: "u1", Account: "a1", Client: "helper", Surface: "chat", Statement: "pause the studio machine"}
+	chat  = Origin{Person: "u1", Account: "self", Client: "helper", Surface: "chat", Statement: "pause the studio machine"}
 	pause = Step{App: "fleet", Task: "fleetPause.pause", Record: "m1"}
 )
 
@@ -328,11 +328,11 @@ func TestBeginOpensGoalRunAndStep(t *testing.T) {
 		t.Fatalf("the ticket is %+v", ticket)
 	}
 	holds(t, "goal", store.row(t, ticket.Goal), map[string]any{"statement": chat.Statement, "origin": "user", "requestedVia": "assistant",
-		"client": "helper", "surface": "chat", "status": "active", "ownerUserId": "u1", "accountId": "a1", "startedAt": now})
+		"client": "helper", "surface": "chat", "status": "active", "ownerUserId": "u1", "accountId": "self", "startedAt": now})
 	holds(t, "run", store.row(t, ticket.Run), map[string]any{"goalId": ticket.Goal, "driver": "assistant", "place": "cluster",
-		"status": "running", "ownerUserId": "u1", "accountId": "a1", "startedAt": now, "heartbeatAt": now})
+		"status": "running", "ownerUserId": "u1", "accountId": "self", "startedAt": now, "heartbeatAt": now})
 	holds(t, "step", store.row(t, ticket.Step), map[string]any{"runId": ticket.Run, "seq": 1, "app": "fleet", "task": "fleetPause.pause",
-		"recordId": "m1", "status": "running", "ownerUserId": "u1", "accountId": "a1", "startedAt": now})
+		"recordId": "m1", "status": "running", "ownerUserId": "u1", "accountId": "self", "startedAt": now})
 }
 
 // A canonical id of the person or the account is stored as the bare one, so
@@ -340,9 +340,9 @@ func TestBeginOpensGoalRunAndStep(t *testing.T) {
 func TestAPersonAndAccountAreTakenInEitherSpelling(t *testing.T) {
 	r, store, _ := fixture()
 	o := chat
-	o.Person, o.Account = "v1:identity:user:u1", "v1:accounts:account:a1"
+	o.Person, o.Account = "v1:identity:user:u1", "v1:accounts:account:self"
 	first := begin(t, r, o, pause)
-	holds(t, "goal", store.row(t, first.Goal), map[string]any{"ownerUserId": "u1", "accountId": "a1"})
+	holds(t, "goal", store.row(t, first.Goal), map[string]any{"ownerUserId": "u1", "accountId": "self"})
 	again := chat
 	again.Goal, again.Run = goalConcept+":"+first.Goal, runConcept+":"+first.Run
 	if second := begin(t, r, again, pause); second.Goal != first.Goal || second.Run != first.Run {

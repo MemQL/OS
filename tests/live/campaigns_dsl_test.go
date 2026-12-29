@@ -146,7 +146,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignAddPerson", "addPerson", write, "audienceId string! email string! displayName string"},
 		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
 		{"campaignCount", "count", `@requiresCapability("read", "app:campaigns")`,
-			`of enum("people", "subscribers", "runs", "messages")! audienceId string templateId string journeyId string status string stepId string exitReason string providerStatus string`},
+			`of enum("people", "subscribers", "runs", "messages", "engagement")! audienceId string templateId string journeyId string status string stepId string exitReason string providerStatus string kind enum("opened", "clicked")`},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}

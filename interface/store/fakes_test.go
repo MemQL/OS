@@ -100,7 +100,18 @@ func (p *memoryPeople) MayAccessAccountContent(ctx context.Context, account stri
 }
 
 func (p *memoryPeople) OrganizationCapable(ctx context.Context, account, verb, resource string) bool {
+	if strings.HasPrefix(resource, "app:branding") { // asked where places decide
+		return p.changesTheLook(ctx, account)
+	}
 	return p.in(ctx, account) && resource == "app:interface" && (verb == "read" || verb == "execute")
+}
+
+// changesTheLook is whether the person is an owner or a developer in the account.
+func (p *memoryPeople) changesTheLook(ctx context.Context, account string) bool {
+	bare, err := memql.BareAccountID(account)
+	return err == nil && slices.ContainsFunc(p.accounts[actorOf(ctx)], func(a memql.PersonAccount) bool {
+		return a.AccountID == bare && (a.Role == "owner" || a.Role == "instance-owner" || a.Role == "developer" || a.ClusterRole == auth.RoleDeveloper)
+	})
 }
 
 // writeSeen is one write the store made, as the fake saw it.

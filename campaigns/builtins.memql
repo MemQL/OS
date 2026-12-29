@@ -136,9 +136,9 @@ builtin campaignPeople {
 @sdk
 @executor("integration.campaigns.count")
 @requiresCapability("read", "app:campaigns")
-@description("Count, and name nobody: of people, everybody on the audience audienceId; of subscribers, those of them who are subscribed; of runs, the runs of the automation journeyId in a status, at the step stepId or ended for an exitReason; of messages, those of the email templateId or the newsletter journeyId that came to a status or a providerStatus. Needs the campaigns read in the organization, and not the permission to see who gets the emails. Answers {reason, count, atLeast}, atLeast when there are more than can be counted at once, or {reason, message}.")
+@description("Count, and name nobody: of people, everybody on the audience audienceId; of subscribers, those of them who are subscribed; of runs, the runs of the automation journeyId in a status, at the step stepId or ended for an exitReason; of messages, those of the email templateId or the newsletter journeyId that came to a status or a providerStatus; of engagement, the messages of the newsletter journeyId whose kind is opened, or clicked for a link followed. Needs the campaigns read in the organization, and not the permission to see who gets the emails. Answers {reason, count, atLeast}, atLeast when there are more than can be counted at once, or {reason, message}.")
 builtin campaignCount {
-  of              enum("people", "subscribers", "runs", "messages")!
+  of              enum("people", "subscribers", "runs", "messages", "engagement")!
   audienceId      string
   templateId      string
   journeyId       string
@@ -146,6 +146,7 @@ builtin campaignCount {
   stepId          string
   exitReason      string
   providerStatus  string
+  kind            enum("opened", "clicked")
 }
 
 @sdk

@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestDirectWriteCannotForgeAPreviouslyConfirmedRun(t *testing.T) {
@@ -33,6 +34,7 @@ func TestChangingCredentialSourceRequiresItsOwner(t *testing.T) {
 // else's connection. Whose connection it is read with changes that alone, for another of theirs.
 // That the new one is their own is asked where the source is read with it.
 func TestASourceThatSomebodyElseConnectedIsNotTakenElsewhere(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, reader = "v1:identity:user:adder", "v1:identity:user:reader"
 	for _, c := range []struct {
 		who     string
@@ -69,6 +71,7 @@ func TestASourceThatSomebodyElseConnectedIsNotTakenElsewhere(t *testing.T) {
 // Instance Owner, and for one of the platform whoever connected it too. That nobody but them has the
 // access at GitHub is asked where the source is written (pipelines.CheckSourceWrite).
 func TestWhoTurnsAutomaticBuildsOnAndOff(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, reader = "v1:identity:user:adder", "v1:identity:user:reader"
 	for _, c := range []struct {
 		who, repository string
@@ -97,6 +100,10 @@ func TestWhoTurnsAutomaticBuildsOnAndOff(t *testing.T) {
 // What the server finds out about a source and its connection is not for a person to change, whoever
 // they are. The row that a test can hand in is empty, so each of the fields is taken away here.
 func TestWhatTheServerFindsOutIsNotForAPersonToChange(t *testing.T) {
+	discoverytest.BothWays(t, testWhatTheServerFindsOutIsNotForAPersonToChange)
+}
+
+func testWhatTheServerFindsOutIsNotForAPersonToChange(t *testing.T) {
 	for _, field := range []string{"deployedVersion", "latestKnownVersion", "updateAvailable", "declares", "name", "connectedBy", "connectionEnded", "connectionEndedAt", "connectionToldAt"} {
 		for who, role := range map[string]auth.Role{"adder": auth.RoleDeveloper, "boss": auth.RoleOwner} {
 			ctx := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: who, Role: role})

@@ -7,9 +7,14 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestHostedReviewBinding(t *testing.T) {
+	discoverytest.BothWays(t, testHostedReviewBinding)
+}
+
+func testHostedReviewBinding(t *testing.T) {
 	const pkg = packageConcept + ":sample"
 	const account = accountConcept + ":self"
 	const person = "v1:identity:user:author"
@@ -38,7 +43,7 @@ func TestHostedReviewBinding(t *testing.T) {
 		}
 		run[k] = before
 	}
-	if _, ok := hostedTarget(t.Context(), review, run, person+"2", image); ok {
+	if _, ok := hostedTarget(t.Context(), review, run, person+"2", image); ok && !auth.PlacesDecide() { // where whoever asks goes by the permission
 		t.Error("wrong caller")
 	}
 	// Whoever looks after the repository runs the pipeline of any run. The job stays with whoever
@@ -53,7 +58,7 @@ func TestHostedReviewBinding(t *testing.T) {
 		if target, ok := hostedTarget(t.Context(), review, run, person, image); !ok || target.Owner != person {
 			t.Errorf("whoever added the repository and a run that %s began: %v, %q", began, ok, target.Owner)
 		}
-		if _, ok := hostedTarget(t.Context(), review, run, "v1:identity:user:somebody", image); ok {
+		if _, ok := hostedTarget(t.Context(), review, run, "v1:identity:user:somebody", image); ok && !auth.PlacesDecide() {
 			t.Errorf("somebody else and a run that %s began", began)
 		}
 	}

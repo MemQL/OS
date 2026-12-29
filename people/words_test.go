@@ -33,6 +33,7 @@ func wordsOf(t *testing.T, s setting, p *provider, method string, args map[strin
 // The words name whom the change is about, as the Engine knows them, by name and
 // address, and say what it gives or ends.
 func TestTheWordsSayWhatIsApproved(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	company1, client1, apart1 := inCompany(auth.RoleOwner), inClient("developer"), apart("developer")
 	for _, c := range []struct {
 		setting
@@ -89,6 +90,7 @@ func cameByALink(p *provider, id string) {
 // somebody else's. Who approves something for that one person reads it. All else that the
 // words say has room beside it, also where there is a line for everything.
 func TestTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const says = "They came in by a link, and nobody has shown that the address is theirs, so it could be somebody else."
 	twin := func(in, id, name string) []discoverytest.Row {
 		g := groupIn(in, id)
@@ -136,6 +138,7 @@ func TestTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
 // So the words of another role say when they may stop, in the instance's own company and
 // in a client's account that has Fleet.
 func TestTheWordsSayWhenMachinesMayStop(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const stops = "Machines that they connected may stop working here, for them as well."
 	fleet := account(client, "Client", "carla", false)
 	fleet.Fields["allowedApps"] = []string{"app:people", "app:fleet"}
@@ -187,6 +190,7 @@ func TestTheWordsSayWhenMachinesMayStop(t *testing.T) {
 // a client's account alone: there whoever is on a list opens only what a list of theirs
 // names, but for those who manage the people, and the staff of the instance.
 func TestTheWordsNameWhatAGroupGivesAndHoldsBack(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const add, both = "They get what is shared with the group, now and later.", "Its people open only apps on a list of theirs. This group's list: Interface, People."
 	grants := func(group string) []discoverytest.Row {
 		return []discoverytest.Row{granted(group, "read", "app:people", "allow"), granted(group, "read", "app:whole-sale", "allow")}
@@ -272,6 +276,7 @@ func TestTheWordsNameWhatAGroupGivesAndHoldsBack(t *testing.T) {
 // What the words say of a list is what the Engine makes of it: somebody who is on one
 // opens the apps that a list of theirs names, and no other.
 func TestAListOfAppsClosesTheOthersToAClientsPerson(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s, apps := inClient("developer"), []string{"app:interface", "app:people", "app:work"}
 	list := func(id string, apps ...string) discoverytest.Row {
 		g := groupIn(client, id)
@@ -314,6 +319,7 @@ func TestAListOfAppsClosesTheOthersToAClientsPerson(t *testing.T) {
 // What the Engine left out it did not say. Nobody is asked to approve something for a
 // group of which this app does not know what it gives.
 func TestWhatTheEngineDoesNotSayIsNotTakenForNothing(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s)
 	ask := p.ask
@@ -338,6 +344,7 @@ func TestWhatTheEngineDoesNotSayIsNotTakenForNothing(t *testing.T) {
 // they read differently. So they do not hang on the order in which the Engine
 // answers people, groups and apps.
 func TestTheWordsStayTheSameWhileNothingChanges(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s, granted("design", "read", "app:people", "allow"), granted("design", "read", "app:interface", "allow"), granted("design", "read", "app:work", "deny"), somebody("mo", "ANA", "user"), somebody("ada", "Ana", "admin"), somebody("lee", "ana", "user"), placed("self", "design", "lee", ""))
 	calls := map[string]map[string]any{"setRole": {"id": "mo", "role": "admin"}, "add": {"id": "design", "person": "vi"}, "rename": {"id": "design", "name": "Night shift"}, "archive": {"id": "design"}, "invite": anas("member", "design")}
@@ -377,6 +384,7 @@ func TestTheWordsStayTheSameWhileNothingChanges(t *testing.T) {
 // When another group is called the same, which this app does not do and others can,
 // the words say which one it is.
 func TestTheWordsTellAGroupByMoreThanItsName(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		setting
 		id, person string
@@ -401,6 +409,7 @@ func TestTheWordsTellAGroupByMoreThanItsName(t *testing.T) {
 // member who changes their own name. Archiving ends something for everybody in the
 // group, so its words name them, and read differently.
 func TestWhoIsInAGroupIsSaidWhereItIsArchived(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	for method, args := range map[string]map[string]any{"add": {"id": "design", "person": "vi"}, "rename": {"id": "design", "name": "Night shift"}, "archive": {"id": "design"}} {
 		p, _ := company(t, s)
@@ -419,6 +428,7 @@ func TestWhoIsInAGroupIsSaidWhereItIsArchived(t *testing.T) {
 // early. A name that is too long loses its middle, so that both ends are read, and
 // the address beside it says who it is.
 func TestNoNameCanHideWhatIsApproved(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	long := func(word string, n int) string { return strings.Repeat(word+" ", n/len(word)+1)[:n] }
 	names := []string{
@@ -490,6 +500,7 @@ func TestNoNameCanHideWhatIsApproved(t *testing.T) {
 // A name that this app gives a group is shown whole wherever somebody approves
 // something about it.
 func TestANameOfThisAppIsShownWhole(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	name := strings.Repeat("Night shift ", 9)[:100]
 	vi := somebody("vi", strings.Repeat("v", 300), "viewer")

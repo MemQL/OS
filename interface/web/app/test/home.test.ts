@@ -5,7 +5,8 @@ import { fakeApi, fakePorts, later, refused, rows, settled, watched, type ApiAns
 import type { ApiOutcome, Result } from "../src/ports";
 import type { Ownership } from "../src/flow/ownership";
 import { PAUSE_MS } from "../src/flow/gate";
-import { homeFlow } from "../src/flow/home";
+import { factsOf, homeFlow } from "../src/flow/home";
+import builtinViews from "../src/builtin/views.json";
 
 const WORDS = {
   "role-owner": "Owner",
@@ -23,12 +24,12 @@ function accounts(list: Record<string, unknown>[], sessionAccountId?: string) {
 }
 
 /** Home on a fake API, with its ends listed; owners is what Identity answers about the owner roles. */
-function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>) {
+function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>, oneOwner = false) {
   const api = fakeApi(answers);
   const clock = fakePorts().clock;
   const ended: string[] = [];
   const about = owners ? { readOwnership: async () => owners, ownership: (v: Ownership) => void ended.push("ownership " + JSON.stringify(v)) } : {};
-  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
+  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -57,6 +58,14 @@ test("home shows the person's name, account and role", async () => {
   await home.flow.act("openScreens");
   await home.flow.act("signOut");
   same(home.ended, ["openScreens", "signOut"], "the ends");
+});
+
+test("home says what somebody is in a word, whatever they are", () => {
+  const words = builtinViews["os/home"].contents.words;
+  for (const [role, word] of [["owner", "Owner"], ["manager", "Manager"], ["member", "Member"], ["developer", "Developer"], ["admin", "Admin"], ["user", "Member"], ["viewer", "Viewer"],
+    ["instance-owner", "Instance Owner"], ["organization-owner", "Organization Owner"]]) {
+    same(factsOf([], [{ accounts: [{ accountId: "self", primary: true, role }] }], words), { role: word }, `the word for ${role}`);
+  }
 });
 
 test("home says the instance can't be reached, and loads again on Try again", async () => {
@@ -175,6 +184,16 @@ test("while a recovery key waits, home opens Ownership only when it is asked to"
     same(home.ended.length, opened, `opened by itself for ${JSON.stringify(said)}`);
     await home.flow.act("openOwnership");
     same(home.ended.length, opened + 1, "opened by its action");
+  }
+});
+
+test("home calls the one Owner that, and reminds them of nothing", async () => {
+  for (const value of [{ instance: true, organization: true }, { instance: true }, { instance: true, organization: true, reminder: true }, { instance: true, choose: true }]) {
+    const home = homeWith({ currentUser: USER, myAccounts: ONE }, { ok: true, value }, true);
+    await settled();
+    same([home.flow.state().facts?.role, home.ended], ["Owner", []], JSON.stringify(value));
+    await home.flow.act("openOwnership");
+    same(home.ended, ["ownership " + JSON.stringify(value)], "opened by its action");
   }
 });
 

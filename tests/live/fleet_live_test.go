@@ -26,7 +26,9 @@ import (
 
 type fm = map[string]any
 
-func TestFleetLive(t *testing.T) {
+func TestFleetLive(t *testing.T) { eachWay(t, testFleetLive) }
+
+func testFleetLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	dsn := dbtest.EmptyDatabase(t, "Fleet fresh instance")
@@ -43,7 +45,7 @@ func TestFleetLive(t *testing.T) {
 	owner.connect(t, ctx, api)
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", fm{"groupId": "acct-self", "userId": "viewer-one"}))
+	joins(t, ctx, owner, "viewer-one", "fleet/see", "fleet/use")
 	op := func(who *livePerson, name string, args fm) (fm, error) {
 		res, err := who.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
 		if err != nil {
@@ -271,13 +273,24 @@ func TestFleetLive(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(must("fleetMachines", nil)["machines"]), "secondary") {
 		t.Fatal("rename")
 	}
+	if auth.PlacesDecide() {
+		enrolAs(t, ctx, identity, owner, "peer-one", "user")
+	}
 	lendsOneAtATime(t, ctx, db, owner, viewer, id, ask, func() any { return send(sites, "work", work)["ticket"] })
-	must("fleetShare", fm{"id": id, "share": fm{"groups": []any{"acct-self"}}})
+	share := fm{"groups": []any{"acct-self"}}
+	if auth.PlacesDecide() { // where nothing is lent to a group
+		share = fm{"people": []any{"viewer-one"}}
+	}
+	must("fleetShare", fm{"id": id, "share": share})
 	groupJob, e := op(viewer, "fleetAsk", ask)
 	if e != nil || groupJob["ticket"] == nil {
 		t.Fatal("group sharing")
 	}
-	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", fm{"groupId": "acct-self", "userId": "viewer-one"}))
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, "viewer-one", "fleet/see")
+	} else {
+		leaves(t, ctx, owner, "viewer-one")
+	}
 	if send(sites, "work", work)["ticket"] != nil {
 		t.Fatal("membership loss did not stop dispatch")
 	}
@@ -451,12 +464,18 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 	}
 	works()
 
+	second, secondKnown := to("group", "acct-self"), "group.acct-self Example Organization 2 people"
+	both := `[{"id":"viewer-one","kind":"person","name":"viewer"},{"id":"acct-self","kind":"group","name":"Example Organization"}]`
+	if auth.PlacesDecide() { // where nothing is lent to a group
+		second, secondKnown = to("person", "peer-one"), "person.peer-one peer-one peer-one@example.test"
+		both = `[{"id":"peer-one","kind":"person","name":"peer-one"},{"id":"viewer-one","kind":"person","name":"viewer"}]`
+	}
 	var known []string
 	for _, row := range must(owner, "fleetRecipients", nil)["recipients"].([]any) {
 		row := row.(fm)
 		known = append(known, fmt.Sprint(row["id"], " ", row["name"], " ", row["detail"]))
 	}
-	if want := []string{"person.viewer-one viewer viewer@example.test", "group.acct-self Example Organization 2 people"}; !slices.Equal(known, want) {
+	if want := []string{"person.viewer-one viewer viewer@example.test", secondKnown}; !slices.Equal(slices.Sorted(slices.Values(known)), slices.Sorted(slices.Values(want))) {
 		t.Errorf("a machine can be lent to %q, want %q", known, want)
 	}
 	if _, err := op(viewer, "fleetRecipients", nil); err == nil {
@@ -517,7 +536,7 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 	// Two at once, each on a connection of its own, keep both.
 	var lent sync.WaitGroup
 	failed := make(chan error, 2)
-	for _, args := range []fm{to("person", "viewer-one"), to("group", "acct-self")} {
+	for _, args := range []fm{to("person", "viewer-one"), second} {
 		lent.Go(func() {
 			_, err := op(owner, "fleetLend", args)
 			failed <- err
@@ -530,7 +549,6 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 			t.Error(err)
 		}
 	}
-	const both = `[{"id":"viewer-one","kind":"person","name":"viewer"},{"id":"acct-self","kind":"group","name":"Example Organization"}]`
 	if got := shares(); got != both {
 		t.Errorf("it is lent to %s, want %s", got, both)
 	}
@@ -543,7 +561,7 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 		t.Errorf("it is lent to %s, want %s", got, want)
 	}
 	must(owner, "fleetUnlend", to("person", "somebody-gone"))
-	must(owner, "fleetUnlend", to("group", "acct-self"))
+	must(owner, "fleetUnlend", second)
 	if got := shares(); got != "[]" {
 		t.Errorf("after everything was taken back it is lent to %s", got)
 	}

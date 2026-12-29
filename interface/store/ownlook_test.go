@@ -13,6 +13,7 @@ import (
 
 	builtin "github.com/MemQL/OS/branding/kits"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/taste"
@@ -69,7 +70,9 @@ func tasteFor(t *testing.T, a screen.Arrangement, among []screen.Arrangement) st
 	return raw
 }
 
-func TestALookOfNothingSaved(t *testing.T) {
+func TestALookOfNothingSaved(t *testing.T) { discoverytest.BothWays(t, testALookOfNothingSaved) }
+
+func testALookOfNothingSaved(t *testing.T) {
 	f := newFixture(t)
 	for _, who := range []string{owner, developer, admin, plainUser, viewer} {
 		l := f.mustLook(who, opLookRead, self(nil))
@@ -427,6 +430,10 @@ func TestLookRefusals(t *testing.T) {
 }
 
 func TestAKitOrLookNoLongerThereFallsBack(t *testing.T) {
+	discoverytest.BothWays(t, testAKitOrLookNoLongerThereFallsBack)
+}
+
+func testAKitOrLookNoLongerThereFallsBack(t *testing.T) {
 	f := newFixture(t)
 	f.brands.docs[primaryAccount] = builtinDoc(t)
 	f.mustLook(viewer, opLookSet, self(map[string]any{"kit": "lagoon"}))

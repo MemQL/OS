@@ -31,6 +31,7 @@ var identityApp = map[string]any{"app": "identity"}
 // An assistant is told of Identity what its person is told, but not who owns
 // the instance, which the Engine gives to the person alone.
 func TestAnAssistantIsToldOfIdentityWhatItsPersonIs(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		what    string
 		role    auth.Role

@@ -142,6 +142,7 @@ var clientCalls = map[string]string{
 	"interface interfaceVersionVote":              `@requiresCapability("execute", "app:interface")`,
 	"interface interfaceViewRead":                 `@requiresCapability("execute", "app:interface")`,
 	"people peopleCallOff":                        `@requiresCapability("execute", "app:people/manage")`,
+	"people ownerFirstLook":                       `@requiresCapability("read", "app:people")`,
 	"people peopleGroupAdd":                       `@requiresCapability("execute", "app:people/manage")`,
 	"people peopleGroupAddSays":                   `@requiresCapability("execute", "app:people/manage")`,
 	"people peopleGroupArchive":                   `@requiresCapability("execute", "app:people/manage")`,

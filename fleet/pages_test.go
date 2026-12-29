@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -31,11 +32,11 @@ func (m *oneMachine) keep(machines []queue.StoredMachine) {
 // manyMachines are so many of one account, by their ids. Every tenth is the caller's.
 func manyMachines(count int) (all []queue.StoredMachine) {
 	for i := range count {
-		owner := queue.Actor{Account: "a1", Person: "u3"}
+		owner := queue.Actor{Account: "self", Person: "u3"}
 		if i%10 == 9 {
 			owner.Person = "u1"
 		}
-		all = append(all, queue.StoredMachine{Agent: queue.Agent{Account: "a1", ID: fmt.Sprintf("m%03d", i)}, Owner: owner,
+		all = append(all, queue.StoredMachine{Agent: queue.Agent{Account: "self", ID: fmt.Sprintf("m%03d", i)}, Owner: owner,
 			Name: fmt.Sprintf("Machine %d", i), Models: []queue.Offer{{Name: "small-model", Context: 4096, Tested: true}}})
 	}
 	return all
@@ -75,7 +76,9 @@ func pageOf(t *testing.T, p *provider, after string) (page machinePage) {
 // More machines than one answer holds come in pages. Each machine is in one of them.
 // The door for assistants has nothing to cut off, and a page is not much shorter than
 // what it gives on. The first begins with the caller's own machines.
-func TestALongListComesInPages(t *testing.T) {
+func TestALongListComesInPages(t *testing.T) { discoverytest.BothWays(t, testALongListComesInPages) }
+
+func testALongListComesInPages(t *testing.T) {
 	p, store := withOneMachine(t)
 	store.keep(manyMachines(400))
 	var ids []string
@@ -112,6 +115,10 @@ func TestALongListComesInPages(t *testing.T) {
 // changes nothing for the others: each of them is there once, also when the one a page
 // ended with is gone.
 func TestPagesHoldWhileMachinesComeAndGo(t *testing.T) {
+	discoverytest.BothWays(t, testPagesHoldWhileMachinesComeAndGo)
+}
+
+func testPagesHoldWhileMachinesComeAndGo(t *testing.T) {
 	p, store := withOneMachine(t)
 	machines := manyMachines(200)
 	store.keep(machines)

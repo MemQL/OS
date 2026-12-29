@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 type testGate chan struct{}
@@ -40,16 +41,15 @@ type tokenFixture struct {
 
 func newTokenFixture(t *testing.T) *tokenFixture {
 	t.Setenv(secret.EnvMasterKey, "abababababababababababababababababababababababababababababababab")
-	f := &tokenFixture{t: t, rows: map[string]string{"storefront-demo": "UNRELATED_OPERATOR_SECRET"}, ctx: auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "person", Role: auth.RoleOwner})}
-	f.setter = tokenSetter{gate: testTokenGate(), call: f.call, find: f.find, probe: func(context.Context, string, string, string) bool { return true }}
+	f := &tokenFixture{t: t, rows: map[string]string{"storefront-demo": "UNRELATED_OPERATOR_SECRET"}, ctx: auth.ContextWithClaims(auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "person", Role: auth.RoleOwner}), map[string]any{"sub": "person"})}
+	f.setter = tokenSetter{asker: ownersStores, gate: testTokenGate(), call: f.call, find: f.find, probe: func(context.Context, string, string, string) bool { return true }}
 	return f
 }
 
 func (f *tokenFixture) call(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac.UserId != "person" {
+	if auth.ActorFromContext(ctx) != "person" {
 		f.t.Fatal("operation lost its caller")
 	}
 	switch name {
@@ -57,11 +57,11 @@ func (f *tokenFixture) call(ctx context.Context, name string, args map[string]an
 		if f.hide {
 			return nil, nil
 		}
-		return []map[string]any{{"kind": storefrontKind, "packageId": "p", "packageDeployableName": "web"}}, nil
+		return []map[string]any{{"accountId": "self", "kind": storefrontKind, "packageId": "p", "packageDeployableName": "web"}}, nil
 	case "query packageDeployments":
 		return []map[string]any{{"deployables": []any{map[string]any{"siteId": "s", "name": "web"}}, "report": map[string]any{"deployables": []any{map[string]any{"name": "web", "binding": map[string]any{"store": "demo.myshopify.com"}}}}}}, nil
 	case "query storeById":
-		return []map[string]any{{"id": "demo", "domain": "demo.myshopify.com", "storefrontTokenRef": f.ref}}, nil
+		return []map[string]any{{"id": "demo", "accountId": "self", "domain": "demo.myshopify.com", "storefrontTokenRef": f.ref}}, nil
 	case "mutation setGlobalSecret":
 		f.rows[args["id"].(string)] = args["name"].(string)
 	case "mutation updateStore":
@@ -89,6 +89,10 @@ func (f *tokenFixture) find(_ context.Context, name string) ([]string, error) {
 }
 
 func TestTokenRetryUsesExistingNamedRowAndPreservesOtherSecrets(t *testing.T) {
+	discoverytest.BothWays(t, testTokenRetryUsesExistingNamedRowAndPreservesOtherSecrets)
+}
+
+func testTokenRetryUsesExistingNamedRowAndPreservesOtherSecrets(t *testing.T) {
 	f := newTokenFixture(t)
 	f.failRef = true
 	if _, err := f.setter.set(f.ctx, "s", "test-token"); err == nil {
@@ -103,6 +107,10 @@ func TestTokenRetryUsesExistingNamedRowAndPreservesOtherSecrets(t *testing.T) {
 }
 
 func TestTokenProbeLosingAccessWritesNothing(t *testing.T) {
+	discoverytest.BothWays(t, testTokenProbeLosingAccessWritesNothing)
+}
+
+func testTokenProbeLosingAccessWritesNothing(t *testing.T) {
 	f := newTokenFixture(t)
 	f.setter.probe = func(context.Context, string, string, string) bool { f.hide = true; return true }
 	r, err := f.setter.set(f.ctx, "s", "test-token")
@@ -112,6 +120,10 @@ func TestTokenProbeLosingAccessWritesNothing(t *testing.T) {
 }
 
 func TestOverlappingFirstTokenWritesLookUpTheNameAfterThePreviousLink(t *testing.T) {
+	discoverytest.BothWays(t, testOverlappingFirstTokenWritesLookUpTheNameAfterThePreviousLink)
+}
+
+func testOverlappingFirstTokenWritesLookUpTheNameAfterThePreviousLink(t *testing.T) {
 	f := newTokenFixture(t)
 	synctest.Test(t, func(t *testing.T) {
 		f.setter.gate = testTokenGate()
@@ -153,10 +165,14 @@ func TestOverlappingFirstTokenWritesLookUpTheNameAfterThePreviousLink(t *testing
 }
 
 func TestTokenUsesOnlyTheDomainNamedStore(t *testing.T) {
+	discoverytest.BothWays(t, testTokenUsesOnlyTheDomainNamedStore)
+}
+
+func testTokenUsesOnlyTheDomainNamedStore(t *testing.T) {
 	f := newTokenFixture(t)
 	f.setter.call = func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 		if name == "query storeByDomain" || name == "query storeById" {
-			return []map[string]any{{"id": "unrelated", "domain": "demo.myshopify.com"}}, nil
+			return []map[string]any{{"id": "unrelated", "accountId": "self", "domain": "demo.myshopify.com"}}, nil
 		}
 		return f.call(ctx, name, args)
 	}

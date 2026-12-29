@@ -54,7 +54,9 @@ func init() {
 	})
 }
 
-func TestWorkLive(t *testing.T) {
+func TestWorkLive(t *testing.T) { eachWay(t, testWorkLive) }
+
+func testWorkLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "the work record on two nodes"))
@@ -279,21 +281,27 @@ func TestWorkLive(t *testing.T) {
 
 	// A client account with an owner of its own, whose members are the person,
 	// a peer of theirs, an admin and the instance's owner. Somebody else is in no
-	// account.
+	// account. Where places decide there is one organization, and they are all in it.
+	places := auth.PlacesDecide()
 	others := map[string]*livePerson{
-		"the instance's owner":   owner,
-		"the account's owner":    enrolAs(t, ctx, identity, owner, "client-owner", "user"),
-		"a peer":                 enrolAs(t, ctx, identity, owner, "peer-one", "user"),
-		"an admin":               enrol(t, ctx, identity, owner, "admin"),
-		"somebody in no account": enrolAs(t, ctx, identity, owner, "nobody-one", "user"),
+		"the instance's owner": owner,
+		"a peer":               enrolAs(t, ctx, identity, owner, "peer-one", "user"),
+		"an admin":             enrol(t, ctx, identity, owner, "admin"),
 	}
-	dbtest.SeedClientAccount(t, nil, "workclient", "Work Client", "client-owner", "app:work")
+	if !places {
+		others["the account's owner"] = enrolAs(t, ctx, identity, owner, "client-owner", "user")
+		others["somebody in no account"] = enrolAs(t, ctx, identity, owner, "nobody-one", "user")
+		dbtest.SeedClientAccount(t, nil, "workclient", "Work Client", "client-owner", "app:work")
+	}
 	// The engine adds a client account's people by invitation; the rows are
 	// seeded here as the fixture seeds its owner's. A person of the primary
 	// account counts only with another person's approval.
 	seeded := 0
 	membership := func(id, role, status string) {
 		t.Helper()
+		if places {
+			return
+		}
 		payload, err := json.Marshal(map[string]any{"ownerUserId": "", "accountId": "v1:accounts:account:workclient",
 			"groupId": "v1:identity:group:acct-workclient", "userId": "v1:identity:user:" + id, "status": status, "origin": "added",
 			"organizationRole": role, "clientApprovedBy": "v1:identity:user:client-owner"})
@@ -322,18 +330,28 @@ func TestWorkLive(t *testing.T) {
 	// What each may read is decided in the account their session is in.
 	for name, account := range map[string]string{"the instance's owner": "self", "the account's owner": "workclient",
 		"a peer": "workclient", "an admin": "self", "somebody in no account": ""} {
+		if places {
+			if account = "self"; others[name] == nil {
+				continue
+			}
+		}
 		if at := others[name].mustRows(t, ctx, "myAccounts", call(t, "builtin myAccounts", nil))[0]["sessionAccountId"]; at != account {
 			t.Errorf("%s works in the account %q, want %q", name, at, account)
 		}
 	}
-	inClient := chat
-	inClient.Account = "workclient"
-	client := begin(first, inClient)
-	end(second, client, "done", "", "")
-	// The recorder still carries on with a run of a client account.
-	inClient.Goal, inClient.Run = client.Goal, client.Run
-	if got := begin(second, inClient); got.Goal != client.Goal || got.Run != client.Run {
-		t.Errorf("%+v did not carry on with %+v", got, client)
+	inEach := map[string]work.Ticket{"self": opened}
+	var client work.Ticket
+	if !places {
+		inClient := chat
+		inClient.Account = "workclient"
+		client = begin(first, inClient)
+		inEach["workclient"] = client
+		end(second, client, "done", "", "")
+		// The recorder still carries on with a run of a client account.
+		inClient.Goal, inClient.Run = client.Goal, client.Run
+		if got := begin(second, inClient); got.Goal != client.Goal || got.Run != client.Run {
+			t.Errorf("%+v did not carry on with %+v", got, client)
+		}
 	}
 
 	// Nor are another account's ids joined, or a page's.
@@ -341,13 +359,17 @@ func TestWorkLive(t *testing.T) {
 		"another account's ids": {Person: user.id, Account: "workclient", Client: "helper", Surface: "chat", Statement: chat.Statement, Goal: opened.Goal, Run: opened.Run},
 		"a page's ids":          {Person: user.id, Account: "self", Client: "helper", Surface: "chat", Statement: chat.Statement, Goal: pressed.Goal, Run: pressed.Run},
 	} {
+		if places && o.Account != "self" {
+			continue
+		}
 		if got := begin(second, o); got.Goal == o.Goal || got.Run == o.Run {
 			t.Errorf("%s were joined: %+v", name, got)
 		}
 	}
 
 	// A row is its person's. The instance's owner also reads it in the primary
-	// account, where they are the account's owner, and in no client account.
+	// account, where they are the account's owner, and in no client account. Where
+	// places decide they read it on the page for everybody's work and not here.
 	// To anybody else, a row they may not see answers as one that does not
 	// exist.
 	reference := regexp.MustCompile(`ERR-[0-9a-f]{32}`)
@@ -363,7 +385,7 @@ func TestWorkLive(t *testing.T) {
 		}
 		return fmt.Sprint(result.Rows())
 	}
-	for account, ticket := range map[string]work.Ticket{"self": opened, "workclient": client} {
+	for account, ticket := range inEach {
 		for concept, id := range map[string]string{"workGoal": ticket.Goal, "workRun": ticket.Run, "workStep": ticket.Step} {
 			if got := read(user, concept, id); !strings.Contains(got, id) {
 				t.Errorf("the person does not read their own %s of %s: %s", concept, account, got)
@@ -373,7 +395,7 @@ func TestWorkLive(t *testing.T) {
 			}
 			for name, p := range others {
 				got, list := read(p, concept, id), read(p, concept, "")
-				if p == owner && account == "self" {
+				if p == owner && account == "self" && !places {
 					if !strings.Contains(got, id) || !strings.Contains(list, id) {
 						t.Errorf("%s does not read the person's %s of %s: %s", name, concept, account, got)
 					}
@@ -401,7 +423,7 @@ func TestWorkLive(t *testing.T) {
 	for _, p := range []*livePerson{developer, viewer} {
 		p.connect(t, ctx, api)
 		p.id, _ = p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"].(string)
-		owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": short(p.id)}))
+		joins(t, ctx, owner, short(p.id))
 	}
 	// A session takes its account from the places its person has by then.
 	for _, p := range []*livePerson{developer, viewer, user, others["a peer"]} {
@@ -446,7 +468,11 @@ func TestWorkLive(t *testing.T) {
 		return out
 	}
 	for role, p := range map[string]*livePerson{"owner": owner, "developer": developer, "admin": others["an admin"], "user": user, "viewer": viewer} {
-		if self := p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil)); self[0]["role"] != role {
+		called := role
+		if places && p != owner {
+			called = "viewer" // whatever their place is
+		}
+		if self := p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil)); self[0]["role"] != called {
 			t.Errorf("the %s has the role %v", role, self[0]["role"])
 		}
 		sizes, records := list(p, "workMine")
@@ -522,6 +548,9 @@ func TestWorkLive(t *testing.T) {
 		"the client account's owner":           {others["the account's owner"], client.Goal},
 		"the person, while in another account": {user, client.Goal},
 	} {
+		if places && c.p != owner {
+			continue
+		}
 		if got := refused(c.p, "workOne", map[string]any{"id": c.id}); got != missing {
 			t.Errorf("%s reads the person's goal: %s, want %s", name, got, missing)
 		}
@@ -529,16 +558,30 @@ func TestWorkLive(t *testing.T) {
 
 	// An account's owner reads what was done for everybody there, with their
 	// names. Its members do not, the person among them, and read their own.
-	begin(first, work.Origin{Person: others["a peer"].id, Account: "workclient", Client: "helper", Surface: "chat", Statement: "a peer's"})
-	if _, records := list(others["the account's owner"], "workAccount"); !slices.Equal(all(records, "id"), goals("workclient", nil)) ||
-		!slices.Equal(all(records, "person"), []string{"peer-one", "user", "user"}) || records[2]["statement"] != chat.Statement {
-		t.Errorf("the account's owner reads %v, want %v", records, goals("workclient", nil))
+	if places {
+		if got := refused(others["a peer"], "workOne", map[string]any{"id": opened.Goal}); got != missing {
+			t.Errorf("a peer reads the person's goal: %s, want %s", got, missing)
+		}
+		begin(first, work.Origin{Person: others["a peer"].id, Account: "self", Client: "helper", Surface: "chat", Statement: "a peer's"})
+		if _, records := list(others["an admin"], "workAccount"); !slices.Equal(all(records, "id"), goals("self", nil)) || !slices.Contains(all(records, "person"), "peer-one") {
+			t.Errorf("a Manager reads %v, want %v", records, goals("self", nil))
+		}
+	} else {
+		begin(first, work.Origin{Person: others["a peer"].id, Account: "workclient", Client: "helper", Surface: "chat", Statement: "a peer's"})
+		_, records := list(others["the account's owner"], "workAccount")
+		if !slices.Equal(all(records, "id"), goals("workclient", nil)) ||
+			!slices.Equal(all(records, "person"), []string{"peer-one", "user", "user"}) || records[2]["statement"] != chat.Statement {
+			t.Errorf("the account's owner reads %v, want %v", records, goals("workclient", nil))
+		}
 	}
 	if sizes, records := list(owner, "workAccount"); !slices.Equal(all(records, "id"), goals("self", nil)) || sizes[0] != 20 {
 		t.Errorf("the primary account's owner reads pages of %v: %v, want %v", sizes, all(records, "id"), goals("self", nil))
 	}
 	in := func(account string) {
 		t.Helper()
+		if places {
+			return
+		}
 		user.mustRows(t, ctx, "accountSwitch", call(t, "builtin accountSwitch", map[string]any{"accountId": account}))
 		user.connect(t, ctx, api)
 		if _, records := list(user, "workMine"); !slices.Equal(all(records, "id"), goals(account, user)) {
@@ -547,6 +590,9 @@ func TestWorkLive(t *testing.T) {
 	}
 	in("workclient")
 	for name, p := range map[string]*livePerson{"the person there": user, "a peer": others["a peer"], "an admin": others["an admin"], "a developer": developer, "a viewer": viewer} {
+		if places && (p == developer || p == others["an admin"]) {
+			continue // they are Managers
+		}
 		if got := refused(p, "workAccount", nil); !strings.Contains(got, "PermissionDenied") {
 			t.Errorf("everybody's work for %s: %s", name, got)
 		}
@@ -594,7 +640,11 @@ func TestWorkLive(t *testing.T) {
 	if got, err := through(user, "self", "one", map[string]any{"id": opened.Goal}); err != nil || got["id"] != opened.Goal {
 		t.Errorf("the person's assistant reads %v %v", got, err)
 	}
-	if got, err := through(others["the account's owner"], "workclient", "account", nil); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+	reader, account := others["the account's owner"], "workclient"
+	if places {
+		reader, account = owner, "self"
+	}
+	if got, err := through(reader, account, "account", nil); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Errorf("the account owner's assistant reads %v %v", got, err)
 	}
 
@@ -603,7 +653,7 @@ func TestWorkLive(t *testing.T) {
 	// And a step closes whatever happened to its person while the action ran.
 	record := func(person *livePerson, then func()) {
 		t.Helper()
-		o := work.Origin{Person: person.id, Account: "workclient", Client: "helper", Surface: "page", Statement: "pause it"}
+		o := work.Origin{Person: person.id, Account: account, Client: "helper", Surface: "page", Statement: "pause it"}
 		ticket, err := first.Begin(ctx, o, pause)
 		if err != nil {
 			t.Errorf("%s: begin: %v", person.id, err)
@@ -631,6 +681,10 @@ func TestWorkLive(t *testing.T) {
 	// viewer writes no data by a call of their own at all, and is refused for
 	// that first.
 	serverOnly := func(construct string) string { return construct + `\" is server-only and cannot be called by a client` }
+	looksOn := func(string) string { return "holds no create capability on the data plane" }
+	if places { // where nobody is a Viewer
+		looksOn = serverOnly
+	}
 	looker := enrolAs(t, ctx, identity, owner, "viewer-two", "viewer")
 	looker.connect(t, ctx, api)
 	for name, caller := range map[string]struct {
@@ -640,7 +694,7 @@ func TestWorkLive(t *testing.T) {
 		"the person":           {user, serverOnly},
 		"the instance's owner": {owner, serverOnly},
 		"an admin":             {admin, serverOnly},
-		"a viewer":             {looker, func(string) string { return "holds no create capability on the data plane" }},
+		"a viewer":             {looker, looksOn},
 	} {
 		for construct, args := range map[string]map[string]any{
 			"workGoalClose": {"goalId": opened.Goal},

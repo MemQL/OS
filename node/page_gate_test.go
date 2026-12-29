@@ -114,6 +114,7 @@ func TestEachPartOfAPageTakesItsPermission(t *testing.T) {
 // Somebody with one permission for a part of a page gets that part from the Engine and from the
 // catalogue, and nothing else of the website. Their agent provider gets no part of a page.
 func TestAPartOfAPageTakesNothingElse(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
 	const reads = "deployableSection"
@@ -419,6 +420,7 @@ func TestTheListOfPartsLooksAtSoManyWebsitesAtATime(t *testing.T) {
 // The form to add a repository, and the page of those without a website, are for whoever may
 // connect one. The Engine lets them through, and the handler refuses everybody else.
 func TestRepositoriesAreForWhoeverConnectsThem(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", slices.Concat(
 		discoverytest.OnTheTeam("connects", auth.PlaceMember, "pipelines/see", "pipelines/connect"),

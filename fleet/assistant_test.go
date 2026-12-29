@@ -19,6 +19,7 @@ import (
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/discovery/offeredtest"
 	"github.com/MemQL/OS/fleet/queue"
 )
@@ -155,12 +156,12 @@ func callOf(person string, claims map[string]any) context.Context {
 		all[name] = value
 	}
 	ctx := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), all), &auth.AccessContext{UserId: person, Role: auth.RoleOwner})
-	return auth.ContextWithSessionAccount(ctx, person, auth.SessionAccount{Account: "a1", SetBy: auth.SessionAccountChosen})
+	return auth.ContextWithSessionAccount(ctx, person, auth.SessionAccount{Account: "self", SetBy: auth.SessionAccountChosen})
 }
 
 // through marks a call as an assistant's, for that person, who approved it.
 func through(ctx context.Context, person string) context.Context {
-	return auth.ContextWithAssistantSession(ctx, auth.AssistantCaller{UserID: person, SessionID: "s1", Label: "helper", Account: "a1", Approval: "approval"})
+	return auth.ContextWithAssistantSession(ctx, auth.AssistantCaller{UserID: person, SessionID: "s1", Label: "helper", Account: "self", Approval: "approval"})
 }
 
 // asked is a call to each of Fleet's methods that its owner may make.
@@ -196,7 +197,7 @@ func withOneMachine(t *testing.T) (*provider, *oneMachine) {
 	if err := engine.Init(nodes.DefaultRegistry()); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := json.Marshal(queue.StoredMachine{Agent: queue.Agent{Account: "a1", ID: "m1"}, Owner: queue.Actor{Account: "a1", Person: "u1"},
+	stored, err := json.Marshal(queue.StoredMachine{Agent: queue.Agent{Account: "self", ID: "m1"}, Owner: queue.Actor{Account: "self", Person: "u1"},
 		Name: "studio", Models: []queue.Offer{{Name: "small-model", Context: 4096, Tested: true}}, Share: queue.Share{People: []string{"u2"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -213,6 +214,10 @@ func withOneMachine(t *testing.T) (*provider, *oneMachine) {
 // words of a touch. Everything else Fleet does is refused to it before the
 // storage is opened.
 func TestFleetAdmitsAnAssistantForWhatItOffers(t *testing.T) {
+	discoverytest.BothWays(t, testFleetAdmitsAnAssistantForWhatItOffers)
+}
+
+func testFleetAdmitsAnAssistantForWhatItOffers(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	offered := map[string]string{"machines": `"name":"studio"`, "recipients": `"name":"Ben Ito"`, "models": `"offered":["small-model"]`, "changes": `"mark":"`,
@@ -247,6 +252,10 @@ func TestFleetAdmitsAnAssistantForWhatItOffers(t *testing.T) {
 // the request for work it has open: a machine whose request is ended stays away
 // for minutes. A call that is refused leaves everything as it was.
 func TestAMachineMayBePausedTwice(t *testing.T) {
+	discoverytest.BothWays(t, testAMachineMayBePausedTwice)
+}
+
+func testAMachineMayBePausedTwice(t *testing.T) {
 	const another = "v1:identity:user:u2"
 	p, store := withOneMachine(t)
 	claims := map[string]any{"class": "assistant"}
@@ -271,6 +280,10 @@ func TestAMachineMayBePausedTwice(t *testing.T) {
 // Every call that no assistant brought is let in or refused as
 // auth.RequirePersonSession decides, whatever the method.
 func TestAPersonIsAdmittedAsBefore(t *testing.T) {
+	discoverytest.BothWays(t, testAPersonIsAdmittedAsBefore)
+}
+
+func testAPersonIsAdmittedAsBefore(t *testing.T) {
 	p, store := withOneMachine(t)
 	for what, ctx := range map[string]context.Context{
 		"a signed-in person":      ownersCall(nil),
@@ -306,10 +319,14 @@ func TestAPersonIsAdmittedAsBefore(t *testing.T) {
 // knows the person behind an assistant. The calls other apps make in Go stay
 // the person's.
 func TestFleetKnowsThePersonBehindAnAssistant(t *testing.T) {
+	discoverytest.BothWays(t, testFleetKnowsThePersonBehindAnAssistant)
+}
+
+func testFleetKnowsThePersonBehindAnAssistant(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	for what, ctx := range map[string]context.Context{"the person": ownersCall(nil), "the assistant": helper} {
-		if a, err := p.actor(ctx); err != nil || a != (queue.Actor{Account: "a1", Person: "u1"}) {
+		if a, err := p.actor(ctx); err != nil || a != (queue.Actor{Account: "self", Person: "u1"}) {
 			t.Errorf("%s acts as %v, %v", what, a, err)
 		}
 	}
@@ -386,6 +403,10 @@ func TestFleetOffersAPauseInTheCataloguesWords(t *testing.T) {
 // What Fleet marks is in its answers: the rows, where a row's id is, and each
 // field. What is not marked is only what the id is in.
 func TestFleetOffersWhatItAnswers(t *testing.T) {
+	discoverytest.BothWays(t, testFleetOffersWhatItAnswers)
+}
+
+func testFleetOffersWhatItAnswers(t *testing.T) {
 	p, _ := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	for operation, method := range reads {
@@ -434,15 +455,19 @@ var reads = map[string]string{"fleetMachines": "machines", "fleetRecipients": "r
 // The queue keeps the time of a machine's last contact while it is offline. The
 // upkeep of the nodes takes it, as TestFleetDatabaseLive shows.
 func TestAMachineIsWhatAnAssistantIsTold(t *testing.T) {
+	discoverytest.BothWays(t, testAMachineIsWhatAnAssistantIsTold)
+}
+
+func testAMachineIsWhatAnAssistantIsTold(t *testing.T) {
 	type values struct {
 		online, available, paused, seen bool
 		state                           string
 	}
 	type words map[string]string // for a value, what its sentence has to say
 	now := readAt
-	person := func(id string) queue.Actor { return queue.Actor{Account: "a1", Person: id} }
-	machine, owner := queue.Agent{Account: "a1", ID: "m1"}, person("u1")
-	q := queue.New("a1", func() time.Time { return now }, func(a queue.Actor) queue.Access {
+	person := func(id string) queue.Actor { return queue.Actor{Account: "self", Person: id} }
+	machine, owner := queue.Agent{Account: "self", ID: "m1"}, person("u1")
+	q := queue.New("self", func() time.Time { return now }, func(a queue.Actor) queue.Access {
 		return queue.Access{Role: map[string]string{"u1": "owner", "u2": "user"}[a.Person]}
 	})
 	settings := queue.DefaultSettings()
@@ -499,10 +524,10 @@ func TestAMachineIsWhatAnAssistantIsTold(t *testing.T) {
 	if !q.Revoke(owner, machine) || len(q.Machines(owner)) != 0 || q.Offer(machine, "", nil) || q.PairNamed(owner, machine, "studio") {
 		t.Fatal("a machine that was removed is still there")
 	}
-	if !q.PairNamed(owner, queue.Agent{Account: "a1", ID: "m3"}, "studio") {
+	if !q.PairNamed(owner, queue.Agent{Account: "self", ID: "m3"}, "studio") {
 		t.Fatal("no third machine")
 	}
-	again := queue.Agent{Account: "a1", ID: "m2"}
+	again := queue.Agent{Account: "self", ID: "m2"}
 	if !q.PairNamed(owner, again, "studio") || !q.Offer(again, "", nil) || !q.Share(owner, again, queue.Share{People: []string{"u2"}}) {
 		t.Fatal("no second machine")
 	}
@@ -520,6 +545,10 @@ func TestAMachineIsWhatAnAssistantIsTold(t *testing.T) {
 // The door for assistants cuts these answers down to the fields of Fleet's marks.
 // Its tests read them from files, so each file has to hold what Fleet answers.
 func TestTheFilesTheDoorsTestsReadAreFleetsAnswers(t *testing.T) {
+	discoverytest.BothWays(t, testTheFilesTheDoorsTestsReadAreFleetsAnswers)
+}
+
+func testTheFilesTheDoorsTestsReadAreFleetsAnswers(t *testing.T) {
 	p, _ := withOneMachine(t)
 	for operation, method := range reads {
 		rows, err := p.run(through(ownersCall(map[string]any{"class": "assistant"}), theOwner), method, asked[method])

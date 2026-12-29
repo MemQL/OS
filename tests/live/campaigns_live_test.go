@@ -257,15 +257,15 @@ func TestCampaignsLive(t *testing.T) {
 	if err := front.SetRecipientSubscription(auth.ContextWithCallAccount(ownerCtx, "self"), "live-three", "unsubscribed", time.Now()); err != nil {
 		t.Fatalf("unsubscribing live-three: %v", err)
 	}
-	count := func(query string) string {
+	count := func(of string) string {
 		t.Helper()
-		rows := owner.mustRows(t, ctx, query, call(t, "query "+query, map[string]any{"audienceId": "live-letters"}))
+		rows := owner.mustRows(t, ctx, "campaignCount", call(t, "builtin campaignCount", map[string]any{"of": of, "audienceId": "live-letters"}))
 		if len(rows) != 1 {
-			t.Fatalf("%s answered %v", query, rows)
+			t.Fatalf("counting the %s answered %v", of, rows)
 		}
 		return fmt.Sprint(rows[0]["count"])
 	}
-	if roster, subscribers := count("audienceRosterSize"), count("audienceSubscriberCount"); roster != "3" || subscribers != "1" {
+	if roster, subscribers := count("people"), count("subscribers"); roster != "3" || subscribers != "1" {
 		t.Errorf("the audience holds %s people and %s subscribers, want 3 and 1", roster, subscribers)
 	}
 	recipientRow := "v1:campaigns:recipient:live-one"
@@ -737,13 +737,13 @@ func TestCampaignsLive(t *testing.T) {
 	}
 
 	// 14. The link key is made inside the instance, by its owner alone. A
-	// developer's email-link-key fails and makes no key. The owner's prints
+	// member's email-link-key fails and makes no key. The owner's prints
 	// made and the key's fingerprint: the EMAIL_LINK_KEY row, read as the
 	// instance, opens here, under the nodes' master key, to a key of 43
 	// characters and 32 bytes whose fingerprint is the one printed. A second
 	// run fails with the sentence that says to rotate, and leaves the row as
 	// it was. No run prints a key.
-	developer := enrol(t, ctx, identity, owner, "developer")
+	member := enrol(t, ctx, identity, owner, "viewer")
 	var printed strings.Builder
 	linkKeyRun := func(person *livePerson, args ...string) (map[string]any, string, error) {
 		t.Helper()
@@ -753,7 +753,7 @@ func TestCampaignsLive(t *testing.T) {
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		err := cmd.Run()
 		printed.WriteString(stdout.String() + stderr.String())
-		for _, token := range []string{owner.token, developer.token} {
+		for _, token := range []string{owner.token, member.token} {
 			if strings.Contains(stdout.String(), token) || strings.Contains(stderr.String(), token) {
 				t.Fatalf("os-deploy %s printed a token", args[0])
 			}
@@ -805,12 +805,12 @@ func TestCampaignsLive(t *testing.T) {
 		return key
 	}
 	// publicCallError's sentences, with a reference or without.
-	if out, said, err := linkKeyRun(developer, "email-link-key"); err == nil || !strings.HasPrefix(said, "the instance ") ||
+	if out, said, err := linkKeyRun(member, "email-link-key"); err == nil || !strings.HasPrefix(said, "the instance ") ||
 		!strings.Contains(said, "could not complete the operation") {
-		t.Errorf("a developer's email-link-key printed %v and %q, want the instance's refusal", out, said)
+		t.Errorf("a member's email-link-key printed %v and %q, want the instance's refusal", out, said)
 	}
 	if rows := linkKeyRows("EMAIL_LINK_KEY"); len(rows) != 0 {
-		t.Fatalf("after a developer's email-link-key the instance holds %d link keys, want none", len(rows))
+		t.Fatalf("after a member's email-link-key the instance holds %d link keys, want none", len(rows))
 	}
 	made, said, err := linkKeyRun(owner, "email-link-key")
 	if err != nil || made["status"] != "made" || len(made) != 2 {

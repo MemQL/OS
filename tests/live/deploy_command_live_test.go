@@ -45,7 +45,9 @@ func (f storefrontProbeFixture) RoundTrip(r *http.Request) (*http.Response, erro
 
 // Exercise the shipped operator program as an external process with only
 // an endpoint and a signed-in person's token. The nodes own all server keys.
-func TestDeployCommandLive(t *testing.T) {
+func TestDeployCommandLive(t *testing.T) { eachWay(t, testDeployCommandLive) }
+
+func testDeployCommandLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -83,7 +85,13 @@ func TestDeployCommandLive(t *testing.T) {
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	admin := enrol(t, ctx, identity, owner, "admin")
+	enrols := func() *livePerson {
+		if auth.PlacesDecide() { // where an Admin is a Manager
+			return enrolAs(t, ctx, identity, owner, "admin-one", "user")
+		}
+		return enrol(t, ctx, identity, owner, "admin")
+	}
+	admin := enrols()
 	admin.connect(t, ctx, api)
 	dev := enrol(t, ctx, identity, owner, "developer")
 	dev.connect(t, ctx, api)
@@ -260,7 +268,9 @@ func TestDeployCommandLive(t *testing.T) {
 	setup := []string{"sandbox-store", "--site", draftID, "--domain", sandboxDomain, "--api-version", "2026-07"}
 	run(owner, false, "sandbox-store", "--site", draftID, "--domain", domain)
 	run(admin, false, setup...)
-	run(dev, false, setup...)
+	if !auth.PlacesDecide() { // where a Developer is a Manager, and may
+		run(dev, false, setup...)
+	}
 	ok(setup...)
 	// Browser admission is scoped to the original preview binding.
 	unbound("/", http.StatusUnauthorized)
@@ -270,6 +280,31 @@ func TestDeployCommandLive(t *testing.T) {
 		t.Fatal("unexpected preview URL")
 	}
 	run(admin, false, "sandbox", "--site", draftID)
+	if auth.PlacesDecide() {
+		opens := func(p *livePerson) string {
+			out, _ := run(p, true, "my-access")
+			return fmt.Sprint(out["opens"])
+		}
+		for who, p := range map[string]*livePerson{"Owner": owner, "Manager": dev} {
+			if got := opens(p); got != "map[email:true reviews:true wholesale:true]" {
+				t.Errorf("my-access as the %s: %s", who, got)
+			}
+		}
+		if got := opens(admin); got != "map[email:false reviews:false wholesale:false]" {
+			t.Errorf("my-access as a member: %s", got)
+		}
+		mayToo(t, ctx, owner, "admin-one", "reviews/decide")
+		if got := opens(admin); got != "map[email:false reviews:true wholesale:false]" {
+			t.Errorf("my-access as a member who decides about reviews: %s", got)
+		}
+		mayToo(t, ctx, owner, "admin-one")
+		if people, _ := run(dev, true, "people"); fmt.Sprint(people["yourPlace"]) != "manager" {
+			t.Errorf("a Manager is shown the people as %v", people["yourPlace"])
+		}
+		if _, said := run(owner, false, "person-role", "--person", "admin-one", "--role", "member"); !strings.Contains(said, "no role is given on this instance") {
+			t.Errorf("person-role says %q", said)
+		}
+	}
 	checkSandbox(t, ctx, public, draftHost, admin, false)
 	var previous func(string, int) []byte
 	for _, person := range []*livePerson{dev, owner} {

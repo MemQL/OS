@@ -140,10 +140,14 @@ func TestNoticesThatCouldNotBeReadAreRecorded(t *testing.T) {
 // for. When one of its reads fails, or the time of its call runs out there, it is
 // told so. It is not told that the websites are not its person's.
 func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.BothWays(t, testNoWebsiteIsRefusedForWhatWasNotRead)
+}
+
+func testNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
-		for _, account := range []string{"self", discoverytest.Client} {
-			e := discoverytest.Instance(t, role, false, "", discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
-				"accountId": "v1:accounts:account:" + account, "hostname": "www.example.test", "kind": "static", "status": "live"}})
+		for _, account := range discoverytest.Accounts() {
+			e := discoverytest.Instance(t, role, false, "", append(discoverytest.Ticked(discoverytest.Person, "deployables/see"), discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
+				"accountId": "v1:accounts:account:" + account, "hostname": "www.example.test", "kind": "static", "status": "live"}})...)
 			p := &publisher{engine: e, capable: e.OrganizationCapable, health: func(context.Context, string, string, string, string) (map[string]any, error) {
 				return map[string]any{"coverage": "test"}, nil
 			}}
@@ -173,19 +177,27 @@ func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
 // more, and their website too. When a read fails there, or the time runs out, the
 // change is not made, and they are not told that it was not theirs to make.
 func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.BothWays(t, testNoReviewIsRefusedForWhatWasNotRead)
+}
+
+func testNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
 	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
 	t.Setenv("MEMQL_REVIEW_ERASE", "on")
-	const account = "v1:accounts:account:" + discoverytest.Client
-	e := discoverytest.Instance(t, auth.RoleWriter, false, "",
-		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.Client, Fields: map[string]any{
+	account := "v1:accounts:account:" + discoverytest.AnAccount()
+	role := auth.RoleWriter
+	if auth.PlacesDecide() { // where a Manager erases and exports, and no member does
+		role = auth.RoleDeveloper
+	}
+	e := discoverytest.Instance(t, role, false, "", append([]discoverytest.Row(nil),
+		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.AnAccount(), Fields: map[string]any{
 			"name": "client", "status": "active", "ownerUserId": "v1:identity:user:" + discoverytest.Person, "allowedApps": []string{"app:interface", "app:deployables"}}},
 		discoverytest.Row{Kind: "v1:deployables:site", ID: "shop", Fields: map[string]any{
-			"accountId": account, "hostname": "shop.example.test", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "store"}}})
+			"accountId": account, "hostname": "shop.example.test", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "store"}}})...)
 	p := &publisher{engine: e, capable: e.OrganizationCapable}
 	r := inventoryReader{moderator: discoverytest.Person, read: p.inventoryRead}
-	call := discoverytest.CallIn(auth.RoleWriter, discoverytest.Client, nil)
+	call := discoverytest.CallIn(role, discoverytest.AnAccount(), nil)
 	site, err := r.site(memql.ContextWithFreshRead(call), account, "shop")
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +213,7 @@ func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 	defer db.Close()
 	p.reviewDB = func() *sql.DB { return db }
 	args := func(section, selection string) map[string]any {
-		return map[string]any{"accountId": discoverytest.Client, "siteId": "shop", "section": section, "selection": selection}
+		return map[string]any{"accountId": discoverytest.AnAccount(), "siteId": "shop", "section": section, "selection": selection}
 	}
 	for _, shown := range [][2]string{{"reviews", "r1"}, {"reviews", "decision.1"}, {"reviewSettings", ""}} {
 		*kept = changingDB{}
@@ -240,8 +252,12 @@ func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 // it ended with, whether or not something was kept. They never hear that the website is not
 // theirs.
 func TestNoAccessIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.BothWays(t, testNoAccessIsRefusedForWhatWasNotRead)
+}
+
+func testNoAccessIsRefusedForWhatWasNotRead(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
-	const account = "v1:accounts:account:" + discoverytest.Client
+	account := "v1:accounts:account:" + discoverytest.AnAccount()
 	bound, err := json.Marshal([]siteaccess.Binding{{Account: account, Site: "v1:deployables:site:web", Package: "v1:deployables:package:desk", Deployable: "desk", Domain: "gatefixture"}})
 	if err != nil {
 		t.Fatal(err)
@@ -265,18 +281,18 @@ query brief reports {
 }`)},
 	})
 	t.Cleanup(func() { dsl.UnregisterTree("gatefixture") })
-	e := discoverytest.Instance(t, auth.RoleWriter, false, "",
-		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.Client, Fields: map[string]any{
+	e := discoverytest.Instance(t, auth.RoleWriter, false, "", append(discoverytest.Ticked(discoverytest.Person, "deployables/see", "deployables/access"),
+		discoverytest.Row{Kind: "v1:accounts:account", ID: discoverytest.AnAccount(), Fields: map[string]any{
 			"name": "client", "status": "active", "ownerUserId": "v1:identity:user:" + discoverytest.Person, "allowedApps": []string{"app:interface", "app:deployables"}}},
 		discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
 			"accountId": account, "hostname": "www.example.test", "kind": "static", "status": "live",
-			"packageId": "v1:deployables:package:desk", "packageDeployableName": "desk"}})
+			"packageId": "v1:deployables:package:desk", "packageDeployableName": "desk"}})...)
 	kept := &changingDB{}
 	db := sql.OpenDB(kept)
 	defer db.Close()
 	p := &publisher{engine: e, capable: e.OrganizationCapable, reviewDB: func() *sql.DB { return db }}
-	call := discoverytest.CallIn(auth.RoleWriter, discoverytest.Client, nil)
-	args := map[string]any{"accountId": discoverytest.Client, "siteId": "web", "section": "siteAccess", "selection": "gate-reports"}
+	call := discoverytest.CallIn(auth.RoleWriter, discoverytest.AnAccount(), nil)
+	args := map[string]any{"accountId": discoverytest.AnAccount(), "siteId": "web", "section": "siteAccess", "selection": "gate-reports"}
 	page, err := answer(call, p, "section", args)
 	if err != nil {
 		t.Fatal(err)
@@ -409,6 +425,10 @@ func (d *reviewDB) Next(row []driver.Value) error {
 // Each change that a page of reviews offers answers as the last check before it
 // did. What could not be read there is no refusal.
 func TestAChangeToReviewsSaysWhatItsLastCheckSaid(t *testing.T) {
+	discoverytest.BothWays(t, testAChangeToReviewsSaysWhatItsLastCheckSaid)
+}
+
+func testAChangeToReviewsSaysWhatItsLastCheckSaid(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
 	t.Setenv("MEMQL_REVIEW_ERASE", "on")
@@ -416,7 +436,7 @@ func TestAChangeToReviewsSaysWhatItsLastCheckSaid(t *testing.T) {
 	defer db.Close()
 	site := map[string]any{"id": "v1:deployables:site:shop", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "store"}}
 	for _, said := range []error{errors.New("the database is unreachable"), inventoryDenied} {
-		r := inventoryReader{reviews: db, moderator: discoverytest.Person, can: func(string) bool { return true },
+		r := inventoryReader{reviews: db, moderator: discoverytest.Person, leads: true, can: func(string) bool { return true },
 			recheckReview: func(context.Context, map[string]any, string, bool) error { return said }}
 		page := func(section, id string) *operationPage {
 			v := &operationPage{ID: "shop", Section: section, changes: map[string]operation{}}

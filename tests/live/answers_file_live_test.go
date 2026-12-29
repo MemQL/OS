@@ -13,15 +13,25 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
-// answersFile is what everybody gets today.
-var answersFile = "tests/live/answers.txt"
+// answersFile is what everybody gets today, and answersByRole what they get where roles decide,
+// which MEMQL_PLACES=off has the instance do.
+func answersFile() string {
+	if auth.PlacesDecide() {
+		return "tests/live/answers.txt"
+	}
+	return "tests/live/answers_by_role.txt"
+}
 
 // told is what somebody was answered to one question.
 type told struct {
 	Question, About string
 	Facts           []fact
+	Sales           bool // it tells a sum of the stores (sales_test.go), in the answer or in a letter that came of it
 }
 
 // this is whose a record is that the question itself was about.
@@ -33,7 +43,45 @@ const this = "this one"
 //
 // What the same people get is one line, and so is what they get of several whose records are
 // the same to them.
-func linesOf(answers map[string][]told) []string {
+func linesOf(answers map[string][]told) (out []string) {
+	in, outside := map[string][]told{}, map[string][]told{}
+	for _, a := range askers() {
+		if all, asked := answers[a.name]; asked && a.outside {
+			outside[a.name] = withoutNoPlace(all)
+		} else if asked {
+			in[a.name] = all
+		}
+	}
+	lines, more := linesByQuestion(in, false), linesByQuestion(outside, true)
+	seen := map[string]bool{}
+	for _, name := range inOrderOfAskers(answers) {
+		for _, one := range answers[name] {
+			if !seen[one.Question] {
+				seen[one.Question] = true
+				out = append(append(out, lines[one.Question]...), more[one.Question]...)
+			}
+		}
+	}
+	return out
+}
+
+// noPlace is how somebody without a place is refused: by the code, and where an answer has none, by
+// its sentence.
+var noPlace = []string{refuses + "no_place", refuses + "you have no place in this organization"}
+
+// withoutNoPlace has these answers without that refusal, which the head of the file says of whoever
+// has no place.
+func withoutNoPlace(all []told) []told {
+	all = slices.Clone(all)
+	for i := range all {
+		all[i].Facts = slices.DeleteFunc(slices.Clone(all[i].Facts), func(is fact) bool { return slices.Contains(noPlace, is.Does) })
+	}
+	return all
+}
+
+// linesByQuestion are the lines of each question about what these people get. With byName each
+// of them is named, also where all get the same.
+func linesByQuestion(answers map[string][]told, byName bool) map[string][]string {
 	type about struct{ question, whose string }
 	type line struct{ gets, who string }
 	var questions []string
@@ -62,7 +110,7 @@ func linesOf(answers map[string][]told) []string {
 			}
 		}
 	}
-	var out []string
+	out := map[string][]string{}
 	for _, question := range questions {
 		var order []line
 		of := map[line][]string{} // whose records they are of which this is said
@@ -78,6 +126,9 @@ func linesOf(answers map[string][]told) []string {
 			by := map[string][]fact{}
 			for is, people := range facts {
 				who := peopleAre(people, asked)
+				if byName {
+					who = strings.Join(inOrderOfAskers(people), ", ")
+				}
 				by[who] = append(by[who], is)
 			}
 			var lines []line
@@ -97,7 +148,7 @@ func linesOf(answers map[string][]told) []string {
 			if every := len(abouts[question]); every > 1 && every == len(of[one]) {
 				whose = "any"
 			}
-			out = append(out, strings.Join([]string{question, whose, one.gets, one.who}, " | "))
+			out[question] = append(out[question], strings.Join([]string{question, whose, one.gets, one.who}, " | "))
 		}
 	}
 	return out
@@ -199,6 +250,9 @@ func inShort(names []string) string {
 	for _, a := range askers() {
 		everybody = append(everybody, a.name)
 	}
+	if auth.PlacesDecide() {
+		return ofTheApps(names, everybody)
+	}
 	_, all := places(everybody)
 	roles, these := places(names)
 	for i, role := range roles {
@@ -207,6 +261,38 @@ func inShort(names []string) string {
 		}
 	}
 	return strings.Join(roles, ", ")
+}
+
+// ofTheApps names those with a permission of one app together: campaigns/see and campaigns/write are
+// campaigns/see+write, and all of that app are campaigns.
+func ofTheApps(names, everybody []string) string {
+	permission := regexp.MustCompile(`^([a-z]+)/([a-z-]+)$`)
+	of := func(names []string) map[string][]string {
+		out := map[string][]string{}
+		for _, name := range names {
+			if is := permission.FindStringSubmatch(name); is != nil {
+				out[is[1]] = append(out[is[1]], is[2])
+			}
+		}
+		return out
+	}
+	var out []string
+	these, all := of(names), of(everybody)
+	for _, name := range names {
+		is := permission.FindStringSubmatch(name)
+		switch {
+		case is == nil:
+			out = append(out, name)
+		case these[is[1]] == nil: // said with the first of its app
+		case len(these[is[1]]) == len(all[is[1]]) && len(all[is[1]]) > 1:
+			out = append(out, is[1])
+			delete(these, is[1])
+		default:
+			out = append(out, is[1]+"/"+strings.Join(these[is[1]], "+"))
+			delete(these, is[1])
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // inOrderOfAskers are the names of these askers, in the order of askers.
@@ -226,12 +312,12 @@ func inOrderOfSorts(whose []string) []string {
 		if one == this {
 			return -1
 		}
-		for i, sort := range everySort {
-			if one == sort {
+		for i, sort := range sortsHere() {
+			if one == whoseIsIt(sort) {
 				return i
 			}
 		}
-		return len(everySort)
+		return len(sortsHere())
 	}
 	return slices.SortedFunc(slices.Values(whose), func(a, b string) int { return cmp.Or(rank(a)-rank(b), strings.Compare(a, b)) })
 }
@@ -240,11 +326,14 @@ func inOrderOfSorts(whose []string) []string {
 func theHead() string {
 	var likes []string
 	for _, a := range askers() {
-		if a.like != "" {
+		if a.like != "" && permission(a.name).ID == "" {
 			likes = append(likes, a.name+" is like "+a.like)
 		}
 	}
-	text := `What everybody gets who asks an instance with two owners for something, as
+	if auth.PlacesDecide() {
+		return asComments(theHeadByPlace(likes))
+	}
+	return asComments(`What everybody gets who asks an instance where roles decide and that has two owners for something, as
 tests/live/answers_live_test.go finds it out on a running one. A change by which somebody gets
 something else changes a line here, and whoever reviews it sees who that is and what they get now.
 
@@ -252,34 +341,12 @@ A line is a question, whose record it is about, what they get, and who gets that
 
     updateSiteStatus, off | theirs, a Member's | changes site: this one | Owner, Developer[ODAM]
 
-Most questions are a call that a client can make, with the use of it where it has several. The
-others are said in words:
-
-    read, make, change, put away  a record of this kind, with a statement of their own. Where the
-                                  server alone writes a kind, "make or change" is asked once.
-    asks for ...                  a request that is not a call: about people, badges, tokens, the
-                                  sign-in and the node
-    at the owners' page: ...      what the sign-in node does there for somebody who is signed in, up to
-                                  where they touch their passkey
-    at the passkeys' page: ...    what it shows, after a touch, of their own passkeys and of those of
-                                  whoever has this address
-    at the assistants' door: ...  what an assistant gets that somebody has connected
-    a Developer's website: ...    what a script there gets while somebody signed in to the apps has
-                                  the website open, and beside it the same on the apps' own page
-    a website's visitor: ...      what a website gives somebody who has not signed in
-
-Whose record: theirs names whoever asks, in the account that they are in. Those that name somebody
+` + theQuestions("a Developer") + `Whose record: theirs names whoever asks, in the account that they are in. Those that name somebody
 else are in the organization, where nothing else is said. The organization's, a client's and
 nobody's name no person, and nobody's are in no account. One client company is open, and one is
 closed. "any" is all that this was asked about.
 
-What they get is that they are refused, and by which rule; whose records they are shown, change or
-make, with "this one" for the one it was asked about; which others are named to them, and who;
-whether there are any ("counts some"), and a yes or a no; what a page says that they may do
-("they mayX") or offers them; and which rights they hold and lack, by their role or "by name".
-"is answered" is none of these.
-
-Who gets it: one person was asked for each pair of a role on the instance and a place in the
+` + whatTheyGet + `Who gets it: one person was asked for each pair of a role on the instance and a place in the
 organization. Developer[OM] are two of them, a Developer of the instance who owns the organization
 and one who is a Member of it. The places are O for Owner, D for Developer, A for Admin, M for
 Member, V for Viewer and - for none, and without brackets it is all of them. Client[M] is a Member
@@ -289,7 +356,10 @@ is put to all of them, and nobody is asked about themselves under another name: 
 Owner gets for themselves is said of theirs, and not of the Instance Owner's. Somebody who is like
 another is named only where the two do not get the same:
 
-    ` + strings.Join(likes, "\n    ") + "\n"
+    ` + strings.Join(likes, "\n    ") + "\n")
+}
+
+func asComments(text string) string {
 	var out strings.Builder
 	for line := range strings.Lines(text) {
 		out.WriteString(strings.TrimRight("# "+line, " \n") + "\n")
@@ -333,7 +403,7 @@ func isAnother(t *testing.T, was, is []string) {
 		out = append(out[:400], fmt.Sprint("... and ", went+came-400, " more"))
 	}
 	t.Errorf("%d answers of %s went and %d came. If they are meant to, write it anew with make answers, and read what git diff says of it.\n%s",
-		went, answersFile, came, strings.Join(out, "\n"))
+		went, answersFile(), came, strings.Join(out, "\n"))
 }
 
 // Why nobody is answered.
@@ -354,6 +424,7 @@ const (
 	theirOwnRight       = "nobody gives themselves a right, or takes one from themselves"
 	theOwnersRight      = "nobody gives a right to whoever owns the instance, or takes one from them"
 	aViewerThere        = "whoever comes into a client is a Viewer of the instance"
+	titlesAreGone       = "titles and groups are given to people only where roles decide (MEMQL_PLACES)"
 	oneRole             = "whoever comes into the organization has the same role on the instance"
 	applicantsAlone     = "a website's visitor who holds the link they were emailed is answered this, and nobody by a call"
 )
@@ -364,7 +435,7 @@ var byWhoAsks = regexp.MustCompile(`^(?:refused:|says) (?:` + strings.Join([]str
 	"the server alone", "the Instance Owner alone", "the role \\w+ and those above", "their role writes no records", "it is not theirs", "capability_not_held", "group_capability_missing",
 	"organization_forbidden", "organization_owner", "account_access_refused", "account_membership_required", "access_caller_not_permitted", "access_subject_outranks_caller", "person_session_required",
 	"badge_grant_restricted", "not_allowed", "role_not_admin", "role_cannot_admit", "target_outranks_caller", "you do not outrank that person", "that account is not one your role", "that person belongs to",
-	"managing somebody else's badge", "you cannot issue an enrolment link", ".* is a cluster-owner action", "a personal access token is made and ended by its person", "there is no such work of yours",
+	"no_place", "you have no place in this organization", "row-authz: a row of … is its owner's alone and stays theirs", "managing somebody else's badge", "you cannot issue an enrolment link", ".* is a cluster-owner action", "a personal access token is made and ended by its person", "there is no such work of yours",
 }, "|") + ")")
 
 // theAnswer are the words that a call answers a question with. Any other says why it did nothing.
@@ -372,7 +443,7 @@ var theAnswer = []string{"says yes", "says no"}
 
 // nobodyIsAnswered are the questions that nobody gets an answer to, each with the reason: a call, one
 // of its uses, or one about the records of that sort alone ("the question | whose").
-var nobodyIsAnswered = map[string]string{
+var nobodyEverIsAnswered = map[string]string{
 	"accessRequestExpirySweep":                                theServerAsks,
 	"accountDeletionSweep":                                    theServerAsks,
 	"accountAccessUpdate, a place: an Owner's":                "an account has one owner, who hands it on",
@@ -395,8 +466,6 @@ var nobodyIsAnswered = map[string]string{
 	"campaignJourneysToRetire":                                theServerAsks,
 	"campaignRetireJourney":                                   theServerAsks,
 	"campaignRunJourney":                                      theServerAsks,
-	"campaignSubscribe | another Developer's":                 onItsWebsite,
-	"campaignSubscribe | a Member's":                          onItsWebsite,
 	"campaignSubscribe | a client's person's":                 onItsWebsite,
 	"closedChunkCompaction":                                   "nothing here is old enough for it",
 	"configureSelfAccount":                                    theServerAsks,
@@ -407,15 +476,9 @@ var nobodyIsAnswered = map[string]string{
 	"groupEnsureForAccount":                                   theServerAsks,
 	"grantRevoke | the organization's":                        theOwnersRight,
 	"grantSet, a right denied | theirs":                       theirOwnRight,
-	"grantSet, a right denied | the Instance Owner's":         theOwnersRight,
 	"grantSet, a right given | theirs":                        theirOwnRight,
-	"grantSet, a right given | the Instance Owner's":          theOwnersRight,
 	"groupEnsureOperatorMembership":                           theServerAsks,
 	"magicLinkExpirySweep":                                    theServerAsks,
-	"myPermissions":                                           permissionsNotGiven,
-	"permissionsOffered":                                      permissionsNotGiven,
-	"personPermissions":                                       permissionsNotGiven,
-	"personPermissionsSet":                                    permissionsNotGiven,
 	"make v1:deployables:customDomain":                        itsOwnCallsDo,
 	"change v1:deployables:customDomain":                      itsOwnCallsDo,
 	"make v1:deployables:sitePreviewGrant":                    itsOwnCallsDo,
@@ -423,7 +486,6 @@ var nobodyIsAnswered = map[string]string{
 	"put away v1:deployables:sitePreviewGrant":                itsOwnCallsDo,
 	"make v1:pipelines:sourceCredential":                      itsOwnCallsDo,
 	"change v1:pipelines:sourceCredential":                    itsOwnCallsDo,
-	"packageDeploy | the Instance Owner's":                    "the source is put away",
 	"packagePollUpstream":                                     theServerAsks,
 	"packageReconcileDeployedVersion":                         theServerAsks,
 	"peopleInvite, a developer":                               notByALink,
@@ -431,7 +493,6 @@ var nobodyIsAnswered = map[string]string{
 	"publishedProductReviews":                                 buyersAlone,
 	"reviewsDraftFromLink":                                    buyersAlone,
 	"reviewsSubmitFromLink":                                   buyersAlone,
-	"teamPeople":                                              placesNotDeciding,
 	"selfAccountAbsent":                                       theServerAsks,
 	"usersDueDeletionReminder":                                theServerAsks,
 	"wholesaleAcceptTerms":                                    applicantsAlone,
@@ -439,36 +500,115 @@ var nobodyIsAnswered = map[string]string{
 	"wholesaleNotifyTeam":                                     theServerAsks,
 	"wholesaleReadPriceSheet":                                 applicantsAlone,
 	"wholesaleReadTerms":                                      applicantsAlone,
-	"wholesaleSubmitApplication | another Developer's":        onItsWebsite,
-	"wholesaleSubmitApplication | a Member's":                 onItsWebsite,
 	"wholesaleSubmitApplication | a client's person's":        onItsWebsite,
 	"wholesaleSyncAccess":                                     theServerAsks,
-	"asks for a person kept out | the Organization Owner's":   "nobody switches an owner off",
 	"asks for a person's role: a Developer | theirs":          "nobody changes their own role",
 	"asks for a person's role: an Owner":                      onItsPage,
-	"asks for a token for an account | another Developer's":   itsOwnAlone,
-	"asks for a token for an account | a Member's":            itsOwnAlone,
 	"asks for an invitation: a Developer | a client's":        aViewerThere,
 	"asks for an invitation: an Admin | a client's":           aViewerThere,
 	"asks for an invitation: a Member | a client's":           aViewerThere,
 	"asks for an invitation: a Viewer who is an Admin of the account | the organization's": oneRole,
-	"asks for an invitation: a Viewer who is a Member of the account | the organization's": oneRole,
 	"asks for an invitation: a Viewer who is to own the account | the organization's":      onItsPage,
+	"a call without a sign-in":                                "every call needs one",
+	"a connection of a person":                                "an assistant has its door, and nothing else",
+	"a website's visitor: its first page when it is off":      nothingIsShown,
+	"a website's visitor: its sandbox":                        needsAPass,
+	"a website's visitor: its closed part, without a pass":    needsAPass,
+	"a website's visitor: its closed part, with a wrong pass": needsAPass,
+	"the apps' own page: a call with the browser's cookies":   "a call needs a token, and the sign-in sets no cookie that is taken for one",
+	"at the assistants' door: fleet runs fleetPause.resume":   nothingIsPaused,
+}
+
+func nobodyIsAnswered() map[string]string {
+	out := maps.Clone(nobodyEverIsAnswered)
+	if auth.PlacesDecide() {
+		maps.Copy(out, nobodyIsAnsweredByPlace)
+	} else {
+		maps.Copy(out, nobodyIsAnsweredByRole)
+	}
+	return out
+}
+
+// nobodyIsAnsweredByRole are those that there are only where roles decide.
+var nobodyIsAnsweredByRole = map[string]string{
+	"personPermissionsSet":                                  permissionsNotGiven,
+	"campaignSubscribe | another Developer's":               onItsWebsite,
+	"campaignSubscribe | a Member's":                        onItsWebsite,
+	"grantSet, a right denied | the Instance Owner's":       theOwnersRight,
+	"grantSet, a right given | the Instance Owner's":        theOwnersRight,
+	"myPermissions":                                         permissionsNotGiven,
+	"permissionsOffered":                                    permissionsNotGiven,
+	"personPermissions":                                     permissionsNotGiven,
+	"packageDeploy | the Instance Owner's":                  "the source is put away",
+	"teamPeople":                                            placesNotDeciding,
+	"ownerFirstLook":                                        placesNotDeciding,
+	"wholesaleSubmitApplication | another Developer's":      onItsWebsite,
+	"wholesaleSubmitApplication | a Member's":               onItsWebsite,
+	"asks for a person kept out | the Organization Owner's": "nobody switches an owner off",
+	"asks for a token for an account | another Developer's": itsOwnAlone,
+	"asks for a token for an account | a Member's":          itsOwnAlone,
+	"asks for an invitation: a Viewer who is a Member of the account | the organization's": oneRole,
 	"asks for the end of a session | another Developer's":                                  itsOwnAlone,
 	"asks for the end of a session | a Member's":                                           itsOwnAlone,
 	"asks for the end of a token for an account | another Developer's":                     itsOwnAlone,
 	"asks for the end of a token for an account | a Member's":                              itsOwnAlone,
 	"asks for the end of an invitation":                                                    "nobody changes anything of an account that has ended",
-	"a call without a sign-in":                                                             "every call needs one",
-	"a connection of a person":                                                             "an assistant has its door, and nothing else",
-	"a website's visitor: its first page when it is off":                                   nothingIsShown,
-	"a website's visitor: its sandbox":                                                     needsAPass,
-	"a website's visitor: its closed part, without a pass":                                 needsAPass,
-	"a website's visitor: its closed part, with a wrong pass":                              needsAPass,
 	"a Developer's website: a call with the browser's cookies":                             noWayIn,
 	"a Developer's website: a passkey touched there":                                       noWayIn,
-	"the apps' own page: a call with the browser's cookies":                                "a call needs a token, and the sign-in sets no cookie that is taken for one",
-	"at the assistants' door: fleet runs fleetPause.resume":                                nothingIsPaused,
+}
+
+// nobodyIsAnsweredByPlace are those that there are only where places decide. Beside them stands
+// whatever is refused as under_permissions: an older way to say who may do what.
+var nobodyIsAnsweredByPlace = map[string]string{
+	"personPermissionsSet | the Owner's":                            "the Owner has all of them",
+	"personPermissionsSet | theirs":                                 "nobody changes their own",
+	"at the owners' page: the organization, to somebody else":       "whoever owns the instance hands on both at once",
+	"a member's website: a call with the browser's cookies":         noWayIn,
+	"a member's website: a passkey touched there":                   noWayIn,
+	"asks for a person's role: a Developer":                         titlesAreGone,
+	"asks for a person's role: a Viewer":                            titlesAreGone,
+	"at the assistants' door: email":                                "no assistant changes the connection for mail",
+	"campaignSubscribe | another member's":                          onItsWebsite,
+	"campaignSubscribe | a member's":                                onItsWebsite,
+	"campaignSubscribe | a Manager's":                               onItsWebsite,
+	"createUser, a developer":                                       titlesAreGone,
+	"packageDeploy | the Owner's":                                   "the source is put away",
+	"wholesaleSubmitApplication | another member's":                 onItsWebsite,
+	"wholesaleSubmitApplication | a member's":                       onItsWebsite,
+	"wholesaleSubmitApplication | a Manager's":                      onItsWebsite,
+	"peopleGroupAdd":                                                titlesAreGone,
+	"peopleGroupAddSays":                                            titlesAreGone,
+	"peopleGroupArchive":                                            titlesAreGone,
+	"peopleGroupArchiveSays":                                        titlesAreGone,
+	"peopleGroupCreate":                                             titlesAreGone,
+	"peopleGroupRemove":                                             titlesAreGone,
+	"peopleGroupRename":                                             titlesAreGone,
+	"peopleGroupRenameSays":                                         titlesAreGone,
+	"peopleInvite":                                                  titlesAreGone,
+	"peopleInviteSays":                                              titlesAreGone,
+	"peopleSetRole":                                                 titlesAreGone,
+	"peopleSetRoleSays":                                             titlesAreGone,
+	"asks for a token for an account | another member's":            itsOwnAlone,
+	"asks for a token for an account | a member's":                  itsOwnAlone,
+	"asks for a token for an account | a Manager's":                 itsOwnAlone,
+	"asks for the end of a session | another member's":              itsOwnAlone,
+	"asks for the end of a session | a member's":                    itsOwnAlone,
+	"asks for the end of a session | a Manager's":                   itsOwnAlone,
+	"asks for the end of a token for an account | another member's": itsOwnAlone,
+	"asks for the end of a token for an account | a member's":       itsOwnAlone,
+	"asks for the end of a token for an account | a Manager's":      itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | another member's":     itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | a member's":           itsOwnAlone,
+	"put away v1:pipelines:sourceCredential | a Manager's":          itsOwnAlone,
+	"revokeSitePreviewGrant | another member's":                     itsOwnAlone,
+	"revokeSitePreviewGrant | a member's":                           itsOwnAlone,
+	"revokeSitePreviewGrant | a Manager's":                          itsOwnAlone,
+	"revokeSourceCredential | another member's":                     itsOwnAlone,
+	"revokeSourceCredential | a member's":                           itsOwnAlone,
+	"revokeSourceCredential | a Manager's":                          itsOwnAlone,
+	"sourceCredentialRevoke | another member's":                     itsOwnAlone,
+	"sourceCredentialRevoke | a member's":                           itsOwnAlone,
+	"sourceCredentialRevoke | a Manager's":                          itsOwnAlone,
 }
 
 // everyCallIsAnswered holds that somebody gets an answer to each question, or that it is known why
@@ -477,6 +617,7 @@ var nobodyIsAnswered = map[string]string{
 // has ended, or a record that is in none, where the question is answered about another.
 func everyCallIsAnswered(t *testing.T, answers map[string][]told) {
 	t.Helper()
+	reasons := nobodyIsAnswered()
 	answered, refused := map[string]bool{}, map[string]map[string]bool{} // the reasons that say nothing of who asks, by question and by whose
 	for _, all := range answers {
 		for _, one := range all {
@@ -499,19 +640,129 @@ func everyCallIsAnswered(t *testing.T, answers map[string][]told) {
 	for _, about := range slices.Sorted(maps.Keys(refused)) {
 		question, whose, _ := strings.Cut(about, " | ")
 		call, _, _ := strings.Cut(question, ",")
-		known := cmp.Or(nobodyIsAnswered[about], nobodyIsAnswered[question], nobodyIsAnswered[call])
+		known := cmp.Or(reasons[about], reasons[question], reasons[call])
 		elsewhere := slices.Contains([]string{theirsUnplaced, nobodys, aClosedPersons, aClosedClients}, whose)
+		if auth.PlacesDecide() { // nobody works any more with a client from before, and nothing is done in an older way
+			elsewhere = elsewhere || slices.Contains([]string{aClientPersons, aClients}, whose)
+			if _, kind, _ := strings.Cut(question, " v1:"); memql.IsPersonal("v1:" + kind) { // nobody writes one of somebody else
+				elsewhere = elsewhere || whose != theirs
+			}
+			if maps.Equal(refused[about], map[string]bool{refuses + "under_permissions": true}) {
+				known = "an older way"
+			}
+		}
 		switch {
-		case answered[about] && nobodyIsAnswered[about]+nobodyIsAnswered[question] != "":
+		case answered[about] && reasons[about]+reasons[question] != "":
 			t.Errorf("%s: answered to somebody, and nobodyIsAnswered says that nobody is.", about)
 		case answered[about] || known != "" || answered[question] && (len(refused[about]) == 0 || elsewhere):
 		default:
 			t.Errorf("%s: refused to everybody (%s). Ask it as somebody could be answered (asked), or say in nobodyIsAnswered why nobody is.", about, strings.Join(inOrder(refused[about]), "; "))
 		}
 	}
-	for name := range nobodyIsAnswered {
+	if auth.PlacesDecide() {
+		for direct, call := range insteadOf {
+			if call, _, _ = strings.Cut(call, ","); !answered[direct] || !answered[call] {
+				t.Errorf("%s, and %s instead of it: one of them does nothing for anybody", direct, call)
+			}
+		}
+	}
+	for name := range reasons {
 		if _, asked := answered[name]; !asked {
 			t.Errorf("%s: in nobodyIsAnswered alone.", name)
 		}
 	}
+}
+
+// theQuestions says in the head of the file how its questions are written.
+func theQuestions(whose string) string {
+	return `Most questions are a call that a client can make, with the use of it where it has several. The
+others are said in words:
+
+    read, make, change, put away  a record of this kind, with a statement of their own. Where the
+                                  server alone writes a kind, "make or change" is asked once.
+    asks for ...                  a request that is not a call: about people, badges, tokens, the
+                                  sign-in and the node
+    at the owners' page: ...      what the sign-in node does there for somebody who is signed in, up to
+                                  where they touch their passkey
+    at the passkeys' page: ...    what it shows, after a touch, of their own passkeys and of those of
+                                  whoever has this address
+    at the assistants' door: ...  what an assistant gets that somebody has connected
+    ` + whose + `'s website: ...    what a script there gets while somebody signed in to the apps has
+                                  the website open, and beside it the same on the apps' own page
+    a website's visitor: ...      what a website gives somebody who has not signed in
+
+`
+}
+
+const whatTheyGet = `What they get is that they are refused, and by which rule; whose records they are shown, change or
+make, with "this one" for the one it was asked about; which others are named to them, and who;
+whether there are any ("counts some"), and a yes or a no; what a page says that they may do
+("they mayX") or offers them; and which rights they hold and lack, by their role or "by name".
+"is answered" is none of these.
+
+`
+
+// insteadOf are the calls that write a record straight away, which are the Owner's alone, each with
+// the call that does it for whoever has the permission. The app of a website asks for the same.
+var insteadOf = map[string]string{
+	"createPackage": "packageRegisterSource", "createSite": "packageDeploy, which places the websites of a repository", "createStore": "shopifyStorefrontStoreEnsure",
+	"removeCustomDomain": "customDomainRemove", "setPackageAutoDeploy": "packageSetAutoDeploy", "updateSiteBundle": "packagePublishSiteVersion", "updateSiteSettings": "siteSettingsSet",
+	"updateSiteShopperForms": "siteShopperFormsSet", "updateSiteStoreSettings": "siteStoreSettingsSet", "updateStore": "storeDetailsSet",
+}
+
+// theHeadByPlace is what the head says where places decide.
+func theHeadByPlace(likes []string) string {
+	var writes []string
+	for _, call := range slices.Sorted(maps.Keys(insteadOf)) {
+		writes = append(writes, call+": "+insteadOf[call])
+	}
+	var ticks []string
+	for _, name := range ofTheTeam() {
+		says := name + ": " + permission(name).Says
+		if app, _, _ := strings.Cut(name, "/"); permission(name).Needs != "" {
+			says += " (and " + app + "/" + permission(name).Needs + ", which it needs)"
+		}
+		ticks = append(ticks, says)
+	}
+	return `What everybody gets who asks an instance for something, as tests/live/answers_live_test.go finds it
+out on a running one. A change by which somebody gets something else changes a line here, and
+whoever reviews it sees who that is and what they get now.
+
+A line is a question, whose record it is about, what they get, and who gets that:
+
+    updateSiteStatus, off | another member's | changes site: this one | Owner, Manager, deployables/publish
+
+` + theQuestions("a member") + `Whose record: theirs names whoever asks. Another member's and a member's are those of two who may
+see sources and connect repositories, and there are a Manager's and the Owner's. The organization's
+name no person, and nobody's are in no account besides. A client's and a client's person's are those
+of a company that is kept from the time in which roles decided. "any" is all that this was asked
+about.
+
+` + whatTheyGet + `Who gets it: the Owner has everything. A Manager has every permission of the team but for money, and
+Manager with the money has that too. A member has nothing ticked. Who is named by a
+permission is a member for whom that one is ticked, with what it needs, and nothing else;
+campaigns/see+write are two of them, and campaigns alone is one for each permission of that app:
+
+    ` + strings.Join(ticks, "\n    ") + `
+
+Two people can sign in and have no place in the organization: a removed member, and somebody of a
+client's alone. Where no line names them they are refused with no_place, and "everybody" is said
+without them.
+
+A record that is written straight away is the Owner's to write: with "make", "change" and "put
+away", and with these calls. Everybody else is refused there, also where they have the permission.
+For them another call asks for the permission and then does the work:
+
+    ` + strings.Join(writes, "\n    ") + `
+
+Three calls answer the same to everybody here and tell nothing: rbacGovernPrincipal and
+rbacCanCreatePrincipal, which say yes, and authCheckPermission, which says no. They go by roles, and
+nothing goes by their answer. What somebody may do is what personPermissions and myPermissions say.
+
+An agent provider asks for the person who has connected it. "everybody" is whoever was asked this,
+for not every question is put to all of them, and nobody is asked about themselves under another name:
+what the Owner gets for themselves is said of theirs, and not of the Owner's. Somebody who is like
+another is named only where the two do not get the same:
+
+    ` + strings.Join(likes, "\n    ") + "\n"
 }

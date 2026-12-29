@@ -2,18 +2,19 @@ package health
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/netip"
 	"time"
+
+	"github.com/MemQL/OS/internal/nodedb"
 )
 
 // Independent writers never overwrite each other. Retrying after an unknown
 // commit result is safe, including after a later snapshot has landed.
 type Store struct {
 	countryPeers []netip.Prefix
-	DB           *sql.DB
+	DB           nodedb.DB
 	Writer       string
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/automations"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // Only the schedule polls. Everybody else is refused before a source is looked
@@ -40,6 +41,10 @@ func TestPollRequiresTrustedOriginBeforeLookingAtSources(t *testing.T) {
 }
 
 func TestCredentialCreationRequiresActorAndSupportedHost(t *testing.T) {
+	discoverytest.BothWays(t, testCredentialCreationRequiresActorAndSupportedHost)
+}
+
+func testCredentialCreationRequiresActorAndSupportedHost(t *testing.T) {
 	s := &Sources{}
 	person := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "sample", Role: auth.RoleDeveloper})
 	for _, tc := range []struct {
@@ -64,6 +69,10 @@ func TestDirectCredentialRegistrationRefused(t *testing.T) {
 // written. The person in their own session does both, and so does a command with their
 // token.
 func TestABadgeAndAProgramNeitherStoreNorTakeBackACredential(t *testing.T) {
+	discoverytest.BothWays(t, testABadgeAndAProgramNeitherStoreNorTakeBackACredential)
+}
+
+func testABadgeAndAProgramNeitherStoreNorTakeBackACredential(t *testing.T) {
 	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
 	for who, claims := range map[string]map[string]any{
 		"the person":                        {},

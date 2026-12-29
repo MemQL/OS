@@ -56,7 +56,7 @@ func oneApplication(t *testing.T, role auth.Role, in string) (*Provider, context
 	t.Helper()
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	account, owner := "v1:accounts:account:"+in, "v1:identity:user:"+discoverytest.Person
-	e := discoverytest.Instance(t, role, false, "",
+	e := discoverytest.Instance(t, role, false, "", append(discoverytest.Ticked(discoverytest.Person, "deployables/see", "wholesale/see", "wholesale/decide", "wholesale/set-up"),
 		discoverytest.Row{Kind: "v1:accounts:account", ID: in, Fields: map[string]any{
 			"name": in, "status": "active", "ownerUserId": owner, "allowedApps": []string{"app:interface", "app:deployables", "app:wholesale"}}},
 		discoverytest.Row{Kind: "v1:deployables:site", ID: "shop", Fields: map[string]any{
@@ -66,7 +66,7 @@ func oneApplication(t *testing.T, role auth.Role, in string) (*Provider, context
 		discoverytest.Row{Kind: applicationConcept, ID: "one", Fields: map[string]any{
 			"accountId": account, "ownerUserId": owner, "siteId": "shop", "storeId": "store", "companyName": "Company"}},
 		discoverytest.Row{Kind: "v1:rbac:grant", ID: "decides", Fields: map[string]any{
-			"subjectKind": "user", "subjectId": discoverytest.Person, "verb": "execute", "resourceType": decisions.Part, "effect": "allow", "active": true}})
+			"subjectKind": "user", "subjectId": discoverytest.Person, "verb": "execute", "resourceType": decisions.Part, "effect": "allow", "active": true}})...)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) // as every row there is
 	review, err := program.Read(program.Scope{Account: account, Site: "shop", Store: "store", Owner: owner}, "", "", "", func(string) ([]map[string]any, error) { return nil, nil })
 	if err != nil {
@@ -79,6 +79,7 @@ func oneApplication(t *testing.T, role auth.Role, in string) (*Provider, context
 // Whoever owns the instance decides for its own organization. In another account neither they nor
 // whoever helps run the instance do, whatever they were given there.
 func TestWhoDecidesOnApplications(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		role    auth.Role
 		in      string
@@ -101,7 +102,11 @@ func TestWhoDecidesOnApplications(t *testing.T) {
 // When something that a merchant's change goes by could not be read, nothing is changed,
 // and they are told that, and not that the store is not theirs.
 func TestNoMerchantIsRefusedForWhatWasNotRead(t *testing.T) {
-	p, call, args := oneApplication(t, auth.RoleWriter, discoverytest.Client)
+	discoverytest.BothWays(t, testNoMerchantIsRefusedForWhatWasNotRead)
+}
+
+func testNoMerchantIsRefusedForWhatWasNotRead(t *testing.T) {
+	p, call, args := oneApplication(t, auth.RoleWriter, discoverytest.AnAccount())
 	e := p.engine.(*memql.MemQLEngine)
 	discoverytest.NeverRefused(t, "a change of the program", call, func(ctx context.Context) error {
 		return discoverytest.Told(ctx, func(ctx context.Context) error {
@@ -109,6 +114,9 @@ func TestNoMerchantIsRefusedForWhatWasNotRead(t *testing.T) {
 			return err
 		})
 	})
+	if auth.PlacesDecide() {
+		return // the page reads somebody's groups there too, which decide nothing
+	}
 	// The page of their website is where they do it, so the same holds of what it calls.
 	discoverytest.Plugin(t, e, "packages")
 	if err := e.RegisterIntegration(p); err != nil {
@@ -118,7 +126,7 @@ func TestNoMerchantIsRefusedForWhatWasNotRead(t *testing.T) {
 		"reject":         {"section": "applications", "selection": "one"},
 		"enableFollowUp": {"section": "wholesale"},
 	} {
-		args["accountId"], args["siteId"] = discoverytest.Client, "shop"
+		args["accountId"], args["siteId"] = discoverytest.AnAccount(), "shop"
 		page, err := discoverytest.Builtin(call, e, "deployableSection", args)
 		if err != nil {
 			t.Fatal(err)

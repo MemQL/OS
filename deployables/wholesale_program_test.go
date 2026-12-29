@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 func TestWholesaleProgramReview(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const account = "v1:accounts:account:self"
 	const stamp = "2026-12-01T00:00:00Z"
@@ -97,12 +99,18 @@ func TestWholesaleProgramReview(t *testing.T) {
 // Whoever is not shown a store's merchant records is told that they are left
 // out, so a copy of what they read is not taken for the whole.
 func TestAnOperatorIsToldWhatTheyAreNotShown(t *testing.T) {
+	discoverytest.BothWays(t, testAnOperatorIsToldWhatTheyAreNotShown)
+}
+
+func testAnOperatorIsToldWhatTheyAreNotShown(t *testing.T) {
 	const account, stamp, owner = "v1:accounts:account:self", "2026-12-01T00:00:00Z", "v1:identity:user:owner"
 	type row = map[string]any
 	site := row{"id": "v1:deployables:site:web", "ownerUserId": owner, "accountId": account, "binding": row{"storeId": "shop"}, "createdAt": stamp, "status": "live"}
 	settings := row{"id": "v1:wholesale:wholesaleSettings:shop", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
 	app := row{"id": "v1:wholesale:application:app-1", "accountId": account, "ownerUserId": owner, "storeId": "shop", "siteId": "web", "createdAt": stamp}
-	r := inventoryReader{wholesale: true, canCreate: true, can: func(string) bool { return true }, read: func(_ context.Context, name string, _ row) ([]row, error) {
+	// Where places decide it is somebody who may see wholesale, and not decide.
+	may := func(part string) bool { return !auth.PlacesDecide() || part != decisions.Part }
+	r := inventoryReader{wholesale: true, canCreate: true, can: may, read: func(_ context.Context, name string, _ row) ([]row, error) {
 		switch name {
 		case "siteById":
 			return []row{site}, nil

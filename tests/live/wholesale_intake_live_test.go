@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/language/parser"
@@ -36,7 +37,9 @@ import (
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
-func TestWholesaleIntakeLive(t *testing.T) {
+func TestWholesaleIntakeLive(t *testing.T) { eachWay(t, testWholesaleIntakeLive) }
+
+func testWholesaleIntakeLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "wholesale intake"))
@@ -53,7 +56,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	developer := enrol(t, ctx, identity, owner, "developer")
+	developer := helps(t, ctx, identity, owner, "wholesale/see")
 	developer.connect(t, ctx, api)
 	member := enrol(t, ctx, identity, owner, "user")
 	member.connect(t, ctx, api)
@@ -190,6 +193,17 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// that a merchant has.
 	operator := func(name string, args map[string]any) map[string]any {
 		t.Helper()
+		if auth.PlacesDecide() {
+			// Without the permission for a page they are refused it, and are shown nothing there.
+			if result, err := developer.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args)); err != nil {
+				if !strings.Contains(err.Error(), "capability_not_held") {
+					t.Fatalf("%s: %v", name, err)
+				}
+				return map[string]any{"records": []any{}}
+			} else if len(result.Rows()) == 1 {
+				return result.Rows()[0]
+			}
+		}
 		rows := developer.mustRows(t, ctx, name, call(t, "builtin "+name, args))
 		if len(rows) != 1 {
 			t.Fatal("missing generated result")
@@ -231,8 +245,16 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		return raw
 	}
 	merchants := []struct{ verb, resource string }{{"read", "app:wholesale"}, {"execute", "app:deployables/reviews"}, {"update", "data"}, {"read", "data"}, {"execute", "app:deployables/wholesale"}, {"create", "data"}}
+	// Where places decide, a member decides with these ticks, and whoever helps without them.
+	decides := []string{"wholesale/decide", "wholesale/set-up", "reviews/decide"}
 	allow := func(person string) {
 		t.Helper()
+		if auth.PlacesDecide() {
+			if person == "user-one" {
+				mayToo(t, ctx, owner, person, decides...)
+			}
+			return
+		}
 		for _, part := range merchants {
 			g := generated("grantSet", map[string]any{"subjectKind": "user", "subjectId": person, "verb": part.verb, "resourceType": part.resource, "effect": "allow"})
 			if g["ok"] != true {
@@ -295,8 +317,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("whoever owns the instance cannot moderate")
 	}
 	allow("user-one")
-	membership := map[string]any{"groupId": "acct-self", "userId": "user-one"}
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
+	joins(t, ctx, owner, "user-one", decides...)
 	member.signIn(t, ctx, identity, "merchant")
 	member.connect(t, ctx, api)
 	published := func(want bool) {
@@ -338,7 +359,8 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	mod("escalate")
 	mod("publishReview")
 	published(false)
-	if panel := person("deployableSection", item); strings.Contains(fmt.Sprint(panel["records"]), "removeReview") {
+	// Whoever decides about reviews removes one where places decide, and nobody is named for it.
+	if panel := person("deployableSection", item); strings.Contains(fmt.Sprint(panel["records"]), "removeReview") != auth.PlacesDecide() {
 		t.Fatal("unnamed approver")
 	}
 	if len(sections("waitingReviews")["records"].([]any)) != 0 || len(sections("publishedReviews")["records"].([]any)) != 1 {
@@ -595,25 +617,46 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// An approver also needs current publishing authority. Losing the
 	// grant after a review invalidates the existing confirmation.
 	displayScope := fm{"accountId": "self", "siteId": siteID, "section": "reviewSettings"}
-	canHide := func() bool { return strings.Contains(available(member, displayScope), "deployableChange.hideReviews") }
-	if canHide() || strings.Contains(available(developer, displayScope), "deployableChange.hideReviews") {
+	// Where places decide, whoever decides about reviews hides them, and loses it with that.
+	canHide := func() bool {
+		if auth.PlacesDecide() {
+			if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", displayScope)); err != nil {
+				return false
+			}
+		}
+		return strings.Contains(available(member, displayScope), "deployableChange.hideReviews")
+	}
+	if strings.Contains(available(developer, displayScope), "deployableChange.hideReviews") {
+		t.Fatal("whoever helps to run the instance hides reviews")
+	}
+	if canHide() != auth.PlacesDecide() {
 		t.Fatal("unapproved review controls")
 	}
 	if !strings.Contains(available(owner, displayScope), "deployableChange.hideReviews") {
 		t.Fatal("whoever owns the instance cannot hide reviews")
 	}
-	publish := generated("grantSet", fm{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})
-	if publish["ok"] != true {
+	var publish map[string]any
+	if auth.PlacesDecide() {
+		// It takes nothing more.
+	} else if publish = generated("grantSet", fm{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"}); publish["ok"] != true {
 		t.Fatal("publish grant refused")
 	}
 	current := person("deployableSection", displayScope)
 	checkProjection(t, ctx, member, displayScope, current["revision"], "hideReviews")
-	if generated("grantRevoke", fm{"grantId": publish["grantId"]})["ok"] != true || canHide() {
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, "user-one", "wholesale/decide", "wholesale/set-up")
+	} else if generated("grantRevoke", fm{"grantId": publish["grantId"]})["ok"] != true {
+		t.Fatal("the publish grant stays")
+	}
+	if canHide() {
 		t.Fatal("stale review display authority")
 	}
 	displayScope["operation"], displayScope["revision"] = "hideReviews", current["revision"]
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", displayScope)); e == nil {
 		t.Fatal("revoked display change")
+	}
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, "user-one", decides...)
 	}
 	t.Run("review privacy", func(t *testing.T) {
 		// Discovery describes export and erasure exactly where the planner offers them.
@@ -627,11 +670,19 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			return v
 		}
 		checkReviewPrivacy(t, ctx, db, siteID, described, generated, operator, func(args map[string]any) bool {
-			_, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
+			who := member
+			if auth.PlacesDecide() {
+				who = owner
+			}
+			_, e := who.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
 			return e != nil
 		})
 	})
-	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, "user-one")
+	} else {
+		leaves(t, ctx, owner, "user-one")
+	}
 	discoveryDenied(t, ctx, member, "appForMe", discoveryTarget(review))
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
 		t.Fatal("revoked moderator")
@@ -745,32 +796,34 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// 4. A site of another account cannot reach the store: Deployables refuses
 	// to bind a site of client-b to the store of self, at creation and after,
 	// so a post on that site never reaches the builtin.
-	mutate("createClientAccount", map[string]any{"accountId": "client-b", "name": "Second account"})
-	const otherSite, otherHost = "wholesale-other", "wholesale-other.example.test"
-	created := map[string]any{"siteId": otherSite, "hostname": otherHost, "accountId": "client-b", "kind": "shopify_storefront",
-		"bundleRef": bundle(otherSite, "other"), "status": "live"}
-	bound := map[string]any{}
-	for k, v := range created {
-		bound[k] = v
+	if !auth.PlacesDecide() { // where there is one organization
+		mutate("createClientAccount", map[string]any{"accountId": "client-b", "name": "Second account"})
+		const otherSite, otherHost = "wholesale-other", "wholesale-other.example.test"
+		created := map[string]any{"siteId": otherSite, "hostname": otherHost, "accountId": "client-b", "kind": "shopify_storefront",
+			"bundleRef": bundle(otherSite, "other"), "status": "live"}
+		bound := map[string]any{}
+		for k, v := range created {
+			bound[k] = v
+		}
+		bound["binding"] = map[string]any{"storeId": liveStore}
+		_, createdBound := owner.queries.ExecuteNamed(ctx, "createSite", call(t, "mutation createSite", bound))
+		if createdBound == nil {
+			t.Fatal("step 4: a site of client-b was created bound to the store of self")
+		}
+		mutate("createSite", created)
+		_, boundAfter := owner.queries.ExecuteNamed(ctx, "updateSiteStoreBinding", call(t, "mutation updateSiteStoreBinding",
+			map[string]any{"siteId": otherSite, "storeId": liveStore}))
+		if boundAfter == nil {
+			t.Fatal("step 4: a site of client-b was bound to the store of self")
+		}
+		mutate("updateSiteShopperForms", map[string]any{"siteId": otherSite, "shopperForms": true})
+		if a := post(otherHost, application("third@example.test")); a.code != http.StatusNotFound || a.header.Get("X-Memql-Shopper-Refusal") != "not_available" {
+			t.Fatalf("step 4: a post on the site of client-b answered %d (%q) %q, want 404 not_available", a.code, a.header.Get("X-Memql-Shopper-Refusal"), a.body)
+		}
+		unchanged("4", stored)
+		t.Logf("step 4: a site of client-b is refused the store of self, created bound (%v) and bound after (%v); its post is 404 not_available; nothing written",
+			createdBound, boundAfter)
 	}
-	bound["binding"] = map[string]any{"storeId": liveStore}
-	_, createdBound := owner.queries.ExecuteNamed(ctx, "createSite", call(t, "mutation createSite", bound))
-	if createdBound == nil {
-		t.Fatal("step 4: a site of client-b was created bound to the store of self")
-	}
-	mutate("createSite", created)
-	_, boundAfter := owner.queries.ExecuteNamed(ctx, "updateSiteStoreBinding", call(t, "mutation updateSiteStoreBinding",
-		map[string]any{"siteId": otherSite, "storeId": liveStore}))
-	if boundAfter == nil {
-		t.Fatal("step 4: a site of client-b was bound to the store of self")
-	}
-	mutate("updateSiteShopperForms", map[string]any{"siteId": otherSite, "shopperForms": true})
-	if a := post(otherHost, application("third@example.test")); a.code != http.StatusNotFound || a.header.Get("X-Memql-Shopper-Refusal") != "not_available" {
-		t.Fatalf("step 4: a post on the site of client-b answered %d (%q) %q, want 404 not_available", a.code, a.header.Get("X-Memql-Shopper-Refusal"), a.body)
-	}
-	unchanged("4", stored)
-	t.Logf("step 4: a site of client-b is refused the store of self, created bound (%v) and bound after (%v); its post is 404 not_available; nothing written",
-		createdBound, boundAfter)
 
 	// 5. The sandbox posts against the store it previews. While that store is
 	// not set up, the post is refused by name; once it is open, the post is
@@ -1027,6 +1080,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			delete(unsealed[i], "sealed")
 		}
 	}
+	if auth.PlacesDecide() { // where setting a store up is a permission of its own
+		mayToo(t, ctx, owner, "developer-one", "wholesale/see", "wholesale/set-up")
+	}
 	_, developerDeclares := developer.queries.ExecuteNamed(ctx, "wholesaleSetSettings", call(t, "builtin wholesaleSetSettings",
 		map[string]any{"storeId": liveStore, "siteId": siteID, "applicationsOpen": true, "fields": unsealed}))
 	notHeld("the developer's set-up unsealing taxId", developerDeclares)
@@ -1072,9 +1128,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		thanks)
 
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
+	joins(t, ctx, owner, "user-one", decides...)
 	member.signIn(t, ctx, identity, "merchant")
 	member.connect(t, ctx, api)
 	exerciseWholesaleProgram(t, ctx, member, siteID, fieldsID, person, operator)
-	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
+	leaves(t, ctx, owner, "user-one")
 }

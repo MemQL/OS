@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/screen"
@@ -41,6 +42,10 @@ func (f *fixture) saveTaste(user, tasteJSON string) {
 }
 
 func TestTheViewsArrangementRules(t *testing.T) {
+	discoverytest.BothWays(t, testTheViewsArrangementRules)
+}
+
+func testTheViewsArrangementRules(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 
@@ -117,6 +122,10 @@ func TestADislikedStarterIsAvoided(t *testing.T) {
 }
 
 func TestATieGoesToTheAccountsChoice(t *testing.T) {
+	discoverytest.BothWays(t, testATieGoesToTheAccountsChoice)
+}
+
+func testATieGoesToTheAccountsChoice(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 	// A taste that says something only about a list: every version scores 0.
@@ -140,6 +149,10 @@ func TestATieGoesToTheAccountsChoice(t *testing.T) {
 }
 
 func TestAStarterScoredHigherWinsOverTheAccountsChoice(t *testing.T) {
+	discoverytest.BothWays(t, testAStarterScoredHigherWinsOverTheAccountsChoice)
+}
+
+func testAStarterScoredHigherWinsOverTheAccountsChoice(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
@@ -156,6 +169,10 @@ func TestAStarterScoredHigherWinsOverTheAccountsChoice(t *testing.T) {
 }
 
 func TestADislikedAccountChoiceIsLeftOut(t *testing.T) {
+	discoverytest.BothWays(t, testADislikedAccountChoiceIsLeftOut)
+}
+
+func testADislikedAccountChoiceIsLeftOut(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
@@ -173,7 +190,9 @@ func TestADislikedAccountChoiceIsLeftOut(t *testing.T) {
 // The store's reads by id for one view of the sign-in screen, for a person
 // with no look, with a look and no taste, with a taste, and with a taste
 // beside an account's generated choice.
-func TestTheReadsOfAView(t *testing.T) {
+func TestTheReadsOfAView(t *testing.T) { discoverytest.BothWays(t, testTheReadsOfAView) }
+
+func testTheReadsOfAView(t *testing.T) {
 	starters := signInStarters(t)
 	for _, tc := range []struct {
 		name  string
@@ -201,6 +220,10 @@ func TestTheReadsOfAView(t *testing.T) {
 }
 
 func TestGenerateMoreChangesNobodysView(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateMoreChangesNobodysView)
+}
+
+func testGenerateMoreChangesNobodysView(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 	f.saveTaste(viewer, tasteFor(t, starters[2], starters))
@@ -216,6 +239,10 @@ func TestGenerateMoreChangesNobodysView(t *testing.T) {
 }
 
 func TestAnOwnChoiceThatNoLongerPassesIsSkipped(t *testing.T) {
+	discoverytest.BothWays(t, testAnOwnChoiceThatNoLongerPassesIsSkipped)
+}
+
+func testAnOwnChoiceThatNoLongerPassesIsSkipped(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[9]

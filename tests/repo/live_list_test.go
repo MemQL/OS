@@ -11,7 +11,8 @@ import (
 
 // notByItself are the live tests that `make test-live` leaves out, and why.
 var notByItself = map[string]string{
-	"TestLocalMacInference": "it runs a model on this very Mac, and only when somebody allows that",
+	"TestLocalMacInference":                  "it runs a model on this very Mac, and only when somebody allows that",
+	"TestAnInstanceFromTheVersionBeforeLive": "it needs the programs of the version before, which `make test-before` builds",
 }
 
 var (

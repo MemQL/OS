@@ -7,13 +7,16 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func as(role auth.Role, person string, synthetic bool) context.Context {
 	return auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: person, Role: role, Synthetic: synthetic})
 }
 
-func TestBusinessGrant(t *testing.T) {
+func TestBusinessGrant(t *testing.T) { discoverytest.BothWays(t, testBusinessGrant) }
+
+func testBusinessGrant(t *testing.T) {
 	alex := as(auth.RoleWriter, "alex", false)
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("self/alex")))
 	for _, raw := range []string{"", "*", digest + "-x", digest + ",*", digest + ","} {
@@ -30,7 +33,9 @@ func TestBusinessGrant(t *testing.T) {
 
 // Whoever owns the instance reads the sales with no list, in their own call. No other role on
 // the instance does, nor the server at its own work.
-func TestWhoeverOwnsTheInstance(t *testing.T) {
+func TestWhoeverOwnsTheInstance(t *testing.T) { discoverytest.BothWays(t, testWhoeverOwnsTheInstance) }
+
+func testWhoeverOwnsTheInstance(t *testing.T) {
 	for _, list := range []string{"", "*"} {
 		t.Setenv("MEMQL_COMMERCE_READERS_SHA256", list)
 		for _, id := range []string{"alex", "v1:identity:user:alex"} {

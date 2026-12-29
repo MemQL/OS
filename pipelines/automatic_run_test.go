@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // trackedSource is an engine that knows one source and the organization it is in, whoever added it,
@@ -48,6 +49,48 @@ func (*trackedSource) ContextForPerson(ctx context.Context, person string, role 
 func (*trackedSource) OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures) {
 	return auth.ContextWithReadFailures(ctx)
 }
+
+// StandingOf is asked where places decide. The Owner and, in the place of a
+// developer, a Manager may connect repositories there.
+func (e *trackedSource) StandingOf(ctx context.Context, person string) (auth.Standing, error) {
+	if err := e.placeUnread(ctx); err != nil {
+		return auth.Standing{}, err
+	}
+	if !same(value(e.person, "id"), person) {
+		return auth.Standing{}, nil
+	}
+	return auth.Standing{Place: placeFor(e.person)}, nil
+}
+
+// placeUnread fails a place as the query for the person that has it fails.
+func (e *trackedSource) placeUnread(ctx context.Context) error {
+	err := errors.New("the database does not answer")
+	if e.partly == "userByIdSystem" {
+		auth.NoteReadFailure(ctx, err)
+	}
+	if e.unread == "userByIdSystem" {
+		return err
+	}
+	return nil
+}
+
+func placeFor(person map[string]any) auth.Place {
+	if person["active"] == false || person["suspendedAt"] != nil {
+		return auth.PlaceNone
+	}
+	switch value(person, "role") {
+	case "owner":
+		return auth.PlaceOwner
+	case "developer":
+		return auth.PlaceManager
+	case "":
+		return auth.PlaceNone
+	}
+	return auth.PlaceMember
+}
+
+// technical is a developer, and a Manager where places decide.
+func technical(role auth.Role) bool { return role == auth.RoleDeveloper || role == auth.RoleManager }
 
 var textArgument = regexp.MustCompile(`\b(\w+)"?: ?"([^"]*)"`)
 
@@ -181,7 +224,7 @@ func sourceOf(t *testing.T) (e *trackedSource, s *Sources, asked *int) {
 	s = &Sources{engine: e, writer: keptNowhere{}, logger: slog.New(slog.DiscardHandler), gateDB: func() *sql.DB { return gates },
 		capable: func(ctx context.Context, _, _, _ string) bool {
 			ac, _ := auth.AccessFromContext(ctx)
-			return ac != nil && ac.Role == auth.RoleDeveloper
+			return ac != nil && technical(ac.Role)
 		},
 		client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			*asked++
@@ -324,6 +367,10 @@ func TestAnAutomaticBuildThatWasInterruptedIsBegunAgain(t *testing.T) {
 // read or written in their name. That they added it stays on the record, and nobody is said to have
 // asked for the build.
 func TestAnAutomaticBuildGoesOnWithoutWhoeverAddedTheSource(t *testing.T) {
+	discoverytest.BothWays(t, testAnAutomaticBuildGoesOnWithoutWhoeverAddedTheSource)
+}
+
+func testAnAutomaticBuildGoesOnWithoutWhoeverAddedTheSource(t *testing.T) {
 	for what, leaves := range map[string]func(e *trackedSource){
 		"they only look":      func(e *trackedSource) { e.person["role"] = "viewer" },
 		"they are gone":       func(e *trackedSource) { e.person["active"] = false },
@@ -359,6 +406,10 @@ func TestAnAutomaticBuildGoesOnWithoutWhoeverAddedTheSource(t *testing.T) {
 // website live that the run leaves out. What that notes of the source does not end the build,
 // whoever began it.
 func TestWhatIsNotedOfASourceDoesNotEndItsBuild(t *testing.T) {
+	discoverytest.BothWays(t, testWhatIsNotedOfASourceDoesNotEndItsBuild)
+}
+
+func testWhatIsNotedOfASourceDoesNotEndItsBuild(t *testing.T) {
 	for _, automatic := range []bool{true, false} {
 		for _, at := range []string{built, recorded} {
 			e, s, _ := sourceOf(t)
@@ -454,6 +505,10 @@ func TestAnAutomaticBuildWaitsUntilItCanBeMade(t *testing.T) {
 
 // What a person began they begin again themselves, whatever ended it.
 func TestABuildByHandIsNotBegunAgain(t *testing.T) {
+	discoverytest.BothWays(t, testABuildByHandIsNotBegunAgain)
+}
+
+func testABuildByHandIsNotBegunAgain(t *testing.T) {
 	e, s, _ := sourceOf(t)
 	s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("no answer") })}
 	person := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "v1:identity:user:u1", Role: auth.RoleDeveloper})

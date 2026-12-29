@@ -144,14 +144,14 @@ func TestFleetAccountsWaitApartLive(t *testing.T) {
 	ctx := t.Context()
 	dsn := dbtest.EmptyDatabase(t, "Fleet accounts apart")
 	here, there := aNode(t, dsn, 4), aNode(t, dsn, 4)
-	slow, _ := withAMachine(t, here, "a1")
+	slow, _ := withAMachine(t, here, "self")
 	other, _ := withAMachine(t, here, "a2")
 	locked, err := there.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer locked.Rollback()
-	if _, err := locked.ExecContext(ctx, "SELECT 1 FROM fleet_account WHERE account='a1' FOR UPDATE"); err != nil {
+	if _, err := locked.ExecContext(ctx, "SELECT 1 FROM fleet_account WHERE account='self' FOR UPDATE"); err != nil {
 		t.Fatal(err)
 	}
 	var line sync.WaitGroup
@@ -176,12 +176,12 @@ func TestFleetAccountsWaitApartLive(t *testing.T) {
 func TestFleetLooksAtWhatIsOpenLive(t *testing.T) {
 	ctx := t.Context()
 	p := aNode(t, dbtest.EmptyDatabase(t, "Fleet looking for changes"), 4)
-	if err := p.with(ctx, "a1", func(*session) error { return nil }); err != nil {
+	if err := p.with(ctx, "self", func(*session) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	look := func() string {
 		t.Helper()
-		found, err := p.stored(ctx, "a1")
+		found, err := p.stored(ctx, "self")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestFleetLooksAtWhatIsOpenLive(t *testing.T) {
 	}
 	call := func(ticket int, opened time.Time) {
 		t.Helper()
-		if _, err := p.db.ExecContext(ctx, "INSERT INTO fleet_call(account,ticket,created,collected,payload) VALUES('a1',$1,$2,false,'{}')", ticket, opened); err != nil {
+		if _, err := p.db.ExecContext(ctx, "INSERT INTO fleet_call(account,ticket,created,collected,payload) VALUES('self',$1,$2,false,'{}')", ticket, opened); err != nil {
 			t.Fatal(err)
 		}
 	}

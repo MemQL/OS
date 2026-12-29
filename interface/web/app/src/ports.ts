@@ -44,6 +44,8 @@ export interface Challenge {
 /** The sign-in node's calls. */
 export type SetupCall = (op: "status" | "exchange" | "send" | "verify" | "resume", body?: Record<string, string>) => Promise<string>;
 export interface IdentityPort {
+  /** Whether one person has the instance and the organization, and hands on both at once. */
+  oneOwner?: boolean;
   firstOwner?: SetupCall;
   /** A call about the owner roles: with the person's token, or with the proof an invitation's link holds. */
   ownership?(body: Record<string, unknown>, token?: string): Promise<Result<import("./flow/ownership").Reply>>;
@@ -86,7 +88,7 @@ export interface Clock {
 }
 
 /** The protocol codes of a refusal the page reads (errors[0].metadata.code): a closed list. */
-export const PROTOCOL_CODES = ["VALIDATION_FAILED", "address_not_shown"] as const;
+export const PROTOCOL_CODES = ["VALIDATION_FAILED", "address_not_shown", "no_place"] as const;
 
 /** A protocol code of PROTOCOL_CODES. */
 export type ProtocolCode = (typeof PROTOCOL_CODES)[number];

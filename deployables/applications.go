@@ -37,7 +37,7 @@ var merchantEvents = map[string]struct{ label, recorded, note string }{
 // not the store's merchant. The export of a store's record says it on.
 const NotShownLabel = "Not shown"
 
-const notShown = "The terms, the MAP policy, the price sheet, the rules, the acceptances and the terms checks are shown to a person of the store's organization alone"
+const notShown = "The terms, the MAP policy, the price sheet, the rules, the acceptances and the terms checks are shown only to whoever may decide on the store's applications"
 
 // Contact information is confined to one authorized detail read. Sealed
 // fields and their fingerprints are excluded even from that projection.

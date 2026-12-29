@@ -208,7 +208,9 @@ func (f *journeysACS) operationsTo(address string) []string {
 // with: the provider has not said whether it accepted it.
 const uncertainLive = "The previous send may have reached the provider. It is not sent again until the provider says whether it accepted it."
 
-func TestJourneysLive(t *testing.T) {
+func TestJourneysLive(t *testing.T) { eachWay(t, testJourneysLive) }
+
+func testJourneysLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -751,39 +753,56 @@ func TestJourneysLive(t *testing.T) {
 	if len(completed) != 1 || bare(completed[0]["recipientId"]) != stays {
 		t.Fatalf("a developer of self reads the completed runs %v, want stays's", completed)
 	}
-	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
 	partner := enrolAs(t, ctx, identity, owner, "partner-one", "user")
-	// partner-one, in no account until now, is placed by the cluster's owner as
-	// a Developer of client-b, which the owner owns. client-b's own group is
-	// made by an automation once the account is, and a place before it counts
-	// for nothing, so the placement is asked until it holds.
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
-		_, err := owner.queries.ExecuteNamed(ctx, "accountlessPlace", call(t, "builtin accountlessPlace", map[string]any{"userId": "partner-one", "accountId": "client-b", "role": "developer"}))
-		if err == nil {
-			break
+	if auth.PlacesDecide() {
+		// A member sees the newsletters and not who gets them, until that is ticked too.
+		mayToo(t, ctx, owner, "partner-one", "campaigns/see")
+		partner.connect(t, ctx, api)
+		asked := call(t, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": welcome, "status": "completed"})
+		if got, err := partner.queries.ExecuteNamed(ctx, "journeyEnrollmentsByStatus", asked); err == nil && len(got.Rows()) != 0 {
+			t.Fatalf("a member who may not see who gets them reads the completed runs %v", got.Rows())
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("placing partner-one as a Developer of client-b: %v", err)
+		if rows := partner.mustRows(t, ctx, "audiences", call(t, "query audiences", map[string]any{"accountId": "self"})); len(rows) == 0 {
+			t.Fatal("a member who may see newsletters reads no audience")
 		}
-	}
-	// The owner gives client-b the campaigns app, at the account's revision:
-	// a client account holds no app until its list names it.
-	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "client-b"}))
-	if len(access) != 1 {
-		t.Fatalf("accountAccess for client-b answered %v", access)
-	}
-	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
-		"accountId": "client-b", "operation": "apps", "apps": []string{"app:campaigns"}, "revision": access[0]["revision"],
-	}))
-	partners := nl.audienceOf(t, ctx, "client-b", "partners", "none")
-	// Signed in again, so the session reads what the placement made.
-	partner.signIn(t, ctx, identity, "partner")
-	partner.connect(t, ctx, api)
-	if rows := partner.mustRows(t, ctx, "journeyEnrollmentsByStatus", call(t, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": welcome, "status": "completed"})); len(rows) != 0 {
-		t.Fatalf("a Developer of client-b alone reads self's completed runs %v, want none", rows)
-	}
-	if rows := partner.mustRows(t, ctx, "audiences", call(t, "query audiences", map[string]any{"accountId": "client-b"})); len(rows) != 1 || bare(rows[0]["id"]) != bare(partners) {
-		t.Fatalf("a Developer of client-b reads client-b's audiences %v, want %s: the campaigns read part is theirs there", rows, partners)
+		mayToo(t, ctx, owner, "partner-one", "campaigns/people")
+		if rows := partner.mustRows(t, ctx, "journeyEnrollmentsByStatus", asked); len(rows) != 1 {
+			t.Fatalf("a member who may see who gets them reads the completed runs %v, want one", rows)
+		}
+	} else {
+		owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
+		// partner-one, in no account until now, is placed by the cluster's owner as
+		// a Developer of client-b, which the owner owns. client-b's own group is
+		// made by an automation once the account is, and a place before it counts
+		// for nothing, so the placement is asked until it holds.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			_, err := owner.queries.ExecuteNamed(ctx, "accountlessPlace", call(t, "builtin accountlessPlace", map[string]any{"userId": "partner-one", "accountId": "client-b", "role": "developer"}))
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("placing partner-one as a Developer of client-b: %v", err)
+			}
+		}
+		// The owner gives client-b the campaigns app, at the account's revision:
+		// a client account holds no app until its list names it.
+		access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "client-b"}))
+		if len(access) != 1 {
+			t.Fatalf("accountAccess for client-b answered %v", access)
+		}
+		owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
+			"accountId": "client-b", "operation": "apps", "apps": []string{"app:campaigns"}, "revision": access[0]["revision"],
+		}))
+		partners := nl.audienceOf(t, ctx, "client-b", "partners", "none")
+		// Signed in again, so the session reads what the placement made.
+		partner.signIn(t, ctx, identity, "partner")
+		partner.connect(t, ctx, api)
+		if rows := partner.mustRows(t, ctx, "journeyEnrollmentsByStatus", call(t, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": welcome, "status": "completed"})); len(rows) != 0 {
+			t.Fatalf("a Developer of client-b alone reads self's completed runs %v, want none", rows)
+		}
+		if rows := partner.mustRows(t, ctx, "audiences", call(t, "query audiences", map[string]any{"accountId": "client-b"})); len(rows) != 1 || bare(rows[0]["id"]) != bare(partners) {
+			t.Fatalf("a Developer of client-b reads client-b's audiences %v, want %s: the campaigns read part is theirs there", rows, partners)
+		}
 	}
 
 	// 9. (A sign-up again after a failed confirmation.) A second storefront,

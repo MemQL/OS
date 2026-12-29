@@ -52,6 +52,10 @@ func sandboxRow() app.Row {
 }
 
 func TestSandboxNeedsThePersonAndTheirCurrentAccountRole(t *testing.T) {
+	discoverytest.BothWays(t, testSandboxNeedsThePersonAndTheirCurrentAccountRole)
+}
+
+func testSandboxNeedsThePersonAndTheirCurrentAccountRole(t *testing.T) {
 	if _, ok := sandboxPerson(context.Background()); ok {
 		t.Fatal("no sign-in")
 	}
@@ -122,6 +126,10 @@ func TestSandboxTicketNeedsAPersonOfTheSitesAccount(t *testing.T) {
 // place in the site's account and their session anew, whatever it answered
 // before.
 func TestSandboxAsksAnewAtEveryRequest(t *testing.T) {
+	discoverytest.BothWays(t, testSandboxAsksAnewAtEveryRequest)
+}
+
+func testSandboxAsksAnewAtEveryRequest(t *testing.T) {
 	site, _ := sandboxTargetFor(sandboxRow())
 	challenge, secret := sandboxSecret(), sandboxSecret()
 	now := time.Now()
@@ -159,6 +167,7 @@ func TestSandboxAsksAnewAtEveryRequest(t *testing.T) {
 			if replacement == "" {
 				grant["lastSeenAt"] = now
 			}
+			p.kept = nil // where places decide, what somebody may do is kept for a moment
 			before := tc.record[tc.field]
 			tc.record[tc.field] = tc.value
 			if _, err := p.admit(t.Context(), site, challenge, secret, replacement); !errors.Is(err, tc.want) {
@@ -183,6 +192,10 @@ func TestSandboxAsksAnewAtEveryRequest(t *testing.T) {
 }
 
 func TestSandboxGrantMustMatchBothBrowserAndScope(t *testing.T) {
+	discoverytest.BothWays(t, testSandboxGrantMustMatchBothBrowserAndScope)
+}
+
+func testSandboxGrantMustMatchBothBrowserAndScope(t *testing.T) {
 	now := time.Now().UTC()
 	nonce := sandboxSecret()
 	ticket := sandboxSecret()

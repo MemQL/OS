@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The owner's builtins that seal the delivery report receiver as an instance
@@ -65,11 +66,17 @@ func (f *connectionFixture) opened(t *testing.T, i int) map[string]string {
 // clears the receiver. Anyone else is refused before anything is held, looked
 // up or written.
 func TestReceiverNeedsTheClusterOwner(t *testing.T) {
+	discoverytest.BothWays(t, testReceiverNeedsTheClusterOwner)
+}
+
+func testReceiverNeedsTheClusterOwner(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), "system:email:receiver-test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	as := func(ac *auth.AccessContext) context.Context { return auth.ContextWithAccess(context.Background(), ac) }
+	as := func(ac *auth.AccessContext) context.Context {
+		return auth.ContextWithClaims(auth.ContextWithAccess(context.Background(), ac), map[string]any{"sub": ac.UserId})
+	}
 	for name, ctx := range map[string]context.Context{
 		"no access":         context.Background(),
 		"a developer":       as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
@@ -96,6 +103,10 @@ func TestReceiverNeedsTheClusterOwner(t *testing.T) {
 // terminal leaves them. Both are told that the owner does it signed in as themselves,
 // before anything is held, asked, looked up or written.
 func TestNeitherABadgeNorAProgramChangesAConnection(t *testing.T) {
+	discoverytest.BothWays(t, testNeitherABadgeNorAProgramChangesAConnection)
+}
+
+func testNeitherABadgeNorAProgramChangesAConnection(t *testing.T) {
 	for who, claims := range map[string]map[string]any{
 		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
 		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
@@ -128,6 +139,10 @@ func TestNeitherABadgeNorAProgramChangesAConnection(t *testing.T) {
 // receiver without its secret. A second receiver is written over the row it
 // finds.
 func TestReceiverSealsTheReceiver(t *testing.T) {
+	discoverytest.BothWays(t, testReceiverSealsTheReceiver)
+}
+
+func testReceiverSealsTheReceiver(t *testing.T) {
 	f := newConnectionFixture(t)
 	reply, err := f.runReceiver(t, connectionOwnerContext(), "setFeedbackReceiver", receiverArgs())
 	if err != nil {
@@ -145,7 +160,7 @@ func TestReceiverSealsTheReceiver(t *testing.T) {
 		t.Errorf("the receiver made %v, want %v", f.events, want)
 	}
 	row := f.written[0]
-	if row["fingerprint"] != fingerprint || row["addedBy"] != "owner-1" || f.writers[0] != "owner-1" || row["active"] != true || strings.Contains(row["encryptedValue"].(string), feedbackBearer) {
+	if row["fingerprint"] != fingerprint || row["addedBy"] != "owner-1" || f.writers[0] != writesTheConnection() || row["active"] != true || strings.Contains(row["encryptedValue"].(string), feedbackBearer) {
 		t.Errorf("the receiver was written as %s with %v, want the owner's sealed row with the secret's fingerprint", f.writers[0], row)
 	}
 	if got := f.opened(t, 0); !maps.Equal(got, map[string]string{"accountId": feedbackAccount, "secret": feedbackBearer, "subscription": feedbackSubscription, "topic": feedbackTopic}) {
@@ -171,6 +186,10 @@ func TestReceiverSealsTheReceiver(t *testing.T) {
 // looked up or written. Two rows of the receiver's name are refused too, and
 // nothing is written.
 func TestReceiverRefusesWhatEventGridCannotSend(t *testing.T) {
+	discoverytest.BothWays(t, testReceiverRefusesWhatEventGridCannotSend)
+}
+
+func testReceiverRefusesWhatEventGridCannotSend(t *testing.T) {
 	for name, c := range map[string]struct {
 		field, value, reason string
 	}{
@@ -217,7 +236,9 @@ func TestReceiverRefusesWhatEventGridCannotSend(t *testing.T) {
 // TestReceiverClears: clearing seals an empty receiver over the row it finds,
 // inactive, which takes no report; with no row it writes nothing. Either way
 // it answers ok.
-func TestReceiverClears(t *testing.T) {
+func TestReceiverClears(t *testing.T) { discoverytest.BothWays(t, testReceiverClears) }
+
+func testReceiverClears(t *testing.T) {
 	f := newConnectionFixture(t)
 	f.found = map[string][]string{FeedbackSecret: {"receiver-row"}}
 	reply, err := f.runReceiver(t, connectionOwnerContext(), "clearFeedbackReceiver", nil)
@@ -240,6 +261,10 @@ func TestReceiverClears(t *testing.T) {
 // TestReceiverWritesNothingOnceItsHoldIsLost: a receiver whose hold is lost
 // before its write writes nothing.
 func TestReceiverWritesNothingOnceItsHoldIsLost(t *testing.T) {
+	discoverytest.BothWays(t, testReceiverWritesNothingOnceItsHoldIsLost)
+}
+
+func testReceiverWritesNothingOnceItsHoldIsLost(t *testing.T) {
 	for _, capability := range []string{"setFeedbackReceiver", "clearFeedbackReceiver"} {
 		f := newConnectionFixture(t)
 		f.found = map[string][]string{FeedbackSecret: {"receiver-row"}}

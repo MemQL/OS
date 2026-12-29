@@ -18,11 +18,11 @@ import (
 
 func TestSandboxHostIsReservedAndUnambiguous(t *testing.T) {
 	for host, want := range map[string]string{
-		"demo.example.test":                       "test--demo.example.test",
-		"test--demo.example.test":                 "",
-		"demo.example.test:443":                   "",
-		"-demo.example.test":                      "",
-		"demo":                                    "",
+		"demo.example.test":       "test--demo.example.test",
+		"test--demo.example.test": "",
+		"demo.example.test:443":   "",
+		"-demo.example.test":      "",
+		"demo":                    "",
 		strings.Repeat("a", 58) + ".example.test": "",
 	} {
 		if got := SandboxHost(host); got != want {

@@ -63,6 +63,10 @@ func storeTelling(t *testing.T, held map[string]any) *fakeEngine {
 // them. An empty address clears the row and its sender. The write is fenced on
 // what it read, the row or its absence.
 func TestATeamIsNamedInARowOfItsOwn(t *testing.T) {
+	discoverytest.BothWays(t, testATeamIsNamedInARowOfItsOwn)
+}
+
+func testATeamIsNamedInARowOfItsOwn(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		held          map[string]any
@@ -103,6 +107,7 @@ func TestATeamIsNamedInARowOfItsOwn(t *testing.T) {
 // a store they can read that is set up for an organization. Anyone else is
 // refused before anything is read.
 func TestOnlyAnOperatorNamesATeam(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	f := storeTelling(t, nil)
 	if _, err := providerOn(f).setTeam(asAWriter(), named(theTeam, theSender), 0); err == nil || !strings.Contains(err.Error(), "set by the cluster's operators") {
 		t.Errorf("a writer naming a team: %v", err)
@@ -148,7 +153,15 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 // also when they were made a developer meanwhile, until the person has shown that the address is
 // theirs, and over a stream from before that. Nobody else is asked anything new.
 func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
+	discoverytest.BothWays(t, testATeamIsNamedOnceAnAddressIsShown)
+}
+
+func testATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 	ended := errors.New("the credential has ended")
+	role, place := auth.RoleDeveloper, ""
+	if auth.PlacesDecide() {
+		role, place = auth.RoleManager, "manager"
+	}
 	byALink := map[string]any{"letInBy": "an-invitation"}
 	shown := map[string]any{"letInBy": "an-invitation", "addressShownAt": "2026-12-24T10:00:00Z"}
 	reached := func(err error) bool { return err != nil && strings.Contains(err.Error(), "set the store up first") }
@@ -165,7 +178,7 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 		}},
 		"their stream from before the address was shown": {shown, ended, func(err error) bool { return errors.Is(err, ended) }},
 	} {
-		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": auth.RoleDeveloper, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
+		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": auth.RoleDeveloper, "place": place, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
 		maps.Copy(row.Fields, c.person)
 		e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", row,
 			discoverytest.Row{Kind: "v1:rbac:capability", ID: "manages", Fields: map[string]any{"roleSlug": "developer", "verb": "execute", "resourceType": "app:wholesale/manage"}})
@@ -176,7 +189,7 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := auth.ContextWithCredentialStanding(discoverytest.CallIn(auth.RoleDeveloper, "self", nil), discoverytest.Person, func() error { return c.stands })
+		ctx := auth.ContextWithCredentialStanding(discoverytest.CallIn(role, "self", nil), discoverytest.Person, func() error { return c.stands })
 		if _, err := e.Execute(ctx, text); !c.want(err) {
 			t.Errorf("%s names a team: %v", who, err)
 		}
@@ -189,6 +202,10 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 // written, and the refusal does not repeat the address. A call that says
 // nothing of an address does not clear it.
 func TestATeamThatCouldNotBeToldIsRefused(t *testing.T) {
+	discoverytest.BothWays(t, testATeamThatCouldNotBeToldIsRefused)
+}
+
+func testATeamThatCouldNotBeToldIsRefused(t *testing.T) {
 	sender := func(change map[string]any) map[string]any {
 		row := aSender()
 		for k, v := range change {
@@ -251,6 +268,10 @@ func TestATeamThatCouldNotBeToldIsRefused(t *testing.T) {
 // Every change of a team leaves one line: the store, who made it and whether
 // the team is told. It is pinned whole, so it holds no address.
 func TestNamingATeamLeavesOneLine(t *testing.T) {
+	discoverytest.BothWays(t, testNamingATeamLeavesOneLine)
+}
+
+func testNamingATeamLeavesOneLine(t *testing.T) {
 	for _, address := range []string{theTeam, ""} {
 		p, log := logged(storeTelling(t, aTeam()))
 		args := named(address, theSender)

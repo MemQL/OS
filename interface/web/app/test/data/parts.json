@@ -633,6 +633,8 @@
         "role-both": "Instance Owner and Organization Owner",
         "role-developer": "Developer",
         "role-instance-owner": "Instance Owner",
+        "role-manager": "Manager",
+        "role-member": "Member",
         "role-organization-owner": "Organization Owner",
         "role-owner": "Owner",
         "role-user": "Member",
@@ -855,6 +857,31 @@
               "label": "Continue",
               "weight": "secondary",
               "does": "goOn"
+            }
+          ]
+        },
+        {
+          "id": "no-place",
+          "title": "You aren't on the team here",
+          "lead": "You're signed in, but you have no place in this organization. If you should have one, ask its Owner or a Manager to add you.",
+          "notices": [
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "primary",
+              "does": "signOut"
             }
           ]
         },

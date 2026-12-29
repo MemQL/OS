@@ -25,7 +25,6 @@ import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
-	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -70,7 +69,7 @@ func TestAbandonedRunsLive(t *testing.T) {
 	source := func(p *livePerson, id string) {
 		t.Helper()
 		credential := rows(p, "builtin sourceCredentialCreate", fm{"host": "github.com", "token": fixture.token, "label": id})[0]["credentialId"]
-		rows(p, "mutation createPackage", fm{"packageId": id, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential})
+		rows(p, "builtin packageRegisterSource", fm{"packageId": id, "accountId": "self", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential})
 	}
 	deploy := func(source string, more fm) (client.Row, error) {
 		args := fm{"packageId": source}
@@ -381,7 +380,8 @@ func TestAbandonedRunsLive(t *testing.T) {
 	})
 
 	t.Run("an automatic build is nobody's, and none is begun with a connection that has ended", func(t *testing.T) {
-		person := enrolAs(t, ctx, signIn, owner, "developer-two", "developer")
+		person := enrolAs(t, ctx, signIn, owner, "member-two", "viewer")
+		mayToo(t, ctx, owner, "member-two", "pipelines/see", "pipelines/connect")
 		person.connect(t, ctx, api)
 		source(person, "theirs")
 		if first, err := deploy("theirs", confirmed("theirs")); err != nil || first["status"] != "succeeded" {
@@ -395,38 +395,28 @@ func TestAbandonedRunsLive(t *testing.T) {
 			t.Helper()
 			return fmt.Sprint(rows(owner, "builtin deployableSection", fm{"accountId": "self", "siteId": site, "section": "source"})[0]["facts"])
 		}
-		becomes := func(role string) {
-			t.Helper()
-			reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
-				RequestId: "becomes-" + role,
-				Request:   &memqlv1.IdentityAdminMsg_SetUserRole{SetUserRole: &memqlv1.SetUserRoleRequest{UserId: "developer-two", Role: role}},
-			}}})
-			if err != nil || !reply.GetIdentityAdminResult().GetOk() {
-				t.Fatalf("the role %s: %v", role, err)
-			}
-		}
 		// built is whether there are so many runs, and the newest built this version by itself.
 		built := func(runs []client.Row, many int, c string) bool {
 			return len(runs) == many && runs[0]["status"] == "succeeded" && runs[0]["automatic"] == true && runs[0]["sourceVersion"] == version(c)
 		}
-		// They lose their role during a build. It is the instance's own, and goes on to its end.
+		// They lose the permission during a build. It is the instance's own, and goes on to its end.
 		advance("c")
 		staged := candidates("theirs")
 		goOn, ended := begun(t, func() error { poll(worker); return nil })
-		becomes("viewer")
+		mayToo(t, ctx, owner, "member-two") // nothing
 		goOn()
 		<-ended
 		if runs := runsOf("theirs"); !built(runs, 2, "c") || reflect.DeepEqual(candidates("theirs"), staged) || strings.Contains(says(), "Ended") {
-			t.Errorf("a role lost during the build: %d runs, the newest %v of %v because of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], runs[0]["error"], says())
+			t.Errorf("the permission lost during the build: %d runs, the newest %v of %v because of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], runs[0]["error"], says())
 		}
 		// The next one would be read with their connection, which counts no more.
 		advance("d")
 		staged = candidates("theirs")
 		poll(worker)
-		if runs := runsOf("theirs"); !built(runs, 2, "c") || !reflect.DeepEqual(candidates("theirs"), staged) || !strings.Contains(says(), "Ended: whoever connected it no longer has a technical role") {
-			t.Errorf("without their role: %d runs, the newest %v of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], says())
+		if runs := runsOf("theirs"); !built(runs, 2, "c") || !reflect.DeepEqual(candidates("theirs"), staged) || !strings.Contains(says(), "Ended: whoever connected it may no longer connect repositories") {
+			t.Errorf("without the permission: %d runs, the newest %v of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], says())
 		}
-		becomes("developer")
+		mayToo(t, ctx, owner, "member-two", "pipelines/see", "pipelines/connect")
 		poll(worker)
 		if runs := runsOf("theirs"); !built(runs, 3, "d") || reflect.DeepEqual(candidates("theirs"), staged) || strings.Contains(says(), "Ended") {
 			t.Errorf("once they have it again: %d runs, the newest %v of %v, and the page says %s", len(runs), runs[0]["status"], runs[0]["sourceVersion"], says())

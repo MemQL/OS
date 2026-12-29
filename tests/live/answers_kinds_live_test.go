@@ -77,7 +77,7 @@ func (w *answering) ofKinds(t *testing.T, p *livePerson) (out []question) {
 			return writes(c.Name, one.id, fields)
 		}
 		var there []string
-		for _, sort := range everySort {
+		for _, sort := range sortsHere() {
 			if one := w.records[c.Name][sort]; one != nil && one.whose == sort {
 				there = append(there, sort)
 			}

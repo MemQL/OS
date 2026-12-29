@@ -24,6 +24,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	_ "github.com/MemQL/OS/wholesale"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -34,6 +35,7 @@ import (
 // decision on a wholesale application, a published review and a saved audience,
 // each asked for over the connection the person had open all along.
 func TestPeopleCommandLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -347,7 +349,7 @@ func TestPeopleCommandLive(t *testing.T) {
 	hosted := separateOwnerRoles(t, ctx, endpoint)
 	again(owner, hosted)
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	handOrganizationOver(t, ctx, hosted, owner, next, "next@example.test", "Next Owner", func() string { return <-m.mail })
+	handOver(t, ctx, hosted, owner, next, "next@example.test", "Next Owner", func() string { return <-m.mail })
 	again(next, hosted)
 	again(owner, hosted)
 	n.people = append(n.people, next)
@@ -427,7 +429,7 @@ func TestPeopleCommandLive(t *testing.T) {
 	// the link, it works once, and it signs in as that person alone.
 	again(first, hosted)
 	for _, p := range []*livePerson{next, first, second} {
-		refuses(p, "The Instance Owner runs: person-link --person", "person-link", "--person", bea)
+		refuses(p, "where roles decide the Instance Owner: person-link --person", "person-link", "--person", bea)
 	}
 	lost := *second
 	out := runs(owner, "person-link", "--person", bea)

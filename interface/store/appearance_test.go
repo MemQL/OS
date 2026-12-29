@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func self(extra map[string]any) map[string]any {
@@ -31,7 +33,9 @@ func (f *fixture) mustAppearance(user, op string, args map[string]any) appearanc
 	return a
 }
 
-func TestAppearanceDefaults(t *testing.T) {
+func TestAppearanceDefaults(t *testing.T) { discoverytest.BothWays(t, testAppearanceDefaults) }
+
+func testAppearanceDefaults(t *testing.T) {
 	f := newFixture(t)
 	for _, who := range []string{owner, developer, admin, plainUser, viewer} {
 		a := f.mustAppearance(who, opAppearanceRead, self(nil))
@@ -51,6 +55,10 @@ func TestAppearanceDefaults(t *testing.T) {
 }
 
 func TestAppearanceSet(t *testing.T) {
+	discoverytest.BothWays(t, testAppearanceSet)
+}
+
+func testAppearanceSet(t *testing.T) {
 	f := newFixture(t)
 	a := f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain"}))
 	if a.Look != "paper" || a.Draw != "plain" || !a.MayManage {
@@ -78,11 +86,15 @@ func TestAppearanceSet(t *testing.T) {
 	}
 
 	before := len(f.rows.seen())
-	for _, who := range []string{admin, plainUser, viewer} {
+	refused, says := []string{admin, plainUser, viewer}, "only an owner or a developer"
+	if auth.PlacesDecide() { // where an Admin is a Manager, and may
+		refused, says = refused[1:], "this takes the permission"
+	}
+	for _, who := range refused {
 		// A person who may not manage is told so before any complaint about a look.
 		for _, look := range []string{"paper", "loud"} {
 			_, err := f.appearance(who, opAppearanceSet, self(map[string]any{"look": look, "draw": "plain"}))
-			if !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), "only an owner or a developer") {
+			if !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), says) {
 				t.Errorf("%s sets %s: %v", who, look, err)
 			}
 		}
@@ -110,7 +122,9 @@ func TestAppearanceSet(t *testing.T) {
 	}
 }
 
-func TestAppearanceRoom(t *testing.T) {
+func TestAppearanceRoom(t *testing.T) { discoverytest.BothWays(t, testAppearanceRoom) }
+
+func testAppearanceRoom(t *testing.T) {
 	f := newFixture(t)
 	a := f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain", "density": "roomy"}))
 	if a.Density != "roomy" || a.Look != "paper" {
@@ -209,7 +223,9 @@ func TestAStoredAppearanceThatCannotBeUsed(t *testing.T) {
 	}
 }
 
-func TestAppearancesDoNotMix(t *testing.T) {
+func TestAppearancesDoNotMix(t *testing.T) { discoverytest.BothWays(t, testAppearancesDoNotMix) }
+
+func testAppearancesDoNotMix(t *testing.T) {
 	f := newFixture(t)
 	f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"accountId": "client-b", "look": "paper", "draw": "plain"}))
 	if a := f.mustAppearance(owner, opAppearanceRead, self(nil)); a.Look != "quiet" {

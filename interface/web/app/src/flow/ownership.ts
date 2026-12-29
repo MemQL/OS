@@ -44,14 +44,20 @@ export const OWNER_SETTINGS = [
   "waiting",
   "problem",
 ];
+/** The page's steps where an instance has one Owner, who hands on all of it at once. */
+export const ONE_OWNER_SETTINGS = ["both", "transfer-instance", "pending", "waiting", "problem"];
 export const ACCEPT_STEPS = ["checking", "new", "existing", "waiting", "accepted", "unavailable", "account", "uncertain"];
-export function ownershipStep(v: Ownership) {
+export function ownershipStep(v: Ownership, oneOwner = false) {
   if (v.pending) return "pending";
+  if (oneOwner) return v.instance ? "both" : "problem";
   if (v.choose) return v.managed ? "managed" : "choose";
   if (v.instance && v.organization) return v.disabled ? "off" : v.reminder ? "reminder" : "both";
   return v.instance ? "instance" : v.organization ? "organization" : "problem";
 }
-const role = (scope: string) => (scope === "instance" ? "Instance Owner" : "Organization Owner");
+const role = (scope: string, oneOwner: boolean) => (oneOwner ? "Owner" : scope === "instance" ? "Instance Owner" : "Organization Owner");
+/** What the page asks of Identity by itself; of the one Owner it refuses all but these. */
+const ASKS = ["read", "claim", "defer", "enable", "confirm", "snooze", "send", "cancel"];
+const ONE_OWNER_ASKS = ["read", "send", "cancel"];
 
 /**
  * Makes the request with a passkey's confirmation: Identity's answer, or the
@@ -69,12 +75,12 @@ async function confirm(call: Call, passkey: PasskeyPort, request: Record<string,
   return call({ ...request, challenge, credential: made.credential });
 }
 
-export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, initial: Ownership, home: () => void) {
+export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, initial: Ownership, home: () => void, oneOwner = false) {
   let current = initial,
     scope = "";
   return makeFlow(
     clock,
-    ownershipStep(initial),
+    ownershipStep(initial, oneOwner),
     ["waiting"],
     async (core, action, values) => {
       const display = (v: Ownership) => {
@@ -84,23 +90,25 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
           facts: {
             instance: v.instanceName || "Unassigned",
             organization: v.organizationName || "Unassigned",
-            reminders: v.disabled ? "Off" : next ? "Next on " + next : "",
+            reminders: oneOwner ? "" : v.disabled ? "Off" : next ? "Next on " + next : "",
             recipient: v.recipient ?? "",
-            scope: v.pending ? role(v.pending) : "",
+            scope: v.pending ? role(v.pending, oneOwner) : "",
           },
         });
-        core.go(ownershipStep(v), undefined, {});
+        core.go(ownershipStep(v, oneOwner), undefined, {});
       };
       if (action === "init") return display(initial);
       if (action === "home") return home();
+      if (oneOwner && ["disable", "business"].includes(action)) return;
       if (action === "disable") return core.go("disable");
       if (action === "technical" || action === "business") {
         scope = action === "technical" ? "instance" : "organization";
-        core.show({ facts: { scope: role(scope), recipient: current.recipient ?? "" } });
+        core.show({ facts: { scope: role(scope, oneOwner), recipient: current.recipient ?? "" } });
         const step = current.choose ? (current.managed ? "bound" : "invite") : "transfer-" + scope;
-        return core.go(step, undefined, {});
+        // Whom the instance proposes is in the field, and can be changed. Only "bound" is for them alone.
+        return core.go(step, undefined, step !== "bound" && current.recipient ? { email: current.recipient } : {});
       }
-      if (!["read", "claim", "defer", "enable", "confirm", "snooze", "send", "cancel"].includes(action)) return;
+      if (!(oneOwner ? ONE_OWNER_ASKS : ASKS).includes(action)) return;
       await core.run(async ({ signal, live }) => {
         const op = action === "confirm" ? "disable" : action;
         const email = current.managed && current.choose ? current.recipient : values.email;
@@ -130,7 +138,7 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
 }
 
 // The fragment is kept in this closure. Opening a link never accepts it.
-export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, proof: string, leave: () => void) {
+export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, proof: string, leave: () => void, oneOwner = false) {
   /**
    * Shows that the role was not given, and why when Identity says it: the invitation, the person's account, or that it
    * could not be stored. No answer, or one that says nothing of the role, leaves that open only once the passkey's answer
@@ -168,7 +176,7 @@ export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, 
             const v = await call({ action, proof });
             if (!live()) return;
             if (!v.ok || !v.value.scope) return notGiven(core, sent, v);
-            core.show({ facts: { scope: role(v.value.scope) } });
+            core.show({ facts: { scope: role(v.value.scope, oneOwner) } });
             return core.go(v.value.create ? "new" : "existing");
           }
           const form = core.state().step;

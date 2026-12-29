@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestSandboxStoreMetadataReview(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const account = "v1:accounts:account:self"
 	const user = "v1:identity:user:operator"
@@ -80,6 +82,9 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 		test.row[test.key] = old
 	}
 	for _, g := range []string{partPrefix + "preview", partPrefix + "deploy", "app:pipelines/repositories"} {
+		if auth.PlacesDecide() {
+			break // the permission for stores is all it takes there
+		}
 		grants[g] = false
 		if page().changes["registerTestStore"].name != "" {
 			t.Fatal("missing grant", g)

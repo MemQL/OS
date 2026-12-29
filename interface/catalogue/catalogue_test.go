@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -268,6 +269,16 @@ func TestHomeOffersItsCards(t *testing.T) {
 	}
 }
 
+// Home says what somebody is in a word, whatever they are.
+func TestHomeHasAWordForEveryPlace(t *testing.T) {
+	home, _ := Screen("os/home")
+	for place, word := range map[auth.Place]string{auth.PlaceOwner: "Owner", auth.PlaceManager: "Manager", auth.PlaceMember: "Member"} {
+		if says := home.Contents.Words["role-"+string(place.Role())]; says != word {
+			t.Errorf("%s is called %q", place, says)
+		}
+	}
+}
+
 // TestHomeSaysThatEarlierAccessEnded holds what a person is told once, after
 // the sign-in that first showed that their email address is theirs: a step of
 // home with its sentences, no notice of a problem, and two ways on: a new
@@ -291,6 +302,25 @@ func TestHomeSaysThatEarlierAccessEnded(t *testing.T) {
 		return
 	}
 	t.Fatal("home has no step access-ended")
+}
+
+// TestHomeSaysThatSomebodyHasNoPlace holds what somebody reads who has signed in and is not on the
+// team: that, whom to ask, and the way out.
+func TestHomeSaysThatSomebodyHasNoPlace(t *testing.T) {
+	home, _ := Screen("os/home")
+	for _, s := range home.Contents.Steps {
+		if s.ID != "no-place" {
+			continue
+		}
+		if s.Title != "You aren't on the team here" || !strings.Contains(s.Lead, "ask its Owner or a Manager") {
+			t.Errorf("the step says %q %q", s.Title, s.Lead)
+		}
+		if len(s.Actions) != 1 || s.Actions[0].Does != "signOut" || len(s.Facts)+len(s.Fields) != 0 || s.Busy {
+			t.Errorf("the step holds more than its sentences and the way out: %+v", s)
+		}
+		return
+	}
+	t.Fatal("home has no step no-place")
 }
 
 // unsaved are the notices of a save of picks that did not go through, as

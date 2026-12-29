@@ -21,6 +21,11 @@ func TestRegistrationRetryMatchesTheCallerAndTheFullSource(t *testing.T) {
 	if !source.matches(row, "owner") {
 		t.Fatal("the original registration must match its retry")
 	}
+	nobodys := maps.Clone(row)
+	nobodys["ownerUserId"] = ""
+	if !source.matches(nobodys, "") || source.matches(nobodys, "owner") || source.matches(row, "") {
+		t.Fatal("a source that nobody added is nobody's, and no other is")
+	}
 	for field, changed := range map[string]string{
 		"id": "other", "accountId": "other", "credentialId": "", "repoUrl": "https://github.com/example/other", "repoRef": "next",
 		"status": "archived", "sourceKind": "other", "ownerUserId": "another",

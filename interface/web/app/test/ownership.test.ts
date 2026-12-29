@@ -1,7 +1,7 @@
 import { test, ok, same } from "./harness";
 import { fakePorts, refused, settled, unreachable, type Script } from "./fakes";
 import { OWNER_CONTENTS } from "./fixtures";
-import { ACCEPT_STEPS, OWNER_SETTINGS, OWNER_STEPS, ownershipStep, ownershipFlow, acceptOwnerFlow, type Call, type Reply } from "../src/flow/ownership";
+import { ACCEPT_STEPS, ONE_OWNER_SETTINGS, OWNER_SETTINGS, OWNER_STEPS, ownershipStep, ownershipFlow, acceptOwnerFlow, type Call, type Reply } from "../src/flow/ownership";
 import type { Result } from "../src/ports";
 
 /** Identity's answer of the reply. */
@@ -17,6 +17,37 @@ test("ownership uses only the server's current choice and reminder", () => {
   same(ownershipStep({ instance: true, organization: true, pending: "instance" }), "pending", "pending");
   same(ownershipStep({ instance: true }), "instance", "technical only");
   same(ownershipStep({ organization: true }), "organization", "business only");
+});
+
+test("the one Owner hands on everything, and is asked for nothing else", async () => {
+  const both = { instance: true, organization: true };
+  for (const v of [both, { instance: true }, { ...both, reminder: true }, { ...both, disabled: true }, { instance: true, choose: true }, { instance: true, choose: true, managed: true }]) {
+    same(ownershipStep(v, true), "both", JSON.stringify(v));
+  }
+  same([ownershipStep({ organization: true }, true), ownershipStep({ ...both, pending: "instance" }, true)], ["problem", "pending"], "the others");
+  const p = fakePorts(),
+    requests: unknown[] = [];
+  const flow = ownershipFlow(
+    p.clock,
+    async (body) => (requests.push(body.action), answered({ ...both, pending: "instance", recipient: "next@example.test" })),
+    p.passkey,
+    both,
+    () => {},
+    true,
+  );
+  await settled();
+  for (const refused of ["claim", "defer", "snooze", "disable", "enable", "confirm", "business"]) {
+    p.clock.advance(600);
+    await flow.act(refused);
+    same([flow.state().step, requests], ["both", []], refused);
+  }
+  p.clock.advance(600);
+  await flow.act("technical");
+  same([flow.state().step, flow.state().facts?.scope], ["transfer-instance", "Owner"], "the form");
+  p.clock.advance(600);
+  await flow.act("read");
+  same([flow.state().step, flow.state().facts?.scope], ["pending", "Owner"], "an open invitation");
+  same(ONE_OWNER_SETTINGS.every((step) => OWNER_SETTINGS.includes(step)), true, "steps of the page");
 });
 
 test("ownership remains available when reminders are disabled", async () => {
@@ -42,6 +73,24 @@ test("ownership remains available when reminders are disabled", async () => {
   await flow.act("enable");
   same(flow.state().step, "reminder", "show now");
   same(requests, [{ action: "disable" }, { action: "enable" }], "only preferences changed");
+});
+
+test("the address that the instance proposes for its next Owner is filled in, and another can be typed", async () => {
+  for (const email of ["proposed@example.test", "another@example.test"]) {
+    const p = fakePorts();
+    const asked: unknown[] = [];
+    const current = { instance: true, organization: true, managed: true, recipient: "proposed@example.test" };
+    const flow = ownershipFlow(p.clock, async (body) => (asked.push(body.email), body.credential ? answered({ ...current, pending: "instance", recipient: email }) : asks()), p.passkey, current, () => {});
+    await settled();
+    same(flow.state().step, "both", "the page");
+    p.clock.advance(600);
+    await flow.act("technical");
+    same([flow.state().step, flow.state().values], ["transfer-instance", { email: "proposed@example.test" }], "the form");
+    p.clock.advance(600);
+    await flow.act("send", { email });
+    same(asked, [email, email], "who is invited");
+    same(flow.state().step, "pending", "the invitation is open");
+  }
 });
 
 test("a handoff link must be explicitly accepted and verified", async () => {

@@ -20,6 +20,8 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // signupIDsOf is the ids a sign-up of address to aud-1 writes: the sign-up's,
@@ -167,6 +169,10 @@ func TestAVisitorsSignupIsTheAppsOwnWork(t *testing.T) {
 // themself, on their own site and with their own right to send, and on their own
 // record. Nobody else's call is a visitor's post, whatever it says of itself.
 func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
+	discoverytest.BothWays(t, testADirectCallOfTheSignupIsNoVisitorsPost)
+}
+
+func testADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
 	const owner = "v1:identity:user:owner-1"
 	try := func(ctx context.Context, may bool) (*signupEngine, *fakeGate, error) {
 		g := &fakeGate{}
@@ -182,11 +188,14 @@ func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the owner's own call: %v", err)
 	}
+	// Where places decide the website does the rest, once they were asked for their permission.
+	website := false
 	for _, s := range e.statements("") {
-		if instance := s.name == "suppressionByDigest" || s.name == "suppressionForOrganization"; s.synthetic != instance || !instance && s.user != owner {
+		website = website || !discovery.NeedsDataRight() && s.synthetic && s.name != "siteById" && s.name != "newsletterForSite"
+		if instance := website || s.name == "suppressionByDigest" || s.name == "suppressionForOrganization"; s.synthetic != instance || !instance && s.user != owner {
 			t.Errorf("%s ran as %q (the instance: %v), want as whoever called", s.name, s.user, s.synthetic)
 		}
-		if _, named := s.args["ownerUserId"]; named {
+		if _, named := s.args["ownerUserId"]; named && !website {
 			t.Errorf("%s names an owner, want its row on the record of whoever called", s.name)
 		}
 	}
@@ -195,7 +204,7 @@ func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
 	}
 
 	e, g, err := try(calledBy(owner, "self"), false)
-	newsletterForbiddenAs(t, err, errNoSendAuthority.Error())
+	newsletterForbiddenAs(t, err, without(errNoSendAuthority, "see").Error())
 	signupTookNothing(t, e, g)
 
 	nobody := auth.ContextWithCallAccount(auth.ContextWithAnonymousActor(auth.ContextWithClientOrigin(context.Background())), "self")
