@@ -50,6 +50,8 @@ import "./noplace.test";
 import "./pickagain.test";
 import "./pieces.shared.test";
 import "./pieces.figures.test";
+import "./team.screens.test";
+import "./team.handon.test";
 
 const results = await runAll();
 await fetch("/result", {

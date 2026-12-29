@@ -3,7 +3,6 @@ package identity
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/MemQL/OS/discovery"
@@ -24,8 +23,9 @@ var ownershipContents []byte
 var acceptanceContents []byte
 
 // oneOwner are the steps that say something else where places decide: an instance has one Owner
-// then, who has all of it and hands it on at once. They stand in the place of the steps of the
-// same name, and of the page of the Owner the others go, but for the wait for a passkey.
+// then, who has all of it and hands it on at once, and whoever accepts says what becomes of the
+// others. They stand in the place of the steps of the same name or come after them. Of handing on
+// only these stay, and the wait for a passkey.
 //
 //go:embed one_owner.json
 var oneOwner []byte
@@ -65,11 +65,12 @@ func withOneOwner(c *screen.Contents, of func(oneOwnersSteps) []screen.Step) err
 	for _, s := range said {
 		at := slices.IndexFunc(c.Steps, func(old screen.Step) bool { return old.ID == s.ID })
 		if at < 0 {
-			return fmt.Errorf("one_owner.json: %s has no step %q", c.Screen, s.ID)
+			c.Steps = append(c.Steps, s)
+		} else {
+			c.Steps[at] = s
 		}
-		c.Steps[at] = s
 	}
-	if c.Screen == "identity/ownership" {
+	if c.Screen != "identity/first-owner" {
 		c.Steps = slices.DeleteFunc(c.Steps, func(s screen.Step) bool {
 			return s.ID != "waiting" && !slices.ContainsFunc(said, func(one screen.Step) bool { return one.ID == s.ID })
 		})

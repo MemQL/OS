@@ -2,8 +2,10 @@ package store
 
 import (
 	"encoding/json"
-	"github.com/MemQL/OS/interface/view"
 	"testing"
+
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/interface/view"
 )
 
 func TestFirstOwnerPage(t *testing.T) {
@@ -46,6 +48,20 @@ func TestGeneratedOwnershipScreens(t *testing.T) {
 			if response.status != 200 || json.Unmarshal(response.body, &v) != nil || v.Screen != screen || v.Contents.BeforeSignIn != before || v.Look.ID != "quiet" || v.Brand.Name != "MemQL" {
 				t.Fatalf("missing generated screen %s", screen)
 			}
+		}
+	}
+}
+
+// The pages about who has the instance have an address of their own where one person owns it.
+func TestTheTeamsPages(t *testing.T) {
+	_, h := shellOf(t, nil)
+	want := 200
+	if discovery.ByPlace(func() bool { return true }, func() bool { return false }) {
+		want = 404
+	}
+	for _, path := range teamPaths {
+		if got := ask(t, h, "GET", path, nil).status; got != want {
+			t.Errorf("%s answers %d, want %d", path, got, want)
 		}
 	}
 }

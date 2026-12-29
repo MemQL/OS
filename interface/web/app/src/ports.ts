@@ -48,7 +48,7 @@ export interface IdentityPort {
   oneOwner?: boolean;
   firstOwner?: SetupCall;
   /** A call about the owner roles: with the person's token, or with the proof an invitation's link holds. */
-  ownership?(body: Record<string, unknown>, token?: string): Promise<Result<import("./flow/ownership").Reply>>;
+  ownership?(body: Record<string, unknown>, token?: string): Promise<Result<import("./flow/ownership").Reply & import("./flow/team/handon").HandOver>>;
   email?(op: "methods" | "request" | "complete" | "cancel" | "redeem", input?: string, path?: string): Promise<Result<boolean | { transfer: true; pending: boolean }>>;
   generateEmailCode?(token: string): Promise<Result<{code: string; seconds: number}>>;
   loginBegin(): Promise<Result<Challenge>>;

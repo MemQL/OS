@@ -1,0 +1,65 @@
+// The pages about who has the instance, where one person owns it: what holds
+// for every step of every one of them.
+import { test, ok, same } from "./harness";
+import { drawAt, noSideways, primaries, stateAt, supplied, targets, teamView, unstage, TEAM_CONTENTS } from "./fixtures";
+import { parseView } from "../src/view";
+import { shownAt, type Refusals } from "../src/flow/team/common";
+import { HAND_ON_REFUSALS, HAND_ON_STEPS, TAKE_ON_REFUSALS, TAKE_ON_STEPS } from "../src/flow/team/handon";
+
+/** Each page: its steps, what it says to a refusal, and every code that Identity refuses its calls with. */
+const PAGES: Record<string, { steps: string[]; refusals: Refusals; codes: string }> = {
+  "identity/ownership": {
+    steps: HAND_ON_STEPS,
+    refusals: HAND_ON_REFUSALS,
+    codes: "account_suspended address_in_use address_not_shown handover_own_team invitation_not_sent",
+  },
+  "identity/accept-owner": {
+    steps: TAKE_ON_STEPS,
+    refusals: TAKE_ON_REFUSALS,
+    codes: "handover_answer_missing handover_manager_missing manager_there manager_suspended role_missing role_unknown role_not_yours_to_give removal_not_brought_in roles_look_again account_suspended address_in_use address_not_shown ownership_not_changed ownership_uncertain",
+  },
+};
+
+test("every page about who has the instance has the steps that its flow goes to, and no others", () => {
+  same(Object.keys(PAGES), Object.keys(TEAM_CONTENTS), "the pages");
+  for (const [screen, { steps }] of Object.entries(PAGES)) {
+    same(TEAM_CONTENTS[screen]!.steps.map((s) => s.id).sort(), [...steps].sort(), screen);
+  }
+});
+
+test("every code that a call about the team is refused with has a sentence that says what to do", () => {
+  for (const [screen, { refusals, codes }] of Object.entries(PAGES)) {
+    same(codes.split(" ").sort(), Object.keys(refusals).sort(), `the codes of ${screen}`);
+    for (const code of codes.split(" ")) {
+      const [step, notice] = shownAt(refusals, code) ?? ["", ""];
+      const text = TEAM_CONTENTS[screen]!.steps.find((s) => s.id === step)?.notices?.find((n) => n.id === notice)?.text ?? "";
+      ok(text.split(" ").length >= 6 && /[.!]$/.test(text), `${screen}: ${code} says “${text}” at ${step}`);
+    }
+  }
+});
+
+test("no page about the team has an older title or another word for an agent provider", () => {
+  for (const [screen, contents] of Object.entries(TEAM_CONTENTS)) {
+    const text = JSON.stringify(contents);
+    for (const older of ["Instance Owner", "Organization Owner", "Viewer", "Developer", "assistant", "administrator", "—"]) ok(!text.includes(older), `${screen} says ${older}`);
+  }
+});
+
+test("every step of the pages about the team fits a phone and a desk, with one filled button at most", () => {
+  for (const screen of Object.keys(TEAM_CONTENTS)) {
+    const { view, fellBack } = parseView(teamView(screen));
+    ok(!fellBack, screen);
+    for (const step of view.contents.steps) {
+      for (const width of [320, 1280]) {
+        for (const notice of [undefined, ...(step.notices ?? []).map((n) => n.id)]) {
+          const { host } = drawAt(view, { ...stateAt(step.id, notice), ...supplied(view, step.id) }, width);
+          const name = `${screen} ${step.id} at ${width}`;
+          noSideways(name, host, width);
+          targets(name, host);
+          same(primaries(host).length, step.busy ? 0 : 1, `filled buttons of ${name}`);
+          unstage();
+        }
+      }
+    }
+  }
+});

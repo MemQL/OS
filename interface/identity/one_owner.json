@@ -53,6 +53,11 @@
   ],
   "ownership": [
     {
+      "id": "loading",
+      "title": "Ownership",
+      "busy": true
+    },
+    {
       "id": "both",
       "title": "Ownership",
       "lead": "You’re the Owner, and you can see and change everything here. You can hand the instance on to somebody else, all of it at once.",
@@ -62,6 +67,12 @@
           "label": "Hand over the instance",
           "does": "technical",
           "weight": "primary"
+        },
+        {
+          "id": "manager",
+          "label": "The Manager",
+          "does": "manager",
+          "weight": "secondary"
         },
         {
           "id": "home",
@@ -84,12 +95,12 @@
     {
       "id": "transfer-instance",
       "title": "Hand over the instance",
-      "lead": "You stay the Owner until the recipient accepts. Then all of it is theirs at once: you become a member with nothing ticked, and your recovery keys stop working. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "All of the instance goes to them at once. You stay the Owner until they accept, and they decide whether you stay as the Manager, as a member or not at all.",
       "actions": [
         {
-          "id": "send",
-          "label": "Confirm and send",
-          "does": "send",
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
           "weight": "primary"
         },
         {
@@ -110,6 +121,87 @@
       ],
       "notices": [
         {
+          "id": "people",
+          "tone": "problem",
+          "text": "The list of the team could not be read. Wait a moment, then continue again."
+        },
+        {
+          "id": "invitation-not-sent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. End the suspension first, then send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
+        }
+      ]
+    },
+    {
+      "id": "team",
+      "title": "Who is your own team?",
+      "lead": "If you become the Manager, the people you choose here stay your team. Everybody else stays with the instance and its new Owner. You can choose nobody.",
+      "collection": {
+        "id": "people",
+        "label": "People on the team",
+        "empty": "There is nobody else on the team.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "notices": [
+        {
+          "id": "handover-own-team",
+          "tone": "problem",
+          "text": "Somebody you chose is no longer a member, or is the person you hand on to. Look through your choice again."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "confirm",
+      "title": "Send the invitation?",
+      "lead": "Your passkey confirms exactly this. The invitation works for 24 hours, and until it is accepted you can cancel it. When it is accepted, your permissions and your recovery keys end.",
+      "facts": [
+        {
+          "id": "recipient",
+          "label": "New Owner"
+        },
+        {
+          "id": "team",
+          "label": "Your own team"
+        }
+      ],
+      "notices": [
+        {
           "id": "retry",
           "tone": "problem",
           "text": "Nothing was sent. Confirm with your passkey to send the invitation."
@@ -118,26 +210,20 @@
           "id": "unsupported",
           "tone": "problem",
           "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        }
+      ],
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
         },
         {
-          "id": "unsent",
-          "tone": "problem",
-          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
-        },
-        {
-          "id": "account-suspended",
-          "tone": "problem",
-          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
-        },
-        {
-          "id": "address-in-use",
-          "tone": "problem",
-          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
-        },
-        {
-          "id": "address-not-shown",
-          "tone": "problem",
-          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
         }
       ]
     },
@@ -172,12 +258,11 @@
     },
     {
       "id": "problem",
-      "title": "Review ownership",
-      "lead": "Check who the Owner is and try again. If you just sent an invitation, wait a minute before sending again.",
+      "title": "Look who the Owner is",
       "actions": [
         {
           "id": "read",
-          "label": "Review ownership",
+          "label": "Look again",
           "does": "read",
           "weight": "primary"
         },
@@ -187,20 +272,410 @@
           "does": "home",
           "weight": "quiet"
         }
+      ],
+      "notices": [
+        {
+          "id": "not-yours",
+          "tone": "problem",
+          "text": "Only the Owner hands the instance on. If you expected to be the Owner, ask whoever set up the instance."
+        },
+        {
+          "id": "busy",
+          "tone": "problem",
+          "text": "That was too many tries. Wait a minute, then look again."
+        },
+        {
+          "id": "unreachable",
+          "tone": "problem",
+          "text": "The sign-in service can’t be reached. Check your connection, then look again."
+        },
+        {
+          "id": "server",
+          "tone": "problem",
+          "text": "That was not done. Look again, and then repeat it."
+        },
+        {
+          "id": "uncertain",
+          "tone": "problem",
+          "text": "It is not certain whether the invitation was sent. Look before you send another one."
+        }
       ]
     }
   ],
   "accept": [
     {
-      "id": "new",
+      "id": "loading",
+      "title": "Checking the invitation",
+      "busy": true
+    },
+    {
+      "id": "offer",
       "title": "Become the Owner",
-      "lead": "This link verifies your email. Enter your name and create a passkey to become the Owner. The whole instance is yours from then on.",
+      "lead": "Everything in this instance becomes yours: its apps, its data and its sales. First you say what becomes of the people who run it now.",
+      "facts": [
+        {
+          "id": "former",
+          "label": "Handed on by"
+        },
+        {
+          "id": "manager",
+          "label": "Manager today"
+        }
+      ],
+      "notices": [
+        {
+          "id": "roles-look-again",
+          "tone": "info",
+          "text": "Something here has changed in the meantime. Go through your answers once more. They are kept where they still fit."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "former",
+      "title": "What becomes of the former Owner?",
+      "lead": "A Manager looks after the people and the apps, but not the money or the ownership. A member has only what you choose. You can change this later.",
+      "facts": [
+        {
+          "id": "former",
+          "label": "Former Owner"
+        },
+        {
+          "id": "team",
+          "label": "Stays their team if they are the Manager"
+        }
+      ],
+      "fields": [
+        {
+          "id": "former",
+          "label": "From now on they are",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "manager",
+              "label": "The Manager"
+            },
+            {
+              "id": "member",
+              "label": "A member with roles"
+            },
+            {
+              "id": "gone",
+              "label": "Not on the team any more"
+            }
+          ]
+        }
+      ],
+      "notices": [
+        {
+          "id": "handover-answer-missing",
+          "tone": "problem",
+          "text": "Choose what becomes of the former Owner, then continue."
+        },
+        {
+          "id": "roles",
+          "tone": "problem",
+          "text": "A member needs at least one role that is still here. Choose again."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "former-roles",
+      "title": "Roles of the former Owner",
+      "lead": "A role says what somebody can open and do. Choose at least one.",
+      "facts": [
+        {
+          "id": "former",
+          "label": "Former Owner"
+        }
+      ],
+      "collection": {
+        "id": "roles",
+        "label": "Roles",
+        "empty": "There is no role yet. Go back and choose something else.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "notices": [
+        {
+          "id": "role-missing",
+          "tone": "problem",
+          "text": "Choose at least one role."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "manager",
+      "title": "What becomes of the Manager?",
+      "lead": "There is only one Manager. Whoever is not on the team any more loses their access at once.",
+      "facts": [
+        {
+          "id": "manager",
+          "label": "Manager today"
+        }
+      ],
+      "fields": [
+        {
+          "id": "manager",
+          "label": "From now on they are",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "manager",
+              "label": "Still the Manager"
+            },
+            {
+              "id": "member",
+              "label": "A member with roles"
+            },
+            {
+              "id": "gone",
+              "label": "Not on the team any more"
+            }
+          ]
+        },
+        {
+          "id": "manager-else",
+          "label": "From now on they are no longer Manager, but",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "member",
+              "label": "A member with roles"
+            },
+            {
+              "id": "gone",
+              "label": "Not on the team any more"
+            }
+          ]
+        }
+      ],
+      "notices": [
+        {
+          "id": "handover-manager-missing",
+          "tone": "problem",
+          "text": "Choose what becomes of the Manager, then continue."
+        },
+        {
+          "id": "manager-there",
+          "tone": "problem",
+          "text": "There can be only one Manager. Choose something else for one of the two."
+        },
+        {
+          "id": "manager-suspended",
+          "tone": "problem",
+          "text": "The Manager is suspended, so they can’t become a member. Keep them as the Manager, or take them off the team."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "manager-roles",
+      "title": "Roles of the former Manager",
+      "lead": "A role says what somebody can open and do. Choose at least one.",
+      "facts": [
+        {
+          "id": "manager",
+          "label": "Former Manager"
+        }
+      ],
+      "collection": {
+        "id": "roles",
+        "label": "Roles",
+        "empty": "There is no role yet. Go back and choose something else.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "notices": [
+        {
+          "id": "role-missing",
+          "tone": "problem",
+          "text": "Choose at least one role."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "keep",
+      "title": "Who stays without the Manager?",
+      "lead": "The Manager brought these people in. If you decide later, they keep their access for the days shown here and then leave, unless you keep them.",
+      "facts": [
+        {
+          "id": "people",
+          "label": "Brought in by the Manager"
+        },
+        {
+          "id": "days",
+          "label": "Time to decide later"
+        }
+      ],
+      "fields": [
+        {
+          "id": "keep",
+          "label": "These people",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "all",
+              "label": "All stay"
+            },
+            {
+              "id": "some",
+              "label": "I choose who stays"
+            },
+            {
+              "id": "later",
+              "label": "I decide later"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "people",
+      "title": "Choose who stays",
+      "lead": "Everybody you don’t choose leaves the team at once.",
+      "collection": {
+        "id": "people",
+        "label": "Brought in by the Manager",
+        "empty": "There is nobody to choose.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "new",
+      "title": "Become the Owner?",
+      "lead": "Your new passkey confirms exactly this. Enter your name, and the instance is yours from then on.",
       "actions": [
         {
           "id": "accept",
           "label": "Create passkey and accept",
           "does": "accept",
           "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
         },
         {
           "id": "leave",
@@ -229,18 +704,59 @@
           "tone": "problem",
           "text": "This browser can’t create a passkey. Open the link in a browser or on a device that can."
         }
-      ]
+      ],
+      "facts": [
+        {
+          "id": "former-is",
+          "label": "Former Owner"
+        },
+        {
+          "id": "team",
+          "label": "Their own team"
+        },
+        {
+          "id": "manager-is",
+          "label": "Manager"
+        },
+        {
+          "id": "stay",
+          "label": "Stays"
+        },
+        {
+          "id": "go",
+          "label": "Leaves at once"
+        },
+        {
+          "id": "later",
+          "label": "Decided later"
+        },
+        {
+          "id": "goes-on",
+          "label": "What goes on through them"
+        }
+      ],
+      "collection": {
+        "id": "goes-on",
+        "label": "What goes on through them",
+        "empty": "Nothing in the apps goes on through whoever loses their place."
+      }
     },
     {
       "id": "existing",
-      "title": "Become the Owner",
-      "lead": "Use your existing passkey to confirm that you want to become the Owner. The whole instance is yours from then on.",
+      "title": "Become the Owner?",
+      "lead": "Your passkey confirms exactly this. The instance is yours from then on.",
       "actions": [
         {
           "id": "accept",
           "label": "Accept with passkey",
           "does": "accept",
           "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
         },
         {
           "id": "leave",
@@ -260,12 +776,47 @@
           "tone": "problem",
           "text": "This browser can’t use a passkey. Open the invitation on a device that has yours. If you have none, ask the Owner for a link to add one."
         }
-      ]
+      ],
+      "facts": [
+        {
+          "id": "former-is",
+          "label": "Former Owner"
+        },
+        {
+          "id": "team",
+          "label": "Their own team"
+        },
+        {
+          "id": "manager-is",
+          "label": "Manager"
+        },
+        {
+          "id": "stay",
+          "label": "Stays"
+        },
+        {
+          "id": "go",
+          "label": "Leaves at once"
+        },
+        {
+          "id": "later",
+          "label": "Decided later"
+        },
+        {
+          "id": "goes-on",
+          "label": "What goes on through them"
+        }
+      ],
+      "collection": {
+        "id": "goes-on",
+        "label": "What goes on through them",
+        "empty": "Nothing in the apps goes on through whoever loses their place."
+      }
     },
     {
       "id": "accepted",
       "title": "You’re the Owner",
-      "lead": "Sign in with your passkey to open the workspace.",
+      "lead": "Sign in with your passkey to open the workspace. Then get a recovery key, and add a second passkey.",
       "actions": [
         {
           "id": "leave",
@@ -277,8 +828,8 @@
     },
     {
       "id": "unavailable",
-      "title": "Unable to accept ownership",
-      "lead": "Check that the invitation is current and use the passkey for the invited account.",
+      "title": "This invitation can’t be used",
+      "lead": "It may be over, canceled or used, or the passkey was somebody else’s. Try again with the passkey of the invited person, or ask the Owner for another invitation.",
       "actions": [
         {
           "id": "review",
@@ -298,6 +849,51 @@
           "id": "sent",
           "tone": "info",
           "text": "If this goes on, sign in and look who the Owner is."
+        }
+      ]
+    },
+    {
+      "id": "account",
+      "title": "You’re not the Owner yet",
+      "actions": [
+        {
+          "id": "review",
+          "label": "Try again",
+          "does": "review",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "notices": [
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "Your account is suspended. Ask the Owner or the Manager to let you back in, then try again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "There is an account with your address already. Ask the Owner or the Manager to help you sign in to it."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again."
+        },
+        {
+          "id": "not-changed",
+          "tone": "problem",
+          "text": "Nothing was changed, and the invitation is still good. Try again."
+        },
+        {
+          "id": "busy",
+          "tone": "problem",
+          "text": "That was too many tries. Wait a minute, then try again."
         }
       ]
     },

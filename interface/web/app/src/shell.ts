@@ -35,6 +35,7 @@ export interface ShellPorts extends Ports {
   welcome?: WelcomePort;
   /** The module of the pages about the owners, loaded on demand from this same origin. */
   loadOwnership?: LoadOwnership;
+  loadTeam?: LoadTeam;
 }
 
 /**
@@ -68,16 +69,34 @@ export const piecesCome = (): Promise<void> => loadPieces().then(() => {}, () =>
 
 type OwnershipModule = typeof import("./flow/ownership");
 export type LoadOwnership = (address: string) => Promise<OwnershipModule>;
+/** The pages about who has the instance where one person owns it. */
+export type TeamModule = typeof import("./flow/team");
+export type LoadTeam = (address: string) => Promise<TeamModule>;
 
-/** The loads of the ownership module that failed. A browser keeps a failed import, so the next one asks at a fresh address. */
-let ownershipFailures = 0;
+/** The loads of each module that failed. A browser keeps a failed import, so the next one asks at a fresh address. */
+const failures: Record<string, number> = {};
 
-/** The pages about the owners are loaded only when a person needs them. */
-export function loadOwnership(load: LoadOwnership = (address) => import(address)): Promise<OwnershipModule> {
-  return load(ownershipFailures ? "/ownership.js?retry=" + ownershipFailures : "/ownership.js").catch((e: unknown) => {
-    ownershipFailures++;
+function loadModule<M>(address: string, load: (address: string) => Promise<M>): Promise<M> {
+  const failed = failures[address] ?? 0;
+  return load(failed ? `${address}?retry=${failed}` : address).catch((e: unknown) => {
+    failures[address] = failed + 1;
     throw e;
   });
+}
+
+/** The pages about the owners are loaded only when a person needs them. */
+export const loadOwnership = (load: LoadOwnership = (address) => import(address)): Promise<OwnershipModule> => loadModule("/ownership.js", load);
+export const loadTeam = (load: LoadTeam = (address) => import(address)): Promise<TeamModule> => loadModule("/team.js", load);
+
+/** Says in the host that a page has not come, beside a way to try again. */
+export function notCome(host: HTMLElement, words: string, retry: () => void): void {
+  const again = document.createElement("button");
+  again.textContent = "Try again";
+  again.onclick = () => {
+    again.disabled = true;
+    retry();
+  };
+  host.replaceChildren(words + " ", again);
 }
 
 /** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
@@ -253,20 +272,16 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
    * one has not, the words say so beside a way to try again, which keeps what
    * the link held: it has left the address by then.
    */
-  const ownerPage = async (mine: number, screen: string, words: string, steps: (m: OwnershipModule) => readonly string[], flow: (m: OwnershipModule) => Flow): Promise<void> => {
-    const loaded = await Promise.all([loadOwnership(ports.loadOwnership), ports.views.read(screen)]).catch(reportError);
+  const ownerPage = async <M>(mine: number, screen: string, words: string, load: () => Promise<M>, steps: (m: M) => readonly string[], flow: (m: M) => Flow): Promise<void> => {
+    const loaded = await Promise.all([load(), ports.views.read(screen)]).catch(reportError);
     if (!live(mine)) return;
     const view = loaded?.[1].ok ? viewIn(ports.way, screen, steps(loaded[0]), loaded[1].value) : undefined;
     if (loaded && view) return mount(view, flow(loaded[0]));
     clear();
-    const again = document.createElement("button");
-    again.textContent = "Try again";
-    again.onclick = () => {
-      again.disabled = true;
-      void ownerPage(mine, screen, words, steps, flow).catch(reportError);
-    };
-    host.replaceChildren(words + " ", again);
+    notCome(host, words, () => void ownerPage(mine, screen, words, load, steps, flow).catch(reportError));
   };
+  const ofOwners = () => loadOwnership(ports.loadOwnership);
+  const ofTeam = () => loadTeam(ports.loadTeam);
 
   /** Shows the setup of the first owner at the state Identity names, with what the link holds. */
   const settingUp = (mine: number, setup: SetupCall, state: string, link = new URLSearchParams()) => {
@@ -275,7 +290,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     let first = state === "claimed" || NO_OWNER.includes(state) ? state : "error";
     if (first === "locked" && invite) first = "invite";
     if (proof && !["claimed", "finishing", "verified", "error"].includes(first)) first = first === "sent" ? "verify" : "expired";
-    return ownerPage(mine, "identity/first-owner", "Setup unavailable. Reload this page to try again.", (m) => m.OWNER_STEPS,
+    return ownerPage(mine, "identity/first-owner", "Setup unavailable. Reload this page to try again.", ofOwners, (m) => m.OWNER_STEPS,
       (m) => m.firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
   };
 
@@ -288,8 +303,13 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       const link = new URLSearchParams(place.hash.slice(1));
       const proof = link.get("handoff");
       if (proof && ownership) {
-        return ownerPage(mine, "identity/accept-owner", "Invitation unavailable. Reopen your link to try again.", (m) => m.ACCEPT_STEPS,
-          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home, ports.identity.oneOwner));
+        const words = "Invitation unavailable. Reopen your link to try again.";
+        if (ports.identity.oneOwner) {
+          return ownerPage(mine, "identity/accept-owner", words, ofTeam, (m) => m.TAKE_ON_STEPS,
+            (m) => m.takeOnFlow({ clock: ports.clock, passkey: ports.passkey, call: ownership }, proof, home));
+        }
+        return ownerPage(mine, "identity/accept-owner", words, ofOwners, (m) => m.ACCEPT_STEPS,
+          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home));
       }
       const state = await firstOwner("status");
       if (live(mine)) await settingUp(mine, firstOwner, state, link);

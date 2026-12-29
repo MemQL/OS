@@ -29,12 +29,19 @@ and unsupported devices.
 
 An instance has one Owner, who has everything in it. They hand it on under
 **Settings · Ownership**, all of it at once: until the recipient accepts nothing
-changes, and then the Owner before them is a member with nothing ticked, whose
-recovery keys have ended. If `MEMQL_IDENTITY_ORGANIZATION_OWNER_EMAIL` names
+changes. The Owner can say who is their own team, for the case that they become
+the Manager. Whoever accepts says what becomes of the former Owner (the Manager,
+a member with roles, or not on the team any more) and of the Manager, and who of
+the people that a Manager brought in stays. No answer is chosen beforehand, and
+the last page shows everything that the passkey signs. The former Owner's
+recovery keys end. If `MEMQL_IDENTITY_ORGANIZATION_OWNER_EMAIL` names
 somebody, their address is filled in and can be changed. `one_owner.json` has the
 steps that say this, in place of those of the same name in `ownership.json` and
 `accept_owner.json`. The Engine's `component/identity/FIRST_OWNER.md` has what
 follows from a handover, under the same title.
+
+These pages have addresses of their own and come from `team.js`, which the
+browser loads when somebody opens one: `/identity/ownership` for handing on.
 
 The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
 own the instance and another one its organization. In the parts after them the

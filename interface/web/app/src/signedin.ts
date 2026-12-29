@@ -23,6 +23,7 @@ import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { Call, Ownership } from "./flow/ownership";
+import type { Named, TeamMate } from "./flow/team/common";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -36,7 +37,24 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
 import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
-import { loadOwnership, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type ShellPlace } from "./shell";
+import { loadOwnership, loadTeam, notCome, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type LoadTeam, type TeamModule, type ShellPlace } from "./shell";
+
+/** What a page about who has the instance works with, and where it leads. */
+type TeamWorld = Omit<import("./flow/team/common").TeamPorts<never>, "call"> & { ownership: Call };
+interface TeamEnds {
+  open(path: string): void;
+  /** The person's session is over. */
+  left(): void;
+}
+
+/** The pages about who has the instance, where one person owns it, by their address. The letters and the apps lead there. */
+const TEAM_PAGES: Record<string, { screen: string; steps(m: TeamModule): readonly string[]; flow(m: TeamModule, world: TeamWorld, ends: TeamEnds): Flow }> = {
+  "/identity/ownership": {
+    screen: "identity/ownership",
+    steps: (m) => m.HAND_ON_STEPS,
+    flow: (m, { ownership, ...ports }, ends) => m.handOnFlow({ ...ports, call: ownership }, { home: () => ends.open("/"), manager: () => ends.open("/identity/manager") }),
+  },
+};
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
@@ -64,6 +82,7 @@ export interface SignedInDeps {
   loadGenerated?: LoadGenerated;
   /** The module of the pages about the owners, loaded the same way. */
   loadOwnership?: LoadOwnership;
+  loadTeam?: LoadTeam;
 }
 
 /**
@@ -406,6 +425,25 @@ export function startSignedIn(
     return { app, sandbox, screens, look, screen, steps };
   };
 
+  /** All rows of a list that comes in pages, or undefined when one could not be read. */
+  const wholeList = async (name: string, of: string): Promise<Record<string, unknown>[] | undefined> => {
+    const all: Record<string, unknown>[] = [];
+    for (let after = "", pages = 0; pages < 100; pages++) {
+      const answer = await api.call(name, after ? { after } : {});
+      const row = answer.kind === "rows" ? answer.rows[0] : undefined;
+      if (!row || !Array.isArray(row[of])) return undefined;
+      all.push(...(row[of] as Record<string, unknown>[]));
+      if (typeof row["next"] !== "string" || !row["next"]) return all;
+      after = row["next"];
+    }
+    return undefined;
+  };
+  const textOf = (value: unknown) => (typeof value === "string" ? value : "");
+  const people = async (): Promise<TeamMate[] | undefined> =>
+    (await wholeList("peopleList", "people"))?.map((one) => ({ id: textOf(one["id"]), name: textOf(one["name"]) || textOf(one["email"]), email: textOf(one["email"]), role: textOf(one["role"]), me: one["me"] === true }));
+  const rolesOfTheTeam = async (): Promise<Named[] | undefined> =>
+    (await wholeList("teamRoles", "roles"))?.map((one) => ({ id: textOf(one["id"]), name: textOf(one["name"]) }));
+
   /** Shows Loading of the screen, in the brand, look and light or dark last seen; nothing on it can be pressed. */
   const loadingOf = (screen: string, steps: readonly string[]): Drawing => {
     const loading = asSeen(viewFor(deps.way, screen, steps));
@@ -433,6 +471,36 @@ export function startSignedIn(
         place.replace(to);
         open(to);
       });
+    // A token lasts minutes and a form can stay open for longer: a call that
+    // meets a 401 renews once and is sent once more, as the API's calls are.
+    const asPerson = async <T>(call: () => Promise<Result<T>>): Promise<Result<T>> => {
+      const over = (answer: Result<unknown>) => !answer.ok && answer.failure.kind === "refused" && answer.failure.status === 401;
+      let answer = await call();
+      if (!over(answer)) return answer;
+      const renewed = await renew();
+      answer = renewed.ok ? await call() : renewed;
+      if (over(answer)) ended();
+      return answer;
+    };
+    const ownership = deps.identity.ownership;
+    const ownerCall: Call = (body) => asPerson(() => ownership!(body, token));
+    const { passkey, views } = deps;
+    if (Object.hasOwn(TEAM_PAGES, path) && deps.identity.oneOwner && passkey && views && untold === undefined && !placeless) {
+      const { screen, steps, flow } = TEAM_PAGES[path]!;
+      const waited = deps.clock.after(LOADING_DELAY_MS, () => {
+        if (live(mine)) shown = { flow: still({ step: "loading", busy: true, held: false, values: {} }), loading: loadingOf("os/home", HOME_STEPS) };
+      });
+      void Promise.all([views.read(screen), loadTeam(deps.loadTeam)]).catch(reportError).then((loaded) => {
+        waited();
+        if (!live(mine)) return;
+        clear();
+        const view = loaded?.[0].ok ? viewIn(deps.way, screen, steps(loaded[1]), loaded[0].value) : undefined;
+        if (!loaded || !view) return notCome(host, "This page has not come.", () => open(path));
+        const made = flow(loaded[1], { clock: deps.clock, passkey, people, roles: rolesOfTheTeam, ownership: ownerCall }, { open: (to) => goTo(to)(), left: when(ended) });
+        shown = { flow: made, screen, drawing: show(deps.way, host, view, made, { title: pageTitle }) };
+      });
+      return;
+    }
     const { app, sandbox, screens, look, screen, steps } = screenOf(path);
     const builtin = viewFor(deps.way, screen, steps);
     if (app && !generated) {
@@ -484,30 +552,16 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const ownership = deps.identity.ownership;
-    // A token lasts minutes and a form can stay open for longer: a call that
-    // meets a 401 renews once and is sent once more, as the API's calls are.
-    const asPerson = async <T>(call: () => Promise<Result<T>>): Promise<Result<T>> => {
-      const over = (answer: Result<unknown>) => !answer.ok && answer.failure.kind === "refused" && answer.failure.status === 401;
-      let answer = await call();
-      if (!over(answer)) return answer;
-      const renewed = await renew();
-      answer = renewed.ok ? await call() : renewed;
-      if (over(answer)) ended();
-      return answer;
-    };
-    const ownerCall: Call = (body) => asPerson(() => ownership!(body, token));
     const openOwnership = async (initial:Ownership)=>{
       const screen="identity/ownership";
       const loaded=await Promise.all([deps.views!.read(screen),loadOwnership(deps.loadOwnership)]).catch(()=>undefined);
       if (!live(mine)||!loaded)return;
-      const [result,{ownershipFlow,OWNER_SETTINGS,ONE_OWNER_SETTINGS}]=loaded;
-      const oneOwner=deps.identity.oneOwner;
-      const v=viewIn(deps.way,screen,oneOwner?ONE_OWNER_SETTINGS:OWNER_SETTINGS,result.ok?result.value:undefined);
+      const [result,{ownershipFlow,OWNER_SETTINGS}]=loaded;
+      const v=viewIn(deps.way,screen,OWNER_SETTINGS,result.ok?result.value:undefined);
       if (!v) return;
       const visit=++generation;
       clear();
-      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")},oneOwner);
+      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")});
       shown={flow,screen,drawing:show(deps.way,host,v,flow,{title:pageTitle})};
     };
     /** What the person is told, or the passkey they asked for there; what they came for follows. */
@@ -564,7 +618,7 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:openOwnership}:{}),
+                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:deps.identity.oneOwner?goTo("/identity/ownership"):openOwnership}:{}),
                   openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, oneOwner: deps.identity.oneOwner, ...(deps.welcome ? { examples } : {}) },
               );
