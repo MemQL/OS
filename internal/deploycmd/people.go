@@ -688,7 +688,8 @@ func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string
 // MyAccess says what the person who runs it may do: their role in each
 // organization, and whether each app a role can open is open to them in the
 // instance's main one. The server decides that by what they may do in that
-// organization, not on the instance, so only its own entries count here.
+// organization, not on the instance, so only its own entries count here, unless
+// it goes by the permissions of each person.
 func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 	me, err := single(ctx, c, "query currentUser", nil)
 	if err != nil {
@@ -706,17 +707,28 @@ func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 	for _, a := range records(accounts["accounts"]) {
 		organizations = append(organizations, map[string]any{"id": col(a, "accountId"), "name": col(a, "name"), "role": col(a, "role")})
 	}
+	opens, on := map[string]bool{}, auth.Role(col(held, "role"))
+	helpsRun := on != auth.RoleOwner && auth.IsClusterOperator(on)
+	entries := records(held["organizationEntries"])
+	// Where the instance goes by the permissions of each person, the answer names their place,
+	// and what they may do there is all of it. The Owner's is named the same either way, and the
+	// answer of an owner of the organization has entries of it where roles decide.
+	places := on == auth.Role(auth.PlaceManager) || on == auth.Role(auth.PlaceMember) || on == auth.RoleOwner && len(entries) == 0 &&
+		slices.ContainsFunc(organizations, func(o map[string]any) bool { return o["id"] == primaryAccount && o["role"] == string(auth.AccountOwner) })
+	if places {
+		entries, helpsRun = records(held["entries"]), false
+	}
 	allowed := map[string]bool{}
-	for _, e := range records(held["organizationEntries"]) {
-		if col(e, "effect") == "allow" && col(e, "accountId") == primaryAccount {
+	for _, e := range entries {
+		if col(e, "effect") == "allow" && (places || col(e, "accountId") == primaryAccount) {
 			allowed[col(e, "verb")+" "+col(e, "resource")] = true
 		}
 	}
-	opens, on := map[string]bool{}, auth.Role(col(held, "role"))
-	helpsRun := on != auth.RoleOwner && auth.IsClusterOperator(on)
 	for _, role := range appRoles {
 		opens[role.name] = !(role.merchant && helpsRun) &&
-			!slices.ContainsFunc(role.grants, func(pair string) bool { return !allowed[pair] })
+			!slices.ContainsFunc(role.grants, func(pair string) bool {
+				return !allowed[pair] && !(places && strings.HasSuffix(pair, " "+auth.ResourceData))
+			})
 	}
 	return map[string]any{"email": col(me, "primaryEmail"), "organizations": organizations, "opens": opens}, nil
 }

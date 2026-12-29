@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -577,6 +578,45 @@ func TestMyAccessSaysWhatIsOpen(t *testing.T) {
 	// may do nothing in it, whatever they may do on the instance.
 	if out := answer(string(auth.RoleDeveloper), all, nil); !reflect.DeepEqual(out["opens"], map[string]bool{"wholesale": false, "reviews": false, "email": false}) {
 		t.Errorf("a developer of the instance, outside the organization: %v", out["opens"])
+	}
+}
+
+// Where the instance goes by the permissions of each person, an app is open to whoever has its
+// permissions. Nobody holds a right to data for it there, and the answer has no entries of an
+// organization for whoever sees all of it.
+func TestMyAccessGoesByThePermissions(t *testing.T) {
+	var held []any
+	for _, r := range appRoles {
+		for _, pair := range r.grants {
+			if verb, resource, _ := strings.Cut(pair, " "); strings.HasPrefix(resource, "app:") {
+				held = append(held, map[string]any{"verb": verb, "resource": resource, "effect": "allow"})
+			}
+		}
+	}
+	denied := []any{}
+	for _, e := range held {
+		row := maps.Clone(e.(map[string]any))
+		row["effect"] = "deny"
+		denied = append(denied, row)
+	}
+	all, none := map[string]bool{"wholesale": true, "reviews": true, "email": true}, map[string]bool{"wholesale": false, "reviews": false, "email": false}
+	for _, c := range []struct {
+		place   string
+		entries []any
+		want    map[string]bool
+	}{
+		{"owner", held, all}, {"manager", held, all}, {"member", held, all}, {"member", denied, none}, {"member", nil, none},
+		{"member", held[:2], map[string]bool{"wholesale": true, "reviews": false, "email": false}},
+	} {
+		var seen []recorded
+		out, err := MyAccess(t.Context(), fakeCall(map[string][]map[string]any{
+			"query currentUser":                     {{"id": "ana", "primaryEmail": "ana@example.test"}},
+			"builtin myAccounts":                    {{"accounts": []any{map[string]any{"accountId": "self", "name": "Example Organization", "role": c.place}}}},
+			"builtin effectiveCapabilitiesForActor": {{"role": c.place, "entries": c.entries, "organizationEntries": []any{}}},
+		}, &seen))
+		if err != nil || !reflect.DeepEqual(out["opens"], c.want) {
+			t.Errorf("a %s with %d entries: %v (%v), want %v", c.place, len(c.entries), out["opens"], err, c.want)
+		}
 	}
 }
 
