@@ -430,6 +430,34 @@ func TestTheReceiptsStayTheApps(t *testing.T) {
 	}
 }
 
+// Why a series failed can have been written with an address in it. Where places decide the next
+// pass takes it out, whatever state the series is in, and leaves every other reason as it is.
+func TestAnAddressLeavesWhatASeriesSaidBefore(t *testing.T) {
+	const failed, held = "campaigns.sendToRecipient: email: permanent failure (status 400): no mailbox <Person@example.test>", "The sender news@shop.example.test is turned off. Turn it on to send this email."
+	for _, places := range []bool{false, true} {
+		undo := auth.SetPlacesDecide(places)
+		st := newStepWorld(t)
+		for id, c := range map[string][2]string{"off": {"paused", failed}, "gone": {"archived", failed}, "waits": {"paused", held}} {
+			st.e.setRow("journey", storedJourneyRow(id, "self", c[0], map[string]any{"lastError": c[1], "retiredAt": "2028-05-01T00:00:00Z"}))
+		}
+		sweepAnswer(t, scheduled(), st.w)
+		wrote := len(st.e.writes())
+		says := failed
+		if places {
+			says = strings.Replace(failed, "Person@example.test", "[address]", 1)
+		}
+		for id, want := range map[string]string{"off": says, "gone": says, "waits": held} {
+			if got := str(st.e.row("journey", id), "lastError"); got != want {
+				t.Errorf("places %v: the series %s says %q, want %q", places, id, got, want)
+			}
+		}
+		if sweepAnswer(t, scheduled(), st.w); len(st.e.writes()) != wrote {
+			t.Errorf("places %v: the next pass writes again", places)
+		}
+		undo()
+	}
+}
+
 // The catalogue offers the numbers to whoever sees newsletters, and what reads the people
 // themselves to whoever may see them.
 func TestTheCatalogueOffersThePeopleByTheirPermission(t *testing.T) {

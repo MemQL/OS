@@ -487,6 +487,9 @@ func (w *Worker) handleJourneySweep(ctx context.Context, _ map[string]any, _ int
 	if err != nil {
 		return nil, err
 	}
+	if err := w.forgetAddresses(instance); err != nil && w.logger != nil {
+		w.logger.Warn("campaigns: what automations said before could not be looked through; the next pass does", "error", errorClass(err))
+	}
 	counts, err := w.drainJourneys(instance)
 	if err != nil {
 		return nil, err

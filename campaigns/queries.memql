@@ -395,6 +395,17 @@ query journey activeJourneys {
  shape journeyFull
 }
 
+/// The automations, in any state, whose last error may hold an address. The schedule's own scan
+/// across owners, which takes it out where places decide.
+@actor
+@serverOnly
+query journey journeysSayingAnAddress {
+ filter row => actor.isClusterOwner == true && row.lastError.includes("@")
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyFull
+}
+
 /// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
 /// asks for the cluster owner and internal origin both.
 @actor

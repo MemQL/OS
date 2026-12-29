@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
@@ -124,6 +125,60 @@ func saidOfSeries(why string) string {
 		return why
 	}
 	return addressPattern.ReplaceAllString(why, "[address]")
+}
+
+// sendFailed begins what a run says of an email that the provider refused. An automation that
+// waits says why in the app's own words, which name nobody the email is for, and may name the
+// sender.
+const sendFailed = "campaigns.sendToRecipient: "
+
+// forgetAddresses takes the addresses out of what automations have said of failed emails
+// (saidOfSeries), where places decide: one that failed before that said it whole. ctx is the
+// instance's. Each is written under its key, and one whose key is busy is left for the next
+// pass.
+func (w *Worker) forgetAddresses(ctx context.Context) error {
+	if discovery.NeedsDataRight() {
+		return nil
+	}
+	says := func(row map[string]any) (string, bool) {
+		was := str(row, "lastError")
+		is := saidOfSeries(was)
+		return is, is != was && strings.HasPrefix(was, sendFailed)
+	}
+	var ids []string
+	if err := w.scanPages(ctx, "journeysSayingAnAddress", nil, 0, func(row map[string]any) error {
+		if _, changes := says(row); changes {
+			ids = append(ids, bare(str(row, "id")))
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	forget := func(id string) error {
+		hold, err := w.takeGate(ctx, journeyLock(id), errJourneyLocked)
+		if errors.Is(err, errJourneyLocked) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer hold.Release()
+		row, err := w.journeyByID(memql.ContextWithFreshRead(ctx), id)
+		if err != nil || row == nil {
+			return err
+		}
+		is, changes := says(row)
+		if !changes {
+			return nil
+		}
+		return w.journeyWrite(ctx, hold, "recordJourneyDrain", str(row, "accountId"), map[string]any{"journeyId": id, "lastError": is,
+			"versionTime": memql.VersionTimeAfter(templateTime(row["createdAt"]), w.nowUTC()).Format(time.RFC3339Nano)})
+	}
+	var failed error
+	for _, id := range ids {
+		failed = errors.Join(failed, forget(id))
+	}
+	return failed
 }
 
 // clearRetriedJourneyError clears the automation's error once a retry has
