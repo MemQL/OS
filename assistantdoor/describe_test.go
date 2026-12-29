@@ -17,6 +17,7 @@ import (
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/internal/licensetest"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -314,6 +315,13 @@ func TestDescribeAppRefusals(t *testing.T) {
 			}
 		})
 	}
+	t.Run("an app that the instance has had", func(t *testing.T) {
+		licensetest.Names(t, "fleet").Change()
+		got := ask(t, catalogueDoor(&recorded{err: engineSays("not_licensed", 400)}), "describe_app", fleet)
+		if got != strings.Replace(refused("not_allowed", ""), refusalMessages["not_allowed"], noLongerThere, 1) {
+			t.Errorf("answered %s", got)
+		}
+	})
 	t.Run("list_apps for a role that does not allow it", func(t *testing.T) {
 		got := ask(t, catalogueDoor(&recorded{err: engineSays(memql.CodeCapabilityNotHeld, 403)}), "list_apps", nil)
 		if got != refused("not_allowed", "") {

@@ -14,13 +14,14 @@ import (
 type License struct {
 	mu        sync.Mutex
 	bundles   []string
+	had       []string // everything that it ever named
 	undecided bool
 }
 
 // Names installs a license that names these bundles.
 func Names(t testing.TB, bundles ...string) *License {
 	t.Helper()
-	l := &License{bundles: bundles}
+	l := &License{bundles: bundles, had: bundles}
 	t.Cleanup(auth.SetInstanceLicense(l, false))
 	return l
 }
@@ -29,7 +30,7 @@ func Names(t testing.TB, bundles ...string) *License {
 func (l *License) Change(bundles ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.bundles, l.undecided = bundles, false
+	l.bundles, l.had, l.undecided = bundles, slices.Concat(l.had, bundles), false
 }
 
 // Undecided is an instance whose first license had no time to come yet.
@@ -43,6 +44,13 @@ func (l *License) Names(bundle string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Contains(l.bundles, bundle)
+}
+
+// NamedBefore is asked whether the instance has had an app (auth.AppEnded).
+func (l *License) NamedBefore(bundle string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.had, bundle)
 }
 
 func (l *License) Settled() bool {

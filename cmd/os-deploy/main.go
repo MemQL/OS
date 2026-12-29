@@ -451,7 +451,7 @@ func publicCallError(err error) error {
 		reference = closed.Reason
 	}
 	if q != nil && q.ProtocolCode == "not_licensed" {
-		return errors.New("this instance does not have the app that this belongs to; nothing was deleted, and the Owner or a Manager can say more")
+		return errors.New("this instance does not have the app that this belongs to; the Owner or a Manager can say more")
 	}
 	err = errors.New("the instance could not complete the operation")
 	if publicerror.IsRef(reference) {

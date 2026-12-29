@@ -185,6 +185,11 @@ func (d *door) personsApp(ctx context.Context, r *http.Request, in describeInput
 		}
 		return nil, refuse("invalid_input", wrong...)
 	}
+	if errors.As(err, &refused) && refused.Code == memql.ErrNotLicensed.Code && discovery.Ended(in.App) {
+		gone := refuse("not_allowed")
+		gone.Message = noLongerThere
+		return nil, gone
+	}
 	if err != nil {
 		return nil, catalogueFailure(ctx, err)
 	}

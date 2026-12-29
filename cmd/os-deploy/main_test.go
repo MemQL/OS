@@ -113,7 +113,7 @@ func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 // instance's own words.
 func TestAnAppThatIsNotThereIsSaid(t *testing.T) {
 	err := publicCallError(&client.QueryError{Code: "InvalidArgument", ProtocolCode: "not_licensed", Message: "private request"})
-	if says := err.Error(); !strings.Contains(says, "does not have the app") || strings.Contains(says, "private") {
+	if says := err.Error(); !strings.Contains(says, "does not have the app") || strings.Contains(says, "private") || strings.Contains(says, "deleted") {
 		t.Error(says)
 	}
 }

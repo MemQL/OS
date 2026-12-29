@@ -1,6 +1,8 @@
 package campaigns
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -17,6 +19,11 @@ func TestARefusalSaysThatTheAppIsNotThere(t *testing.T) {
 		if err != memql.ErrNotLicensed {
 			t.Error("without the app", err)
 		}
+	}
+	license.Change("campaigns")
+	license.Change()
+	if err := alsoSends(errNoSendAuthority); !errors.Is(err, memql.ErrNotLicensed) || !strings.Contains(err.Error(), "nothing was deleted") {
+		t.Error("after it has ended", err)
 	}
 	license.Change("campaigns")
 	for _, err := range []error{errNoPart(setUpPart), alsoSends(errNoSendAuthority)} {

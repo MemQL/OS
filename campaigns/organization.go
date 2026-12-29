@@ -71,10 +71,11 @@ func alsoSends(refused forbidden) error {
 	if discovery.NeedsDataRight() {
 		return refused
 	}
-	if says, lacks := named(refused, "send").(forbidden); lacks {
-		return says + ", since a series that is on uses it"
+	says := named(refused, "send")
+	if lacks, ok := says.(forbidden); ok {
+		return lacks + ", since a series that is on uses it"
 	}
-	return memql.ErrNotLicensed
+	return says
 }
 
 // errOrganizationClosed is requireOrganization's refusal.

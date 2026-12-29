@@ -412,7 +412,10 @@ func refusalOfAction(ctx context.Context, m discovery.Mark, err error) error {
 }
 
 // notThere is said of an app that the instance does not have, whoever asks.
-const notThere = "This instance does not have this app. Nothing was deleted. The Owner or a Manager can say more."
+const notThere = "This instance does not have this app. The Owner or a Manager can say more."
+
+// noLongerThere is said of one that the instance has had.
+const noLongerThere = "This instance does not have this app any more. Nothing was deleted. The Owner or a Manager can say more."
 
 // unavailableSeconds is how long to wait before a call the Engine could not
 // take is made again.
