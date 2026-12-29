@@ -16,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/internal/nodedb"
 )
 
 // The app's grants: one to see it, and one to change something through it.
@@ -26,6 +27,7 @@ const (
 
 type provider struct {
 	engine *memql.MemQLEngine
+	db     nodedb.DB // nil on a node without a database
 	// ask has the Engine run a statement as whoever calls, and answers all its rows.
 	ask func(ctx context.Context, statement string) ([]map[string]any, error)
 }
@@ -61,7 +63,7 @@ func (p *provider) IntegrationName() string { return pluginName }
 const says = "Says"
 
 func (p *provider) Capabilities() []memql.IntegrationCapability {
-	var methods []string
+	methods := []string{firstLook}
 	for method := range reads {
 		methods = append(methods, method)
 	}
@@ -94,6 +96,8 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 		data, err = p.words(ctx, who, changes[worded], args)
 	} else if judge, isChange := changes[method]; isChange {
 		data, err = p.change(ctx, who, judge, args)
+	} else if method == firstLook {
+		data, err = p.whoCameOver(ctx, who, args)
 	} else {
 		err = memql.ErrCapabilityNotHeld
 	}

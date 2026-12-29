@@ -32,6 +32,13 @@ builtin peopleInvitations {
 builtin peopleRoles {
 }
 
+@executor("integration.people.firstLook")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("Who came over from the time when roles decided, for the Owner alone. members are on the team with nothing open, until a permission is ticked for them or they are removed. elsewhere belong to other accounts alone, have no place on the team, and nothing can be ticked for them. more says that there are others besides.")
+builtin ownerFirstLook {
+}
+
 @executor("integration.people.invite")
 @args(profile="object")
 @requiresCapability("execute", "app:people/manage")

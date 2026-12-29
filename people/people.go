@@ -14,6 +14,8 @@ import (
 
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+
+	"github.com/MemQL/OS/internal/nodedb"
 )
 
 //go:embed *.memql memql.toml
@@ -29,6 +31,8 @@ func init() {
 		if !ok || engine == nil {
 			return nil, errors.New("people requires the instance engine")
 		}
-		return newProvider(engine), nil
+		provider := newProvider(engine)
+		provider.db = nodedb.Of(p.BunDB)
+		return provider, nil
 	})
 }

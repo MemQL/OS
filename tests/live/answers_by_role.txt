@@ -3724,6 +3724,7 @@ interfaceViewRead | the organization's | refused: capability_not_held (no access
 interfaceViewRead | a client's | is answered | the Owner in Client[M], a Developer in Client
 interfaceViewRead | a client's | refused: capability_not_held (no access to this account's screens) | everybody but the Owner in Client[M], a Developer in Client
 interfaceViewRead | a closed client's | refused: capability_not_held (no access to this account's screens) | everybody
+ownerFirstLook |  | refused: capability_not_held | everybody
 peopleCallOff | the organization's | changes account: this one | Member[ODA], Viewer[ODA]
 peopleCallOff | the organization's | changes invitation: this one | Owner, Developer[ODA], Admin[ODA], Member[ODA], Viewer[ODA], but not the Owner at Client[M], a Developer at Client[D]
 peopleCallOff | the organization's | refused: capability_not_held | Developer[MV-], Admin[MV-], Member[MV-], Viewer[MV-], Client, Closed client, the Owner at Client[M], a Developer at Client[D]

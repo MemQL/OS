@@ -2100,6 +2100,8 @@ interfaceVersionVote | a client's | refused: capability_not_held (no access to t
 interfaceViewRead | the organization's | is answered | everybody but a badge of the Owner
 interfaceViewRead | the organization's | refused: capability_not_held (no access to this account's screens) | a badge of the Owner
 interfaceViewRead | a client's | refused: capability_not_held (no access to this account's screens) | everybody
+ownerFirstLook |  | refused: capability_not_held | Manager, a member
+ownerFirstLook |  | shows user: a client's person's, a client's owner's | Owner
 peopleCallOff | the organization's | changes invitation: this one | Owner, Manager
 peopleCallOff | any | refused: capability_not_held (execute app:people/manage) | a member
 peopleCallOff | nobody's, a client's | refused: capability_not_held | Owner, Manager

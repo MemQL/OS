@@ -535,6 +535,7 @@ var nobodyIsAnsweredByRole = map[string]string{
 	"personPermissions":                                     permissionsNotGiven,
 	"packageDeploy | the Instance Owner's":                  "the source is put away",
 	"teamPeople":                                            placesNotDeciding,
+	"ownerFirstLook":                                        placesNotDeciding,
 	"wholesaleSubmitApplication | another Developer's":      onItsWebsite,
 	"wholesaleSubmitApplication | a Member's":               onItsWebsite,
 	"asks for a person kept out | the Organization Owner's": "nobody switches an owner off",

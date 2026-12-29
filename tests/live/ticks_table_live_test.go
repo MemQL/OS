@@ -337,6 +337,8 @@ var notHere = map[string][]string{
 		"interfaceOwnChoiceClear", "interfaceOwnChoiceSet", "interfaceVersionList", "interfaceVersionVote", "interfaceViewRead"},
 	"everybody sees what was done for them, and the Owner and the Manager what was done for everybody": {
 		"workAccount", "workMine", "workOne"},
+	"it is for the Owner, and nobody else is given it": {
+		"ownerFirstLook"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",
