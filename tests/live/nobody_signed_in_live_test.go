@@ -41,7 +41,6 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/deployables/sites"
-	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -49,6 +48,10 @@ import (
 // everybody is a Viewer at least.
 func losesEveryRole(t *testing.T, ctx context.Context, owner *livePerson, id string) {
 	t.Helper()
+	if auth.PlacesDecide() { // nobody has a role there: they lose all that was ticked for them
+		mayToo(t, ctx, owner, id)
+		return
+	}
 	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", fm{"accountId": "self"}))[0]
 	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", fm{"accountId": "self", "operation": "members", "remove": true, "userIds": []any{id}, "revision": access["revision"]}))
 	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
@@ -111,7 +114,10 @@ func subjectsOf(letters []sentMail) string {
 }
 
 func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	eachWay(t, testAWebsiteWorksWithoutItsPersonLive)
+}
+
+func testAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -131,15 +137,30 @@ func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	bff, _, api := startSourceTestNode(t, ctx, "bff")
 	nodeA, public, _ := startSourceTestNode(t, ctx, "sites")
 	nodeB, _ := startNewsletterSitesNode(t, ctx, "source-test-sites-b")
-	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn)))
-	defer db.Close()
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
 	const makerID = "developer-one"
-	maker := enrol(t, ctx, identity, owner, "developer")
+	maker := helps(t, ctx, identity, owner, "campaigns/write", "campaigns/send", "campaigns/set-up", "campaigns/people",
+		"deployables/publish", "deployables/store", "deployables/access", "wholesale/set-up")
 	maker.connect(t, ctx, api)
-	for right, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/write": "execute", "app:campaigns/send": "execute", "app:campaigns/set-up": "execute"} {
-		owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", fm{"subjectKind": "user", "subjectId": makerID, "verb": verb, "resourceType": right, "effect": "allow"}))
+	// The website is theirs. Where places decide a member's comes from a repository, so
+	// here the Owner writes it down and it is given to them.
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn)))
+	defer db.Close()
+	by, gives := maker, func(site string) {}
+	if auth.PlacesDecide() {
+		by, gives = owner, func(site string) {
+			t.Helper()
+			if _, err := db.ExecContext(ctx, `UPDATE "MemoryNodes" SET "createdBy" = $2, payload = payload || jsonb_build_object('ownerUserId', $2::text) WHERE id = $1`,
+				"v1:deployables:site:"+site, "v1:identity:user:"+makerID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !auth.PlacesDecide() {
+		for right, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/write": "execute", "app:campaigns/send": "execute", "app:campaigns/set-up": "execute"} {
+			owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", fm{"subjectKind": "user", "subjectId": makerID, "verb": verb, "resourceType": right, "effect": "allow"}))
+		}
 	}
 	nl := newsletterLive{binary: binary, api: api, node: bff, owner: owner, ownerID: fmt.Sprint(owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), people: []*livePerson{owner, maker}}
 	deploy := func(who *livePerson, args ...string) map[string]any {
@@ -164,7 +185,8 @@ func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	maker.mustRows(t, ctx, "createSite", call(t, "mutation createSite", fm{"siteId": shop, "hostname": host, "accountId": "self", "kind": "shopify_storefront", "bundleRef": version, "status": "live"}))
+	by.mustRows(t, ctx, "createSite", call(t, "mutation createSite", fm{"siteId": shop, "hostname": host, "accountId": "self", "kind": "shopify_storefront", "bundleRef": version, "status": "live"}))
+	gives(shop)
 	owner.mustRows(t, ctx, "createStore", call(t, "mutation createStore", fm{"storeId": store, "domain": store + ".example.test"}))
 	maker.mustRows(t, ctx, "updateSiteStoreBinding", call(t, "mutation updateSiteStoreBinding", fm{"siteId": shop, "storeId": store}))
 	connect(ctx, api, owner)
@@ -199,7 +221,8 @@ func TestAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	deploy(maker, "email-journey", "--id", welcome, "--state", "on", "--short-waits")
 	deploy(maker, "shopper-forms", "--site", shop, "--state", "on")
 	deploy(maker, "wholesale-settings", "--site", shop, "--store", store, "--applications", "open")
-	gatedDesk(t, ctx, db, maker, "self", deskHost)
+	gatedDesk(t, ctx, db, by, "self", deskHost)
+	gives("desk")
 	pass := strings.Repeat("c", 64)
 	if _, err := owner.changes(t, ctx, "deployableSection", "deployableChange", with(aClosedPart, fm{"selection": "gate-reports"}), "issueAccess",
 		fm{"passDigestKey": siteaccess.Digest(pass), "passSubjectKey": "", "passLabelKey": "Reports", "passMinutesKey": "600"}); err != nil {
@@ -435,7 +458,10 @@ func aVisitorDoesNothingElse(t *testing.T, ctx context.Context, db *sql.DB, node
 }
 
 func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	eachWay(t, testARepositoryOutlivesItsPersonLive)
+}
+
+func testARepositoryOutlivesItsPersonLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -466,11 +492,21 @@ func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	maker := enrolAs(t, ctx, identity, owner, "maker-one", "developer")
+	builds := "developer" // where places decide they are members who may
+	if auth.PlacesDecide() {
+		builds = "user"
+	}
+	maker := enrolAs(t, ctx, identity, owner, "maker-one", builds)
 	maker.connect(t, ctx, api)
-	helper := enrolAs(t, ctx, identity, owner, "helper-one", "developer")
+	helper := enrolAs(t, ctx, identity, owner, "helper-one", builds)
 	helper.connect(t, ctx, api)
 	enrolAs(t, ctx, identity, owner, "member-one", "user")
+	if auth.PlacesDecide() {
+		for _, id := range []string{"maker-one", "helper-one"} {
+			mayToo(t, ctx, owner, id, "pipelines/connect", "deployables/build", "deployables/publish")
+		}
+		mayToo(t, ctx, owner, "member-one", "pipelines/see", "deployables/build") // and connects nothing
+	}
 	people := map[string]*livePerson{"owner": owner, "maker-one": maker, "helper-one": helper}
 	connect(ctx, api, owner)
 	nl := newsletterLive{binary: binary, api: api, owner: owner, people: []*livePerson{owner, maker, helper}}
@@ -613,7 +649,13 @@ func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
 
 	// Somebody adds a repository with their connection, publishes its website and turns automatic
 	// builds on.
-	one(maker, "mutation createPackage", fm{"packageId": pkg, "accountId": "self", "name": "guide", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": saves(maker)})
+	added := fm{"packageId": pkg, "accountId": "self", "name": "guide", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": saves(maker)}
+	if auth.PlacesDecide() {
+		one(maker, "builtin packageRegisterSource", added)
+	} else {
+		added["sourceKind"] = "repo"
+		one(maker, "mutation createPackage", added)
+	}
 	analyzed := one(maker, "builtin packageDeploy", fm{"packageId": pkg})
 	if built := one(maker, "builtin packageDeploy", fm{"packageId": pkg, "deploymentId": analyzed["deploymentId"], "confirm": true}); built["status"] != "succeeded" {
 		t.Fatalf("the first build is %v", built["status"])
@@ -633,8 +675,13 @@ func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
 	t.Run("only the token ends, at GitHub, and its person is there", func(t *testing.T) {
 		tokenEnds("test-only-source-token-two")
 		changes("b")
-		// The other Developer is not shown what this one added.
-		ended(t, "refused", refused, "a", "owner", "maker-one")
+		// The other Developer is not shown what this one added. Where places decide, whoever may
+		// connect repositories is shown them all.
+		reach := []string{"owner", "maker-one"}
+		if auth.PlacesDecide() {
+			reach = append(reach, "helper-one")
+		}
+		ended(t, "refused", refused, "a", reach...)
 		old := source()["credentialId"]
 		saves(maker)
 		one(maker, "builtin sourceCredentialRevoke", fm{"credentialId": old})
@@ -644,7 +691,11 @@ func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
 		losesEveryRole(t, ctx, owner, "maker-one")
 		suspend(t, ctx, owner, "maker-one", true)
 		changes("c")
-		ended(t, "person", "whoever connected it no longer has a technical role in its organization", "b", "owner", "helper-one")
+		gone := "whoever connected it no longer has a technical role in its organization"
+		if auth.PlacesDecide() {
+			gone = "whoever connected it may no longer connect repositories in its organization"
+		}
+		ended(t, "person", gone, "b", "owner", "helper-one")
 		helpers = saves(helper)
 		connected(t, helper, somebodyElses, "helper-one", "c")
 	})
@@ -684,6 +735,9 @@ func TestARepositoryOutlivesItsPersonLive(t *testing.T) {
 		}
 	})
 	t.Run("it is a client's, where the Instance Owner has no role", func(t *testing.T) {
+		if auth.PlacesDecide() {
+			t.Skip("there is one organization")
+		}
 		const client, theirs = "client-one", "theirs"
 		places := func(by *livePerson, change fm) {
 			t.Helper()

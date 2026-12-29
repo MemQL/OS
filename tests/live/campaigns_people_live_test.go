@@ -241,19 +241,19 @@ func TestWhoGetsThemLive(t *testing.T) {
 		t.Error("without the permission somebody new is heard of")
 	}
 
-	// The app offers them the numbers, and nothing that reads the people. Its door for agent
+	// The app offers them the numbers. The reads of the people behind these are the app's own. Its door for agent
 	// providers opens no task of the app at all.
 	without.passkey = newPasskey(t, w.owner.passkey.origin)
 	if status, _ := without.register(t, w.signIn, "Bearer "+without.token); status != http.StatusOK {
 		t.Fatalf("adding a passkey is answered %d", status)
 	}
 	door := openDoor(t, ctx, w.hasAnAssistant(t, without).token)
-	for record, tasks := range map[string][2]string{"audience": {"campaignCount.people", "audienceRosterSize.size"}, "journey": {"campaignCount.runs", "journeyEnrollmentCounts.count"}} {
+	for record, tasks := range map[string][2]string{"audience": {"campaignCount.people", "audienceRosterSize"}, "journey": {"campaignCount.runs", "journeyEnrollmentCounts"}} {
 		id := w.fills("{v1:campaigns:"+record+"}", someone)
 		asks := call(t, "builtin appForMe", fm{"app": "campaigns", "recordType": record, "recordId": id})
 		got, sees := w.asks(without, "appForMe", asks), w.asks(with, "appForMe", asks)
 		saysNobody("what the app offers", got)
-		if !strings.Contains(got.body, tasks[0]) || strings.Contains(got.body, tasks[1]) || !strings.Contains(sees.body, tasks[1]) {
+		if !strings.Contains(got.body, tasks[0]) || strings.Contains(got.body, tasks[1]) || !strings.Contains(sees.body, tasks[0]) || strings.Contains(sees.body, tasks[1]) {
 			t.Errorf("of one %s they are offered %s %s", record, got.refused, got.body)
 		}
 		var app toldApp

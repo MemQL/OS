@@ -113,7 +113,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	owner.mustRows(t, ctx, "campaignSaveAudience", call(t, "builtin campaignSaveAudience", map[string]any{"accountId": "self", "audienceId": "letters", "name": "Letters"}))
 	after := discoveryRead(t, ctx, owner, "appForMe", target)
-	if !strings.Contains(after, "audienceSubscriberCount") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
+	if !strings.Contains(after, "campaignCount.subscribers") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
 		t.Errorf("missing selected audience tasks")
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "identity", "recordId": "other"})

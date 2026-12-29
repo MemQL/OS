@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
@@ -29,12 +29,18 @@ import (
 	"github.com/MemQL/OS/deployables/siteaccess"
 )
 
-func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+func TestAWebsiteWaitsForTheLetterLive(t *testing.T) { eachWay(t, testAWebsiteWaitsForTheLetterLive) }
+
+func testAWebsiteWaitsForTheLetterLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	const mia, host = "mia@example.test", "desk.example.test"
-	gatedPackage(t, "workshop")
+	// Where places decide there is one organization.
+	account := "workshop"
+	if auth.PlacesDecide() {
+		account = "self"
+	}
+	gatedPackage(t, account)
 	dsn := dbtest.EmptyDatabase(t, "a website after a letter")
 	for setting, value := range map[string]string{"MEMQL_DATABASE_DSN": dsn, "MEMQL_FILE_STORAGE_DIR": t.TempDir(), "MEMQL_ASSISTANT_DOOR_URL": "https://" + apiHost + "/mcp",
 		"MEMQL_GENERATED_CHANGES": "on"} {
@@ -53,17 +59,22 @@ func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
 	defer db.Close()
 	owner := claimOwner(t, ctx, signIn)
 	owner.connect(t, ctx, api)
-	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", fm{"accountId": "workshop", "name": "Workshop"}))
-	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", fm{"accountId": "workshop"}))[0]
-	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", fm{"accountId": "workshop", "operation": "apps", "apps": []string{"app:interface", "app:people", "app:deployables"}, "revision": access["revision"]}))
-	gatedDesk(t, ctx, db, owner, "workshop", host)
+	if !auth.PlacesDecide() {
+		owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", fm{"accountId": "workshop", "name": "Workshop"}))
+		access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", fm{"accountId": "workshop"}))[0]
+		owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", fm{"accountId": "workshop", "operation": "apps", "apps": []string{"app:interface", "app:people", "app:deployables"}, "revision": access["revision"]}))
+	}
+	gatedDesk(t, ctx, db, owner, account, host)
 	// The owner invites somebody to look after it, and whoever has the link comes.
-	whoever := comesByTheLink(t, ctx, owner, signIn, api, "workshop", "admin", mia)
+	whoever := comesByTheLink(t, ctx, owner, signIn, api, account, "admin", mia)
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, theId(t, ctx, whoever), "deployables/access")
+	}
 
 	// makes asks for a code that is good for a year, and answers the refusal, or "".
 	makes := func(p *livePerson, code string) string {
 		t.Helper()
-		asked := fm{"accountId": "workshop", "siteId": "desk", "section": "siteAccess", "selection": "gate-reports"}
+		asked := fm{"accountId": account, "siteId": "desk", "section": "siteAccess", "selection": "gate-reports"}
 		page, err := p.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", asked))
 		if err == nil {
 			asked["operation"], asked["revision"] = "issueAccess", page.Rows()[0]["revision"]
@@ -117,6 +128,9 @@ func TestAWebsiteWaitsForTheLetterLive(t *testing.T) {
 		want   int
 	}{{"active", http.StatusOK}, {"archived", http.StatusForbidden}} {
 		if one.status == "archived" {
+			if auth.PlacesDecide() {
+				break // nobody closes the one organization
+			}
 			owner.mustRows(t, ctx, "archiveClientAccount", call(t, "mutation archiveClientAccount", fm{"accountId": "workshop"}))
 		}
 		if got := asks("/call", fm{"call": "reports", "args": fm{}}, inside...); got.status != one.want {

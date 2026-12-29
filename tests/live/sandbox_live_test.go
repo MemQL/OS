@@ -13,7 +13,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -311,12 +313,23 @@ func checkSandboxRoleLoss(t *testing.T, ctx context.Context, owner, developer *l
 	developer.signIn(t, ctx, identity, "second-session")
 	developer.connect(t, ctx, api)
 	user := developer.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
-	if len(user) != 1 || user[0]["role"] != "developer" {
+	stands := "developer"
+	if auth.PlacesDecide() {
+		stands = "viewer" // whatever they are
+	}
+	if len(user) != 1 || user[0]["role"] != stands {
 		t.Fatal("expected signed-in developer")
 	}
 	uid, _ := user[0]["id"].(string)
 	read := checkSandbox(t, ctx, public, host, developer, true)
 	read("/", http.StatusOK)
+	if auth.PlacesDecide() {
+		standsAs(t, uid, "member")
+		time.Sleep(2100 * time.Millisecond) // what somebody may do is kept for two seconds
+		read("/", http.StatusUnauthorized)
+		read("/runtime-config.json", http.StatusUnauthorized)
+		return
+	}
 	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
 		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
 			RequestId: "sandbox-role-change",

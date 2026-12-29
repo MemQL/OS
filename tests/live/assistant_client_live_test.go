@@ -390,7 +390,7 @@ type doorClient struct {
 	status    int
 	pointer   string // the WWW-Authenticate header
 	reference string // the error_id of a refused request
-	bytes     int
+	body      []byte
 }
 
 func openDoor(t *testing.T, ctx context.Context, access string) *doorClient {
@@ -427,7 +427,7 @@ func (d *doorClient) RoundTrip(r *http.Request) (*http.Response, error) {
 			Reference string `json:"error_id"`
 		}
 		_ = json.Unmarshal(body, &refused)
-		d.status, d.pointer, d.reference, d.bytes = answer.StatusCode, answer.Header.Get("WWW-Authenticate"), refused.Reference, len(body)
+		d.status, d.pointer, d.reference, d.body = answer.StatusCode, answer.Header.Get("WWW-Authenticate"), refused.Reference, body
 	}
 	return answer, nil
 }
@@ -484,7 +484,7 @@ func (d *doorClient) ask(t *testing.T, ctx context.Context, tool string, inputs 
 			t.Fatalf("%s %s answered %s: %v", tool, asked, text, err)
 		}
 	}
-	t.Logf("%-12s %-22s %6.1f ms %6d bytes, %6d of them the answer's  %s", tool, outcome, float64(took.Microseconds())/1000, d.bytes, len(text), asked)
+	t.Logf("%-12s %-22s %6.1f ms %6d bytes, %6d of them the answer's  %s", tool, outcome, float64(took.Microseconds())/1000, len(d.body), len(text), asked)
 	return refusal.Code
 }
 

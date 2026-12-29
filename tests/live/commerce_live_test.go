@@ -12,16 +12,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/memql"
 	commerce "github.com/MemQL/OS/commerceapp"
 	"github.com/MemQL/OS/deployables/sites"
-	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
-func TestCommerceLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+func TestCommerceLive(t *testing.T) { eachWay(t, testCommerceLive) }
+
+func testCommerceLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_FLEET", "")
@@ -85,6 +86,23 @@ func TestCommerceLive(t *testing.T) {
 	// Whoever owns the instance is never on the list, and reads the sales all along.
 	reader := func(person string) string {
 		return fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+memql.BareShortId(person))))
+	}
+	// A list says who else reads them. Where places decide it is ticked.
+	reads := func(id string, also ...string) {
+		t.Helper()
+		if auth.PlacesDecide() {
+			mayToo(t, ctx, owner, id, append(also, "commerce/sales")...)
+		} else {
+			t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader(id))
+		}
+	}
+	readsNoMore := func(id string, also ...string) {
+		t.Helper()
+		if auth.PlacesDecide() {
+			mayToo(t, ctx, owner, id, also...)
+		} else {
+			t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+		}
 	}
 	checkWorkflows(t, ctx, owner, fm{"app": "deployables"}, "deployables.registration")
 	if a := discoveryRead(t, ctx, owner, "appForMe", fm{"app": "deployables"}); strings.Contains(a, "deployableSource") || strings.Contains(a, "connection") || strings.Contains(a, "repoUrl") {
@@ -167,9 +185,14 @@ func TestCommerceLive(t *testing.T) {
 	}
 	checkPlacements(owner, `["production","sandbox"]`)
 	stores := fm{"siteId": "shop", "accountId": "self", "section": "stores"}
+	// Where places decide the settings per store go by a call of their own, and nobody needs this one.
+	perStore := "deployables.storeOverrides"
+	if auth.PlacesDecide() {
+		perStore = "!" + perStore
+	}
 	storeView := owner.mustRows(t, ctx, "deployableSection", call(t, "builtin deployableSection", stores))[0]
 	checkProjection(t, ctx, owner, stores, storeView["revision"], "bind", "bindTest")
-	checkWorkflows(t, ctx, owner, fm{"app": "deployables", "recordId": "shop"}, "deployables.storeSetup", "deployables.storeOverrides", "!deployables.preview")
+	checkWorkflows(t, ctx, owner, fm{"app": "deployables", "recordId": "shop"}, "deployables.storeSetup", perStore, "!deployables.preview")
 	t.Setenv("MEMQL_GENERATED_CHANGES", "off")
 	checkWorkflows(t, ctx, owner, fm{"app": "deployables"}, "!deployables.registration")
 	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", fm{"app": "deployables", "recordId": "shop", "section": "stores"}), "deployableChange.") {
@@ -177,7 +200,7 @@ func TestCommerceLive(t *testing.T) {
 	}
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	// Existing site viewers can open details, but cannot request sales.
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "viewer-one"}))
+	joins(t, ctx, owner, "viewer-one", "deployables/see")
 	viewer.signIn(t, ctx, identity, "member")
 	viewer.connect(t, ctx, api)
 	checkPlacements(viewer, "null")
@@ -190,7 +213,7 @@ func TestCommerceLive(t *testing.T) {
 	discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "commerce"})
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
 	viewerSite := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "deployables", "recordId": "shop"})
-	if !strings.Contains(viewerSite, "deployableHealth") || !strings.Contains(viewerSite, "visitors") || strings.Contains(viewerSite, `"requests"`) || strings.Contains(viewerSite, "history-") {
+	if !strings.Contains(viewerSite, "deployableHealth") || !strings.Contains(viewerSite, "visitors") || !auth.PlacesDecide() && (strings.Contains(viewerSite, `"requests"`) || strings.Contains(viewerSite, "history-")) {
 		t.Error("viewer reporting options incorrect")
 	}
 	if !strings.Contains(viewerSite, "deployableSection") || strings.Contains(viewerSite, "deployableChange") {
@@ -203,7 +226,7 @@ func TestCommerceLive(t *testing.T) {
 		t.Error("site read implied sales")
 	}
 	dev := enrol(t, ctx, identity, owner, "developer")
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "developer-one"}))
+	joins(t, ctx, owner, "developer-one")
 	dev.signIn(t, ctx, identity, "member")
 	dev.connect(t, ctx, api)
 	current := func() map[string]any {
@@ -225,12 +248,12 @@ func TestCommerceLive(t *testing.T) {
 	}
 	reject(viewer)
 	reject(dev)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader("developer-one"))
+	reads("developer-one")
 	if r := dev.mustRows(t, ctx, name, call(t, "builtin "+name, args)); len(r) != 1 || r[0]["state"] != "ready" {
 		t.Fatal("a developer on the list is refused")
 	}
 	reject(viewer)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+	readsNoMore("developer-one")
 	args["product"] = "other"
 	reject(owner)
 	delete(args, "product")
@@ -243,9 +266,9 @@ func TestCommerceLive(t *testing.T) {
 	if !discoverySales("sandbox") {
 		t.Fatal("new binding missing from discovery")
 	}
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", reader("developer-one"))
+	reads("developer-one")
 	checkPlacements(dev, `["production","sandbox"]`)
-	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+	readsNoMore("developer-one")
 	checkPlacements(dev, "null")
 	discoveryDenied(t, ctx, dev, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "production"})
 	reject(dev)
@@ -277,6 +300,19 @@ func TestCommerceLive(t *testing.T) {
 	args["placement"] = "production"
 	if r := read(); r["state"] != "ready" || r["shared"] != false {
 		t.Fatal("production binding changed")
+	}
+
+	if auth.PlacesDecide() {
+		// A member reads the sales while it is ticked for them.
+		reads("viewer-one", "deployables/see")
+		if r := viewer.mustRows(t, ctx, name, call(t, "builtin "+name, args)); len(r) != 1 || r[0]["state"] != "ready" {
+			t.Fatal("a member with the permission is refused")
+		}
+		checkPlacements(viewer, `["production"]`)
+		readsNoMore("viewer-one", "deployables/see")
+		reject(viewer)
+		checkPlacements(viewer, "null")
+		return
 	}
 
 	// A separate Organization Owner may report without control of the instance.

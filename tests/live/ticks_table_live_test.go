@@ -36,10 +36,10 @@ var enough = map[string][]use{
 		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById",
 		"newsletterEngagementCounts", "campaignSendingReadiness", "campaignPeople, how many",
 		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages"),
-	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend", "audienceRosterSize", "audienceSubscriberCount", "journeyEnrollmentCounts", "deliveryCounts",
+	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend",
 		"consentEventsBySubscriber", "consentStatus", "journeyEnrollmentsByStatus", "newsletterConsentById", "newsletterSignupById", "recipientById", "recipientInAudienceByDigest"),
 	"campaigns/write": append(about(theOrgs, "campaignSaveTemplate, a new one", "campaignSaveAudience, a new one"),
-		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveAudience, one that is there",
+		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveTemplate, one of no series", "campaignSaveAudience, one that is there",
 			"campaignSaveJourney, a new one", "campaignSaveJourney, one that is there", "campaignAddPerson")...),
 	// A series that is on sends this template.
 	"campaigns/send + campaigns/write": about(aDevelopers, "campaignSaveTemplate, one that is there"),
@@ -48,7 +48,7 @@ var enough = map[string][]use{
 	// And sends from this sender.
 	"campaigns/send + campaigns/set-up": about(aDevelopers, "campaignSaveSender, one that is there"),
 	"campaigns/set-up": append(about(theOrgs, "campaignSaveSender, a new one"),
-		about(aDevelopers, "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
+		about(aDevelopers, "campaignSaveSender, one of no series", "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
 
 	"commerce/sales":                   about(aDevelopers, "commerceStatistics"),
 	"commerce/sales + deployables/see": about(aDevelopers, "deployableDetails"),
@@ -326,7 +326,8 @@ var notHere = map[string][]string{
 	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
 		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
-		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer"},
+		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
+		"updateClientAccount, its name"},
 	"it takes fleet/add besides, for a machine of one's own": {
 		"fleetAsk, their own machines"},
 	"whoever has connected GitHub can end that, and needs no permission for it": {

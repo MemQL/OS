@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 func checkReviewPrivacy(t *testing.T, ctx context.Context, db *sql.DB, site string, merchant, owner, operator func(string, map[string]any) map[string]any, refused func(map[string]any) bool) {
@@ -21,7 +23,9 @@ func checkReviewPrivacy(t *testing.T, ctx context.Context, db *sql.DB, site stri
 	if strings.Contains(fmt.Sprint(page(setting)["records"]), "exportReviews") || strings.Contains(fmt.Sprint(page(target)["records"]), "eraseReviewer") {
 		t.Fatal("without publication grant")
 	}
-	if owner("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})["ok"] != true {
+	if auth.PlacesDecide() { // where the Owner and the Managers do both, and no permission gives them
+		merchant = owner
+	} else if owner("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})["ok"] != true {
 		t.Fatal("fixture grant")
 	}
 	for _, input := range []map[string]any{target, setting} {

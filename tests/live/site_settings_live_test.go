@@ -327,14 +327,20 @@ func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name,
 		role = "viewer"
 	}
 	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}))
-	if !manager {
-		return
+	if manager {
+		standsAs(t, id, "manager")
 	}
+}
+
+// standsAs writes into somebody's record where they stand, as no call does yet.
+func standsAs(t *testing.T, id, place string) {
+	t.Helper()
+	id = strings.TrimPrefix(id, userKind+":")
 	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
 	defer db.Close()
-	done, err := db.ExecContext(ctx, `INSERT INTO "`+theRecords+`" (id, "createdAt", "createdBy", concept, type, schema, payload, provenance)
-		SELECT DISTINCT ON (id) id, now(), "createdBy", concept, type, schema, payload || '{"place": "manager"}', provenance FROM "`+theRecords+`"
-		WHERE concept = $1 AND id = $2 ORDER BY id, "createdAt" DESC`, userKind, userKind+":"+id)
+	done, err := db.ExecContext(t.Context(), `INSERT INTO "`+theRecords+`" (id, "createdAt", "createdBy", concept, type, schema, payload, provenance)
+		SELECT DISTINCT ON (id) id, now(), "createdBy", concept, type, schema, payload || jsonb_build_object('place', $3::text), provenance FROM "`+theRecords+`"
+		WHERE concept = $1 AND id = $2 ORDER BY id, "createdAt" DESC`, userKind, userKind+":"+id, place)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,17 +373,72 @@ func enrolmentCode(t *testing.T, ctx context.Context, owner *livePerson, id stri
 
 // giveRole gives a person a role in the instance's own account. A user who is
 // only added to the account's group becomes a viewer there, which also ends the
-// tokens they have.
+// tokens they have. Where places decide nobody has a role, and they stand where createsUser put them.
 func giveRole(t *testing.T, ctx context.Context, owner *livePerson, id, role string) {
 	t.Helper()
+	if auth.PlacesDecide() {
+		return
+	}
 	giveRoleIn(t, ctx, owner, "self", id, role)
+}
+
+// eachWay runs a test against an instance where places decide and against one where roles do. It is
+// for one whose people do the same in both.
+func eachWay(t *testing.T, test func(*testing.T)) {
+	t.Helper()
+	for _, way := range []struct {
+		name, setting string
+		places        bool
+	}{{"where places decide", "on", true}, {"where roles decide", "off", false}} {
+		if only := os.Getenv("LIVE_WAY"); only != "" && only != way.setting {
+			continue
+		}
+		t.Run(way.name, func(t *testing.T) {
+			t.Setenv(auth.PlacesEnv, way.setting)
+			t.Cleanup(auth.SetPlacesDecide(way.places))
+			test(t)
+		})
+	}
 }
 
 // mayToo has the Owner say what a member may do: these permissions, with those that they need, and
 // nothing else.
 func mayToo(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {
 	t.Helper()
-	owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", map[string]any{"userId": id, "permissions": append([]string{}, permissions...)}))
+	owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", map[string]any{"userId": id, "permissions": withNeeds(t, append([]string{}, permissions...))}))
+}
+
+// helps enrols somebody who helps to run the instance and does not decide everything: a Developer,
+// and where places decide a member with these permissions.
+func helps(t *testing.T, ctx context.Context, signIn string, owner *livePerson, permissions ...string) *livePerson {
+	t.Helper()
+	if !auth.PlacesDecide() {
+		return enrol(t, ctx, signIn, owner, "developer")
+	}
+	p := enrolAs(t, ctx, signIn, owner, "developer-one", "user")
+	mayToo(t, ctx, owner, "developer-one", permissions...)
+	return p
+}
+
+// joins puts somebody into the instance's own organization. Where places decide they are there from
+// the start, and these permissions are ticked for them.
+func joins(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {
+	t.Helper()
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, id, permissions...)
+		return
+	}
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": id}))
+}
+
+// leaves takes somebody out of the organization again. Where places decide their account is closed.
+func leaves(t *testing.T, ctx context.Context, owner *livePerson, id string) {
+	t.Helper()
+	if auth.PlacesDecide() {
+		suspend(t, ctx, owner, id, true)
+		return
+	}
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", map[string]any{"groupId": "acct-self", "userId": id}))
 }
 
 // giveRoleIn gives a person a role in one account.

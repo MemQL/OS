@@ -257,15 +257,15 @@ func TestCampaignsLive(t *testing.T) {
 	if err := front.SetRecipientSubscription(auth.ContextWithCallAccount(ownerCtx, "self"), "live-three", "unsubscribed", time.Now()); err != nil {
 		t.Fatalf("unsubscribing live-three: %v", err)
 	}
-	count := func(query string) string {
+	count := func(of string) string {
 		t.Helper()
-		rows := owner.mustRows(t, ctx, query, call(t, "query "+query, map[string]any{"audienceId": "live-letters"}))
+		rows := owner.mustRows(t, ctx, "campaignCount", call(t, "builtin campaignCount", map[string]any{"of": of, "audienceId": "live-letters"}))
 		if len(rows) != 1 {
-			t.Fatalf("%s answered %v", query, rows)
+			t.Fatalf("counting the %s answered %v", of, rows)
 		}
 		return fmt.Sprint(rows[0]["count"])
 	}
-	if roster, subscribers := count("audienceRosterSize"), count("audienceSubscriberCount"); roster != "3" || subscribers != "1" {
+	if roster, subscribers := count("people"), count("subscribers"); roster != "3" || subscribers != "1" {
 		t.Errorf("the audience holds %s people and %s subscribers, want 3 and 1", roster, subscribers)
 	}
 	recipientRow := "v1:campaigns:recipient:live-one"

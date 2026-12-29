@@ -349,7 +349,7 @@ func TestPeopleCommandLive(t *testing.T) {
 	hosted := separateOwnerRoles(t, ctx, endpoint)
 	again(owner, hosted)
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	handOrganizationOver(t, ctx, hosted, owner, next, "next@example.test", "Next Owner", func() string { return <-m.mail })
+	handOver(t, ctx, hosted, owner, next, "next@example.test", "Next Owner", func() string { return <-m.mail })
 	again(next, hosted)
 	again(owner, hosted)
 	n.people = append(n.people, next)

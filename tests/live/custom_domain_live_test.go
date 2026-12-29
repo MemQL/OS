@@ -34,15 +34,15 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
-	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // shortID is the form of a row's short id: a UUID.
 var shortID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-func TestCustomDomainLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+func TestCustomDomainLive(t *testing.T) { eachWay(t, testCustomDomainLive) }
+
+func testCustomDomainLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "custom domains"))
@@ -56,7 +56,7 @@ func TestCustomDomainLive(t *testing.T) {
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	developer := enrol(t, ctx, identity, owner, "developer")
+	developer := helps(t, ctx, identity, owner)
 	developer.connect(t, ctx, api)
 
 	exec := func(p *livePerson, name string, args map[string]any) ([]client.Row, error) {
@@ -350,7 +350,6 @@ func TestCustomDomainLive(t *testing.T) {
 	// effect on that same session for direct reads and the inventory.
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
-	member := map[string]any{"groupId": "acct-self", "userId": "viewer-one"}
 	inventory := map[string]any{"accountId": "self"}
 	deny := func() {
 		t.Helper()
@@ -374,7 +373,7 @@ func TestCustomDomainLive(t *testing.T) {
 		}
 	}
 	deny()
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", member))
+	joins(t, ctx, owner, "viewer-one", "deployables/see")
 	viewer.signIn(t, ctx, identity, "member")
 	viewer.connect(t, ctx, api)
 	if records := fmt.Sprint(one(viewer, "builtin deployableInventory", inventory)["records"]); !strings.Contains(records, siteID) {
@@ -386,12 +385,15 @@ func TestCustomDomainLive(t *testing.T) {
 	if _, err := exec(viewer, "builtin deployableChange", change); err == nil {
 		t.Fatal("viewer changed live status")
 	}
+	// Where places decide, whoever may see the websites sees all that is measured there and the
+	// addresses. Elsewhere that takes more than a place in the organization.
+	all := auth.PlacesDecide()
 	details := one(viewer, "builtin deployableDetails", map[string]any{"accountId": "self", "siteId": siteID})
-	if details["domains"] != "" || details["settings"] != nil || details["hostname"] != "domains-shop.example.test" {
+	if (details["domains"] != "") != all || details["settings"] != nil || details["hostname"] != "domains-shop.example.test" {
 		t.Fatal("wrong viewer projection")
 	}
 	viewerAudience := map[string]any{"accountId": "self", "siteId": siteID, "metric": "visitors"}
-	if r := one(viewer, "builtin deployableHealth", viewerAudience); r["coverage"] == nil || r["healthAllowed"] != false {
+	if r := one(viewer, "builtin deployableHealth", viewerAudience); r["coverage"] == nil || r["healthAllowed"] != all {
 		t.Fatal("viewer missing audience or exposed health")
 	}
 	for _, part := range []string{"settings", "stores", "buildSettings", "reviews", "applications", "wholesale"} {
@@ -399,10 +401,10 @@ func TestCustomDomainLive(t *testing.T) {
 			t.Fatalf("viewer opened %s directly", part)
 		}
 	}
-	if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
+	if _, err := exec(viewer, "builtin deployableHealth", scope); (err == nil) != all {
 		t.Fatal("viewer saw operator data")
 	}
-	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
+	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); (err == nil) != all {
 		t.Fatal("member missing health grant saw archive")
 	}
 	checkGraph := func(row client.Row, metric, rank, label string) {
@@ -428,7 +430,7 @@ func TestCustomDomainLive(t *testing.T) {
 	}
 	for _, metric := range []string{"visitors", "visits", "views", "depth", "bounce"} {
 		row := one(viewer, "builtin deployableHealth", map[string]any{"accountId": "self", "siteId": siteID, "metric": metric})
-		if row["healthAllowed"] != false || row["historyAllowed"] != false {
+		if row["healthAllowed"] != all || row["historyAllowed"] != all {
 			t.Fatal("reader gained operator statistics")
 		}
 		checkGraph(row, metric, "pages", "/catalogue")
@@ -446,7 +448,7 @@ func TestCustomDomainLive(t *testing.T) {
 		{"accountId": "other", "siteId": siteID, "metric": "visitors"},
 		{"accountId": "self", "siteId": "unlisted", "metric": "visitors"},
 	} {
-		if _, err := exec(viewer, "builtin deployableHealth", args); err == nil {
+		if _, err := exec(viewer, "builtin deployableHealth", args); (err == nil) != (all && args["metric"] == "history-visitors") {
 			t.Fatal("viewer received an out-of-scope report")
 		}
 	}
@@ -489,22 +491,21 @@ func TestCustomDomainLive(t *testing.T) {
 	if !strings.Contains(facts, "theme") || strings.Contains(facts, "layout") || !strings.Contains(facts, "0 production only, 1 sandbox only") {
 		t.Fatal("placement isolation")
 	}
-	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member))
+	leaves(t, ctx, owner, "viewer-one")
 	deny()
 	if _, err := exec(viewer, "builtin deployableHealth", viewerAudience); err == nil {
 		t.Fatal("revoked viewer still reads audience")
 	}
-	developerMember := map[string]any{"groupId": "acct-self", "userId": "developer-one"}
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", developerMember))
+	joins(t, ctx, owner, "developer-one", "deployables/see")
 	developer.signIn(t, ctx, identity, "member")
 	developer.connect(t, ctx, api)
 	if result := one(developer, "builtin deployableHealth", scope); result["summary"] == nil || result["healthAllowed"] != true {
 		t.Fatal("authorized developer missing health")
 	}
-	if _, err := exec(developer, "builtin deployableHealth", archiveScope); err == nil {
+	if _, err := exec(developer, "builtin deployableHealth", archiveScope); (err == nil) != all {
 		t.Fatal("developer received owner archive")
 	}
-	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", developerMember))
+	leaves(t, ctx, owner, "developer-one")
 	if _, err := exec(developer, "builtin deployableHealth", scope); err == nil {
 		t.Fatal("revoked developer retained health")
 	}

@@ -28,12 +28,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 
 	"github.com/MemQL/OS/deployables/sites"
-	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
@@ -88,8 +88,9 @@ func gzippedSize(t *testing.T, b []byte) int {
 	return out.Len()
 }
 
-func TestInterfaceShellLive(t *testing.T) {
-	discoverytest.RolesDecide(t)
+func TestInterfaceShellLive(t *testing.T) { eachWay(t, testInterfaceShellLive) }
+
+func testInterfaceShellLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	sites, api := os.Getenv("LIVE_SITES_HTTP"), os.Getenv("LIVE_API_HTTP")
@@ -152,7 +153,9 @@ func TestInterfaceShellLive(t *testing.T) {
 
 	// Its settings.
 	settings := askNode(t, ctx, sites, http.MethodGet, "/_interface/settings.json", nil)
-	if want := `{"identity":"https://identity.test","api":"https://api.example.test"}`; settings.status != http.StatusOK || string(settings.body) != want {
+	// Places decide at the nodes that all tests share.
+	want := `{"oneOwner":true,"identity":"https://identity.test","api":"https://api.example.test"}`
+	if settings.status != http.StatusOK || string(settings.body) != want {
 		t.Errorf("the settings: status %d, %s", settings.status, settings.body)
 	}
 
@@ -736,12 +739,16 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	pg.signInAt(dev)
 
 	// 5. The API accepts that token, with no credentials.
+	stands, place := "developer", "developer"
+	if auth.PlacesDecide() {
+		stands, place = "viewer", "manager" // the first, whatever they are
+	}
 	me := pg.api(dev, "query", "currentUser", nil)
-	if me.code != "" || len(me.rows) != 1 || me.rows[0]["role"] != "developer" || me.rows[0]["displayName"] != "developer-one" {
+	if me.code != "" || len(me.rows) != 1 || me.rows[0]["role"] != stands || me.rows[0]["displayName"] != "developer-one" {
 		t.Fatalf("currentUser as the developer: %d rows, refused %q", len(me.rows), me.code)
 	}
 	accounts, _ := pg.one(dev, "builtin", "myAccounts", nil)["accounts"].([]any)
-	if self := listed(accounts, "accountId", "self"); self["role"] != "developer" {
+	if self := listed(accounts, "accountId", "self"); self["role"] != place {
 		t.Fatalf("myAccounts as the developer: %d accounts, self %v", len(accounts), self)
 	}
 	screenArgs := func(more map[string]any) map[string]any {
@@ -804,7 +811,7 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	// 7. A viewer placed in the account likes it through the same calls, and
 	// may not choose the default.
 	code := enrolment(t, ctx, owner, "viewer-one", "viewer")
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "viewer-one"}))
+	joins(t, ctx, owner, "viewer-one")
 	viewer := pg.addPasskey("the viewer", code)
 	pg.signInAt(viewer)
 	liked := pg.one(viewer, "builtin", "interfaceVersionVote", screenArgs(map[string]any{"versionId": g, "value": "like"}))
