@@ -127,19 +127,38 @@ func opensTheApp(ctx context.Context, r discovery.Request) bool {
 }
 
 // partsOf are the parts of a website's page that are for somebody who sees no websites, as the
-// page itself would show them.
-func (p *publisher) partsOf(ctx context.Context, r inventoryReader, account string, site map[string]any) ([]string, error) {
+// page itself would show them. opens says whether a part is for them.
+func (r inventoryReader) partsOf(ctx context.Context, account string, site, repository map[string]any, opens func(section string) bool) []string {
 	sections := r.storeSections(ctx, account, site)
-	if source := siteText(site, "packageId"); source != "" && r.asksOfSources(site) {
-		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": source})
-		if err != nil {
-			return nil, err
-		}
-		if len(rows) == 1 && siteText(rows[0], "id") == source && siteText(rows[0], "accountId") == account {
-			sections = append(sections, r.sourceSections(ctx, site, rows[0])...)
+	if repository != nil {
+		sections = append(sections, r.sourceSections(ctx, site, repository)...)
+	}
+	return slices.DeleteFunc(sections, func(section string) bool { return !opens(section) })
+}
+
+// repositoriesOf are the repositories of these websites of an account, by their id, as far as
+// whoever asks has a part about one. They are read together.
+func (r inventoryReader) repositoriesOf(ctx context.Context, account string, websites []map[string]any) (map[string]map[string]any, error) {
+	var ids []string
+	for _, site := range websites {
+		if id := siteText(site, "packageId"); id != "" && r.asksOfSources(site) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-	return slices.DeleteFunc(sections, func(section string) bool { return p.pageOpens(ctx, account, section, "") != nil }), nil
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := r.ofRepository(auth.ContextWithInternalOrigin(ctx), "packagesForParts", map[string]any{"packageIds": ids})
+	if err != nil {
+		return nil, err
+	}
+	theirs := map[string]map[string]any{}
+	for _, row := range rows {
+		if siteText(row, "accountId") == account {
+			theirs[siteText(row, "id")] = row
+		}
+	}
+	return theirs, nil
 }
 
 // partsRecord is a website for somebody who has only parts of its page. The note is empty: it
@@ -151,19 +170,33 @@ type partsRecord struct {
 	Sections []string `json:"sections"`
 }
 
+// partsPage says that it is this list and not the one of whoever sees websites, whose page
+// nobody else can open.
 type partsPage struct {
-	Records []partsRecord `json:"records"`
-	Next    string        `json:"next,omitempty"`
+	Records   []partsRecord `json:"records"`
+	Next      string        `json:"next,omitempty"`
+	OnlyParts bool          `json:"onlyParts"`
 }
 
-// listParts are the websites of an account that have a part for whoever asks. The instance reads
-// them. The marker of the next page is a website of this one, so that no other is named.
-func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, after string) (partsPage, error) {
-	out := partsPage{Records: []partsRecord{}}
-	after, err := hostAfter(after)
-	if err != nil {
-		return out, err
+// askedOnce keeps the answers of ask for as long as one list is made.
+func askedOnce(ask func(string) bool) func(string) bool {
+	answers := map[string]bool{}
+	return func(what string) bool {
+		if _, asked := answers[what]; !asked {
+			answers[what] = ask(what)
+		}
+		return answers[what]
 	}
+}
+
+// partsLookedAt is at how many websites one call of listParts looks.
+const partsLookedAt = 200
+
+// listParts are the websites of an account that have a part for whoever asks. The instance reads
+// them, at most partsLookedAt of them at a time. The next page goes on after the last website that was
+// looked at, which can be one without a part for them. So the marker is its id, and never its name.
+func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, after string) (partsPage, error) {
+	out := partsPage{Records: []partsRecord{}, OnlyParts: true}
 	if !hasAPart(ctx, asks(p.capable), account) {
 		return out, discovery.NotPermitted("deployables/see")
 	}
@@ -171,30 +204,40 @@ func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, a
 	if err != nil {
 		return out, err
 	}
+	host := "!" // before every other
+	if after != "" {
+		site, err := r.site(reading, account, after)
+		if err != nil {
+			return out, err
+		}
+		host = siteText(site, "hostname")
+	}
 	reading = auth.ContextWithInternalOrigin(reading)
-	for {
-		rows, err := r.read(reading, "sitesForParts", map[string]any{"accountId": account, "after": after})
+	// What they may do is asked once, and not again for each website.
+	r.can = askedOnce(r.can)
+	opens := askedOnce(func(section string) bool { return p.pageOpens(ctx, account, section, "") == nil })
+	for looked := 0; ; {
+		rows, err := r.read(reading, "sitesForParts", map[string]any{"accountId": account, "after": host})
 		if err != nil || len(rows) == 0 {
+			out.Next = ""
+			return out, err
+		}
+		repositories, err := r.repositoriesOf(ctx, account, rows)
+		if err != nil {
 			return out, err
 		}
 		for _, row := range rows {
-			id, host := strings.TrimPrefix(siteText(row, "id"), sites.SiteConcept+":"), siteText(row, "hostname")
-			if !inventoryID.MatchString(id) || siteText(row, "accountId") != account || host <= after {
+			id, name := strings.TrimPrefix(siteText(row, "id"), sites.SiteConcept+":"), siteText(row, "hostname")
+			if !inventoryID.MatchString(id) || siteText(row, "accountId") != account || name <= host {
 				return partsPage{}, inventoryDenied
 			}
-			after = host
-			parts, err := p.partsOf(ctx, r, account, row)
-			if err != nil {
-				return partsPage{}, err
+			if looked == partsLookedAt || len(out.Records) == 50 {
+				return out, nil // and there is this one more
 			}
-			if len(parts) == 0 {
-				continue
+			looked, host, out.Next = looked+1, name, id
+			if parts := r.partsOf(ctx, account, row, repositories[siteText(row, "packageId")], opens); len(parts) > 0 {
+				out.Records = append(out.Records, partsRecord{ID: id, Label: name, Sections: parts})
 			}
-			if n := len(out.Records); n == 50 {
-				out.Next = out.Records[n-1].Label
-				return out, nil
-			}
-			out.Records = append(out.Records, partsRecord{ID: id, Label: host, Sections: parts})
 		}
 	}
 }

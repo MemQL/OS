@@ -176,10 +176,10 @@ builtin customDomainReconcile {
 @executor("integration.packages.inventory")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")
-@description("List up to fifty websites in the selected account and a continuation hostname.")
+@description("List up to fifty websites in the selected account and where the next page begins. Some callers get only the websites with a part for them, such as reviews or a repository, with those parts and onlyParts. A page of theirs can be shorter, or empty, and still have a next one.")
 builtin deployableInventory {
   accountId string! @description("Account to read.")
-  after string @description("Last hostname of the preceding page.")
+  after string @description("What the preceding page gave as next.")
   metric string @description("Optional consented visitor, visit or view overview for this page.")
 }
 

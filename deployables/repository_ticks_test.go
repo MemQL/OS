@@ -7,6 +7,7 @@ package deployables
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -139,5 +140,53 @@ func TestAnAnalysisIsEndedByWhoeverBuilds(t *testing.T) {
 	r.cancelAnalysisReview(discoverytest.CallOf("builds", auth.RoleMember, "self", nil), v, map[string]any{"id": "v1:deployables:site:web", "status": "live", "createdAt": "2026-10-08T14:00:00Z"}, source, run)
 	if _, ok := v.changes["cancelAnalysis"]; !ok {
 		t.Errorf("it is not offered: %v", v.Facts)
+	}
+}
+
+// The list of whoever has only a part reads the repositories of a page of websites together, and
+// asks what they may do once.
+func TestTheListOfPartsReadsAPageAtATime(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	const websites = 60
+	list := func(built int) (reads []string, asked int) {
+		p := &publisher{capable: func(_ context.Context, _, verb, resource string) bool {
+			asked++
+			return auth.Standing{Place: auth.PlaceMember, Ticks: []string{"pipelines/see", "pipelines/connect"}}.Holds(verb, resource)
+		}}
+		r := inventoryReader{pipelineReader: true, canRead: true, can: func(part string) bool { return p.capable(t.Context(), self, auth.VerbExecute, part) }}
+		r.read = func(_ context.Context, name string, args map[string]any) (rows []map[string]any, _ error) {
+			reads = append(reads, name)
+			if name == "packagesForParts" {
+				for _, id := range args["packageIds"].([]string) {
+					rows = append(rows, map[string]any{"id": id, "accountId": self, "sourceKind": "repo", "status": "active", "repoUrl": "https://github.com/example/shop",
+						"autoDeploy": false, "createdAt": "2026-10-08T14:00:00Z", "ownerUserId": "v1:identity:user:somebody"})
+				}
+				return rows, nil
+			}
+			for i := range websites {
+				host := fmt.Sprintf("w%03d.example.test", i)
+				if host <= siteText(args, "after") || len(rows) == 51 {
+					continue
+				}
+				site := map[string]any{"id": fmt.Sprintf("v1:deployables:site:s%03d", i), "accountId": self, "hostname": host, "status": "live"}
+				if i < built {
+					site["packageId"] = fmt.Sprintf("v1:deployables:package:p%03d", i)
+				}
+				rows = append(rows, site)
+			}
+			return rows, nil
+		}
+		page, err := p.listParts(discoverytest.CallOf("connects", auth.RoleMember, "self", nil), r, self, "")
+		if err != nil || len(page.Records) != min(built, 50) {
+			t.Fatalf("%d of %d websites: %v", len(page.Records), built, err)
+		}
+		return reads, asked
+	}
+	reads, asked := list(50)
+	if !slices.Equal(reads, []string{"sitesForParts", "packagesForParts"}) {
+		t.Errorf("a page of 50 is read by %v", reads)
+	}
+	if _, few := list(1); asked != few {
+		t.Errorf("for 50 websites it is asked %d times what they may do, and for one %d times", asked, few)
 	}
 }

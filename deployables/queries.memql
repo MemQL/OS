@@ -196,7 +196,8 @@ query site sitesInAccount {
   shape siteListing
 }
 
-/// The same websites with what says which parts their pages have, for whoever has only a part.
+/// The same websites with what says which parts their pages have, for whoever has only a part. What
+/// is in the archive has none for them.
 @actor
 @cache(0)
 @serverOnly
@@ -205,10 +206,24 @@ query site sitesForParts {
     accountId string!
     after string!
   }
-  filter row => row.accountId == args.accountId && row.hostname > args.after && isNotDeleted(row)
+  filter row => row.accountId == args.accountId && row.hostname > args.after && row.status != "archived" && isNotDeleted(row)
   sort "hostname", "asc"
   paginate 51
   shape siteParts
+}
+
+/// The repositories of a page of those websites.
+@actor
+@cache(0)
+@serverOnly
+query package packagesForParts {
+  args {
+    packageIds  array!
+  }
+  filter row => row.id in args.packageIds
+  sort "row.id", "asc"
+  paginate 51
+  shape packageFull
 }
 
 /// Current, authorized destinations. An extra row signals an incomplete list.

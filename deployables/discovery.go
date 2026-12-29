@@ -42,7 +42,7 @@ func init() {
 				Subject: "website", Intent: "list",
 				Shape:   "page",
 				Inputs:  map[string]string{"accountId": discovery.Account, "after": discovery.Cursor, "metric": discovery.Person},
-				Outputs: []string{"records", "next", "canRegister"}, Variants: listOptions,
+				Outputs: []string{"records", "next", "canRegister", "onlyParts"}, Variants: listOptions,
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "records", Key: "id", Next: "next", After: "after",
 					Fields: []discovery.OfferedField{
 						{Name: "label", Says: "The website's name, or its address when it was given none."},
@@ -127,7 +127,13 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 		if discovery.NoteReadFailure(ctx, unread); unread != nil {
 			return nil
 		}
-		if sections, err = p.partsOf(ctx, reader, full, site); len(sections) == 0 {
+		repositories, err := reader.repositoriesOf(ctx, full, []map[string]any{site})
+		if err != nil {
+			return nil
+		}
+		if sections = reader.partsOf(ctx, full, site, repositories[siteText(site, "packageId")], func(section string) bool {
+			return p.pageOpens(ctx, full, section, "") == nil
+		}); len(sections) == 0 {
 			return nil
 		}
 		data = map[string]any{"status": site["status"]}

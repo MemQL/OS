@@ -356,3 +356,62 @@ func TestWhoeverHasAPartGetsAListToStartFrom(t *testing.T) {
 		}
 	}
 }
+
+// The list of whoever has only a part leaves out what is in the archive, which has no part for
+// them. It looks at so many websites at a time and goes on after the last that it looked at, which it names by its id alone.
+func TestTheListOfPartsLooksAtSoManyWebsitesAtATime(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	t.Cleanup(auth.SetPlacesDecide(true))
+	repository := func(id string) discoverytest.Row {
+		return discoverytest.Row{Kind: "v1:deployables:package", ID: id, Fields: map[string]any{"accountId": "v1:accounts:account:self", "name": id, "sourceKind": "repo",
+			"repoUrl": "https://github.com/example/" + id, "repoRef": "main", "autoDeploy": false, "status": "active", "ownerUserId": "v1:identity:user:somebody"}}
+	}
+	list := func(websites int, built func(int) bool, archived bool) (records []any, pages int, next any) {
+		rows := discoverytest.OnTheTeam("connects", auth.PlaceMember, "pipelines/see", "pipelines/connect", "wholesale/see", "wholesale/decide")
+		for i := range websites {
+			fields := map[string]any{"accountId": "v1:accounts:account:self", "hostname": fmt.Sprintf("w%03d.example.test", i), "status": "live", "kind": "static"}
+			if archived {
+				fields["status"], fields["kind"], fields["binding"] = "archived", "shopify_storefront", map[string]any{"storeId": "store"}
+			}
+			if built(i) {
+				id := fmt.Sprintf("p%03d", i)
+				fields["packageId"] = "v1:deployables:package:" + id
+				rows = append(rows, repository(id))
+			}
+			rows = append(rows, discoverytest.Row{Kind: "v1:deployables:site", ID: fmt.Sprintf("s%03d", i), Fields: fields})
+		}
+		engine := discoverytest.Instance(t, auth.RoleOwner, false, "", rows...)
+		discoverytest.Plugin(t, engine, "packages")
+		args := map[string]any{"accountId": "self"}
+		for {
+			got, err := discoverytest.Builtin(discoverytest.CallOf("connects", auth.RoleMember, "self", nil), engine, "deployableInventory", args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got["onlyParts"] != true {
+				t.Errorf("the list doesn't say that it is of parts: %v", got)
+			}
+			page, _ := got["records"].([]any)
+			if pages++; pages == 1 {
+				next = got["next"]
+			}
+			records = append(records, page...)
+			if got["next"] == nil || pages > 20 {
+				return records, pages, next
+			}
+			args["after"] = got["next"]
+		}
+	}
+	if records, _, _ := list(2, func(int) bool { return false }, true); len(records) != 0 {
+		t.Errorf("of the archive they get %v", records)
+	}
+	records, pages, next := list(60, func(i int) bool { return true }, false)
+	if len(records) != 60 || pages != 2 || next != "s049" {
+		t.Errorf("of 60 websites they get %d on %d pages, and the first goes on after %v", len(records), pages, next)
+	}
+	records, pages, next = list(230, func(i int) bool { return i == 220 }, false)
+	if len(records) != 1 || pages != 2 || next != "s199" {
+		t.Errorf("of 230 websites they get %v on %d pages, and the first goes on after %v", records, pages, next)
+	}
+}

@@ -156,6 +156,20 @@ var planned = map[string]map[string]string{
 	"placement": {"": "analyze checkSource cancelAnalysis"}, "initialPlacements": {"": "build"},
 }
 
+// changesIn are the changes, of those with these names, that this part of the code writes out.
+func changesIn(code ast.Node, names map[string]bool) (written []string) {
+	ast.Inspect(code, func(n ast.Node) bool {
+		if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
+			name, _ := strconv.Unquote(s.Value)
+			if name, _, _ = strings.Cut(name, "."); names[name] {
+				written = append(written, name)
+			}
+		}
+		return true
+	})
+	return written
+}
+
 const onApplications = "applications wholesaleWork accessPending accessFailed"
 
 // Each part's line has the changes that are offered in that part, and no other's.
@@ -185,22 +199,57 @@ func TestEachPartHasItsOwnChanges(t *testing.T) {
 		}
 	}
 
+	// section() plans each part in a case of its own, and a case offers what planned has in its parts.
+	cases := 0
+	said(t, func(n ast.Node) []ast.Expr {
+		s, ok := n.(*ast.SwitchStmt)
+		if !ok {
+			return nil
+		}
+		if by, ok := s.Tag.(*ast.Ident); !ok || by.Name != "section" {
+			return nil
+		}
+		for _, c := range s.Body.List {
+			clause := c.(*ast.CaseClause)
+			theirs, about := map[string]bool{}, []string{}
+			for _, name := range clause.List {
+				part, _ := strconv.Unquote(name.(*ast.BasicLit).Value)
+				about = append(about, part)
+				for some, changes := range planned["section"] {
+					if slices.Contains(strings.Fields(some), part) {
+						for change := range strings.FieldsSeq(changes) {
+							theirs[change] = true
+						}
+					}
+				}
+			}
+			written := map[string]bool{}
+			for _, statement := range clause.Body {
+				for _, change := range changesIn(statement, names) {
+					written[change] = true
+				}
+			}
+			cases++
+			if !maps.Equal(written, theirs) {
+				t.Errorf("the case of %v offers %v, and planned has %v", about, slices.Sorted(maps.Keys(written)), slices.Sorted(maps.Keys(theirs)))
+			}
+		}
+		return nil
+	})
+	if cases < 5 {
+		t.Fatalf("only %d cases were found", cases)
+	}
+
 	// The code offers no change in another function than planned has it in.
 	said(t, func(n ast.Node) []ast.Expr {
 		f, ok := n.(*ast.FuncDecl)
 		if !ok || f.Body == nil {
 			return nil
 		}
-		offering, written := false, []string{}
+		offering, written := false, changesIn(f.Body, names)
 		ast.Inspect(f.Body, func(n ast.Node) bool {
 			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "change" {
 				offering = true
-			}
-			if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
-				name, _ := strconv.Unquote(s.Value)
-				if name, _, _ = strings.Cut(name, "."); names[name] {
-					written = append(written, name)
-				}
 			}
 			return true
 		})
