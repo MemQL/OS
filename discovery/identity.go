@@ -60,13 +60,20 @@ func init() {
 var instanceRole = OwnerRole{"instance", "Instance Owner"}
 var organizationRole = OwnerRole{"organization", "Organization Owner"}
 
+// ownerRoles are the two owner roles, and where places decide the one Owner.
+func ownerRoles() []OwnerRole {
+	roles := []OwnerRole{instanceRole, organizationRole}
+	ByPlace(func() bool { return true }, func() bool { roles = []OwnerRole{{instanceRole.Subject, "Owner"}}; return true })
+	return roles
+}
+
 func bindOwnership(e *memql.MemQLEngine, d *Description, plan memql.OwnershipPlan) bool {
 	required, ok := e.OwnershipConcepts()
 	if !ok {
 		return false
 	}
 	d.OwnerRevision = plan.Revision
-	d.OwnerRoles = []OwnerRole{instanceRole, organizationRole}
+	d.OwnerRoles = ownerRoles()
 	for _, o := range plan.Offers {
 		t := ownershipTask(o)
 		if t.Label == "" {
@@ -87,10 +94,15 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 	if subject == "" {
 		subject = "ownership"
 	}
+	roles := ownerRoles()
+	outputs := []string{}
+	for _, r := range roles {
+		outputs = append(outputs, r.Subject)
+	}
 	t := Task{
 		ID: "ownership." + subject + "." + o.Action, Subject: subject, Intent: o.Action,
 		Channel: "identity", Operation: "ownership", Adapter: "ownerSettings", Shape: "one",
-		Inputs: []Input{}, Outputs: []string{instanceRole.Subject, organizationRole.Subject}, Affects: []string{"ownership"},
+		Inputs: []Input{}, Outputs: outputs, Affects: []string{"ownership"},
 	}
 	switch o.Action {
 	case "claim":
@@ -107,13 +119,16 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 		} else {
 			t.Label, t.Effect = "Transfer the "+role+" role", "You keep this role until the recipient accepts."
 		}
+		if len(roles) == 1 {
+			t.Label, t.Effect = "Hand over the instance", "You stay the Owner until the recipient accepts. Then all of it is theirs at once, and you become a member with nothing ticked."
+		}
 		t.Effect += " Confirm with your passkey to send the invitation. It expires in 24 hours."
 		t.Confirm = true
 		if !o.Bound {
 			t.Inputs = []Input{{Name: "email", Type: "email", Source: Person, Required: true, MaxLength: 254, Description: "Use the recipient’s own address. They’ll verify it before accepting."}}
 		}
 	case "cancel":
-		t.Label, t.Effect, t.Confirm = "Cancel invitation", "The invitation link will stop working. The current assignments will stay in place.", true
+		t.Label, t.Effect, t.Confirm = "Cancel invitation", "The invitation link will stop working. Nothing else changes.", true
 	case "snooze":
 		t.Label, t.Effect = "Remind me in 30 days", "Keep both roles and show the reminder in 30 days."
 	case "disable":

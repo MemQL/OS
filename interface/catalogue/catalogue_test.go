@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -440,4 +442,18 @@ func TestGeneratedActionForms(t *testing.T) {
 		return
 	}
 	t.Fatal("missing declared action form")
+}
+
+// Where places decide home says Owner of who has everything, and names no second role.
+func TestHomeNamesTheOneOwner(t *testing.T) {
+	discoverytest.BothWays(t, func(t *testing.T) {
+		want := "Instance Owner and Organization Owner"
+		if discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
+			want = "Owner"
+		}
+		home, _ := Screen("os/home")
+		if got := home.Contents.Words["role-both"]; got != want {
+			t.Errorf("home says %q, want %q", got, want)
+		}
+	})
 }

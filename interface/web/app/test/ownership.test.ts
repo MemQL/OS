@@ -44,6 +44,24 @@ test("ownership remains available when reminders are disabled", async () => {
   same(requests, [{ action: "disable" }, { action: "enable" }], "only preferences changed");
 });
 
+test("the address that the instance proposes for its next Owner is filled in, and another can be typed", async () => {
+  for (const email of ["proposed@example.test", "another@example.test"]) {
+    const p = fakePorts();
+    const asked: unknown[] = [];
+    const current = { instance: true, organization: true, managed: true, recipient: "proposed@example.test" };
+    const flow = ownershipFlow(p.clock, async (body) => (asked.push(body.email), body.credential ? answered({ ...current, pending: "instance", recipient: email }) : asks()), p.passkey, current, () => {});
+    await settled();
+    same(flow.state().step, "both", "the page");
+    p.clock.advance(600);
+    await flow.act("technical");
+    same([flow.state().step, flow.state().values], ["transfer-instance", { email: "proposed@example.test" }], "the form");
+    p.clock.advance(600);
+    await flow.act("send", { email });
+    same(asked, [email, email], "who is invited");
+    same(flow.state().step, "pending", "the invitation is open");
+  }
+});
+
 test("a handoff link must be explicitly accepted and verified", async () => {
   const p = fakePorts(),
     ops: unknown[] = [];

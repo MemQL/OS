@@ -1,10 +1,12 @@
 package identity_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/screen"
 )
@@ -185,6 +187,7 @@ func TestSignedOutAppearanceAction(t *testing.T) {
 // the other person does first, and that they send the invitation again afterwards: none was
 // sent. Whoever gets it reads the same of themselves, and opens the link that they have.
 func TestAnOwnersAddressIsShownFirst(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	said := func(c screen.Contents, id string) string {
 		for _, notice := range step(t, c, id).Notices {
 			if notice.ID == "address-not-shown" && notice.Tone == "problem" {
@@ -207,6 +210,7 @@ func TestAnOwnersAddressIsShownFirst(t *testing.T) {
 // Whoever holds or accepts an owner role reads what the Instance Owner can do in the
 // organization, whichever of the two roles it is.
 func TestOwnersReadWhatTheInstanceOwnerCanDo(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, id := range []string{"instance", "organization"} {
 		if lead := step(t, identity.OwnershipContents(false), id).Lead; !strings.Contains(lead, "can see and change everything in the organization") {
 			t.Errorf("%s says %q", id, lead)
@@ -220,6 +224,7 @@ func TestOwnersReadWhatTheInstanceOwnerCanDo(t *testing.T) {
 }
 
 func TestOwnershipInvitationCopy(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	contents := identity.OwnershipContents(false)
 	// What the person inviting has left once the recipient accepts.
 	const everything = "see and change everything in the organization"
@@ -260,5 +265,42 @@ func TestOwnershipInvitationCopy(t *testing.T) {
 			}
 			t.Fatalf("missing step %s", tc.step)
 		})
+	}
+}
+
+// Where places decide an instance has one Owner, who hands on all of it at once. No step that
+// they or the next Owner sees speaks of two roles, and the address can always be typed.
+func TestTheOneOwnerHandsOnEverything(t *testing.T) {
+	give, get := identity.OwnershipContents(false), identity.OwnershipContents(true)
+	seen := map[*screen.Contents][]string{
+		&give: {"both", "transfer-instance", "pending", "waiting", "problem"},
+		&get:  stepIDs(get),
+	}
+	for contents, ids := range seen {
+		for _, id := range ids {
+			raw, err := json.Marshal(step(t, *contents, id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, older := range []string{"Instance Owner", "Organization Owner", "Viewer", "role", "assignments"} {
+				if strings.Contains(strings.ReplaceAll(string(raw), `"role":`, ""), older) {
+					t.Errorf("%s of %s speaks of %q: %s", id, contents.Screen, older, raw)
+				}
+			}
+		}
+	}
+	form := step(t, give, "transfer-instance")
+	if len(form.Fields) != 1 || form.Fields[0].ID != "email" || form.Title != "Hand over the instance" {
+		t.Errorf("the form is %+v", form)
+	}
+	for _, words := range []string{"You stay the Owner until the recipient accepts", "all of it is theirs at once", "a member with nothing ticked", "your recovery keys stop working"} {
+		if !strings.Contains(form.Lead, words) {
+			t.Errorf("the form does not say %q: %s", words, form.Lead)
+		}
+	}
+	for _, action := range step(t, give, "both").Actions {
+		if action.Does == "business" || action.Does == "disable" || action.Does == "enable" {
+			t.Errorf("the page offers %q", action.Label)
+		}
 	}
 }

@@ -25,6 +25,21 @@ Run `make test` for screen generation, settings and route checks. Run
 `make test-web` with Chromium for the browser flow, including cancellation
 and unsupported devices.
 
+## One Owner
+
+An instance has one Owner, who has everything in it. They hand it on under
+**Settings · Ownership**, all of it at once: until the recipient accepts nothing
+changes, and then the Owner before them is a member with nothing ticked, whose
+recovery keys have ended. If `MEMQL_IDENTITY_ORGANIZATION_OWNER_EMAIL` names
+somebody, their address is filled in and can be changed. `one_owner.json` has the
+steps that say this, in place of those of the same name in `ownership.json` and
+`accept_owner.json`. The Engine's `component/identity/FIRST_OWNER.md` has what
+follows from a handover, under the same title.
+
+The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
+own the instance and another one its organization. In the parts after them the
+Instance Owner is the Owner where there is one.
+
 ## Ownership after sign-in
 
 Identity is the source of both assignments. In a fresh hosted installation

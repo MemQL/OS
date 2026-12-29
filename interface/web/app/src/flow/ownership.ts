@@ -98,7 +98,8 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
         scope = action === "technical" ? "instance" : "organization";
         core.show({ facts: { scope: role(scope), recipient: current.recipient ?? "" } });
         const step = current.choose ? (current.managed ? "bound" : "invite") : "transfer-" + scope;
-        return core.go(step, undefined, {});
+        // Whom the instance proposes is in the field, and can be changed. Only "bound" is for them alone.
+        return core.go(step, undefined, step !== "bound" && current.recipient ? { email: current.recipient } : {});
       }
       if (!["read", "claim", "defer", "enable", "confirm", "snooze", "send", "cancel"].includes(action)) return;
       await core.run(async ({ signal, live }) => {

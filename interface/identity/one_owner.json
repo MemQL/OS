@@ -1,0 +1,272 @@
+{
+  "ownership": [
+    {
+      "id": "both",
+      "title": "Ownership",
+      "lead": "You’re the Owner, and you can see and change everything here. You can hand the instance on to somebody else, all of it at once.",
+      "actions": [
+        {
+          "id": "technical",
+          "label": "Hand over the instance",
+          "does": "technical",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Owner"
+        },
+        {
+          "id": "recipient",
+          "label": "Proposed new Owner"
+        }
+      ]
+    },
+    {
+      "id": "transfer-instance",
+      "title": "Hand over the instance",
+      "lead": "You stay the Owner until the recipient accepts. Then all of it is theirs at once: you become a member with nothing ticked, and your recovery keys stop working. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ],
+      "fields": [
+        {
+          "id": "email",
+          "label": "Email address",
+          "kind": "email",
+          "required": true,
+          "autofill": "email"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing was sent. Confirm with your passkey to send the invitation."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "unsent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "problem",
+          "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
+        }
+      ]
+    },
+    {
+      "id": "pending",
+      "title": "Invitation pending",
+      "lead": "The recipient must verify their email and accept using a passkey. Nothing changes before that, and until then you can cancel.",
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "cancel",
+          "label": "Cancel invitation",
+          "does": "cancel",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Owner"
+        },
+        {
+          "id": "recipient",
+          "label": "Invited person"
+        }
+      ]
+    },
+    {
+      "id": "problem",
+      "title": "Review ownership",
+      "lead": "Check who the Owner is and try again. If you just sent an invitation, wait a minute before sending again.",
+      "actions": [
+        {
+          "id": "read",
+          "label": "Review ownership",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ],
+  "accept": [
+    {
+      "id": "new",
+      "title": "Become the Owner",
+      "lead": "This link verifies your email. Enter your name and create a passkey to become the Owner. The whole instance is yours from then on.",
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Create passkey and accept",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "fields": [
+        {
+          "id": "name",
+          "label": "Your name",
+          "kind": "text",
+          "required": true,
+          "autofill": "name"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "The passkey was not created, and nothing has changed. Try again, or open the link on another device."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t create a passkey. Open the link in a browser or on a device that can."
+        }
+      ]
+    },
+    {
+      "id": "existing",
+      "title": "Become the Owner",
+      "lead": "Use your existing passkey to confirm that you want to become the Owner. The whole instance is yours from then on.",
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Accept with passkey",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing has changed. Accepting needs a passkey of your own account. If you have none, ask the Owner for a link to add one, then open this invitation again."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey. Open the invitation on a device that has yours. If you have none, ask the Owner for a link to add one."
+        }
+      ]
+    },
+    {
+      "id": "accepted",
+      "title": "You’re the Owner",
+      "lead": "Sign in with your passkey to open the workspace.",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Sign in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "unavailable",
+      "title": "Unable to accept ownership",
+      "lead": "Check that the invitation is current and use the passkey for the invited account.",
+      "actions": [
+        {
+          "id": "review",
+          "label": "Try again",
+          "does": "review",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "notices": [
+        {
+          "id": "sent",
+          "tone": "info",
+          "text": "If this goes on, sign in and look who the Owner is."
+        }
+      ]
+    },
+    {
+      "id": "uncertain",
+      "title": "Ownership not confirmed",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ],
+      "notices": [
+        {
+          "id": "uncertain",
+          "tone": "problem",
+          "text": "It is not certain that the instance was handed over. Look who the Owner is before you try again."
+        }
+      ]
+    }
+  ]
+}
