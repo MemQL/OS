@@ -226,7 +226,7 @@ func sourceOf(t *testing.T) (e *trackedSource, s *Sources, asked *int) {
 	asked = new(int)
 	gates := sql.OpenDB(freeLocks{})
 	t.Cleanup(func() { gates.Close() })
-	s = &Sources{engine: e, writer: keptNowhere{}, logger: slog.New(slog.DiscardHandler), gateDB: func() *sql.DB { return gates },
+	s = &Sources{engine: e, writer: keptNowhere{}, logger: slog.New(slog.DiscardHandler), gateDB: func() *sql.DB { return gates }, hostedDB: func() *sql.DB { return gates },
 		capable: func(ctx context.Context, _, _, _ string) bool {
 			ac, _ := auth.AccessFromContext(ctx)
 			return ac != nil && technical(ac.Role)

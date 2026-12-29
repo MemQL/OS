@@ -37,7 +37,7 @@ the latest deployment under the package lock and checks the archive. The
 queue records a digest, target identifiers, image, counters and state. Commands,
 source bytes, Job names, credentials and logs stay outside the queue. A package
 has one active attempt across all deployments. Scheduled and manual deployments
-wait for it to finish. No attempt stages or publishes a website.
+wait for it to finish, on every node and also while the setting is empty. No attempt stages or publishes a website.
 
 The operator reads the one intended queued row in
 `public.hosted_pipeline_attempts`, reviews its account, package, owner,

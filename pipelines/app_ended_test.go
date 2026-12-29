@@ -116,6 +116,7 @@ func TestNoNoticeOfABuildGoesOutWithoutTheApp(t *testing.T) {
 type changedInSQL struct {
 	freeLocks
 	queue      *bool // whether the instance has the table of the hosted queue
+	busy       bool  // whether an attempt in it is not over
 	statements *[]string
 }
 
@@ -126,7 +127,7 @@ func (w changedInSQL) ExecContext(_ context.Context, statement string, _ []drive
 }
 
 func (w changedInSQL) QueryContext(ctx context.Context, query string, with []driver.NamedValue) (driver.Rows, error) {
-	if strings.Contains(query, "hosted_pipeline_attempts") && *w.queue {
+	if *w.queue && (strings.Contains(query, "to_regclass") || w.busy && strings.Contains(query, "hosted_pipeline_attempts")) {
 		return &oneNumber{1, false}, nil
 	}
 	return w.freeLocks.QueryContext(ctx, query, with)
