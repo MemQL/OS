@@ -1172,6 +1172,7 @@ accountlessPlace | a closed client's | refused: account_unavailable | Owner
 myAccounts |  | is answered | everybody but Client, the Owner in Client[M], a Developer in Client, a badge of the Owner
 myAccounts |  | names: a client | Client, the Owner in Client[M], a Developer in Client
 myAccounts |  | refused: person_session_required | a badge of the Owner
+teamPeople |  | refused: permissions_not_used | everybody
 selfAccountAbsent |  | refused: the server alone asks this | Owner, Developer, Admin, Member
 selfAccountAbsent |  | refused: their role writes no records | Viewer, Client, Closed client
 archiveClientAccount | the organization's | refused: it is not theirs to write | Admin[DA]
@@ -1297,6 +1298,38 @@ campaignConfigureNewsletter | another Developer's, a Member's, the Organization 
 campaignConfigureNewsletter | a client's person's | makes newsletterBinding: theirs in a client | the Owner in Client[M]
 campaignConfigureNewsletter | a client's person's | refused: choose an organization-owned deployable | Owner, a Member allowed Campaigns, but not the Owner in Client[M]
 campaignConfigureNewsletter | a closed client's person's | refused: choose an organization-owned deployable | Owner, a Member allowed Campaigns
+campaignCount, people | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, people | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, people | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, people | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, people | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, people | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, people | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, people | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, subscribers | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, subscribers | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, subscribers | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, subscribers | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, subscribers | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, subscribers | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, subscribers | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, subscribers | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, runs | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, runs | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, runs | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, runs | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, runs | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, runs | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, runs | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, runs | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, messages | theirs, a Member's, the Organization Owner's, the Instance Owner's | is answered | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignCount, messages | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignCount, messages | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignCount, messages | another Developer's | is answered | Owner, Developer[O], a Member allowed Campaigns
+campaignCount, messages | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignCount, messages | a client's person's | is answered | the Owner in Client[M], a Developer in Client
+campaignCount, messages | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignCount, messages | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignJourneyAdvance |  | refused: the server alone asks this | everybody
 campaignJourneyAwaitConfirmation |  | refused: the server alone asks this | everybody
 campaignJourneyComplete |  | refused: the server alone asks this | everybody
@@ -1326,6 +1359,14 @@ campaignPeople | another Developer's | shows audience: this one; shows recipient
 campaignPeople | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
 campaignPeople | a client's person's | shows audience: this one; shows recipient: this one | the Owner in Client[M], a Developer in Client
 campaignPeople | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignPeople, how many | any | refused: capability_not_held (read app:campaigns) | Admin, Member, Viewer, Client, Closed client, a Developer denied Campaigns, but not a Member allowed Campaigns
+campaignPeople, how many | theirs, a Member's, the Organization Owner's, the Instance Owner's | says refused | Developer[-]
+campaignPeople, how many | theirs, a Member's, the Organization Owner's, the Instance Owner's | shows audience: this one | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
+campaignPeople, how many | another Developer's | says refused | Developer[DAMV-], but not a Developer denied Campaigns
+campaignPeople, how many | another Developer's | shows audience: this one | Owner, Developer[O], a Member allowed Campaigns
+campaignPeople, how many | a client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not the Owner in Client[M], a Developer in Client, a Developer denied Campaigns
+campaignPeople, how many | a client's person's | shows audience: this one | the Owner in Client[M], a Developer in Client
+campaignPeople, how many | a closed client's person's | says refused | Owner, Developer, a Member allowed Campaigns, but not a Developer denied Campaigns
 campaignRetireJourney |  | refused: the server alone asks this | everybody
 campaignRetryEnrollments | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's | changes journeyEnrollment: this one | Owner, a Member allowed Campaigns
 campaignRetryEnrollments | any | refused: capability_not_held (execute app:campaigns/send) | everybody but Owner, a Member allowed Campaigns
@@ -1683,6 +1724,8 @@ customDomainAdd | a closed client's person's, a closed client's | refused: no si
 customDomainDNSGuidance | any | refused: capability_not_held (execute app:deployables/domains) | everybody but Owner
 customDomainDNSGuidance | any | shows customDomain: this one | Owner
 customDomainReconcile |  | refused: capability_not_held (custom-domain reconciliation requires the schedule) | everybody
+customDomainRemove | any | changes customDomain: this one; shows customDomain: this one | Owner
+customDomainRemove | any | refused: capability_not_held (execute app:deployables/domains) | everybody but Owner
 deployableChange, release: pause | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O], but not the Owner at Client[M]
 deployableChange, release: pause | another Developer's | refused: capability_not_held | Developer[DAMV-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M], but not a badge of the Owner
 deployableChange, release: pause | any | refused: person_session_required | a badge of the Owner
@@ -2287,11 +2330,22 @@ shopifyStorefrontTokenSet | nobody's | changes store: this one; makes globalSecr
 shopifyStorefrontTokenSet | a client's | changes store: this one; makes globalSecret: the organization's; names store: this one | the Owner in Client[M]
 shopifyStorefrontTokenSet | a client's | says site_not_writable | Owner, but not the Owner in Client[M]
 shopifyStorefrontTokenSet | a closed client's | says site_not_writable | Owner
+siteArchive | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner
+siteArchive | any | refused: capability_not_held (execute app:deployables/retire) | everybody but Owner
+siteArchive | theirs in no account, nobody's | refused: organization_required | Owner
+siteArchive | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M]
+siteArchive | a client's person's, a client's | refused: capability_not_held (site unavailable) | Owner, but not the Owner in Client[M]
+siteArchive | a closed client's person's, a closed client's | refused: capability_not_held (site unavailable) | Owner
 sitePreviewOpen | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | is answered | Owner, Developer
 sitePreviewOpen | any | refused: capability_not_held (execute app:deployables/preview) | everybody but Owner, Developer
 sitePreviewOpen | theirs in no account, nobody's, a closed client's person's, a closed client's | refused: capability_not_held (sandbox authorization required) | Owner, Developer
 sitePreviewOpen | a client's person's, a client's | is answered | a Developer in Client[D]
 sitePreviewOpen | a client's person's, a client's | refused: capability_not_held (sandbox authorization required) | Owner, Developer, but not a Developer in Client[D]
+siteRestore | theirs, theirs in no account, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's, nobody's | is answered | Owner
+siteRestore | any | refused: capability_not_held (execute app:deployables/retire) | everybody but Owner
+siteRestore | a client's person's, a client's | is answered | the Owner in Client[M]
+siteRestore | a client's person's, a client's | refused: capability_not_held (site unavailable) | Owner, but not the Owner in Client[M]
+siteRestore | a closed client's person's, a closed client's | refused: capability_not_held (site unavailable) | Owner
 siteSandboxAuthorizeBrowser | theirs | makes sitePreviewGrant: this one | Owner, Developer[ODAM], Client[OD]
 siteSandboxAuthorizeBrowser | theirs | refused: capability_not_held (sandbox authorization required) | everybody but Owner, Developer, Client[OD]
 siteSandboxAuthorizeBrowser | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (this client account has not added you, so you cannot put data in it) | Developer[-]
@@ -2302,6 +2356,46 @@ siteSandboxAuthorizeBrowser | another Developer's, a Member's, the Organization 
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs | Client[OD]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | makes sitePreviewGrant: theirs in a client | a Developer in Client[D]
 siteSandboxAuthorizeBrowser | a client's person's, a client's | refused: capability_not_held (sandbox authorization required) | everybody but Client[OD], a Developer in Client[D]
+siteSettingsSet | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner, Developer[ODAM]
+siteSettingsSet | any | refused: capability_not_held (execute app:deployables/publish) | everybody but Owner, Developer
+siteSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+siteSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+siteSettingsSet | theirs in no account | refused: organization_required | Owner, Developer
+siteSettingsSet | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O]
+siteSettingsSet | another Developer's | refused: it is not theirs to write | Developer[DAM]
+siteSettingsSet | nobody's | refused: it is not theirs to write | Developer
+siteSettingsSet | nobody's | refused: organization_required | Owner
+siteSettingsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M], a Developer in Client
+siteSettingsSet | a client's person's, a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, but not the Owner in Client[M], a Developer in Client
+siteSettingsSet | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer
+siteShopperFormsSet | theirs, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner, Developer[ODAM]
+siteShopperFormsSet | any | refused: capability_not_held (execute app:deployables/publish) | everybody but Owner, Developer
+siteShopperFormsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+siteShopperFormsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+siteShopperFormsSet | theirs in no account | refused: organization_required | Owner, Developer
+siteShopperFormsSet | another Developer's | changes instance_hostnames; changes site: this one | Owner, Developer[O]
+siteShopperFormsSet | another Developer's | refused: it is not theirs to write | Developer[DAM]
+siteShopperFormsSet | nobody's | refused: it is not theirs to write | Developer
+siteShopperFormsSet | nobody's | refused: organization_required | Owner
+siteShopperFormsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M], a Developer in Client
+siteShopperFormsSet | a client's person's, a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer, but not the Owner in Client[M], a Developer in Client
+siteShopperFormsSet | a closed client's person's, a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Owner, Developer
+siteStoreSettingsSet | theirs, another Developer's, a Member's, the Organization Owner's, the Instance Owner's, the organization's | changes instance_hostnames; changes site: this one | Owner
+siteStoreSettingsSet | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer
+siteStoreSettingsSet | any | refused: capability_not_held (storefront credentials require a signed-in instance owner) | Developer
+siteStoreSettingsSet | theirs in no account, nobody's | refused: organization_required | Owner
+siteStoreSettingsSet | a client's person's, a client's | changes instance_hostnames; changes site: this one | the Owner in Client[M]
+siteStoreSettingsSet | a client's person's, a client's | says site_not_writable | Owner, but not the Owner in Client[M]
+siteStoreSettingsSet | a closed client's person's, a closed client's | says site_not_writable | Owner
+storeDetailsSet | any | changes store: this one | Owner
+storeDetailsSet | any | refused: capability_not_held (execute app:deployables/store) | everybody but Owner, Developer
+storeDetailsSet | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
+storeDetailsSet | the organization's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer[-]
+storeDetailsSet | the organization's | refused: the Instance Owner alone writes it | Developer[ODAM]
+storeDetailsSet | nobody's | refused: the Instance Owner alone writes it | Developer
+storeDetailsSet | a client's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer, but not a Developer in Client
+storeDetailsSet | a client's | refused: the Instance Owner alone writes it | a Developer in Client
+storeDetailsSet | a closed client's | refused: organization_forbidden (you cannot change data in the existing organization) | Developer
 bindSitePreviewStoreIfUnbound | the organization's | changes instance_hostnames; changes site: this one; names package: this one; shows site: this one | Owner, Developer[ODAM]
 bindSitePreviewStoreIfUnbound | any | refused: capability_not_held (execute app:deployables/store) | Admin, Member
 bindSitePreviewStoreIfUnbound | the organization's | refused: organization_forbidden (you are a Viewer of this organization, and a Viewer does not change its data) | Developer[V]
@@ -3219,10 +3313,24 @@ personInvitationCallOff | a client's | refused: account_access_refused (this cli
 personInvitationCallOff | a client's | refused: invitation_not_found | everybody but Owner, Client[ODA], a Developer in Client[D], a badge of the Owner
 personInvitationCallOff | any | refused: person_session_required | a badge of the Owner
 personInvitationCallOff | a closed client's | refused: invitation_not_found | everybody but a badge of the Owner
-personInvite | any | refused: invitation_delivery_unavailable | everybody but a badge of the Owner
+personInvite | the organization's | makes approvalLink: this one; makes invitation: this one | Owner, Developer[ODA], Admin[ODA]
+personInvite | the organization's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Developer[MV-], Admin[MV-]
 personInvite | any | refused: person_session_required | a badge of the Owner
-personInviteCheck | any | refused: invitation_delivery_unavailable | everybody but a badge of the Owner
+personInvite | the organization's | refused: role_cannot_admit | everybody but Owner, Developer, Admin, a badge of the Owner
+personInvite | a client's | makes approvalLink: the organization's; makes invitation: this one | Client[ODA], a Developer in Client[D]
+personInvite | a client's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Client[MV]
+personInvite | a client's | refused: account_invitation_role_refused (account_access_refused: this client account has not added you) | everybody but Owner, Developer, Client, a badge of the Owner
+personInvite | a client's | refused: account_invitation_role_refused (you can invite only into a role below your own in that account) | Owner, Developer, but not a Developer in Client[D]
+personInvite | a closed client's | refused: account_invitation_role_refused (account_unavailable: this account is not active) | everybody but a badge of the Owner
+personInviteCheck | the organization's | is answered | Owner, Developer[ODA], Admin[ODA]
+personInviteCheck | the organization's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Developer[MV-], Admin[MV-]
 personInviteCheck | any | refused: person_session_required | a badge of the Owner
+personInviteCheck | the organization's | refused: role_cannot_admit | everybody but Owner, Developer, Admin, a badge of the Owner
+personInviteCheck | a client's | is answered | Client[ODA], a Developer in Client[D]
+personInviteCheck | a client's | refused: account_invitation_role_refused (account_access_refused: this account requires an owner, developer or admin) | Client[MV]
+personInviteCheck | a client's | refused: account_invitation_role_refused (account_access_refused: this client account has not added you) | everybody but Owner, Developer, Client, a badge of the Owner
+personInviteCheck | a client's | refused: account_invitation_role_refused (you can invite only into a role below your own in that account) | Owner, Developer, but not a Developer in Client[D]
+personInviteCheck | a closed client's | refused: account_invitation_role_refused (account_unavailable: this account is not active) | everybody but a badge of the Owner
 revokeUserSession | theirs | ends authSession: this one | Owner, Developer, Admin
 revokeUserSession | any | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
 revokeUserSession | another Developer's, the Instance Owner's | ends authSession: this one | Owner
@@ -3698,12 +3806,15 @@ peopleInvitations |  | names group: a client's; shows invitation: a client's | t
 peopleInvitations |  | names group: the organization's; shows invitation: the organization's | Owner, Developer[ODA], Admin[ODA], Member[ODA], Viewer[ODA], but not the Owner at Client[M], a Developer at Client[D]
 peopleInvitations |  | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner
 peopleInvitations |  | shows invitation.may: a client's | a Developer at Client[D]
+peopleInvite |  | makes approvalLink: the organization's | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
+peopleInvite |  | makes invitation: a client's | a Developer at Client[D]
+peopleInvite |  | makes invitation: the organization's | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M], a Developer at Client[D]
 peopleInvite |  | refused: capability_not_held | Developer[MV-], Admin[MV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
-peopleInvite |  | refused: people_inviting_no_way | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
 peopleInvite, a developer |  | refused: capability_not_held | Developer[DAMV-], Admin[DAMV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
 peopleInvite, a developer |  | refused: people_role_not_by_link | Owner, Developer[O], Admin[O], but not the Owner at Client[M]
+peopleInviteSays |  | is answered | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M], a Developer at Client[D]
+peopleInviteSays |  | names: a client | a Developer at Client[D]
 peopleInviteSays |  | refused: capability_not_held | Developer[MV-], Admin[MV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
-peopleInviteSays |  | refused: people_inviting_no_way | Owner, Developer[ODA], Admin[ODA], but not the Owner at Client[M]
 peopleInviteSays, a developer |  | refused: capability_not_held | Developer[DAMV-], Admin[DAMV-], Member, Viewer, Client, Closed client, the Owner at Client[M]
 peopleInviteSays, a developer |  | refused: people_role_not_by_link | Owner, Developer[O], Admin[O], but not the Owner at Client[M]
 peopleList |  | is answered | Developer[MV], Admin[MV], Member[MV], Viewer[MV], but not a badge of the Owner
@@ -3809,7 +3920,7 @@ effectiveAccessForSubject | the Organization Owner's | refused: access_caller_no
 effectiveAccessForSubject | the Instance Owner's | refused: access_caller_not_permitted (reading somebody's access needs a cluster role at admin rank or above) | everybody but Developer, Admin
 effectiveAccessForSubject | the Instance Owner's | refused: access_subject_outranks_caller | Developer, Admin
 effectiveCapabilitiesForActor |  | holds create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role; lacks read group | Owner, Developer, Admin
-effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | Owner, Developer
+effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | Owner, Developer
 effectiveCapabilitiesForActor |  | holds create data, delete data, execute app:fleet/machines, read app:fleet, update data | Owner, Developer, Admin, Member
 effectiveCapabilitiesForActor |  | holds execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:campaigns/send, execute app:campaigns/set-up, execute app:campaigns/write, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | Owner
 effectiveCapabilitiesForActor |  | holds execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Member allowed Campaigns
@@ -3818,7 +3929,7 @@ effectiveCapabilitiesForActor |  | holds read app:campaigns | Owner, Developer, 
 effectiveCapabilitiesForActor |  | holds read app:example by name; shows grant: the organization's | Owner, a badge of the Owner
 effectiveCapabilitiesForActor |  | holds read construct | Admin
 effectiveCapabilitiesForActor |  | holds read group; lacks create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role | Member, Viewer, Client, Closed client
-effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
+effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
 effectiveCapabilitiesForActor |  | lacks create data, delete data, execute app:fleet/machines, read app:fleet, update data | Viewer, Client, Closed client
 effectiveCapabilitiesForActor |  | lacks execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | everybody but Owner
 effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Developer denied Campaigns

@@ -92,12 +92,18 @@ func (review AnalysisReview) matches(ctx context.Context, source, run map[string
 	return ok && review == current && head == review.Upstream
 }
 
+// discards is whether they have the right to repositories, which ending an analysis takes. Where
+// places decide one that was begun by hand is part of building, as beginning it is.
+func (s *Sources) discards(ctx context.Context, review AnalysisReview) bool {
+	return byPlace() && review.requester != "" || s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories")
+}
+
 // DiscardAnalysis shares the package gate with polling and confirmation.
 // It performs one terminal write. It never calls a publisher, starts a new
 // analysis or removes the saved report or snapshot.
 func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) error {
 	caller, err := auth.RequirePersonSession(ctx)
-	if err != nil || review.PackageID == "" || !s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories") ||
+	if err != nil || review.PackageID == "" || !s.discards(ctx, review) ||
 		(review.requester != "" && sourceID(userConcept, caller) != review.requester) {
 		return memql.ErrCapabilityNotHeld
 	}
@@ -109,18 +115,22 @@ func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) er
 	if err = s.checkHostedIdle(ctx, review.PackageID); err != nil {
 		return err
 	}
-	row, err := s.packageRow(ctx, review.PackageID)
+	acting, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := s.packageRow(acting, review.PackageID)
 	if err != nil {
 		return err
 	}
 	access := s.deployAccess
-	if review.requester != "" {
+	if review.requester != "" && !byPlace() {
 		access = s.trackingAccess
 	}
 	if err = access(ctx, row); err != nil {
 		return err
 	}
-	run, err := s.one(ctx, "packageDeploymentById", map[string]any{"deploymentId": review.DeploymentID})
+	run, err := s.one(acting, "packageDeploymentById", map[string]any{"deploymentId": review.DeploymentID})
 	if err != nil {
 		return err
 	}
@@ -137,13 +147,13 @@ func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) er
 	if !review.matches(ctx, row, run, upstream.version) {
 		return memql.ErrRowVersionChanged
 	}
-	if !s.capable(ctx, review.AccountID, "execute", "app:pipelines/repositories") {
+	if !s.discards(ctx, review) {
 		return memql.ErrCapabilityNotHeld
 	}
 	if err = access(ctx, row); err != nil {
 		return err
 	}
-	checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
+	checked, err := sourceFence(auth.ContextWithInternalOrigin(acting), row)
 	if err != nil {
 		return err
 	}

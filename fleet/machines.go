@@ -48,7 +48,11 @@ type shareRow struct {
 	Kind queue.Kind `json:"kind"`
 	ID   string     `json:"id"`
 	Name *string    `json:"name"`
+	Note string     `json:"note,omitempty"`
 }
+
+// givesNothing is said of a share with a group where a group borrows nothing.
+const givesNothing = "It gives nobody the machine, and can be taken back."
 
 // orNull is a value, or null when there is none.
 func orNull[T comparable](v T) *T {
@@ -159,22 +163,10 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		return nil, err
 	}
 	// Each name is asked for once, and after the transaction.
-	type entry struct {
-		kind queue.Kind
-		id   string
-	}
-	names := map[entry]*string{}
+	names := p.naming(ctx)
 	named := func(kind queue.Kind, id string) (*string, error) {
-		at := entry{kind, id}
-		if name, asked := names[at]; asked {
-			return name, nil
-		}
-		name, err := p.people.name(ctx, kind, id)
-		if err != nil {
-			return nil, err
-		}
-		names[at] = orNull(name)
-		return names[at], nil
+		name, err := names(kind, id)
+		return orNull(name), err
 	}
 	return page(list, after, func(m queue.MachineInfo) (machineRow, error) {
 		row := machineRow{Agent: m.Agent, Name: m.Name, State: m.State, Online: m.Online, Available: m.Available, Paused: m.Paused, Seen: m.Seen, Mine: m.Mine, Capabilities: []capabilityRow{}}
@@ -203,7 +195,7 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		// What is kept of a machine's sharing is the sharing of its inference.
 		shares := []shareRow{}
 		if m.Share.Everyone {
-			shares = append(shares, shareRow{queue.Everyone, string(queue.Everyone), orNull("Everyone")})
+			shares = append(shares, shareRow{Kind: queue.Everyone, ID: string(queue.Everyone), Name: orNull("Everyone")})
 		}
 		for _, kept := range []struct {
 			kind queue.Kind
@@ -214,7 +206,11 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 				if err != nil {
 					return row, err
 				}
-				shares = append(shares, shareRow{kept.kind, id, name})
+				share := shareRow{Kind: kept.kind, ID: id, Name: name}
+				if kept.kind == queue.Group && !groupsBorrow() {
+					share.Note = givesNothing
+				}
+				shares = append(shares, share)
 			}
 		}
 		for _, c := range capabilities {

@@ -197,6 +197,22 @@ func TestDescribeAppWithoutARecord(t *testing.T) {
 		"notOffered":[{"title":"List machine","why":"not open to assistants"},{"title":"Rename machine","why":"not open to assistants"}]}}`)
 }
 
+// Of the tasks that need a record only those are told that the answer has for the person, where
+// it says which they are.
+func TestDescribeAppGoesByThePersonWithoutARecord(t *testing.T) {
+	d := catalogueDoor(&recorded{}, machinesMark, pauseMark)
+	for _, c := range []struct {
+		with []string
+		told bool
+	}{{nil, true}, {[]string{}, false}, {[]string{pauseMark.Operation}, true}} {
+		a := fleetAnswer([]discovery.Task{machinesTask()}).App
+		a.WithRecord = c.with
+		if told := len(d.describe(a, false).Actions) > 0; told != c.told {
+			t.Errorf("with %v the pause is told: %v", c.with, told)
+		}
+	}
+}
+
 func TestDescribeAppWithARecord(t *testing.T) {
 	run := &recorded{answer: fleetAnswer([]discovery.Task{machinesTask(), pauseTask()})}
 	// Another app has a read of an operation that the action affects. It is no

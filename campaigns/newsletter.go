@@ -17,6 +17,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery"
 )
 
 // newsletterLockPrefix begins the key of every newsletter lock.
@@ -61,9 +62,18 @@ func (w *Worker) newsletterRow(ctx context.Context, query, key, value string) (m
 
 // newsletterSite reads a site for its binding, and the organization that owns
 // it: a site with no organization or no owner takes no newsletter. In that
-// organization the caller must be able to send and to read its deployables.
+// organization the caller must be able to send, to read its deployables and to
+// set up its email.
+//
+// Where places decide, whoever sets sending up there may, whether or not they are
+// shown its websites. So the instance reads the site, and they are told of none in
+// an organization where they may not.
 func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]any, string, error) {
-	site, err := w.newsletterRow(ctx, "siteById", "siteId", siteID)
+	reading, err := asInstanceByPlace(ctx, "newsletters")
+	if err != nil {
+		return nil, "", err
+	}
+	site, err := w.newsletterRow(reading, "siteById", "siteId", siteID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -71,13 +81,23 @@ func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]
 	if site == nil || account == "" || str(site, "ownerUserId") == "" {
 		return nil, "", errNewsletterOwned
 	}
+	if !discovery.NeedsDataRight() {
+		asking, failures := auth.ContextHearingReadFailures(ctx)
+		err := w.requirePart(asking, account, setUpPart)
+		if unread := discovery.Unread(ctx, failures); unread != nil {
+			discovery.PassOn(ctx, unread)
+		} else if err != nil {
+			return nil, "", errNewsletterOwned
+		}
+		return site, account, err
+	}
 	if err := w.requireSendAuthority(ctx, account); err != nil {
 		return nil, "", err
 	}
 	if w.capable == nil || !w.capable(ctx, account, auth.VerbRead, "app:deployables") {
-		return nil, "", errNewsletterForbidden
+		return nil, "", discovery.Refusal(errNewsletterForbidden, "deployables/see")
 	}
-	return site, account, nil
+	return site, account, w.requirePart(ctx, account, setUpPart)
 }
 
 // handleConfigureNewsletter is campaignConfigureNewsletter: it binds a site to
@@ -98,11 +118,7 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	// organization, read its deployables and set up its email, so that
 	// somebody who may not costs no lock. Under it the site is read and asked
 	// again.
-	_, account, err := w.newsletterSite(ctx, siteID)
-	if err != nil {
-		return nil, err
-	}
-	if err := w.requirePart(ctx, account, setUpPart); err != nil {
+	if _, _, err := w.newsletterSite(ctx, siteID); err != nil {
 		return nil, err
 	}
 	hold, err := w.takeGate(ctx, newsletterLock("site", siteID), errNewsletterLocked)
@@ -112,9 +128,6 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	defer hold.Release()
 	site, account, err := w.newsletterSite(ctx, siteID)
 	if err != nil {
-		return nil, err
-	}
-	if err := w.requirePart(ctx, account, setUpPart); err != nil {
 		return nil, err
 	}
 	prior, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)
@@ -354,7 +367,7 @@ func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, site
 	if !templateTime(row["createdAt"]).Equal(templateTime(args["consentRevision"])) {
 		return nil, errSignupChanged
 	}
-	if err := w.requireSendAuthority(ctx, str(row, "accountId")); errors.Is(err, memql.ErrInvalidArgument) {
+	if err := w.requireWork(ctx, str(row, "accountId"), writePart); errors.Is(err, memql.ErrInvalidArgument) {
 		return nil, errSignupUnavailable // the organization is not active
 	} else if err != nil {
 		return nil, err
@@ -458,6 +471,12 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	row, err := w.subscribeBinding(ctx, args, siteID)
 	if err != nil {
 		return nil, err
+	}
+	// Where places decide, a person who may write there need not see who is on the
+	// list. What they were asked is asked (subscribeBinding), and the rest is the
+	// app's own work, as it is for a visitor.
+	if _, own := workOf(ctx); !own && !discovery.NeedsDataRight() {
+		ctx = forOrganization(ctx, "signups", callerUserID(ctx), str(row, "accountId"))
 	}
 	audienceID := signupAudience(row, args)
 	signupID := newsletterSignupID(audienceID, address)

@@ -36,6 +36,7 @@ const (
 
 	testNeedsOneAddress = "Name the one address the test goes to, like you@example.com."
 	testAddressBlocked  = "This address may not be mailed: it bounced, complained or was blocked. Use another one."
+	testHandedOver      = "The test was handed over. If it does not arrive, ask somebody who may see who gets the emails."
 	testNotSent         = "The test was not sent: "
 	testMayHaveGone     = "The provider did not answer, so the test may have gone. Look for it before you send it again."
 	testTooFast         = "This instance is sending as much email as it may now. Try again in a minute."
@@ -79,6 +80,10 @@ func (w *Worker) handleTestEmail(ctx context.Context, args map[string]any, _ int
 // testEmail sends the test and answers what it was: the template and its
 // revision and status, the subject, the mailbox it went out as, and unfilled,
 // the tags nothing filled in. The address is in no answer, error or log line.
+//
+// Somebody who may not see who gets the emails (seesPeople) is answered alike from the
+// moment the address is looked up: whether it may be mailed, and however the sending ends,
+// for only an address that may be mailed is sent to. The log says why it failed.
 func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string) (map[string]any, error) {
 	to = strings.TrimSpace(to)
 	if parsed, err := mail.ParseAddress(to); err != nil || parsed.Address != to || !plausibleAddress(NormalizeEmail(to)) {
@@ -116,11 +121,25 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 	if refused != "" {
 		return nil, refusal(refused)
 	}
+	sees, err := w.seesPeople(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	if !sees {
+		// Said before the address is looked up, or only an address that may be mailed would say it.
+		if connected, _, _, err := w.connection(ctx); err != nil {
+			return nil, err
+		} else if !connected {
+			return nil, sendHeld{reason: noConnectionReason}
+		}
+	}
 	// An unsubscribe does not stop it: the person asked for this one. A dead
 	// address, a complaint and an operator's block stop every message.
-	if _, blocked, err := w.store.BlockingSuppression(ctx, account, EmailDigest(to)); err != nil {
+	_, blocked, err := w.store.BlockingSuppression(ctx, account, EmailDigest(to))
+	if err != nil {
 		return nil, err
-	} else if blocked {
+	}
+	if blocked && sees {
 		return nil, refusal(testAddressBlocked)
 	}
 	accountName, err := w.store.AccountName(ctx, account)
@@ -136,9 +155,25 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 	if !w.limiter.Allow() {
 		return nil, refusal(testTooFast)
 	}
+	reply := map[string]any{
+		"templateId": tmpl.ID, "revision": tmpl.Revision, "templateStatus": tmpl.Status, "subject": msg.Subject,
+		"sender": identity.SendAs.Address, "unfilled": tagsIn(msg.Subject, msg.TextBody, msg.HTMLBody),
+	}
+	if !sees {
+		reply["note"] = testHandedOver
+	}
+	if blocked {
+		return reply, nil
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, w.sendTimeout)
 	defer cancel()
-	switch err := w.mail.Send(sendCtx, msg, identity.SendAs); {
+	err = w.mail.Send(sendCtx, msg, identity.SendAs)
+	if err != nil && !sees {
+		why := testFailure(err)
+		w.logSend(slog.LevelWarn, "campaigns: a test email was not sent", "account", account, "template", tmpl.ID, "by", callerUserID(ctx), "why", why)
+		return reply, nil
+	}
+	switch {
 	case errors.Is(err, email.ErrNotConfigured):
 		return nil, sendHeld{reason: noConnectionReason}
 	case email.IsNotAccepted(err):
@@ -147,10 +182,23 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 		return nil, refusal(testMayHaveGone)
 	}
 	w.logSend(slog.LevelInfo, "campaigns: a test email was sent", "account", account, "template", tmpl.ID, "by", callerUserID(ctx))
-	return map[string]any{
-		"templateId": tmpl.ID, "revision": tmpl.Revision, "templateStatus": tmpl.Status, "subject": msg.Subject,
-		"sender": identity.SendAs.Address, "unfilled": tagsIn(msg.Subject, msg.TextBody, msg.HTMLBody),
-	}, nil
+	return reply, nil
+}
+
+// testFailure is the class of a sending that failed, for the log.
+func testFailure(err error) string {
+	_, throttled := email.IsThrottled(err)
+	switch {
+	case errors.Is(err, email.ErrNotConfigured):
+		return "no_connection"
+	case email.IsKeyRefused(err):
+		return "key_refused"
+	case throttled:
+		return "throttled"
+	case email.IsNotAccepted(err):
+		return "refused"
+	}
+	return "unconfirmed"
 }
 
 // trialMessage is the email as a list would get it, made out to somebody made

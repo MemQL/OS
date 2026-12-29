@@ -14,6 +14,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Run identifies the previously analyzed bytes that the caller confirmed. Owner is whoever added
@@ -41,6 +42,9 @@ func (s *Sources) deployAccess(ctx context.Context, row map[string]any) error {
 			}
 		}
 	} else if !s.mayDeploy(ctx, value(row, "accountId")) {
+		if byPlace() {
+			return discovery.NotPermitted("deployables/build")
+		}
 		return fmt.Errorf("%w: package deployment requires access to the source account", memql.ErrCapabilityNotHeld)
 	}
 	return authorizePlatformSource(ctx, s.engine, s.client, row)
@@ -64,7 +68,11 @@ func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.
 	if !ok {
 		return false, errors.New("nobody's permissions can be read here")
 	}
-	role, err := s.roleOf(ctx, person)
+	roleOf := s.roleOf
+	if byPlace() {
+		roleOf = s.roleByPlace
+	}
+	role, err := roleOf(ctx, person)
 	if err != nil || role == "" {
 		return false, err
 	}

@@ -8,6 +8,7 @@
 // A row is its person's. The cluster's owner also reads it where the engine
 // lets them: in the primary account, where they are the account's owner, and
 // in no client account. No one else reads it by a query, whatever their role.
+// Where places decide it is its person's alone.
 // accountId says where the work was done and grants nothing.
 
 use accounts.concepts.{ account }

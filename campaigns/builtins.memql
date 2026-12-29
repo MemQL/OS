@@ -27,7 +27,7 @@ builtin campaignSaveTemplate {
 @sdk
 @executor("integration.campaigns.saveSender")
 @requiresCapability("execute", "app:campaigns/set-up")
-@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns set-up part in the organization. This never sends mail.")
+@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns set-up part in the organization, and the send part too when an automation that is on sends from the sender. This never sends mail.")
 builtin campaignSaveSender {
   senderIdentityId  string!
   accountId         string!
@@ -103,7 +103,7 @@ builtin campaignSendingReadiness {
 @sdk
 @executor("integration.campaigns.testEmail")
 @requiresCapability("execute", "app:campaigns/send")
-@description("Send one of an organization's emails once, to the one address named, as a test. It is the email a list would get, a draft's too, with [Test] before its subject, a made-up name, and links that open nobody's subscription. A tag only a person's own data fills stays as it is written, and unfilled names it. No person, consent or delivery is written, and the address is logged nowhere. An address that bounced, complained or was blocked is refused; one that only unsubscribed is not. It goes at the pace of the instance's other emails. Needs the right to send and the campaigns send part in the template's organization. Answers {reason, templateId, revision, templateStatus, subject, sender, unfilled}, or {reason, message}.")
+@description("Send one of an organization's emails once, to the one address named, as a test. It is the email a list would get, a draft's too, with [Test] before its subject, a made-up name, and links that open nobody's subscription. A tag only a person's own data fills stays as it is written, and unfilled names it. No person, consent or delivery is written, and the address is logged nowhere. An address that bounced, complained or was blocked is refused; one that only unsubscribed is not. It goes at the pace of the instance's other emails. Needs the right to send and the campaigns send part in the template's organization. Answers {reason, templateId, revision, templateStatus, subject, sender, unfilled}, or {reason, message}. Where places decide, somebody without the permission to see who gets the emails is answered alike for every address and however the sending ends, with a note that the test was handed over.")
 builtin campaignTestEmail {
   templateId        string!
   senderIdentityId  string!
@@ -125,7 +125,7 @@ builtin campaignSendNewsletter {
 @sdk
 @executor("integration.campaigns.people")
 @requiresCapability("read", "app:campaigns")
-@description("List the people of one audience the caller may read, oldest first and a page of up to 500 at a time, and where each stands: confirmed, unconfirmed (subscribed to a list that asked for no confirmation), pending, unsubscribed, bounced, complained, or blocked, when an opt-out list still names the address, with its reason as why. Only the confirmed get a newsletter. stands keeps one of these; after is the next of the answer before, and an empty next is the end. countOnly answers {reason, audienceId, name, total, counts} for the whole audience and names nobody. It holds personal data and logs nothing. Answers {reason, audienceId, name, people: [{recipientId, email, displayName, stands, why, source, joinedAt, confirmedAt, unsubscribedAt}], next}, or {reason, message}.")
+@description("List the people of one audience the caller may read, oldest first and a page of up to 500 at a time, and where each stands: confirmed, unconfirmed (subscribed to a list that asked for no confirmation), pending, unsubscribed, bounced, complained, or blocked, when an opt-out list still names the address, with its reason as why. Only the confirmed get a newsletter. stands keeps one of these; after is the next of the answer before, and an empty next is the end. countOnly answers {reason, audienceId, name, total, counts} for the whole audience and names nobody. Where places decide the list needs the permission to see who gets the emails, and countOnly does not. It holds personal data and logs nothing. Answers {reason, audienceId, name, people: [{recipientId, email, displayName, stands, why, source, joinedAt, confirmedAt, unsubscribedAt}], next}, or {reason, message}.")
 builtin campaignPeople {
   audienceId  string!
   stands      string
@@ -134,9 +134,24 @@ builtin campaignPeople {
 }
 
 @sdk
+@executor("integration.campaigns.count")
+@requiresCapability("read", "app:campaigns")
+@description("Count, and name nobody: of people, everybody on the audience audienceId; of subscribers, those of them who are subscribed; of runs, the runs of the automation journeyId in a status, at the step stepId or ended for an exitReason; of messages, those of the email templateId or the newsletter journeyId that came to a status or a providerStatus. Needs the campaigns read in the organization, and not the permission to see who gets the emails. Answers {reason, count, atLeast}, atLeast when there are more than can be counted at once, or {reason, message}.")
+builtin campaignCount {
+  of              enum("people", "subscribers", "runs", "messages")!
+  audienceId      string
+  templateId      string
+  journeyId       string
+  status          string
+  stepId          string
+  exitReason      string
+  providerStatus  string
+}
+
+@sdk
 @executor("integration.campaigns.addPerson")
 @requiresCapability("execute", "app:campaigns/write")
-@description("Add one person to one of an organization's audiences by hand, waiting to confirm: the list's automation emails them, and only their own confirmation subscribes them and records their consent. The audience must ask for confirmation, and an automation that asks for it must be on. An address that opted out, bounced or complained is refused. One that is on the list already is left as it is. Answers {audienceId, recipientId, added, stands}, or {reason: refused, message}. Needs the right to send and the campaigns write part in the organization.")
+@description("Add one person to one of an organization's audiences by hand, waiting to confirm: the list's automation emails them, and only their own confirmation subscribes them and records their consent. The audience must ask for confirmation, and an automation that asks for it must be on. An address that opted out, bounced or complained is refused. One that is on the list already is left as it is. Answers {audienceId, recipientId, added, stands}, or {reason: refused, message}. Where places decide, somebody without the permission to see who gets the emails is answered {audienceId, message}, the same for every address. Needs the right to send and the campaigns write part in the organization.")
 builtin campaignAddPerson {
   audienceId   string!
   email        string!
@@ -145,13 +160,13 @@ builtin campaignAddPerson {
 
 // The instance's link key (linkkey.go), which the links of its emails are
 // signed with: made and rotated inside the instance by its signed-in owner,
-// who alone holds the link key part. An answer names a key by its
+// who alone holds the link key part, or where places decide the Owner and the Manager. An answer names a key by its
 // fingerprint, and never holds one.
 
 @sdk
 @executor("integration.campaigns.linkKey")
 @requiresCapability("execute", "app:campaigns/link-key")
-@description("Make the instance's link key, which the links of its emails are signed with, or rotate it. The key is 32 random bytes made inside the instance and sealed under its master key; it is never sent or answered. rotate keeps the current key as the previous one, so links already sent keep working, and drops the key before it. Only a signed-in instance owner may call it. No badge at a shared terminal may call it, and no program that runs for a person. Answers {reason, status, fingerprint, previous, dropped} when the key is made or rotated: reason is ok, status is made or rotated, and fingerprint, previous and dropped are the last characters of the new key, of the key kept and of the key dropped, empty when there is none. Answers {reason, message} when it is refused: link_key_exists, a key is held and rotate was not asked; link_key_missing, there is no key to rotate; secret_name_ambiguous, the instance holds one of the two names twice.")
+@description("Make the instance's link key, which the links of its emails are signed with, or rotate it. The key is 32 random bytes made inside the instance and sealed under its master key; it is never sent or answered. rotate keeps the current key as the previous one, so links already sent keep working, and drops the key before it. Only a signed-in instance owner may call it, or where places decide whoever has the permission for the key for links in emails. No badge at a shared terminal may call it, and no program that runs for a person. Answers {reason, status, fingerprint, previous, dropped} when the key is made or rotated: reason is ok, status is made or rotated, and fingerprint, previous and dropped are the last characters of the new key, of the key kept and of the key dropped, empty when there is none. Answers {reason, message} when it is refused: link_key_exists, a key is held and rotate was not asked; link_key_missing, there is no key to rotate; secret_name_ambiguous, the instance holds one of the two names twice.")
 builtin campaignLinkKey {
   rotate  bool
 }
@@ -272,13 +287,13 @@ builtin campaignJourneySweep {
 }
 
 // The move of one person of another instance's newsletter into a site's
-// newsletter (move.go), for a signed-in instance owner alone: its handler
+// newsletter (move.go), for whoever may (mayMovePeople): its handler
 // refuses anyone else before anything is read. It answers counts, never an
 // address or an id.
 @sdk
 @executor("integration.campaigns.movePerson")
 @requiresCapability("execute", "app:campaigns/set-up")
-@description("Cluster owners only. Move one person of another instance's newsletter into the newsletter of the site siteId, as that instance held them: the membership with its status and times, the sign-up with the consent sentence and revision they agreed to, their consent events, an opt-out, and their runs of the newsletter's automations at the steps and due times they had. It also starts, for a person who confirmed there whom this instance's scan can no longer reach, the automations a confirmation starts, counted in runs and open. Nothing is written for a mailbox the newsletter already holds, except an opt-out made there after its membership began; moving a person again writes only what is missing. dryRun answers the same and writes nothing. Answers {outcome, recipients, signups, consents, suppressions, runs, open, inDoubt, optOuts, differs}, never an address or an id. Needs the right to send and the campaigns set-up part in the organization.")
+@description("For a signed-in cluster owner, or where places decide whoever may set sending up. Move one person of another instance's newsletter into the newsletter of the site siteId, as that instance held them: the membership with its status and times, the sign-up with the consent sentence and revision they agreed to, their consent events, an opt-out, and their runs of the newsletter's automations at the steps and due times they had. It also starts, for a person who confirmed there whom this instance's scan can no longer reach, the automations a confirmation starts, counted in runs and open. Nothing is written for a mailbox the newsletter already holds, except an opt-out made there after its membership began; moving a person again writes only what is missing. dryRun answers the same and writes nothing. Answers {outcome, recipients, signups, consents, suppressions, runs, open, inDoubt, optOuts, differs}, never an address or an id. Where places decide, somebody without the permission to see who gets the emails is answered {outcome: taken}, the same for everybody. Needs the right to send and the campaigns set-up part in the organization.")
 builtin campaignMovePerson {
   siteId  string!
   person  object!

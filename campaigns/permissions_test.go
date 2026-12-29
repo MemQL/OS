@@ -16,6 +16,7 @@ func TestCampaignsSaysItsPermissions(t *testing.T) {
 		verb, resource string
 	}{
 		{"see", "See newsletters and results", auth.ForTeam, "", "read", "app:campaigns"},
+		{"people", "See who gets them", auth.ForTeam, "see", "read", "app:campaigns/people"},
 		{"write", "Write and edit", auth.ForTeam, "see", "execute", "app:campaigns/write"},
 		{"send", "Send, and switch series on or off", auth.ForTeam, "see", "execute", "app:campaigns/send"},
 		{"set-up", "Set up sending", auth.ForTeam, "see", "execute", "app:campaigns/set-up"},
@@ -27,8 +28,8 @@ func TestCampaignsSaysItsPermissions(t *testing.T) {
 		}
 	}
 	for _, app := range auth.Permissions() {
-		if app.App == "campaigns" && (app.Offer != auth.Licensed || len(app.Permissions) != 5) {
-			t.Errorf("campaigns declares %+v, want five permissions of a licensed app", app)
+		if app.App == "campaigns" && (app.Offer != auth.Licensed || len(app.Permissions) != 6) {
+			t.Errorf("campaigns declares %+v, want six permissions of a licensed app", app)
 		}
 	}
 	if app, _, ok := auth.PermissionThatOpens("execute", "app:campaigns/manage"); ok {

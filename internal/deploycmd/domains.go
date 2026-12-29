@@ -14,6 +14,22 @@ const domainType = "v1:deployables:customDomain:"
 // here too so a bad file is refused with its reason rather than a reference.
 var settingKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 
+// NoReason is a failure that the instance gave no reason for. A call that it does not know ends
+// so, and few others do.
+type NoReason struct{ Err error }
+
+func (e NoReason) Error() string { return e.Err.Error() }
+func (e NoReason) Unwrap() error { return e.Err }
+
+// orOlder tells of an instance that may not know the call yet.
+func orOlder(err error) error {
+	var none NoReason
+	if errors.As(err, &none) {
+		return fmt.Errorf("%w. The instance may be older than this os-deploy. If it is, update it first", err)
+	}
+	return err
+}
+
 // DomainAdd binds a client's own hostname to a site and returns the DNS
 // records the client publishes.
 func DomainAdd(ctx context.Context, c Call, siteID, hostname string) (map[string]any, error) {
@@ -82,9 +98,9 @@ func DomainRemove(ctx context.Context, c Call, domainID string) (map[string]any,
 	if id == "" {
 		return nil, errors.New("expected a custom domain ID")
 	}
-	row, err := single(ctx, c, "mutation removeCustomDomain", map[string]any{"domainId": id})
+	row, err := single(ctx, c, "builtin customDomainRemove", map[string]any{"domainId": id})
 	if err != nil {
-		return nil, err
+		return nil, orOlder(err)
 	}
 	return map[string]any{"domainId": id, "hostname": col(row, "hostname"), "status": col(row, "status")}, nil
 }
@@ -97,8 +113,8 @@ func ShopperForms(ctx context.Context, c Call, siteID string, on bool) (map[stri
 	if sid == "" {
 		return nil, errors.New("expected a site ID")
 	}
-	if _, err := c(ctx, "mutation updateSiteShopperForms", map[string]any{"siteId": sid, "shopperForms": on}); err != nil {
-		return nil, err
+	if _, err := c(ctx, "builtin siteShopperFormsSet", map[string]any{"siteId": sid, "shopperForms": on}); err != nil {
+		return nil, orOlder(err)
 	}
 	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": sid})
 	if err != nil {
@@ -121,12 +137,12 @@ func Settings(ctx context.Context, c Call, siteID string, settings map[string]st
 		}
 		value[k] = v
 	}
-	op, field := "mutation updateSiteSettings", "settings"
+	op, field := "builtin siteSettingsSet", "settings"
 	if testing {
 		op, field = "mutation updateSiteSandboxSettings", "sandboxSettings"
 	}
 	if _, err := c(ctx, op, map[string]any{"siteId": sid, "settings": value}); err != nil {
-		return nil, err
+		return nil, orOlder(err)
 	}
 	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": sid})
 	if err != nil {

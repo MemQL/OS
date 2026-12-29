@@ -69,6 +69,12 @@ func init() {
 		memql.RegisterOrganizationOwned(concept, "app:interface")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
+	for _, concept := range []string{versionConcept, choiceConcept, appearanceConcept} {
+		memql.RegisterShownBy(concept, "interface/use")
+	}
+	for _, concept := range []string{voteConcept, preferenceConcept, ownChoiceConcept} {
+		memql.RegisterPersonal(concept)
+	}
 	memql.RegisterPlugin(PluginName, func(p memql.PluginContext) (memql.IntegrationProvider, error) {
 		engine, ok := p.Engine.(*memql.MemQLEngine)
 		if !ok {

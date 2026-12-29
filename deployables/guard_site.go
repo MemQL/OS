@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/storefront"
+	"github.com/MemQL/OS/discovery"
 )
 
 const (
@@ -22,7 +23,7 @@ const (
 
 // fieldParts is the part a change to each field of an existing site asks, any
 // one of the listed parts being enough. A create asks only the rules in
-// siteRequirements: an empty draft is ordinary data. Fields with a rule of
+// siteRequirements: an empty draft is ordinary data, but where places decide. Fields with a rule of
 // their own (status, deleted, bundleRef, candidateRef, binding, previewBinding,
 // sandboxSettings) and accountId, whose move is judged in both accounts, are
 // not listed. "deploy" or "publish": which package a deploy came from.
@@ -42,6 +43,7 @@ var fieldParts = []struct {
 	{"shopperForms", []string{"publish"}, false},
 	{"storeSettings", []string{"publish"}, false},
 	{"ownerUserId", []string{"publish"}, true},
+	{"archivedFrom", []string{"retire"}, false},
 }
 
 // guardSite runs on every write to a site, a direct one as well as a named
@@ -113,7 +115,7 @@ type requirement struct {
 }
 
 // siteRequirements lists, in a fixed order, the parts the changes of one write
-// ask. prior is nil on a create.
+// ask. prior is nil on a create, which asks "deploy" where places decide.
 func siteRequirements(prior, row map[string]any) []requirement {
 	creating := prior == nil
 	changed := func(field string) bool { return !reflect.DeepEqual(prior[field], row[field]) }
@@ -121,6 +123,9 @@ func siteRequirements(prior, row map[string]any) []requirement {
 	var reqs []requirement
 	need := func(field string, parts ...string) { reqs = append(reqs, requirement{field, parts}) }
 
+	if creating && !discovery.NeedsDataRight() {
+		need("a new website", "deploy")
+	}
 	if changed("status") {
 		status, old := text(row, "status"), text(prior, "status")
 		if status == "live" || (!creating && old != "archived" && (status == "draft" || status == "disabled")) {
@@ -134,7 +139,11 @@ func siteRequirements(prior, row map[string]any) []requirement {
 		need("deleted", "retire")
 	}
 	if changed("bundleRef") && (!creating || strings.TrimSpace(text(row, "bundleRef")) != "") {
-		need("bundleRef", "deploy", "publish")
+		if discovery.NeedsDataRight() {
+			need("bundleRef", "deploy", "publish")
+		} else {
+			need("bundleRef", "publish") // it is what visitors get
+		}
 	}
 	if changed("candidateRef") && (!creating || strings.TrimSpace(text(row, "candidateRef")) != "") {
 		if changed("bundleRef") && text(row, "candidateRef") == "" {
@@ -159,8 +168,12 @@ func siteRequirements(prior, row map[string]any) []requirement {
 			if f.id {
 				moved = memql.BareShortId(text(prior, f.field)) != memql.BareShortId(text(row, f.field))
 			}
+			parts := f.parts
+			if f.field == "storeSettings" && !discovery.NeedsDataRight() {
+				parts = []string{"store"} // as everything else about its stores
+			}
 			if moved {
-				need(f.field, f.parts...)
+				need(f.field, parts...)
 			}
 		}
 	}

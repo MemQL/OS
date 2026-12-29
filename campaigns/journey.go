@@ -376,7 +376,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			return err
 		}
 		if status == "failed" {
-			return noteJourney(sendErr.Error())
+			return noteJourney(saidOfSeries(sendErr.Error()))
 		}
 		return nil
 	}
@@ -486,6 +486,9 @@ func (w *Worker) handleJourneySweep(ctx context.Context, _ map[string]any, _ int
 	instance, err := asInstance(ctx, "journeys")
 	if err != nil {
 		return nil, err
+	}
+	if err := w.forgetAddresses(instance); err != nil && w.logger != nil {
+		w.logger.Warn("campaigns: what automations said before could not be looked through; the next pass does", "error", errorClass(err))
 	}
 	counts, err := w.drainJourneys(instance)
 	if err != nil {

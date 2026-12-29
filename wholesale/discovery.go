@@ -57,7 +57,7 @@ func inspectStore(ctx context.Context, r discovery.Request) any {
 	if err != nil || row == nil || bareID(trimmed(row["accountId"])) != r.Session.Account.AccountID || bareID(trimmed(row["storeId"])) != r.Target.ID {
 		return nil
 	}
-	site, err := p.siteServingStore(ctx, trimmed(row["siteId"]), r.Target.ID)
+	site, err := p.storeSite(ctx, trimmed(row["siteId"]), r.Target.ID, "see")
 	if err != nil || site == nil || bareID(trimmed(site["accountId"])) != r.Session.Account.AccountID {
 		return nil
 	}
@@ -72,7 +72,9 @@ func selectedStore(_ context.Context, r discovery.Request) bool {
 
 func mayEditIntake(ctx context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(storeFacts)
-	return ok && f.sameOwner && mayConfigureStores(ctx) == nil
+	return ok && f.sameOwner && discovery.ByPlace(func() bool { return mayConfigureStores(ctx) == nil }, func() bool {
+		return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, "wholesale/set-up")
+	})
 }
 
 // Read only the ordinary application as the caller. Never ask for a sealed
@@ -96,6 +98,6 @@ func mayReviewField(ctx context.Context, r discovery.Request) bool {
 	if len(fingerprints) == 0 {
 		return false
 	}
-	site, err := p.siteServingStore(ctx, trimmed(row["siteId"]), trimmed(row["storeId"]))
+	site, err := p.storeSite(ctx, trimmed(row["siteId"]), trimmed(row["storeId"]), "reveal")
 	return err == nil && site != nil && bareID(trimmed(site["accountId"])) == r.Session.Account.AccountID
 }

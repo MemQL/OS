@@ -32,7 +32,8 @@
 // for one organization (campaigns/unattended.go). What they write stays on the
 // record of whoever set the site or the automation up, and goes on when that
 // person has left. A send's receipt is its owner's to read, and the app's
-// through the one query that asks for it.
+// through the one query that asks for it. Where places decide it is shown with the
+// permission to see who gets the emails, for it names them by a digest.
 
 use accounts.concepts.{ account }
 use deployables.concepts.{ site }

@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 const registrationCredential = "v1:pipelines:sourceCredential"
@@ -45,8 +46,11 @@ func validSourceInput(id, remote, ref string) bool {
 	return true
 }
 
+// canRegister says who may add a repository. Where places decide the permission to connect one is
+// enough.
 func (r inventoryReader) canRegister() bool {
-	return os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && r.pipelineReader && r.canRead && r.canCreate && r.can != nil && r.can("app:pipelines/repositories")
+	return os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && (!discovery.NeedsDataRight() || r.canRead && r.canCreate) &&
+		r.pipelineReader && r.can != nil && r.can("app:pipelines/repositories")
 }
 
 // Only a display label and a short choice ID cross the Interface boundary.
@@ -121,9 +125,16 @@ func (r inventoryReader) sourceOnboarding(ctx context.Context, account string, a
 		if r.canPlace() {
 			page["canPlace"] = true
 		}
+		if !discovery.NeedsDataRight() {
+			page["canConnect"] = true // those without a website, whoever places them
+		}
 		// Check the scope again before projecting any package IDs. This
 		// read intentionally has no site, deployment or connection join.
-		rows, err := r.read(auth.ContextWithInternalOrigin(ctx), "recentSourceRegistrations", map[string]any{"accountId": account})
+		name, of := "recentSourceRegistrations", map[string]any{"accountId": account}
+		if !discovery.NeedsDataRight() {
+			name, of["ownerUserId"] = "sourceRegistrationsOf", "v1:identity:user:"+memql.BareShortId(actor)
+		}
+		rows, err := r.ofRepository(auth.ContextWithInternalOrigin(ctx), name, of)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +145,7 @@ func (r inventoryReader) sourceOnboarding(ctx context.Context, account string, a
 		for _, row := range rows {
 			id, valid := strings.CutPrefix(siteText(row, "id"), "v1:deployables:package:")
 			automatic, ok := row["autoDeploy"].(bool)
-			if !valid || !ok || row["ownerUserId"] != actor || row["accountId"] != account || row["status"] != "active" || row["sourceKind"] != "repo" {
+			if !valid || !ok || memql.BareShortId(siteText(row, "ownerUserId")) != memql.BareShortId(actor) || row["accountId"] != account || row["status"] != "active" || row["sourceKind"] != "repo" {
 				return nil, inventoryDenied
 			}
 			// Older package IDs can fall outside this form's alphabet.

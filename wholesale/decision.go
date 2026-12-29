@@ -30,7 +30,16 @@ type merchantReview struct {
 // reviewOf reads the program of one store's site, and of one application when it
 // is given, as ctx may. It asks nothing about who the caller is.
 func (p *Provider) reviewOf(ctx context.Context, account, site, store string, app map[string]any) (*programReview, error) {
-	s, err := p.siteServingStore(ctx, site, store)
+	// Where places decide the instance reads the website, which has to be of the account that
+	// the permission was asked for in (scope.Bound).
+	reading, err := ctx, error(nil)
+	if !discovery.NeedsDataRight() {
+		reading, err = discovery.InstanceFor(ctx, "system:wholesale:site")
+	}
+	if err != nil {
+		return nil, err
+	}
+	s, err := p.siteServingStore(reading, site, store)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +102,8 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 }
 
 // Neither an intake manager nor whoever helps run the instance is a merchant by virtue of that
-// role. Whoever owns the instance is, in its own organization.
+// role. Whoever owns the instance is, in its own organization. Where places decide it is
+// whoever may decide on applications.
 func (p *Provider) merchantOf(ctx context.Context, args map[string]any, decision bool) (*merchantReview, error) {
 	engine, ok := p.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
@@ -124,7 +134,9 @@ func (p *Provider) merchantOf(ctx context.Context, args map[string]any, decision
 			account, site, store = trimmed(app["accountId"]), trimmed(app["siteId"]), trimmed(app["storeId"])
 		}
 	}
-	if account == "" || site == "" || store == "" || discovery.HelpsRunInstance(ac.Role, account) || !engine.MayAccessAccountContent(ctx, account) || !p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) || !p.capable(ctx, account, "read", "app:deployables") || !p.capable(ctx, account, "read", "app:wholesale") || !p.capable(ctx, account, "execute", decisions.Part) {
+	if account == "" || site == "" || store == "" || !engine.MayAccessAccountContent(ctx, account) || !discovery.ByPlace(func() bool {
+		return !discovery.HelpsRunInstance(ac.Role, account) && p.capable(ctx, account, auth.VerbCreate, auth.ResourceData) && p.capable(ctx, account, "read", "app:deployables") && p.capable(ctx, account, "read", "app:wholesale") && p.capable(ctx, account, "execute", decisions.Part)
+	}, func() bool { return p.permitted(ctx, account, "decide") }) {
 		return nil, denied
 	}
 	if bound, ok := auth.SessionAccountFromContext(ctx); ok && bound.Account != bareID(account) {

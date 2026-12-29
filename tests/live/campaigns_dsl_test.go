@@ -81,6 +81,8 @@ func TestCampaignsRowContract(t *testing.T) {
 	for _, want := range []string{
 		`seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }`,
 		`seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }`,
+		`seed capability cap-owner-read-app-campaigns-people { roleSlug: "owner" verb: "read" resourceType: "app:campaigns/people" predefined: true }`,
+		`seed capability cap-developer-read-app-campaigns-people { roleSlug: "developer" verb: "read" resourceType: "app:campaigns/people" predefined: true }`,
 		`seed capability cap-owner-execute-app-campaigns-write { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/write" predefined: true }`,
 		`seed capability cap-owner-execute-app-campaigns-send { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/send" predefined: true }`,
 		`seed capability cap-owner-execute-app-campaigns-set-up { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/set-up" predefined: true }`,
@@ -143,6 +145,8 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignSendNewsletter", "sendNewsletter", send, "templateId string! audienceId string! senderIdentityId string! confirm string track bool"},
 		{"campaignAddPerson", "addPerson", write, "audienceId string! email string! displayName string"},
 		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
+		{"campaignCount", "count", `@requiresCapability("read", "app:campaigns")`,
+			`of enum("people", "subscribers", "runs", "messages")! audienceId string templateId string journeyId string status string stepId string exitReason string providerStatus string`},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}

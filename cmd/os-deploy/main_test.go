@@ -28,6 +28,7 @@ import (
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/internal/apistream"
+	"github.com/MemQL/OS/internal/deploycmd"
 	"google.golang.org/protobuf/proto"
 	"nhooyr.io/websocket"
 )
@@ -105,6 +106,19 @@ func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 		named := errors.As(e, &q) && q.Reference == ref || errors.As(e, &closed) && closed.Reason == ref
 		if strings.Contains(public, ref) != named {
 			t.Fatalf("incorrect reference handling: %s", public)
+		}
+	}
+}
+
+// A failure without a reason is what a call gets that the instance does not know.
+func TestAFailureWithoutAReasonIsTold(t *testing.T) {
+	for _, c := range []struct {
+		code, protocol string
+		none           bool
+	}{{"Internal", "", true}, {"Internal", "UNKNOWN_CONCEPT", false}, {"PermissionDenied", "capability_not_held", false}, {"InvalidArgument", "", false}} {
+		var none deploycmd.NoReason
+		if err := publicCallError(&client.QueryError{Code: c.code, ProtocolCode: c.protocol}); errors.As(err, &none) != c.none {
+			t.Errorf("%s %s: %v", c.code, c.protocol, err)
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 )
 
@@ -51,11 +52,30 @@ func (p *Provider) setTeam(ctx context.Context, args map[string]any, _ int) ([]m
 	if team.address != "" && !plainMailbox(team.address) {
 		return nil, errors.New("wholesale: the team's address is not one plain email address: only letters, digits and . _ + - before the @, nothing that reads as a web address, and a public domain")
 	}
-	store, err := p.settingsRowAt(ctx, storeID)
+	var store map[string]any
+	account := ""
+	read := func(ctx context.Context) (err error) {
+		store, err = p.settingsRowAt(ctx, storeID)
+		account = accountRef(trimmed(store["accountId"]))
+		return err
+	}
+	var err error
+	if discovery.NeedsDataRight() || auth.OriginFromContext(ctx).IsInternal() {
+		err = read(ctx)
+	} else {
+		err = discovery.Reads(ctx, func(ctx context.Context) error {
+			if err := read(ctx); err != nil {
+				return err
+			}
+			if account != "" && !p.permitted(ctx, account, "set-up") {
+				return discovery.NotPermitted("wholesale/set-up")
+			}
+			return nil
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
-	account := accountRef(trimmed(store["accountId"]))
 	if account == "" {
 		return nil, fmt.Errorf("wholesale: store %q has no wholesale settings that tie it to an organization; set the store up first", storeID)
 	}

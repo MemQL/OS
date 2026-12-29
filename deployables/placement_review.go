@@ -3,6 +3,7 @@ package deployables
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Review the complete set before exposing even one destination. The app
@@ -23,7 +25,15 @@ func (r inventoryReader) placementReview(ctx context.Context, account string, v 
 	places := map[string]any{}
 	notes := []string{}
 	rev := []string{siteText(run, "sourceVersion")}
+	leftOut := ""
 	for _, stage := range stages {
+		if stage.archived {
+			// Should it come back meanwhile, it still gets nothing that nobody has seen.
+			places[stage.plan.Name] = map[string]any{"skip": true}
+			leftOut += " " + stage.plan.Name + " is archived and is left out."
+			rev = append(rev, stage.plan.Name, reviewedSite(stage.prior))
+			continue
+		}
 		if !r.samePreviewStore(ctx, account, stage.prior, byName[stage.plan.Name]) {
 			v.fact("Sandbox store", "Check Store connections and the testing store in the package manifest before staging. A build cannot switch stores.")
 			return nil
@@ -41,7 +51,7 @@ func (r inventoryReader) placementReview(ctx context.Context, account string, v 
 		label = "Build and stage"
 		msg = "Stage revision " + siteText(run, "sourceVersion") + " in the private sandbox for " + notes[0] + ". Production remains unchanged."
 	}
-	v.change(source, "build", label, msg+" Store bindings stay unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true, "placements": places})
+	v.change(source, "build", label, msg+leftOut+" Store bindings stay unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true, "placements": places})
 	return rev
 }
 
@@ -66,7 +76,9 @@ func (r inventoryReader) samePreviewStore(ctx context.Context, account string, s
 	if domain == "" {
 		return binding["store"] == nil || binding["store"] == ""
 	}
-	if !r.can(partPrefix + "store") {
+	// The store stays as it is, so where places decide it takes no permission of its own. It is
+	// compared all the same, and the page names it to nobody.
+	if discovery.NeedsDataRight() && !r.can(partPrefix+"store") {
 		return false
 	}
 	current, _ := site["previewBinding"].(map[string]any)
@@ -74,7 +86,11 @@ func (r inventoryReader) samePreviewStore(ctx context.Context, account string, s
 	if !inventoryID.MatchString(id) {
 		return false
 	}
-	rows, err := r.read(ctx, "storeById", map[string]any{"storeId": id})
+	stores, err := asInstanceByPlace(ctx, "store")
+	if err != nil {
+		return false
+	}
+	rows, err := r.read(stores, "storeById", map[string]any{"storeId": id})
 	if err != nil || len(rows) != 1 {
 		return false
 	}
@@ -109,11 +125,20 @@ func (r inventoryReader) packageDestinations(ctx context.Context, account string
 		byName[siteText(item, "name")] = item
 		plans = append(plans, packages.DeployableReport{Name: siteText(item, "name"), Kind: siteText(item, "kind")})
 	}
+	// Where places don't decide, a build is reviewed with no website of the repository archived.
+	leavesOut := discovery.ByPlace(func() bool { return !confirm }, func() bool { return true })
 	rows := []map[string]any{site}
 	if len(plans) > 1 {
 		var err error
 		rows, err = r.read(ctx, "sitesForPackage", map[string]any{"packageId": pkg})
-		if err != nil || len(rows) != len(plans) {
+		if err != nil {
+			return nil, nil
+		}
+		// An archived website that the manifest no longer names has no part in this.
+		rows = slices.DeleteFunc(slices.Clone(rows), func(s map[string]any) bool {
+			return leavesOut && siteText(s, "status") == "archived" && byName[siteText(s, "packageDeployableName")] == nil
+		})
+		if len(rows) != len(plans) {
 			return nil, nil
 		}
 	}
@@ -130,6 +155,10 @@ func (r inventoryReader) packageDestinations(ctx context.Context, account string
 		}
 		switch siteText(s, "status") {
 		case "draft", "disabled", "live":
+		case "archived":
+			if !leavesOut {
+				return nil, nil
+			}
 		default:
 			return nil, nil
 		}
@@ -143,7 +172,7 @@ func (r inventoryReader) packageDestinations(ctx context.Context, account string
 		return nil, nil
 	}
 	for _, stage := range stages {
-		if stage.prior == nil || stage.skip {
+		if stage.prior == nil || stage.skip && !stage.archived {
 			return nil, nil
 		}
 	}

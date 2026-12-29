@@ -644,6 +644,9 @@ function nameField(m) {
     m.name !== r.was && h('p', { role: 'status' }, 'It is called ', name(m.name), ' now.'));
 }
 
+// Whether a machine can be lent to a group here. Until the list is read it is as if it can.
+const withGroups = () => !lives.recipients.rows || lives.recipients.rows.some(r => r.fields.kind === 'group');
+
 // A share outlives whom it was for, and can still be ended.
 const leftover = s => ({ everyone: 'everyone', group: 'a group that is gone' }[s.kind] ?? 'somebody who left');
 
@@ -670,12 +673,12 @@ function bay(m, c) {
       c.shares.map(s => {
         const whom = { ...s, gone: !s.name && s.kind !== 'everyone', name: s.name || leftover(s) }, ending = ways.get(`unshare:${m.id}:${c.id}:${s.kind}.${s.id}`);
         return token({ ...whom, name: title(whom.name) }, {
-          state: ending ? (needsPerson(ending) ? standing(ending) : 'leaving') : null, note: s.kind === 'everyone' && 'in the company', more: needsPerson(ending) && card(ending, todo),
+          state: ending ? (needsPerson(ending) ? standing(ending) : 'leaving') : null, note: s.note || (s.kind === 'everyone' && 'in the company'), more: needsPerson(ending) && card(ending, todo),
           remove: canStop && !needsPerson(ending) && { label: `Stop sharing with ${whom.name}`, run: () => unshare(m, c, whom) },
         });
       }),
       waiting.map(x => token(x.with.who, { state: standing(x), more: card(x, todo) }))),
-    foot(at, at.open && ['Let ', name(hand.item.name), ' use it'], !c.shares.length && !waiting.length ? hint : shareable(m) && 'Drag more people or groups here.'));
+    foot(at, at.open && ['Let ', name(hand.item.name), ' use it'], !c.shares.length && !waiting.length ? hint : shareable(m) && `Drag more people${withGroups() ? ' or groups' : ''} here.`));
 }
 
 // Which model answers which size of work. It is one choice for the company, so
@@ -833,14 +836,15 @@ function machinesView() {
     return { kind: r.fields.kind ?? kind, id: rest.join('.'), name: r.fields.name, detail: r.fields.detail };
   });
   // Whom to share with is only of use to somebody who can share.
+  const whom = withGroups() ? 'People and groups' : 'People';
   const withRoster = !page.adding && reads(lives.recipients) && machines.some(shareable);
   const stage = page.adding ? adding() : slab(m); // before the others, so that they know which have their place in it
   return h('div', { key: 'machines', class: 'view machines', 'data-roster': withRoster },
     strip(),
     h('div', { class: 'stage', role: 'group', 'aria-label': 'The chosen machine', 'data-home': true, tabindex: -1 }, others('fleet'), stage, notes()),
-    withRoster && h('aside', { class: 'rail', 'aria-label': 'People and groups', 'data-keephand': true, 'data-scrolls': true },
+    withRoster && h('aside', { class: 'rail', 'aria-label': whom, 'data-keephand': true, 'data-scrolls': true },
       roster({
-        items, hand, wanted: page.wanted, onWanted: w => { page.wanted = w; paint(); }, empty: lives.recipients.rows ? 'There is nobody else here yet.' : lives.recipients.trouble ? unread('People and groups', lives.recipients) : '', place: placeOnSomebody,
+        items, hand, wanted: page.wanted, onWanted: w => { page.wanted = w; paint(); }, empty: lives.recipients.rows ? 'There is nobody else here yet.' : lives.recipients.trouble ? unread(whom, lives.recipients) : '', place: placeOnSomebody,
         has: !m ? null : who => { const some = slots(m).filter(c => c.shares?.some(s => same(s, who))); return some.length ? `Has ${list(some.map(lower))} on ${m.name}` : ''; },
       })));
 }

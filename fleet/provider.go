@@ -224,6 +224,9 @@ func (p *provider) authority(ctx context.Context, a queue.Actor) (queue.Access, 
 		access.PersonGrants[area] = e.OrganizationCapable(ctx, a.Account, verb, string(area))
 	}
 	for _, g := range e.ResolveAccessGrant(ctx).Groups {
+		if !groupsBorrow() {
+			break
+		}
 		if g.AccountID == "" || memql.BareShortId(g.AccountID) == a.Account {
 			access.Groups = append(access.Groups, memql.BareShortId(g.ID))
 		}
@@ -373,7 +376,11 @@ func (p *provider) transact(ctx context.Context, a queue.Actor, area queue.Area,
 			ok = q.Share(a, id, queue.Share{})
 		case "share":
 			var share queue.Share
-			ok = decode(args["share"], &share) && len(share.Groups)+len(share.People) <= 200 && q.Share(a, id, share)
+			valid := decode(args["share"], &share)
+			if len(share.Groups) > 0 && !groupsBorrow() {
+				return memql.ErrInvalidArgument
+			}
+			ok = valid && len(share.Groups)+len(share.People) <= 200 && q.Share(a, id, share)
 		case "settings":
 			settings := q.Settings(a.Account)
 			if len(args) == 0 {

@@ -56,11 +56,12 @@ var routes = func() map[string]route {
 	project("deployables", "site reader", "source and history in the selected package", "deployableSection", "packageDeploymentById packageDeployments")
 	project("deployables", "site reader", "domain status for the selected site", "deployableSection", "customDomainsForSite")
 	project("deployables", "store manager", "bound stores with matching account", "deployableSection", "storeById")
-	project("deployables", "domain manager", "domains: add or remove the selected binding", "deployableChange", "customDomainAdd removeCustomDomain")
+	project("deployables", "domain manager", "domains: add or remove the selected binding", "deployableChange", "customDomainAdd removeCustomDomain customDomainRemove")
 	project("deployables", "release manager", "release: promote, pause or resume", "deployableChange", "packagePublishSiteVersion updateSiteStatus")
+	project("deployables", "release manager", "release: archive a website and bring it back", "deployableChange", "siteArchive siteRestore")
 	project("deployables", "release manager", "source analysis, build confirmation and version restoration", "deployableChange", "packageDeploy updateSiteBundle")
 	project("deployables", "source owner", "source automation with repository permission", "deployableChange", "packageSetAutoDeploy")
-	project("deployables", "settings manager", "settings with separate production and sandbox checks", "deployableChange", "updateSiteSandboxSettings updateSiteSettings updateSiteShopperForms")
+	project("deployables", "settings manager", "settings with separate production and sandbox checks", "deployableChange", "updateSiteSandboxSettings updateSiteSettings updateSiteShopperForms siteSettingsSet siteShopperFormsSet")
 	project("deployables", "store manager", "production and sandbox store selection", "deployableChange", "updateSitePreviewBinding updateSiteStoreBinding")
 	project("deployables", "store manager", "filtered store selector", "deployableSection", "storeChoices")
 	add("deployables", "domain manager", "protected domain verification instructions", protected, "customDomainDNSGuidance")
@@ -69,8 +70,8 @@ var routes = func() map[string]route {
 	add("deployables", "source service", "package auto-deploy policy write", backing, "setPackageAutoDeploy")
 	add("deployables", "store service", "store resolution and existing binding checks", backing, "sitesBoundToStore storeByDomain")
 	add("deployables", "store operator", "first binding during production or sandbox setup", protected, "bindSitePreviewStoreIfUnbound bindSiteStoreIfUnbound")
-	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings")
-	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore shopifySandboxTokenSet shopifyStorefrontTokenSet")
+	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings siteStoreSettingsSet")
+	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore storeDetailsSet shopifySandboxTokenSet shopifyStorefrontTokenSet")
 	add("deployables", "placement manager", "account-scoped placement and private recovery review", protected, "deployablePlacement")
 	add("deployables", "repository manager", "account source review with caller-scoped connections", protected, "deployableSource")
 	add("deployables", "operator", "source registration", restricted, "createPackage")
@@ -121,7 +122,7 @@ var routes = func() map[string]route {
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("people", "manager of a company's people", "the words of a change that its person approves", backing, "peopleSetRoleSays peopleGroupAddSays peopleGroupRenameSays peopleGroupArchiveSays peopleInviteSays")
 
-	add("work", "account owner", "everybody's work in the account, by a direct call", "for an account's owner, not for an assistant", "workAccount")
+	add("work", "account owner", "everybody's work in the account, by a direct call; where places decide, for the Owner and the Manager and without the words", "for whoever answers for the account, not for an assistant", "workAccount")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
 	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
 	project("wholesale", "authorized merchant", "versioned policy or staff evidence through the reviewed form", "deployableChange", "wholesaleUpdateProgram")
@@ -188,6 +189,7 @@ var contextual = map[string]string{
 	"deployables/createSite":                    "provisioning.createSite",
 	"deployables/createStore":                   "provisioning.createStore",
 	"deployables/updateStore":                   "provisioning.storeCredentials",
+	"deployables/storeDetailsSet":               "provisioning.storeDetails",
 	"deployables/revokeSitePreviewGrant":        "preview.grantEnd",
 	"deployables/siteSandboxAuthorizeBrowser":   "preview.browserExchange",
 	"identity/accountTokenById":                 "ownedAccount.tokens",

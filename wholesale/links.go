@@ -96,9 +96,9 @@ type opened struct {
 
 // open judges the link a visitor holds, for the construct the shopper surface
 // runs. A call that is not the surface's carries no private input and is denied.
-func (p *Provider) open(ctx context.Context, construct, kind string, args map[string]any) (*opened, error) {
+func (p *Provider) open(ctx context.Context, construct, kind string, siteID, storeID any) (*opened, error) {
 	site, input, ok := shopper.PrivateInput(ctx, construct)
-	if !ok || !site.Enabled || site.Sandbox || site.ID != args["siteId"] || site.StoreID != args["storeId"] {
+	if !ok || !site.Enabled || site.Sandbox || site.ID != siteID || site.StoreID != storeID {
 		return nil, denied
 	}
 	invalid := shopper.NewRefusal(RefusalLinkInvalid, "the link is not one that opens")
@@ -147,8 +147,8 @@ func (p *Provider) open(ctx context.Context, construct, kind string, args map[st
 
 // openTerms is open for the terms, with the statement that goes with them. A link
 // that was used says so whatever came after.
-func (p *Provider) openTerms(ctx context.Context, construct string, args map[string]any) (*opened, string, error) {
-	o, err := p.open(ctx, construct, mailTerms, args)
+func (p *Provider) openTerms(ctx context.Context, construct string, siteID, storeID any) (*opened, string, error) {
+	o, err := p.open(ctx, construct, mailTerms, siteID, storeID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -170,7 +170,7 @@ func (p *Provider) openTerms(ctx context.Context, construct string, args map[str
 }
 
 func (p *Provider) readTerms(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	o, statement, err := p.openTerms(ctx, "wholesaleReadTerms", args)
+	o, statement, err := p.openTerms(ctx, "wholesaleReadTerms", args["siteId"], args["storeId"])
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func (p *Provider) acceptTerms(ctx context.Context, args map[string]any, _ int) 
 }
 
 func (p *Provider) accept(ctx context.Context, args map[string]any) error {
-	o, statement, err := p.openTerms(ctx, "wholesaleAcceptTerms", args)
+	o, statement, err := p.openTerms(ctx, "wholesaleAcceptTerms", args["siteId"], args["storeId"])
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func oneLine(v any) string {
 }
 
 func (p *Provider) readPriceSheet(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	o, err := p.open(ctx, "wholesaleReadPriceSheet", mailApproved, args)
+	o, err := p.open(ctx, "wholesaleReadPriceSheet", mailApproved, args["siteId"], args["storeId"])
 	if err != nil {
 		return nil, err
 	}

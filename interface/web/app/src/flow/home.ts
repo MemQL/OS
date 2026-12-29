@@ -176,6 +176,8 @@ export function homeFlow(
       if (ends.openApp) {
         void api.call(apps[0]!.inventory, {accountId:accountIdOf(mine.rows)}).then((app) => {
           if (!live() || app.kind !== "rows" || app.rows.length !== 1 || !Array.isArray(app.rows[0]?.records)) return;
+          // Whoever sees no websites, only a part of some, has a page there to open only for repositories.
+          if (app.rows[0].onlyParts === true && app.rows[0].canRegister !== true) return;
           appAllowed = true;
           if (core.state().step !== "loading") core.show({off:hidden()});
         }).catch(() => {});

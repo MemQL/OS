@@ -42,7 +42,7 @@ var stands = map[string]string{
 	"eventId": "{v1:campaigns:consentEvent}", "applicationId": "{v1:wholesale:application}", "decisionId": "{v1:wholesale:applicationDecision}",
 	"noticeId": "{v1:wholesale:applicationNotice}", "settingsId": "{v1:wholesale:wholesaleSettings}", "teamId": "{v1:wholesale:wholesaleTeam}",
 	"emailsId": "{v1:wholesale:wholesaleEmails}",
-	"groupId": "{v1:identity:group}", "invitationId": "{v1:identity:invitation}", "sessionId": "{v1:identity:authSession}", "identityId": "{v1:identity:identity}",
+	"groupId":  "{v1:identity:group}", "invitationId": "{v1:identity:invitation}", "sessionId": "{v1:identity:authSession}", "identityId": "{v1:identity:identity}",
 	"emailDigest": "{v1:campaigns:recipient.emailDigest}", "domain": "{v1:deployables:store.domain}",
 	"name": "{word}", "email": "{word}@example.test", "displayName": "{word}",
 }
@@ -110,8 +110,11 @@ var asked = map[string][]ask{
 
 	// Campaigns.
 	"campaignConfigureNewsletter": {{args: fm{"siteId": "{v1:deployables:site}", "audienceId": "{v1:campaigns:audience}", "consentText": "Yes, write to me about {word}.", "enabled": true, "expectedRevision": "{v1:campaigns:newsletterBinding.at}"}}},
-	"campaignLinkKey":             {{}, {what: "a new one", args: fm{"rotate": true}}},
-	"campaignMovePerson":          {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
+	"campaignCount": {{what: "people", args: fm{"of": "people", "audienceId": "{v1:campaigns:audience}"}}, {what: "subscribers", args: fm{"of": "subscribers", "audienceId": "{v1:campaigns:audience}"}},
+		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}}},
+	"campaignPeople":     {{args: fm{"audienceId": "{v1:campaigns:audience}"}}, {what: "how many", args: fm{"audienceId": "{v1:campaigns:audience}", "countOnly": true}}},
+	"campaignLinkKey":    {{}, {what: "a new one", args: fm{"rotate": true}}},
+	"campaignMovePerson": {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
 	"campaignSaveAudience": {{what: "a new one", args: fm{"audienceId": "{word}", "accountId": "{account}", "name": "{word}"}, about: theAccounts},
 		{what: "one that is there", args: fm{"audienceId": "{v1:campaigns:audience}", "accountId": "{account}", "name": "{word}"}}},
 	"campaignSaveJourney": {{what: "a new one", args: fm{"journeyId": "{word}", "accountId": "{account}", "name": "{word}", "trigger": aTrigger, "steps": aJourney}, about: inEach},
@@ -171,6 +174,10 @@ var asked = map[string][]ask{
 	"shopifySandboxTokenSet":        {{args: fm{"siteId": "{v1:deployables:site}", "candidateRef": "blob://sites/{v1:deployables:site}/third/", "expectedDomain": "{store for trying.domain}", "token": aToken}, about: inEach}},
 	"shopifyStorefrontStoreEnsure":  {{args: fm{"siteId": "{v1:deployables:site}", "domain": "{v1:deployables:store.domain}"}}},
 	"shopifyStorefrontTokenSet":     {{args: fm{"siteId": "{v1:deployables:site}", "token": aToken, "expectedDomain": "{v1:deployables:store.domain}"}}},
+	"siteSettingsSet":               {{args: fm{"siteId": "{v1:deployables:site}", "settings": fm{"greeting": "new"}}}},
+	"siteShopperFormsSet":           {{args: fm{"siteId": "{v1:deployables:site}", "shopperForms": false}}},
+	"storeDetailsSet":               {{args: fm{"storeId": "{v1:deployables:store}", "isDevelopment": true}}},
+	"siteStoreSettingsSet":          {{args: fm{"siteId": "{v1:deployables:site}", "storeSettings": fm{"{v1:deployables:store}": fm{"greeting": "new"}}}}},
 	"siteByHostname":                {{args: fm{"hostname": "{v1:deployables:site.hostname}"}}},
 	"siteSandboxAuthorizeBrowser":   {{args: fm{"siteId": "{alias}", "hostname": sites.SandboxPrefix + "{v1:deployables:site.hostname}", "challenge": aChallenge}}},
 	"sitesBoundToStore":             {{args: fm{"storeIds": []any{"{v1:deployables:store}"}}}},

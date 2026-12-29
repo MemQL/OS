@@ -83,6 +83,7 @@ func init() {
 	for _, concept := range []string{applicationConcept, settingsConcept, teamConcept, noticeConcept, decisions.Concept, program.Concept,
 		emailsConcept, applicantEmailConcept, linkConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:wholesale")
+		memql.RegisterShownBy(concept, "wholesale/see")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
 	memql.RegisterPlugin(Domain, func(p memql.PluginContext) (memql.IntegrationProvider, error) {

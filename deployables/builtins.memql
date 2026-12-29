@@ -23,7 +23,7 @@ builtin packageDeploy {
 @executor("integration.pipelines.setAutoDeploy")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, which is the instance's own and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner. A badge at a shared terminal and a program that runs for a person can turn it off; turning it on is refused to both with person_session_required. Returns {packageId, autoDeploy}.")
+@description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, which is the instance's own and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner, and where a person's place and permissions decide, whoever may connect repositories in its account. A badge at a shared terminal and a program that runs for a person can turn it off; turning it on is refused to both with person_session_required. Returns {packageId, autoDeploy}.")
 builtin packageSetAutoDeploy {
   packageId   string!  @description("The package row to switch.")
   autoDeploy  boolean! @description("True arms it; false restores the confirm for every run.")
@@ -43,7 +43,7 @@ builtin packageReconcileDeployedVersion {
 @sdk
 @executor("integration.shopify.storefrontTokenSet")
 @requiresCapability("execute", "app:deployables/store")
-@description("Cluster owners only. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
+@description("For cluster owners, or where places decide for whoever has the permission to connect a store. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
 builtin shopifyStorefrontTokenSet {
   siteId  string!  @description("The storefront deployable whose store the token is for.")
   token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
@@ -51,9 +51,29 @@ builtin shopifyStorefrontTokenSet {
 }
 
 @sdk
+@executor("integration.shopify.storeSettingsSet")
+@requiresCapability("execute", "app:deployables/store")
+@description("For cluster owners, or where places decide for whoever has the permission to connect a store. Replace the settings that a website has per store as a whole, so an entry that is left out is removed. Where places decide a badge at a shared terminal is refused, and so are an access token and a program that runs for a person. Returns {reason}; reason is 'ok' or site_not_writable.")
+builtin siteStoreSettingsSet {
+  siteId         string!  @description("The website whose settings per store these are.")
+  storeSettings  object!  @description("An object of store id to a flat object of plain string values.")
+}
+
+/// Set a store's API version and whether it is for development.
+@sdk
+@executor("integration.shopify.storeDetailsSet")
+@requiresCapability("execute", "app:deployables/store")
+@description("For cluster owners, or where places decide for whoever has the permission to connect a store. Set a store's API version, whether it is for development, or both; what is left out stays. Where places decide a badge at a shared terminal is refused with person_session_required, and so are an access token and a program that runs for a person. Returns {storeId}.")
+builtin storeDetailsSet {
+  storeId        string!  @description("The store to change.")
+  apiVersion     string   @description("A Shopify API version such as 2026-07. Empty goes back to the default.")
+  isDevelopment  boolean  @description("Whether it is a store for development.")
+}
+
+@sdk
 @executor("integration.shopify.storefrontStoreEnsure")
 @requiresCapability("execute", "app:deployables/store")
-@description("Register the store a published storefront declares. The signed-in owner supplies the expected canonical shop domain. An existing store keeps its settings and credential.")
+@description("Register the store a published storefront declares. The signed-in caller supplies the expected canonical shop domain. An existing store keeps its settings and credential.")
 builtin shopifyStorefrontStoreEnsure {
   siteId string!
   domain string!
@@ -70,7 +90,8 @@ builtin sitePreviewOpen {
 }
 
 /// The handler verifies the browser challenge and checks that the signed-in person
-/// is the owner or a developer of the site's account.
+/// is the owner or a developer of the site's account, or where places decide has the permission to
+/// build and try.
 @sdk
 @executor("integration.sitePreview.authorizeBrowser")
 @args(profile="object")
@@ -94,6 +115,48 @@ builtin packagePublishSiteVersion {
   action        enum("promote","activate")!
 }
 
+/// Replace a website's settings as a whole.
+@sdk
+@executor("integration.packages.settingsSet")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/publish")
+@description("Replace the public settings that a website's visitors get, as a whole, so a key that is left out is removed. Where places decide it takes the permission to put websites live, and a badge at a shared terminal is refused with person_session_required, as are an access token and a program that runs for a person. Returns {siteId}.")
+builtin siteSettingsSet {
+  siteId    string!  @description("The website whose settings these are.")
+  settings  object!  @description("A flat object of plain string values. Never a secret.")
+}
+
+/// Switch a website's forms and reads on or off.
+@sdk
+@executor("integration.packages.shopperFormsSet")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/publish")
+@description("Switch the forms and reads of a website on or off, for its visitors and its sandbox. Where places decide it takes the permission to put websites live, and a badge at a shared terminal is refused with person_session_required, as are an access token and a program that runs for a person. Returns {siteId}.")
+builtin siteShopperFormsSet {
+  siteId        string!   @description("The website whose forms these are.")
+  shopperForms  boolean!  @description("True switches them on.")
+}
+
+/// Archive a website: it is no longer served, and all of it is kept.
+@sdk
+@executor("integration.packages.archive")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/retire")
+@description("Archive a website. Its address, its custom domains and its sandbox stop answering, and nothing of it is deleted. siteRestore brings it back. Returns {siteId, status}.")
+builtin siteArchive {
+  siteId  string!  @description("The website to archive.")
+}
+
+/// Bring an archived website back.
+@sdk
+@executor("integration.packages.restore")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/retire")
+@description("Bring an archived website back as it was. One that was live goes live again only for whoever may put websites live, and for anybody else it stays off and the answer says so. Returns {siteId, status, message}.")
+builtin siteRestore {
+  siteId  string!  @description("The archived website to bring back.")
+}
+
 /// Register only the store named for testing by the staged storefront.
 @sdk
 @executor("integration.shopify.sandboxStoreEnsure")
@@ -105,9 +168,10 @@ builtin shopifySandboxStoreEnsure {
   apiVersion   string
 }
 
-/// Check and seal a credential before binding the staged sandbox, without publishing it. Cluster
-/// owners only. A badge at a shared terminal is refused with person_session_required, and so is a
-/// program that runs for a person.
+/// Check and seal a credential before binding the staged sandbox, without publishing it. For
+/// cluster owners, or where places decide for whoever has the permission to connect a store. A badge
+/// at a shared terminal is refused with person_session_required, and so is a program that runs for a
+/// person.
 @sdk
 @executor("integration.shopify.sandboxTokenSet")
 @requiresCapability("execute", "app:deployables/store")
@@ -143,6 +207,16 @@ builtin customDomainDNSGuidance {
   domainId  string!  @description("The custom-domain binding to read.")
 }
 
+/// Take a custom domain away from its website.
+@sdk
+@executor("integration.customDomain.remove")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/domains")
+@description("Ask for a custom domain to come down. The website stops answering at the hostname at once; the instance then deletes its route and certificate and frees the hostname. Where places decide it takes the permission for web addresses, and a badge at a shared terminal is refused with person_session_required, as are an access token and a program that runs for a person. Returns {domainId, hostname, status}.")
+builtin customDomainRemove {
+  domainId  string!  @description("The custom-domain binding to remove.")
+}
+
 // The sweep carries no @sdk and that keeps nothing out: the gate is in its handler, which refuses a
 // call that is not the schedule's before anything is read.
 
@@ -154,10 +228,10 @@ builtin customDomainReconcile {
 @executor("integration.packages.inventory")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")
-@description("List up to fifty websites in the selected account and a continuation hostname.")
+@description("List up to fifty websites in the selected account and where the next page begins. Some callers get only the websites with a part for them, such as reviews or a repository, with those parts and onlyParts. A page of theirs can be shorter, or empty, and still have a next one.")
 builtin deployableInventory {
   accountId string! @description("Account to read.")
-  after string @description("Last hostname of the preceding page.")
+  after string @description("What the preceding page gave as next.")
   metric string @description("Optional consented visitor, visit or view overview for this page.")
 }
 
@@ -268,7 +342,7 @@ builtin reviewsSubmitFromLink {
 @executor("integration.packages.placement")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")
-@description("Review the caller's repository packages and stage missing private drafts after confirmation.")
+@description("Review the caller's repository packages and stage missing private drafts after confirmation. Some callers may only connect repositories. They get the connection of each and nothing about placing it.")
 builtin deployablePlacement {
   accountId string!
   selection string

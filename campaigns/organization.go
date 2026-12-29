@@ -2,10 +2,12 @@ package campaigns
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // organization.go -- the organization a change or a send is for: whether two
@@ -48,7 +50,23 @@ var errNoSendAuthority = forbidden("campaign send requires write permission in t
 
 // errNoPart is requirePart's refusal: it names the part that is missing.
 func errNoPart(part string) error {
-	return forbidden("campaign " + strings.TrimPrefix(part, appResource+"/") + " permission is required in this organization")
+	name := strings.TrimPrefix(part, appResource+"/")
+	return named(forbidden("campaign "+name+" permission is required in this organization"), name)
+}
+
+// named is a refusal for a permission of the app, as it is ticked, where places decide, and old
+// elsewhere. It is the same value each time.
+func named(old forbidden, permission string) error {
+	return forbidden(discovery.Refusal(old, "campaigns/"+permission).Error())
+}
+
+// alsoSends is the refusal of a change to what a running series uses, by somebody who may
+// not send. Where places decide it names the permission, and refused stands elsewhere.
+func alsoSends(refused forbidden) error {
+	if discovery.NeedsDataRight() {
+		return refused
+	}
+	return named(refused, "send").(forbidden) + ", since a series that is on uses it"
 }
 
 // errOrganizationClosed is requireOrganization's refusal.
@@ -62,14 +80,41 @@ var errOrganizationClosed = refusal("organization is not active or accessible")
 // The app's own work is in nobody's name and holds nobody's permission. What it
 // is there for was decided by whoever set it up, and what that person may do now
 // changes nothing in it: it asks that its organization is active (requireActive).
+//
+// Where places decide, the part that is asked beside it says who may do what, and
+// this asks what every part needs: the app's read. A call that asks no part of its
+// own asks requireWork.
 func (w *Worker) requireSendAuthority(ctx context.Context, account string) error {
 	if _, own := workOf(ctx); own {
 		return w.requireActive(ctx, account)
+	}
+	if !discovery.NeedsDataRight() {
+		return w.requireRead(ctx, account)
 	}
 	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbUpdate, auth.ResourceData) {
 		return errNoSendAuthority
 	}
 	return nil
+}
+
+// requireWork is requireSendAuthority for what a person does by a call that states
+// no part: where places decide it asks the part here. The app's own work holds none.
+func (w *Worker) requireWork(ctx context.Context, account, part string) error {
+	if err := w.requireSendAuthority(ctx, account); err != nil {
+		return err
+	}
+	if _, own := workOf(ctx); own || discovery.NeedsDataRight() {
+		return nil
+	}
+	return w.requirePart(ctx, account, part)
+}
+
+// holdsDataRight says whether the caller may do one of these to the organization's
+// data. Where places decide nobody is asked that: the part says who may.
+func (w *Worker) holdsDataRight(ctx context.Context, account string, verbs ...string) bool {
+	return !discovery.NeedsDataRight() || w.capable != nil && slices.ContainsFunc(verbs, func(verb string) bool {
+		return w.capable(ctx, bare(account), verb, auth.ResourceData)
+	})
 }
 
 // requirePart asks one part of the app of the caller in the organization:
@@ -85,7 +130,29 @@ func (w *Worker) requirePart(ctx context.Context, account, part string) error {
 	return nil
 }
 
-// errNoRead is requireNew's refusal of a caller who may not read the app there.
+// seesPeople says whether whoever calls may be told whose addresses the
+// organization mails. Where places decide that takes a permission of its own, and a
+// call that cannot read it has no answer yet. Elsewhere the app's read tells it.
+func (w *Worker) seesPeople(ctx context.Context, account string) (sees bool, err error) {
+	if discovery.NeedsDataRight() {
+		return true, nil
+	}
+	err = discovery.Reads(ctx, func(ctx context.Context) error {
+		sees = discovery.Permitted(ctx, discovery.Asks(w.capable), bare(account), "campaigns/people")
+		return nil
+	})
+	return sees, err
+}
+
+// requireRead asks the app's read of the caller in the organization.
+func (w *Worker) requireRead(ctx context.Context, account string) error {
+	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbRead, appResource) {
+		return named(errNoRead, "see")
+	}
+	return nil
+}
+
+// errNoRead refuses a caller who may not read the app there.
 var errNoRead = forbidden("campaign read permission is required in this organization")
 
 // errNotNew is requireNew's refusal of an id. It says neither whose the record
@@ -97,8 +164,8 @@ var errNotNew = refusal("This cannot be saved under this id.")
 // looks, with query by its argument key. A look that fails refuses with its
 // failure. It is asked under the lock the record is then written under.
 func (w *Worker) requireNew(ctx context.Context, account, query, key, id string) error {
-	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbRead, appResource) {
-		return errNoRead
+	if err := w.requireRead(ctx, account); err != nil {
+		return err
 	}
 	instance, err := asInstance(ctx, "records")
 	if err != nil {

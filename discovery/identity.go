@@ -17,9 +17,9 @@ func init() {
 		{ID: "sessions", Title: "Manage my signed-in sessions", Operations: "revokeAuthSession", Check: personal},
 		{ID: "passkeys", Title: "See my passkeys and add one", Operations: "createPasskeyIdentity", Check: personal},
 		{ID: "badges", Title: "Manage my badges", Operations: "createBadgeIdentity revokeBadgeIdentity", Check: personal},
-		{ID: "personalTokens", Title: "Manage my personal access tokens", Operations: "createPATIdentity revokePATIdentity", Check: personalChange},
+		{ID: "personalTokens", Title: "Manage my personal access tokens", Operations: "createPATIdentity revokePATIdentity", Check: personalChange("createPATIdentity")},
 		{ID: "activity", Title: "Review my sign-in activity", Operations: "authActivityForSelf", Check: personal},
-		{ID: "avatar", Title: "Upload my profile photo", Operations: "setMyAvatar", Check: personalChange},
+		{ID: "avatar", Title: "Upload my profile photo", Operations: "setMyAvatar", Check: personalChange("setMyAvatar")},
 		{ID: "privacy", Title: "Schedule my account deletion or call it off", Operations: "scheduleMyAccountDeletion cancelMyScheduledDeletion", Check: personal},
 		// The lists ask for a rank. The decision on a request, a message to the
 		// server, asks for the right to create people, and an approval sends an
@@ -35,8 +35,8 @@ func init() {
 		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity", Check: instanceGate(auth.IsOwner)},
 		// All of these ask for the right to change people, so one stands for them.
 		{ID: "revocation", Title: "Review sessions, tokens and badges, or call off an account deletion", Operations: "badgeIdentitiesForUser cancelUserDeletion patIdentitiesForUser patIdentityById revokeUserSession sessionsForSubjectAdmin", Check: instanceCall("revokeUserSession")},
-		{ID: "groups", Title: "Review group membership", Operations: "groupsAll groupsBrowse groupById groupsForUser groupsForAccount membersOfGroup", Check: instanceCall("groupsForUser")},
-		{ID: "accounts", Title: "Manage my customer accounts", Operations: "accountById accounts archiveAccount createAccount updateAccount", Check: personalChange},
+		{ID: "groups", Title: "Review group membership", Operations: "groupsAll groupsBrowse groupById groupsForUser groupsForAccount membersOfGroup", Check: groupsShown},
+		{ID: "accounts", Title: "Manage my customer accounts", Operations: "accountById accounts archiveAccount createAccount updateAccount", Check: ownAccounts},
 		{ID: "configuration", Title: "Review instance configuration", Operations: "clusterSettingsCurrent", Check: instanceCall("clusterSettingsCurrent")},
 		{ID: "authoredAutomations", Title: "Halt or resume authored automations", Operations: "setAuthoredAutomationsEnabled", Check: instanceGate(auth.IsOwner)},
 		{ID: "machines", Title: "Review machine credentials", Operations: "nodeTokenIdentitiesAdmin", Check: instanceCall("nodeTokenIdentitiesAdmin")},
@@ -193,8 +193,27 @@ func personal(ctx context.Context, r Request) bool {
 // change only from somebody who may create data, by their role or by a grant to
 // them or a group of theirs, also one to something of their own. The deletion of
 // their account is personal: everybody asks for their own and calls it off.
-func personalChange(ctx context.Context, r Request) bool {
-	return personal(ctx, r) && r.Engine.GlobalDataCapable(ctx, auth.VerbCreate)
+//
+// Where places decide, the server takes it from whoever it lets make this change
+// of what is their own, and that is asked.
+func personalChange(operation string) Check {
+	return func(ctx context.Context, r Request) bool {
+		return personal(ctx, r) && ByPlace(func() bool { return r.Engine.GlobalDataCapable(ctx, auth.VerbCreate) }, func() bool {
+			_, may := r.Engine.DiscoverableFunction(ctx, operation)
+			return may
+		})
+	}
+}
+
+// ownAccounts is for whoever keeps accounts of customers. Where places decide there is one
+// organization, and nobody has any.
+func ownAccounts(ctx context.Context, r Request) bool {
+	return personal(ctx, r) && ByPlace(func() bool { return r.Engine.GlobalDataCapable(ctx, auth.VerbCreate) }, func() bool { return false })
+}
+
+// groupsShown is for whoever the lists of groups are for. Where places decide there are no groups.
+func groupsShown(ctx context.Context, r Request) bool {
+	return NeedsDataRight() && instanceCall("groupsForUser")(ctx, r)
 }
 
 // instanceGate is personal for what belongs to the instance and is for some
@@ -214,10 +233,17 @@ func instanceGate(permits func(auth.UserContext) bool) Check {
 // manage no account. They see neither entry then, although the Engine takes an
 // invitation or an approval of theirs that gives a client's account a new
 // owner.
+//
+// Where places decide both are for whoever may manage people. They invite into the
+// one organization, which no account has a say in.
 func bringsIn(permits func(auth.UserContext) bool) Check {
 	return func(ctx context.Context, r Request) bool {
-		invites, ok := r.Facts.(func() bool)
-		return ok && instanceGate(permits)(ctx, r) && invites()
+		return ByPlace(func() bool {
+			invites, ok := r.Facts.(func() bool)
+			return ok && instanceGate(permits)(ctx, r) && invites()
+		}, func() bool {
+			return r.Session.Account.Primary && personal(ctx, r) && Permitted(ctx, r.Engine, r.Session.Account.AccountID, "people/manage")
+		})
 	}
 }
 

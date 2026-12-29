@@ -415,6 +415,35 @@ mutation site updateSiteStatus {
   }
 }
 
+/// Archive a site and keep what it was. siteArchive's write, which the site's guard asks about.
+@serverOnly
+mutation site archiveSite {
+  args {
+    siteId        string!
+    archivedFrom  enum("draft", "live", "disabled")!
+  }
+  update {
+    accept { archivedFrom }
+    stamp {
+      id:     args.siteId
+      status: "archived"
+    }
+  }
+}
+
+/// Bring an archived site back. siteRestore's write, which the site's guard asks about.
+@serverOnly
+mutation site restoreSite {
+  args {
+    siteId  string!
+    status  enum("draft", "live", "disabled")!
+  }
+  update {
+    id:     args.siteId
+    status: args.status
+  }
+}
+
 /// The deployed-version decision's only write: the version a source's sites serve, and whether a
 /// newer one is waiting. Written after a run or a site change, with no person in scope.
 /// versionTime is required: the writer holds the package's lock, reads the row fresh and stamps
@@ -867,6 +896,32 @@ mutation customDomain markCustomDomainRemoved {
       status:         "removed"
       failureReason:  ""
       failureDetail:  ""
+    }
+  }
+}
+
+/// createPackage for somebody who has the permission to connect repositories, written by the
+/// instance after their repository was checked. `ownerUserId` is whoever connects it, so it is never
+/// a caller's word. The package gate and the absence fence keep it from replacing another one.
+@serverOnly
+mutation package registerPackage {
+  args {
+    packageId     string!
+    ownerUserId   string!
+    accountId     string!
+    name          string!  @maxLength(120)
+    repoUrl       string!  @maxLength(400)
+    repoRef       string   @maxLength(200)
+    credentialId  string
+  }
+  insert {
+    accept { name, repoUrl, repoRef, credentialId, accountId, ownerUserId }
+    stamp {
+      id:              args.packageId
+      sourceKind:      "repo"
+      status:          "active"
+      autoDeploy:      false
+      updateAvailable: false
     }
   }
 }

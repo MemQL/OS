@@ -27,6 +27,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/campaigns"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/program"
@@ -784,6 +785,46 @@ func TestChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
 	if _, err := d.p.setEmails(asTheOwner(), map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore}, 0); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Fatalf("the site's owner chose: %v", err)
 	}
+}
+
+// Where places decide, whoever may set wholesale up in the store's account chooses, and nobody
+// does without a permission there: a right in another account is none for this store.
+func TestChoosingTheEmailsGoesByAPermission(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	args := map[string]any{"accountId": "self", "siteId": theSite, "storeId": theStore, "senderId": theSender, "termsTemplateId": "t-terms"}
+	elsewhere := func(_ context.Context, account, verb, resource string) bool {
+		return bareID(account) != "self" && auth.Standing{Place: auth.PlaceMember, Ticks: []string{"wholesale/see", "wholesale/set-up"}}.Holds(verb, resource)
+	}
+	for who, c := range map[string]struct {
+		may     func(context.Context, string, string, string) bool
+		account string
+		chooses bool
+	}{
+		"whoever sets it up":           {ticked("wholesale/see", "wholesale/set-up"), "self", true},
+		"whoever has neither of them":  {ticked("wholesale/see", "wholesale/reveal", "deployables/see", "campaigns/send"), "self", false},
+		"whoever has nothing":          {ticked(), "self", false},
+		"another account's":            {elsewhere, "self", false},
+		"another account's, naming it": {elsewhere, "client-b", false},
+	} {
+		d := newDesk(t)
+		d.conf, d.p.capable = nil, c.may
+		_, err := d.p.setEmails(aMember(), with(args, "accountId", c.account), 0)
+		if c.chooses && (err != nil || d.conf["senderId"] != theSender) || !c.chooses && (!errors.Is(err, memql.ErrCapabilityNotHeld) || d.conf != nil) {
+			t.Errorf("%s: %v, and the row is %v", who, err, d.conf)
+		}
+	}
+	d := newDesk(t)
+	d.conf, d.p.capable = nil, unreadRight
+	if _, err := d.p.setEmails(aMember(), args, 0); !discoverytest.TriesAgain(err) || d.conf != nil {
+		t.Errorf("when the right could not be read: %v, and the row is %v", err, d.conf)
+	}
+}
+
+// with is a call's arguments with one of them changed.
+func with(args map[string]any, name string, value any) map[string]any {
+	args = maps.Clone(args)
+	args[name] = value
+	return args
 }
 
 // An email that waits for an application of the site the program was tied to

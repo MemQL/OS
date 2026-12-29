@@ -1140,6 +1140,28 @@ test("home hides a generated app if its read is denied", async () => {
   } finally { await page.stop(); }
 });
 
+test("home hides the app from whoever gets only a list of parts", async () => {
+  for (const records of [[], [{id:"first",label:"shop.example.test",note:"",sections:["reviews"]}]]) {
+    const api = fakeApi({currentUser:USER, myAccounts:ACCOUNTS, deployableInventory:rows({records, onlyParts:true})});
+    const page = pageAt("/", "", [{ok:true,value:SESSION}], () => api);
+    try {
+      await until("home", () => page.host.dataset.step === "home");
+      ok(api.calls.some(c => c.includes("deployableInventory")),"the list is asked for");
+      for (let i = 0; i < 10; i++) await settled();
+      same(own(page.host,'[data-action="deployables"]').length,0,"an app whose page refuses them");
+    } finally { await page.stop(); }
+  }
+});
+
+test("home shows the app to whoever gets only a list of parts and adds repositories", async () => {
+  const api = fakeApi({currentUser:USER, myAccounts:ACCOUNTS, deployableInventory:rows({records:[], onlyParts:true, canRegister:true})});
+  const page = pageAt("/", "", [{ok:true,value:SESSION}], () => api);
+  try {
+    await until("home", () => page.host.dataset.step === "home");
+    await until("the app", () => own(page.host,'[data-action="deployables"]').length === 1);
+  } finally { await page.stop(); }
+});
+
 test("a restricted member sees generated visitor graphs and loses them when the active account changes", async () => {
   let account = "team";
   const series = {

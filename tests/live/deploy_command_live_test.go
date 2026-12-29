@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/sdk/go/client"
 )
 
 type storefrontProbeFixture struct {
@@ -353,6 +356,33 @@ func TestDeployCommandLive(t *testing.T) {
 	readStore("connected")
 	if string(get(shopHost, "/", 200)) != "storefront fixture" {
 		t.Fatal("a connected public storefront did not serve its bundle")
+	}
+
+	// The Owner sets the settings and the forms and takes an address away, and nobody without the right.
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"greeting":"hello"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := ok("settings", "--site", siteID, "--file", settings); fmt.Sprint(out["settings"]) != "map[greeting:hello]" {
+		t.Fatalf("the settings are %v", out)
+	}
+	if out := ok("shopper-forms", "--site", siteID, "--state", "on"); out["shopperForms"] != true {
+		t.Fatalf("the forms are %v", out)
+	}
+	if out := ok("shopper-forms", "--site", siteID, "--state", "off"); out["shopperForms"] != false {
+		t.Fatalf("the forms are %v", out)
+	}
+	added := ok("domain-add", "--site", siteID, "--hostname", "www.command.example")
+	if out := ok("domain-remove", "--id", field(added, "domainId")); out["status"] != "removing" || out["hostname"] != "www.command.example" {
+		t.Fatalf("the removed address is %v", out)
+	}
+	if _, said := run(admin, false, "settings", "--site", siteID, "--file", settings); strings.Contains(said, "older") {
+		t.Fatalf("a refusal is told as an instance that is older: %s", said)
+	}
+	// That is how an instance answers a call that it does not know (deploycmd.NoReason).
+	var unknown *client.QueryError
+	if _, err := owner.queries.ExecuteNamed(ctx, "noSuchCall", `builtin noSuchCall(siteId="s")`); !errors.As(err, &unknown) || unknown.Code != "Internal" || unknown.ProtocolCode != "" {
+		t.Fatalf("a call that the instance does not know: %v", err)
 	}
 
 	advance("b")

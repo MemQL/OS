@@ -175,13 +175,16 @@ func comesByTheLetter(t *testing.T, ctx context.Context, letters signInMailbox, 
 	}
 	cookies := func(answer shellAnswer) []*http.Cookie { return (&http.Response{Header: answer.header}).Cookies() }
 	started := browser("/auth/email/request", nil, map[string]string{"email": address, "path": "/"})
+	// The invitation of the same person comes by email too, and may be there first.
 	var token string
-	select {
-	case letter := <-letters.mail:
-		_, rest, _ := strings.Cut(letter, "#signin=")
-		token, _, _ = strings.Cut(rest, "\n")
-	case <-time.After(12 * time.Second):
-		t.Fatal("no letter came")
+	for wait := time.After(12 * time.Second); token == ""; {
+		select {
+		case letter := <-letters.mail:
+			_, rest, _ := strings.Cut(letter, "#signin=")
+			token, _, _ = strings.Cut(rest, "\n")
+		case <-wait:
+			t.Fatal("no letter to sign in with came")
+		}
 	}
 	connectionSecret("letter's token", token)
 	session := cookies(browser("/auth/email/complete", cookies(started), map[string]string{"token": token}))

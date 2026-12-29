@@ -22,12 +22,16 @@ type SourceTracking struct {
 // ReviewSourceTracking answers for whoever looks after a repository: whoever added it, and
 // whoever owns the instance, for every one of its own organization. A repository of the platform
 // is only for whoever connected it, since what may be done with it goes by their access at GitHub.
+// Where places decide every other one is for whoever may connect repositories, which each of the
+// callers asks.
 func ReviewSourceTracking(ctx context.Context, row map[string]any, caller string) (SourceTracking, bool) {
 	review, ok := reviewSource(row)
 	if !ok {
 		return SourceTracking{}, false
 	}
-	looksAfter := review.AddedBy(caller) || discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller)
+	looksAfter := discovery.ByPlace(func() bool {
+		return review.AddedBy(caller) || discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller)
+	}, func() bool { return caller != "" })
 	if isPlatformRepository(review.registration.repo) {
 		looksAfter = review.ReadBy(caller)
 	}
@@ -40,10 +44,13 @@ func ReviewSourceTracking(ctx context.Context, row map[string]any, caller string
 // ReviewSourceConnection answers for whoever may connect a repository: whoever added it, whoever
 // owns the instance, for every one of its own organization, and whose connection it is read with
 // now. Once that has ended, it is everybody who may add repositories there, which is not asked here.
-// Each connects it with a connection of their own.
+// Each connects it with a connection of their own. Where places decide it is always everybody who
+// may connect repositories, which each of the callers asks.
 func ReviewSourceConnection(ctx context.Context, row map[string]any, caller string) (SourceTracking, bool) {
 	review, ok := reviewSource(row)
-	if !ok || caller == "" || !review.AddedBy(caller) && !review.ReadBy(caller) && !discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller) && value(row, "connectionEnded") == "" {
+	if !ok || caller == "" || !discovery.ByPlace(func() bool {
+		return review.AddedBy(caller) || review.ReadBy(caller) || discovery.InstanceOwnerIn(ctx, review.registration.accountID, caller) || value(row, "connectionEnded") != ""
+	}, func() bool { return true }) {
 		return SourceTracking{}, false
 	}
 	return review, true
@@ -104,6 +111,12 @@ func (r SourceTracking) Busy(rows []map[string]any) (bool, error) {
 
 func (s *Sources) trackingAccess(ctx context.Context, row map[string]any) error {
 	account := value(row, "accountId")
+	if byPlace() {
+		if err := s.mayConnect(ctx, account); err != nil {
+			return err
+		}
+		return authorizePlatformSource(ctx, s.engine, s.client, row)
+	}
 	if !s.capable(ctx, account, "read", "app:pipelines") || !s.capable(ctx, account, "execute", "app:pipelines/repositories") {
 		return memql.ErrCapabilityNotHeld
 	}
@@ -123,7 +136,11 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 		return err
 	}
 	defer unlock()
-	row, err := s.one(ctx, "packageById", map[string]any{"packageId": pkg})
+	acting, err := asInstanceByPlace(ctx)
+	if err != nil {
+		return err
+	}
+	row, err := s.one(acting, "packageById", map[string]any{"packageId": pkg})
 	if err != nil {
 		return err
 	}
@@ -133,7 +150,7 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 	if err = s.trackingAccess(ctx, row); err != nil {
 		return err
 	}
-	checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
+	checked, err := sourceFence(auth.ContextWithInternalOrigin(acting), row)
 	if err != nil {
 		return err
 	}
@@ -142,7 +159,7 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 		if err := s.checkHostedIdle(ctx, pkg); err != nil {
 			return err
 		}
-		runs, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+		runs, err := s.query(acting, "packageDeployments", map[string]any{"packageId": pkg})
 		if err != nil {
 			return err
 		}

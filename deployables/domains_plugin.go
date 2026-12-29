@@ -19,12 +19,15 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/domains"
+	"github.com/MemQL/OS/discovery"
 )
 
 type customDomains struct {
 	// call runs one query or mutation as ctx says: the caller's actor for what
 	// a person asks, the instance's for the sweep.
 	call func(context.Context, string, map[string]any) ([]map[string]any, error)
+	// asker answers what somebody holds, where places decide.
+	asker discovery.Asker
 	// free gives a removed binding's hostname up in the instance's register.
 	free        func(ctx context.Context, hostname, holder string) error
 	cfg         domains.Config
@@ -43,6 +46,7 @@ func init() {
 		}
 		names := e.Hostnames()
 		return &customDomains{
+			asker: e,
 			call: func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 				q, err := parser.RenderCall(op, args)
 				if err != nil {
@@ -74,13 +78,26 @@ func (c *customDomains) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
 		{Name: "add", Handler: c.add},
 		{Name: "dnsGuidance", Handler: c.guidance},
+		{Name: "remove", Handler: c.remove},
 		{Name: "reconcile", Handler: c.reconcile},
 	}
 }
 
+// writer is who reads and writes the bindings of an account's sites: the caller, whom the
+// guard of a binding asks. Where places decide it is the instance, for whoever has the
+// permission for that, and this is the one check before what it writes.
+func (c *customDomains) writer(ctx context.Context, account string) (context.Context, error) {
+	if !discovery.ByPlace(func() bool { return true }, func() bool {
+		return discovery.Permitted(ctx, c.asker, account, "deployables/domains")
+	}) {
+		return nil, discovery.NotPermitted("deployables/domains")
+	}
+	return asInstanceByPlace(ctx, "domains")
+}
+
 // add binds a hostname to a site the caller can read. The site is read and
-// the binding written as the caller; the write carries internal origin only
-// because its token is minted here.
+// the binding written as the caller, or as writer says; the write carries
+// internal origin only because its token is minted here.
 func (c *customDomains) add(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	siteID := strings.TrimSpace(siteText(args, "siteId"))
 	host, err := memql.CanonicalHostname(strings.TrimSpace(siteText(args, "hostname")))
@@ -90,15 +107,29 @@ func (c *customDomains) add(ctx context.Context, args map[string]any, _ int) ([]
 	if err := validateCustomHost(host, siteDomain()); err != nil {
 		return nil, fmt.Errorf("%w: %v", memql.ErrInvalidArgument, err)
 	}
-	sites, err := c.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+	var site string
+	var bound []map[string]any
+	reads := func(ctx context.Context) error {
+		sites, err := c.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+		if err != nil {
+			return err
+		}
+		if len(sites) != 1 || siteText(sites[0], "id") == "" {
+			return fmt.Errorf("%w: no site %q that you can read", memql.ErrInvalidArgument, siteID)
+		}
+		site = siteText(sites[0], "id")
+		reader, err := c.writer(ctx, siteText(sites[0], "accountId"))
+		if err != nil {
+			return err
+		}
+		bound, err = c.call(reader, "query customDomainsForSite", map[string]any{"siteId": site})
+		return err
+	}
+	discovery.ByPlace(func() bool { err = reads(ctx); return err == nil }, func() bool { err = discovery.Reads(ctx, reads); return err == nil })
 	if err != nil {
 		return nil, err
 	}
-	if len(sites) != 1 || siteText(sites[0], "id") == "" {
-		return nil, fmt.Errorf("%w: no site %q that you can read", memql.ErrInvalidArgument, siteID)
-	}
-	site := siteText(sites[0], "id")
-	bound, err := c.call(ctx, "query customDomainsForSite", map[string]any{"siteId": site})
+	writer, err := asInstanceByPlace(ctx, "domains") // c.writer has asked
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +150,7 @@ func (c *customDomains) add(ctx context.Context, args map[string]any, _ int) ([]
 	store := domains.NewStore(func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 		return c.call(auth.ContextWithInternalOrigin(ctx), op, args)
 	})
-	if err := store.Create(ctx, domainID, site, host, token); err != nil {
+	if err := store.Create(writer, domainID, site, host, token); err != nil {
 		return nil, err
 	}
 	return domainResult(map[string]any{
@@ -131,11 +162,26 @@ func (c *customDomains) add(ctx context.Context, args map[string]any, _ int) ([]
 	})
 }
 
-// guidance states a binding the caller can read and the records it needs.
+// guidance states a binding the caller can read and the records it needs. Where places decide
+// they can read those of the accounts they have the permission in.
 func (c *customDomains) guidance(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	rows, err := c.call(ctx, "query customDomainById", map[string]any{"domainId": strings.TrimSpace(siteText(args, "domainId"))})
+	reader, err := asInstanceByPlace(ctx, "domains")
 	if err != nil {
 		return nil, err
+	}
+	rows, err := c.call(reader, "query customDomainById", map[string]any{"domainId": strings.TrimSpace(siteText(args, "domainId"))})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 1 {
+		asked, failures := auth.ContextHearingReadFailures(ctx)
+		if _, err := c.writer(asked, siteText(rows[0], "accountId")); err != nil {
+			if unread := discovery.Unread(asked, failures); unread != nil {
+				discovery.PassOn(ctx, unread)
+				return nil, discovery.NotRead(unread)
+			}
+			rows = nil // it is as one that is not there
+		}
 	}
 	if len(rows) != 1 {
 		return nil, fmt.Errorf("%w: no custom domain %q that you can read", memql.ErrInvalidArgument, siteText(args, "domainId"))

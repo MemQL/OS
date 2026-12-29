@@ -32,6 +32,7 @@ func init() {
 	dsl.RegisterTree("work", tree)
 	for _, concept := range []string{goalConcept, runConcept, stepConcept} {
 		memql.RegisterOwnerStampedAtBirth(concept, "A record of work is about the person it was done for.")
+		memql.RegisterPersonal(concept)
 	}
 	memql.RegisterPlugin(pluginName, func(p memql.PluginContext) (memql.IntegrationProvider, error) {
 		engine, ok := p.Engine.(*memql.MemQLEngine)

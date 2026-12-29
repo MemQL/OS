@@ -28,6 +28,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/campaigns"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/program"
@@ -165,7 +166,14 @@ func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[s
 	store, site := where["storeId"].(string), where["siteId"].(string)
 	by, writer := "", ctx
 	var review *programReview
-	if mayConfigureStores(ctx) == nil {
+	setsUp := false
+	if err := discovery.Reads(ctx, func(ctx context.Context) error {
+		setsUp = p.setsStoresUp(ctx, where["accountId"].(string))
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if setsUp {
 		found, err := p.reviewOf(memql.ContextWithFreshRead(checks(ctx)), where["accountId"].(string), site, store, nil)
 		if err != nil {
 			return nil, err
@@ -224,6 +232,13 @@ func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[s
 			return nil, refused("%q is no active sender of the store's organization", want.sender)
 		}
 	}
+	// The call states no one right, as either of two is enough. So where places decide nothing
+	// lends its caller the right to write: the permission was asked for above, and the instance writes.
+	if !discovery.NeedsDataRight() {
+		if writer, err = discovery.InstanceFor(writer, "system:wholesale:emails"); err != nil {
+			return nil, err
+		}
+	}
 	err = p.write(memql.ContextWithRowVersionFence(writer, emailsConcept, store, held.version), "setWholesaleEmailsRow", emailsConcept, store, map[string]any{
 		"emailsId": store, "ownerUserId": review.Owner, "storeId": store, "siteId": site, "accountId": review.Account,
 		"senderId": want.sender, "statement": want.statement, "emails": emails,
@@ -236,6 +251,16 @@ func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[s
 	}
 	p.log().Info(EmailsWrittenLine, "component", "wholesale", "storeId", store, "by", by, "emails", going)
 	return map[string]any{"storeId": store, "emails": going}, nil
+}
+
+// setsStoresUp says whether the caller sets up the stores of an account: trusted server code,
+// one of the cluster's operators or, where places decide, whoever may set wholesale up there.
+// The review that follows holds the site and the store to that account. mayConfigureStores
+// doesn't answer this: where places decide it admits everybody.
+func (p *Provider) setsStoresUp(ctx context.Context, account string) bool {
+	return auth.OriginFromContext(ctx).IsInternal() || discovery.ByPlace(func() bool { return isClusterOperator(ctx) }, func() bool {
+		return p.permitted(ctx, account, "set-up")
+	})
 }
 
 // applicantTemplate is the organization's template for one email, and what keeps

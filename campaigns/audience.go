@@ -80,7 +80,7 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 	if err := w.requirePart(ctx, account, writePart); err != nil {
 		return nil, err
 	}
-	hold, err := w.takeGate(ctx, "campaign-audience:"+id, errAudienceLocked)
+	hold, err := w.takeGate(ctx, audienceLock(id), errAudienceLocked)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,8 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 // Whether the audience asks for confirmation decides whom such a series writes
 // to next, and archiving or restoring it whether anyone can join.
 //
-// The list's lock does not cover the switch of a series.
+// A series is turned on under the list's lock too (switchLocks), so one that is
+// not on here is not turned on before the change is written.
 func (w *Worker) requireAudienceChange(ctx context.Context, account, audienceID string) error {
 	return w.requireRunningChange(ctx, account, errAudienceRunning, func(j journeyRow) bool {
 		return bare(j.Trigger.AudienceID) == audienceID

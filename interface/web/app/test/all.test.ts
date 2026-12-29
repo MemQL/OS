@@ -24,6 +24,7 @@ import "./entry.test";
 import "./api.test";
 import "./home.test";
 import "./generated.test";
+import "./bringback.test";
 import "./tracking.test";
 import "./registration.test";
 import "./placement.test";

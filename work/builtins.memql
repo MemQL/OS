@@ -18,7 +18,7 @@ builtin workOne {
 @executor("integration.work.account")
 @args(profile="object")
 @requiresCapability("read", "app:work")
-@description("List what was done for everybody in an account you own, newest first.")
+@description("List what was done for everybody in an account you own, newest first. Where places decide it is for the Owner and the Manager, and says for whom, when, which actions and how each ended, and not what was asked.")
 builtin workAccount {
   /// The marker of the next page, from the page before it.
   after string

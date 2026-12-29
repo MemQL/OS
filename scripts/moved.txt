@@ -63,6 +63,8 @@ dsl/platform/mutations.memql mutation promoteSiteCandidate
 dsl/platform/mutations.memql mutation updateSiteStatus
 dsl/platform/mutations.memql mutation recordPackageDeployedVersion
 dsl/platform/builtins.memql builtin packageReconcileDeployedVersion
+dsl/platform/builtins.memql builtin siteArchive
+dsl/platform/builtins.memql builtin siteRestore
 dsl/platform/automations.memql automation notePackageVersionOnSiteChange
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-publish
 dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-publish

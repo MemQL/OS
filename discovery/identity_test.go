@@ -270,7 +270,7 @@ func call(t *testing.T, ctx context.Context, e *memql.MemQLEngine, entry, operat
 	// writes is for somebody who may create data.
 	ownDeletion := []string{memql.MutationScheduleMyAccountDeletion, memql.MutationCancelMyScheduledDeletion}
 	writes := e.DataVerbFor(ctx, text) != auth.VerbRead && !slices.Contains(ownDeletion, e.LoneMutation(ctx, text))
-	if !e.GlobalDataCapable(ctx, auth.VerbRead) || writes && !e.GlobalDataCapable(ctx, auth.VerbCreate) {
+	if !e.GlobalDataCapable(ctx, auth.VerbRead) || writes && !e.WriteAdmitted(ctx, text) {
 		return errors.New("the stream refuses it")
 	}
 	result, err := e.Execute(ctx, text)

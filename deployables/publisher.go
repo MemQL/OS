@@ -23,6 +23,7 @@ import (
 	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -80,7 +81,7 @@ func init() {
 		}
 		s.SetPublisher(p.publish)
 		s.SetTaken(taken)
-		s.SetResolutionCheck(p.resolvedStore)
+		s.SetResolutionCheck(p.resolved)
 		s.SetReconciler(p.reconcile)
 		return wireHealth(w, p, nil)
 	})
@@ -91,9 +92,12 @@ func (p *publisher) Capabilities() []memql.IntegrationCapability {
 	// A change can make an access code, which lets anybody who has it into a website's closed
 	// part for up to a year. So the engine first asks whether its person may leave something
 	// that lasts.
-	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: shopper.AnswersVisitors(p.reviewLink(false))}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: shopper.AnswersVisitors(p.publishedReviews)}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Outlasts: true, Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: shopper.AnswersVisitors(p.reviewLink(false))}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: shopper.AnswersVisitors(p.publishedReviews)}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Outlasts: true, Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "archive", Handler: p.archive}, {Name: "restore", Handler: p.restore}, {Name: "settingsSet", Handler: p.setSettings}, {Name: "shopperFormsSet", Handler: p.setShopperForms}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if err := p.mayConfirm(ctx, args); err != nil {
+		return nil, err
+	}
 	out, err := p.sources.Deploy(ctx, args, p.publish)
 	if err != nil {
 		return nil, err
@@ -154,23 +158,78 @@ func (p *publisher) rows(ctx context.Context, name string, args map[string]any) 
 	}
 }
 
-// storeBinding is the store that a manifest names, for a site in this account. One of another account
-// is no store here, whoever can see it.
+// storeBinding is the store that a manifest names, for a site in this account that it is connected to
+// by whoever may connect one.
 func (p *publisher) storeBinding(ctx context.Context, account string, binding *packages.ManifestBinding) (map[string]any, string, error) {
+	named, note, err := p.namedStore(ctx, account, binding)
+	if named != nil && !p.capable(ctx, account, "execute", partPrefix+"store") {
+		return nil, storeNotAttached, nil
+	}
+	return named, note, err
+}
+
+const storeNotAttached = "The named store could not be attached."
+
+// namedStore is that store, whoever asks. One of another account is no store here, whoever can see
+// it. Where places decide the instance reads it, for a run that may stage in this account.
+func (p *publisher) namedStore(ctx context.Context, account string, binding *packages.ManifestBinding) (map[string]any, string, error) {
 	if binding == nil || binding.Store == "" {
 		return nil, "", nil
 	}
-	rows, err := p.rows(ctx, "storeByDomain", map[string]any{"domain": binding.Store})
+	stores, err := asInstanceByPlace(ctx, "store")
+	if err != nil {
+		return nil, "", err
+	}
+	rows, err := p.rows(stores, "storeByDomain", map[string]any{"domain": binding.Store})
 	if err != nil {
 		return nil, "", err
 	}
 	rows = slices.DeleteFunc(rows, func(store map[string]any) bool {
 		return !storefront.StoreInAccount(map[string]any{"accountId": account}, store)
 	})
-	if len(rows) != 1 || siteText(rows[0], "id") == "" || !p.capable(ctx, account, "execute", partPrefix+"store") {
-		return nil, "The named store could not be attached.", nil
+	if len(rows) != 1 || siteText(rows[0], "id") == "" {
+		return nil, storeNotAttached, nil
 	}
 	return map[string]any{"storeId": memql.BareShortId(siteText(rows[0], "id"))}, "", nil
+}
+
+// bindStores finds the stores that the manifest names for a website, before anything is built.
+func (p *publisher) bindStores(ctx context.Context, s *siteStage) (err error) {
+	if s.placeServingStore {
+		s.binding, s.note, err = p.storeBinding(ctx, s.account, s.plan.Binding)
+		if err != nil {
+			return err
+		}
+	}
+	if s.plan.Testing == nil || s.reviewed && s.prior == nil {
+		return nil
+	}
+	named, note, err := p.namedStore(ctx, s.account, s.plan.Testing.Binding)
+	if err != nil {
+		return err
+	}
+	// Where places decide a website keeps the store that it has without the permission for
+	// stores. Another one takes it.
+	current, _ := s.prior["previewBinding"].(map[string]any)
+	kept := !discovery.NeedsDataRight() && sameSiteID(siteText(current, "storeId"), siteText(named, "storeId"))
+	if named != nil && !kept && !p.capable(ctx, s.account, "execute", partPrefix+"store") {
+		named, note = nil, storeNotAttached
+	}
+	if s.previewBinding = named; kept {
+		s.previewBinding = nil
+	}
+	if s.reviewed && s.plan.Testing.Binding != nil && s.plan.Testing.Binding.Store != "" {
+		// A separate reviewed store action owns binding changes. Recheck
+		// the provider lookup before the first build, including ambiguity.
+		if note != "" || !sameSiteID(siteText(current, "storeId"), siteText(named, "storeId")) {
+			return errors.New("review the sandbox store before staging")
+		}
+		s.previewBinding = nil
+	}
+	if note != "" {
+		s.note = note
+	}
+	return nil
 }
 
 func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[string]any, error) {
@@ -198,6 +257,9 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if s.skip {
 			continue
 		}
+		if err := p.mayPlace(ctx, run, *s); err != nil {
+			return nil, err
+		}
 		holder, busy, err := p.names.Holder(ctx, s.hostname)
 		if err != nil {
 			return nil, err
@@ -205,30 +267,8 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if busy && holder != sites.SiteConcept+":"+memql.BareShortId(s.siteID) {
 			return nil, errors.New("deployment hostname unavailable")
 		}
-		if s.placeServingStore {
-			s.binding, s.note, err = p.storeBinding(ctx, s.account, s.plan.Binding)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if s.plan.Testing != nil && !(s.reviewed && s.prior == nil) {
-			var note string
-			s.previewBinding, note, err = p.storeBinding(ctx, s.account, s.plan.Testing.Binding)
-			if err != nil {
-				return nil, err
-			}
-			if s.reviewed && s.plan.Testing.Binding != nil && s.plan.Testing.Binding.Store != "" {
-				// A separate reviewed store action owns binding changes. Recheck
-				// the provider lookup before the first build, including ambiguity.
-				current, _ := s.prior["previewBinding"].(map[string]any)
-				if note != "" || !sameSiteID(siteText(current, "storeId"), siteText(s.previewBinding, "storeId")) {
-					return nil, errors.New("review the sandbox store before staging")
-				}
-				s.previewBinding = nil
-			}
-			if note != "" {
-				s.note = note
-			}
+		if err := p.bindStores(ctx, s); err != nil {
+			return nil, err
 		}
 	}
 	// A later failing build or asset download can leave only unreferenced,
@@ -278,25 +318,86 @@ func (p *publisher) mayStage(ctx context.Context, run pipelines.Run, account, pa
 	return nil
 }
 
+// mayPlace refuses to make a new website of a repository for whoever may not connect one, where
+// places decide. That takes both permissions, and mayStage asks for the other. A run that began by
+// itself is nobody's, and does only what somebody has confirmed before.
+func (p *publisher) mayPlace(ctx context.Context, run pipelines.Run, s siteStage) error {
+	if discovery.NeedsDataRight() || run.Automatic || s.prior != nil {
+		return nil
+	}
+	for _, account := range []string{run.AccountID, s.account} {
+		if !discovery.Permitted(ctx, asks(p.capable), account, "pipelines/connect") {
+			return discovery.NotPermitted("pipelines/connect")
+		}
+	}
+	return nil
+}
+
+// mayConfirm asks mayPlace of an analysis that waits before the run takes it up, so that a refusal
+// leaves it waiting.
+func (p *publisher) mayConfirm(ctx context.Context, args map[string]any) error {
+	id := siteText(args, "deploymentId")
+	if discovery.NeedsDataRight() || id == "" {
+		return nil
+	}
+	runs, err := p.rows(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + memql.BareShortId(id)})
+	if err != nil || len(runs) != 1 {
+		return err
+	}
+	existing, err := p.rows(ctx, "sitesForPackage", map[string]any{"packageId": runs[0]["packageId"]})
+	if err != nil {
+		return err
+	}
+	report, _ := runs[0]["report"].(map[string]any)
+	apps, _ := report["deployables"].([]any)
+	placements, _ := args["placements"].(map[string]any)
+	account := siteText(runs[0], "accountId")
+	for _, app := range apps {
+		app, _ := app.(map[string]any)
+		name := siteText(app, "name")
+		placement, _ := placements[name].(map[string]any)
+		if placement["skip"] == true || slices.ContainsFunc(existing, func(s map[string]any) bool { return siteText(s, "packageDeployableName") == name }) {
+			continue
+		}
+		if err := p.mayPlace(ctx, pipelines.Run{AccountID: account}, siteStage{account: cmp.Or(siteText(placement, "accountId"), account)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stageAll stages what was built. Whether the run may is asked again, since the builds took a while.
 func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []siteStage) ([]map[string]any, error) {
 	if err := p.mayStage(ctx, run, run.AccountID, "deploy"); err != nil {
 		return nil, fmt.Errorf("deployment authority changed during build: %w", err)
 	}
 	out := make([]map[string]any, 0, len(stages))
-	for _, s := range stages {
+	staged, shelved := false, ""
+	for i, s := range stages {
+		if s.archived {
+			out = append(out, s.leftOut())
+			continue
+		}
 		result := map[string]any{"name": s.plan.Name}
 		if s.skip {
 			result["refusal"] = packages.Problem{Code: "deployable_skipped", Scope: s.plan.Name, Message: "Skipped in this deployment."}
 			out = append(out, result)
 			continue
 		}
-		if err := cmp.Or(p.mayStage(ctx, run, s.account, "deploy"), p.mayStage(ctx, run, s.account, "preview")); err != nil {
+		if err := cmp.Or(p.mayStage(ctx, run, s.account, "deploy"), p.mayStage(ctx, run, s.account, "preview"), p.mayPlace(ctx, run, s)); err != nil {
 			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("site authority changed during deployment: %w", err)
 		}
 		if err := p.stage(ctx, run, s); err != nil {
+			// The guard of the row refuses a website that has changed. One that was archived
+			// meanwhile stops none of the others.
+			if p.archivedSince(ctx, run, s) {
+				stages[i].archived, shelved = true, s.plan.Name
+				out = append(out, s.leftOut())
+				continue
+			}
 			return failedStages(out, stages, run.AccountID, false), err
 		}
+		staged = true
 		packages.Note(ctx, "staged")
 		result["siteId"], result["hostname"], result["candidateRef"] = s.siteID, s.hostname, s.ref
 		result["version"] = path.Base(strings.TrimSuffix(s.ref, "/"))
@@ -308,8 +409,23 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 		}
 		out = append(out, result)
 	}
+	if shelved != "" && !staged {
+		return out, fmt.Errorf("placement does not match existing site for %q", shelved)
+	}
 	return out, nil
 }
+
+// archivedSince is whether a website that a run was to stage is in the archive by now.
+func (p *publisher) archivedSince(ctx context.Context, run pipelines.Run, s siteStage) bool {
+	if s.prior == nil {
+		return false
+	}
+	now, err := p.rows(ctx, "sitesForPackage", map[string]any{"packageId": run.PackageID})
+	return err == nil && slices.ContainsFunc(now, func(row map[string]any) bool {
+		return sameSiteID(siteText(row, "id"), s.siteID) && siteText(row, "status") == "archived"
+	})
+}
+
 func (p *publisher) stage(ctx context.Context, run pipelines.Run, s siteStage) error {
 	args := map[string]any{"siteId": s.siteID, "candidateRef": s.ref}
 	name := "setSiteCandidate"

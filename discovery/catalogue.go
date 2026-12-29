@@ -59,7 +59,10 @@ type App struct {
 	Placements                                    []string
 	Dedicated                                     bool
 	// Apps with only a dedicated handler can use its actual authorization verb.
-	Verb     string
+	Verb string
+	// Opens says, where places decide, who is offered an app whose Resource belongs to another
+	// one, or that is more than one permission's.
+	Opens    Check
 	Excluded map[string]string
 	Check    Check
 	Tasks    []Binding
@@ -196,6 +199,9 @@ type Description struct {
 	Placements []string `json:"placements,omitempty"`
 	Dedicated  bool     `json:"dedicated,omitempty"`
 	Tasks      []Task   `json:"tasks"`
+	// WithRecord has, for an assistant that names no record, the operations its person may
+	// ask for with one. It is nil where places don't decide.
+	WithRecord []string `json:"withRecord,omitzero"`
 }
 type Answer struct {
 	// Scope stays stable across destinations and changes with the verified
@@ -393,7 +399,9 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	answer := Answer{Version: 1}
 	switch op {
 	case "appDiscoveryGaps":
-		if !s.Account.Primary || (s.Role != auth.RoleDeveloper && s.Role != auth.RoleOwner) || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
+		// Where places decide the right is the Owner's and the Manager's.
+		technical := ByPlace(func() bool { return s.Role == auth.RoleDeveloper || s.Role == auth.RoleOwner }, func() bool { return true })
+		if !s.Account.Primary || !technical || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
 			return denied, memql.ErrCapabilityNotHeld
 		}
 		answer.Gaps, answer.Reviewed = report(e)
@@ -414,7 +422,8 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if verb == "" {
 				verb = auth.VerbRead
 			}
-			if !e.OrganizationCapable(ctx, account, verb, a.Resource) {
+			byResource := func() bool { return e.OrganizationCapable(ctx, account, verb, a.Resource) }
+			if !ByPlace(byResource, func() bool { return a.Opens == nil && byResource() || a.Opens != nil && a.Opens(ctx, r) }) {
 				continue
 			}
 			if a.Check != nil && !a.Check(ctx, r) {
@@ -451,12 +460,20 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				r.Facts = a.Inspect(ctx, r)
 			}
 			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated, Tasks: []Task{}}
+			if _, assistant := auth.AssistantSession(ctx); assistant && target.ID == "" && !NeedsDataRight() {
+				d.WithRecord = []string{}
+			}
 			for _, b := range a.Tasks {
 				kind := b.RecordType
 				if kind == "" {
 					kind = a.RecordType
 				}
 				if b.RequiresRecord && (target.ID == "" || kind != r.Target.Kind) {
+					if d.WithRecord != nil && b.Offered != nil && !slices.Contains(d.WithRecord, b.Operation) {
+						if _, ok := e.DiscoverableFunction(ctx, b.Operation); ok {
+							d.WithRecord = append(d.WithRecord, b.Operation)
+						}
+					}
 					continue
 				}
 				f, ok := e.DiscoverableFunction(ctx, b.Operation)
@@ -512,6 +529,8 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	if err := ctx.Err(); err != nil {
 		return denied, err
 	}
+	// The Engine's revision covers every right that the person holds, and so what is ticked
+	// for them.
 	claims, _ := auth.ClaimsFromContext(ctx)
 	identity, err := json.Marshal([]any{"navigation-v1", s.Person, s.Account.AccountID, s.Account.Role, s.Role, s.Revision, claims["iss"], claims["sid"]})
 	if err != nil {

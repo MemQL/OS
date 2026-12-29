@@ -1,6 +1,6 @@
 package campaigns
 
-// move.go -- campaignMovePerson: a signed-in instance owner moves one person
+// move.go -- campaignMovePerson: whoever may (mayMovePeople) moves one person
 // of another instance's newsletter into a site's newsletter, as that instance
 // held them: the membership with its status and times, the sign-up with the
 // sentence and revision they agreed to, their consent events, an opt-out, and
@@ -35,6 +35,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // movedSubmission is a moved sign-up's submissionId: never minted by the
@@ -324,8 +325,17 @@ type personMove struct {
 	wrote                 bool
 }
 
-// handleMovePerson is campaignMovePerson. In order: the caller must be a
-// signed-in instance owner, as storefrontOwner asks, before anything is read;
+// mayMovePeople says whether the caller is somebody who can move people: a
+// signed-in instance owner, as storefrontOwner asks, or where places decide
+// anybody who is signed in, of whom the set-up part is then asked.
+func mayMovePeople(ctx context.Context) bool {
+	ac, ok := auth.AccessFromContext(ctx)
+	return ok && ac != nil && !ac.Synthetic && strings.TrimSpace(ac.UserId) != "" &&
+		discovery.ByPlace(ac.IsClusterOwner, func() bool { return true })
+}
+
+// handleMovePerson is campaignMovePerson. In order: the caller must be somebody
+// who can move people (mayMovePeople), before anything is read;
 // the record must read; the site must have a newsletter, in whose
 // organization the caller may send and set email up; each run must be of an
 // automation of the newsletter that takes runs, an open one at its step; and
@@ -335,8 +345,8 @@ type personMove struct {
 // the automations whose keys it holds are no longer those whose runs it may
 // write, decides again and writes.
 func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	if ac, ok := auth.AccessFromContext(ctx); !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return nil, errMoveOwner
+	if !mayMovePeople(ctx) {
+		return nil, discovery.Refusal(errMoveOwner, "campaigns/set-up")
 	}
 	p, err := parseMovedPerson(args["person"])
 	if err != nil {
@@ -362,12 +372,16 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.readAutomations(ctx); err != nil {
 		return nil, err
 	}
+	sees, err := w.seesPeople(ctx, m.account)
+	if err != nil {
+		return nil, m.moveFailed("organization", err)
+	}
 	d, err := m.decide(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if dryRun, _ := args["dryRun"].(bool); dryRun {
-		return d.answer()
+		return d.answer(sees)
 	}
 
 	// The keys, taken directly: a gate that cannot take one would log it, and
@@ -404,7 +418,7 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	if err := m.write(phase, hold, d); err != nil {
 		return nil, err
 	}
-	return d.answer()
+	return d.answer(sees)
 }
 
 // moveFailed answers err, met at the row of kind. The app's own refusals say
@@ -621,7 +635,8 @@ type moveDecision struct {
 	optedOutAs string
 }
 
-// decide reads, fresh and as the caller, what the newsletter holds of the
+// decide reads, fresh and as the caller (where places decide as the instance, for the
+// caller may not be shown the people), what the newsletter holds of the
 // mailbox -- its rows in the audience, each read again by its id, the sign-up
 // under the record's id, the organization's opt-out of the address -- and
 // decides what the move writes:
@@ -652,6 +667,14 @@ type moveDecision struct {
 // reaches takes it instead of the record's own withdrawal and opt-out.
 func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 	w, p := m.w, m.p
+	// The queries of a run show it to the instance owner and the instance alone, and
+	// where places decide the caller need not be that owner, nor see who gets the
+	// emails. What is read here is of the newsletter and the automations that the
+	// caller's own reads named (readNewsletter, readAutomations).
+	ctx, err := asInstanceByPlace(ctx, "moves")
+	if err != nil {
+		return moveDecision{}, m.moveFailed("run", err)
+	}
 	members, err := w.store.MailboxMembers(ctx, m.audience, m.address)
 	if err != nil {
 		return moveDecision{}, m.moveFailed("mailbox", err)
@@ -935,7 +958,11 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 			return m.moveFailed("recipient", err)
 		}
 		m.wrote = true
-		rows, err := w.store.rows(phase, "recipientById", map[string]any{"recipientId": m.recipientID})
+		reading, err := asInstanceByPlace(phase, "moves")
+		if err != nil {
+			return m.moveFailed("recipient", err)
+		}
+		rows, err := w.store.rows(reading, "recipientById", map[string]any{"recipientId": m.recipientID})
 		if err == nil && (len(rows) == 0 || str(rows[0], "emailDigest") == "" || templateTime(rows[0]["joinedAt"]).IsZero()) {
 			err = errors.New("campaigns: a moved person does not read back")
 		}
@@ -1028,8 +1055,12 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 }
 
 // answer is a move's answer: its outcome and counts, never an address or an
-// id.
-func (d moveDecision) answer() ([]memorynodes.MemoryNode, error) {
+// id. They say whether somebody was here already, so whoever may not see who gets
+// the emails is told only that the person was taken.
+func (d moveDecision) answer(sees bool) ([]memorynodes.MemoryNode, error) {
+	if !sees {
+		return resultNode("campaignMovePerson", map[string]any{"outcome": "taken"})
+	}
 	c := d.counts
 	return resultNode("campaignMovePerson", map[string]any{
 		"outcome": d.outcome, "recipients": c.Recipients, "signups": c.Signups, "consents": c.Consents, "suppressions": c.Suppressions,

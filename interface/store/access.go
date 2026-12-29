@@ -28,13 +28,26 @@ func invalid(expected string) error { return fmt.Errorf("%w: %s", memql.ErrInval
 type caller struct {
 	user     string // full id
 	account  string // full id
-	mayWrite bool   // an owner or a developer of the account
+	mayWrite bool   // whether they may change the look that everybody has
+}
+
+// changesTheLook is Branding's permission, which the shared look of the screens goes by where
+// places decide.
+const changesTheLook = "branding/change"
+
+// refusedChange refuses to change the shared look to whoever may not.
+func refusedChange() error {
+	if discovery.NeedsDataRight() {
+		return deniedManager
+	}
+	return discovery.NotPermitted(changesTheLook)
 }
 
 // member checks that the call is a person's own session, that the account is
 // one of theirs and that they may use the interface there. The account is
 // in full form. Their role is the one the engine gives for that account; the
-// role a session claims decides nothing.
+// role a session claims decides nothing. Where places decide, no role says who may change the
+// shared look.
 func member(ctx context.Context, p people, account string) (caller, error) {
 	user, err := auth.RequirePersonSession(ctx)
 	if err != nil {
@@ -60,7 +73,10 @@ func member(ctx context.Context, p people, account string) (caller, error) {
 		if (!operator && !p.MayAccessAccountContent(ctx, account)) || !p.OrganizationCapable(ctx, account, "read", "app:interface") {
 			return caller{}, deniedMember
 		}
-		return caller{user: fullUser(user), account: account, mayWrite: operator || developer || a.Role == "owner"}, nil
+		mayWrite := discovery.ByPlace(func() bool { return operator || developer || a.Role == "owner" }, func() bool {
+			return discovery.Permitted(ctx, p, account, changesTheLook)
+		})
+		return caller{user: fullUser(user), account: account, mayWrite: mayWrite}, nil
 	}
 	return caller{}, deniedMember
 }

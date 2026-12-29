@@ -1,10 +1,11 @@
 package campaigns
 
 // linkkey.go -- campaignLinkKey: the instance's link key, the secret the links
-// an email carries are signed with. It is made inside the instance, by its
-// signed-in owner alone, as 32 random bytes sealed under the master key, and
-// rotated keeping the key it replaces, so a link sent before still opens. No
-// key leaves the instance: an answer names one by its fingerprint. Each node
+// an email carries are signed with. It is made inside the instance, for its
+// signed-in owner, or where places decide whoever has the permission for it, as
+// 32 random bytes sealed under the master key. A rotation keeps the key that it
+// replaces, so a link sent before still opens. No key leaves the instance: an
+// answer names one by its fingerprint. Each node
 // reads the key through the app's wiring. New, on the pattern of
 // deployables/storefront/token.go and email/connection.go; its two secrets
 // take the place of the source's unsubscribe secret and the one before it,
@@ -25,6 +26,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 )
 
@@ -51,7 +53,8 @@ const (
 )
 
 var (
-	// errNotLinkKeyOwner refuses anyone but a signed-in instance owner.
+	// errNotLinkKeyOwner refuses anyone but a signed-in instance owner, where
+	// places don't decide.
 	errNotLinkKeyOwner = forbidden("the link key requires a signed-in instance owner")
 	// errLinkKeyBusy is a change of the link key that found another one under
 	// way.
@@ -134,15 +137,30 @@ func (w *Worker) linkKeys(ctx context.Context) (linkKeys, error) {
 // refused with everyone else. A badge at a shared terminal and a program that
 // runs for a person are refused first, whatever role they act with, because the
 // key lasts longer than either.
-func linkKeyOwner(ctx context.Context) (*auth.AccessContext, error) {
+//
+// Where places decide it is whoever has the permission campaigns/link-key, in a
+// session of their own: no token of theirs either. Only the Owner may write the
+// instance's secrets, so writer is the instance then, for this key alone. This is
+// the one check before those writes.
+func (w *Worker) linkKeyOwner(ctx context.Context) (person string, writer context.Context, err error) {
 	if err := auth.MayChangeAuthority(ctx); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return nil, errNotLinkKeyOwner
+	if !ok || ac == nil || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+		return "", nil, discovery.Refusal(errNotLinkKeyOwner, "campaigns/link-key")
 	}
-	return ac, nil
+	err = errNotLinkKeyOwner
+	if !discovery.ByPlace(ac.IsClusterOwner, func() bool {
+		if _, err = auth.RequirePersonSession(ctx); err == nil {
+			err = w.requirePart(ctx, "self", linkKeyPart)
+		}
+		return err == nil
+	}) {
+		return "", nil, err
+	}
+	writer, err = asInstanceByPlace(ctx, "link-key")
+	return ac.UserId, writer, err
 }
 
 // handleLinkKey is campaignLinkKey: rotate replaces the key, keeping it as the
@@ -157,7 +175,7 @@ func (w *Worker) handleLinkKey(ctx context.Context, args map[string]any, _ int) 
 }
 
 // makeLinkKey makes the instance's link key, or rotates it, under the lock
-// campaign-link-key, for its signed-in owner alone. Both names are read fresh
+// campaign-link-key, for whom linkKeyOwner lets through. Both names are read fresh
 // under the lock; either held twice is ambiguous. Without rotate, a key held
 // is refused; with it, a key missing is. The new key is 32 bytes from
 // crypto/rand, sealed before anything is written, so a node that cannot seal
@@ -173,11 +191,11 @@ func (w *Worker) handleLinkKey(ctx context.Context, args map[string]any, _ int) 
 // key's and dropped the replaced previous key's, "" when there was none or
 // when the previous row held the current key's own seal, as a cut rotation
 // leaves it: that key is the one kept. A refusal is an answer, {reason,
-// message}, so its sentence reaches the owner; a caller other than the owner,
+// message}, so its sentence reaches the owner; a caller who may not make it,
 // a lock somebody else holds, a lock lost before a write and a failure are
 // errors.
 func (w *Worker) makeLinkKey(ctx context.Context, rotate bool) (map[string]any, error) {
-	owner, err := linkKeyOwner(ctx)
+	person, writer, err := w.linkKeyOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -222,13 +240,13 @@ func (w *Worker) makeLinkKey(ctx context.Context, rotate bool) (map[string]any, 
 				reply["dropped"] = previous[0].Fingerprint
 			}
 		}
-		if err := w.writeLinkKeyRow(ctx, hold, kept, previousLinkKeySecret, owner.UserId); err != nil {
+		if err := w.writeLinkKeyRow(writer, hold, kept, previousLinkKeySecret, person); err != nil {
 			return nil, err
 		}
 		made.ID = current[0].ID
 		reply["status"], reply["previous"] = "rotated", kept.Fingerprint
 	}
-	if err := w.writeLinkKeyRow(ctx, hold, made, linkKeySecret, owner.UserId); err != nil {
+	if err := w.writeLinkKeyRow(writer, hold, made, linkKeySecret, person); err != nil {
 		return nil, err
 	}
 	reply["fingerprint"] = made.Fingerprint
@@ -237,8 +255,8 @@ func (w *Worker) makeLinkKey(ctx context.Context, rotate bool) (map[string]any, 
 
 // writeLinkKeyRow writes one row of the link key while its lock is held: it
 // asks first whether the lock is still held, then writes on a context the
-// call's deadline does not reach (detachedWrite), which keeps the owner's
-// access.
+// call's deadline does not reach (detachedWrite), which keeps the access of ctx,
+// linkKeyOwner's writer.
 func (w *Worker) writeLinkKeyRow(ctx context.Context, hold gateHold, row secretRow, name, addedBy string) error {
 	if err := hold.Verify(ctx); err != nil {
 		return err
