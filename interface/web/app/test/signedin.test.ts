@@ -1314,7 +1314,7 @@ test("an owner invites the next owner although the token ran out while the form 
   });
   try {
     await until("home is drawn", () => page.host.dataset.step === "home");
-    ok(factsText(page.host).includes("Instance Owner and Organization Owner"), `the facts: ${factsText(page.host)}`);
+    ok(factsText(page.host).includes("Owner") && !factsText(page.host).includes("Organization Owner"), `the facts: ${factsText(page.host)}`);
     pressAction(page.host, "ownership");
     await until("Ownership is drawn", () => page.host.dataset.step === "both");
     pressAction(page.host, "business");
