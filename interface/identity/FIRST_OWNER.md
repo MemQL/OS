@@ -50,6 +50,11 @@ invitation back on that page, and ends it there: the Manager becomes a member
 with roles or leaves the team, and the Owner says who of the people that they
 brought in stays. `manager.json` and `accept_manager.json` have the screens.
 
+At `/identity/leave` anybody but the Owner leaves the team by themselves. The
+page says what ends, what goes on in the apps through them, who can bring them
+back and when their data is erased, and a passkey confirms exactly that. Whoever
+has none reads whom to ask. `leave.json` has the screen.
+
 The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
 own the instance and another one its organization. In the parts after them the
 Instance Owner is the Owner where there is one.

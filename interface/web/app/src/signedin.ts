@@ -40,7 +40,7 @@ import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit
 import { loadOwnership, loadTeam, notCome, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type LoadTeam, type ShellPlace } from "./shell";
 
 /** The pages about who has the instance, where one person owns it. The letters and the apps lead there. */
-const TEAM_PATHS = ["/identity/ownership", "/identity/manager"];
+const TEAM_PATHS = ["/identity/ownership", "/identity/manager", "/identity/leave"];
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {

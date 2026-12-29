@@ -13,6 +13,7 @@ import firstOwner from "../../../identity/first_owner.json";
 import ownership from "../../../identity/ownership.json";
 import manager from "../../../identity/manager.json";
 import acceptManager from "../../../identity/accept_manager.json";
+import leave from "../../../identity/leave.json";
 import oneOwner from "../../../identity/one_owner.json";
 
 /** The contents of the screens about the owners, as the instance holds them. */
@@ -30,6 +31,7 @@ export const TEAM_CONTENTS: Record<string, Contents> = {
   "identity/accept-owner": whereOneOwns(acceptOwner, oneOwner.accept),
   "identity/manager": manager as unknown as Contents,
   "identity/accept-manager": acceptManager as unknown as Contents,
+  "identity/leave": leave as unknown as Contents,
 };
 
 /** Such a screen as the instance sends it. */
