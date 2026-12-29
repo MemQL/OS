@@ -290,6 +290,17 @@ async function answering(answer: () => Response, work: () => Promise<void>): Pro
   return sent;
 }
 
+test("where one person owns the instance there are the calls about who has it, each at its path", async () => {
+  const port = httpIdentity("https://identity.example.test", { oneOwner: true });
+  const sent = await answering(() => Response.json({ done: true }), async () => {
+    same(await port.team!("manager", { action: "read" }, "token-1"), { ok: true, value: { done: true } }, "the answer");
+    await port.team!("way-back", {});
+  });
+  same(sent.map((s) => s.url), ["https://identity.example.test/auth/manager", "https://identity.example.test/auth/way-back"], "the addresses");
+  same(sent.map((s) => new Headers(s.init.headers).get("Authorization")), ["Bearer token-1", null], "the tokens");
+  ok(!("team" in httpIdentity("")), "such calls where roles decide");
+});
+
 test("an ownership call carries the person's token, and a refusal keeps its status and code", async () => {
   const port = httpIdentity("https://identity.example.test", { firstOwner: true });
   const sent = await answering(() => Response.json({ instance: true }), async () => {

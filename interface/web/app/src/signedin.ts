@@ -37,24 +37,10 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
 import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
-import { loadOwnership, loadTeam, notCome, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type LoadTeam, type TeamModule, type ShellPlace } from "./shell";
+import { loadOwnership, loadTeam, notCome, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type LoadTeam, type ShellPlace } from "./shell";
 
-/** What a page about who has the instance works with, and where it leads. */
-type TeamWorld = Omit<import("./flow/team/common").TeamPorts<never>, "call"> & { ownership: Call };
-interface TeamEnds {
-  open(path: string): void;
-  /** The person's session is over. */
-  left(): void;
-}
-
-/** The pages about who has the instance, where one person owns it, by their address. The letters and the apps lead there. */
-const TEAM_PAGES: Record<string, { screen: string; steps(m: TeamModule): readonly string[]; flow(m: TeamModule, world: TeamWorld, ends: TeamEnds): Flow }> = {
-  "/identity/ownership": {
-    screen: "identity/ownership",
-    steps: (m) => m.HAND_ON_STEPS,
-    flow: (m, { ownership, ...ports }, ends) => m.handOnFlow({ ...ports, call: ownership }, { home: () => ends.open("/"), manager: () => ends.open("/identity/manager") }),
-  },
-};
+/** The pages about who has the instance, where one person owns it. The letters and the apps lead there. */
+const TEAM_PATHS = ["/identity/ownership", "/identity/manager"];
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
@@ -485,8 +471,9 @@ export function startSignedIn(
     const ownership = deps.identity.ownership;
     const ownerCall: Call = (body) => asPerson(() => ownership!(body, token));
     const { passkey, views } = deps;
-    if (Object.hasOwn(TEAM_PAGES, path) && deps.identity.oneOwner && passkey && views && untold === undefined && !placeless) {
-      const { screen, steps, flow } = TEAM_PAGES[path]!;
+    const { team } = deps.identity;
+    if (TEAM_PATHS.includes(path) && team && passkey && views && untold === undefined && !placeless) {
+      const screen = path.slice(1);
       const waited = deps.clock.after(LOADING_DELAY_MS, () => {
         if (live(mine)) shown = { flow: still({ step: "loading", busy: true, held: false, values: {} }), loading: loadingOf("os/home", HOME_STEPS) };
       });
@@ -494,9 +481,10 @@ export function startSignedIn(
         waited();
         if (!live(mine)) return;
         clear();
-        const view = loaded?.[0].ok ? viewIn(deps.way, screen, steps(loaded[1]), loaded[0].value) : undefined;
-        if (!loaded || !view) return notCome(host, "This page has not come.", () => open(path));
-        const made = flow(loaded[1], { clock: deps.clock, passkey, people, roles: rolesOfTheTeam, ownership: ownerCall }, { open: (to) => goTo(to)(), left: when(ended) });
+        const page = loaded?.[1].TEAM_PAGES[path];
+        const view = page && loaded![0].ok ? viewIn(deps.way, screen, page.steps, loaded![0].value) : undefined;
+        if (!page || !view) return notCome(host, "This page has not come.", () => open(path));
+        const made = page.flow({ clock: deps.clock, passkey, people, roles: rolesOfTheTeam, call: (to, body) => asPerson(() => team(to, body, token)) }, { open: (to) => goTo(to)(), left: when(ended) });
         shown = { flow: made, screen, drawing: show(deps.way, host, view, made, { title: pageTitle }) };
       });
       return;
@@ -618,7 +606,7 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:deps.identity.oneOwner?goTo("/identity/ownership"):openOwnership}:{}),
+                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:deps.identity.team?goTo("/identity/ownership"):openOwnership}:{}),
                   openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, oneOwner: deps.identity.oneOwner, ...(deps.welcome ? { examples } : {}) },
               );

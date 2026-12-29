@@ -41,7 +41,14 @@ steps that say this, in place of those of the same name in `ownership.json` and
 follows from a handover, under the same title.
 
 These pages have addresses of their own and come from `team.js`, which the
-browser loads when somebody opens one: `/identity/ownership` for handing on.
+browser loads when somebody opens one: `/identity/ownership` for handing on, and
+`/identity/manager` for the one Manager. There the Owner chooses somebody of the
+team or enters an address, reads in five lines what a Manager can and can't do,
+and confirms with a passkey. Whoever is invited reads the same five lines at
+`/identity/setup#manager=KEY`, the link of the letter. The Owner takes an open
+invitation back on that page, and ends it there: the Manager becomes a member
+with roles or leaves the team, and the Owner says who of the people that they
+brought in stays. `manager.json` and `accept_manager.json` have the screens.
 
 The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
 own the instance and another one its organization. In the parts after them the

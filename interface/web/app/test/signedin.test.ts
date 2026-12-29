@@ -85,7 +85,10 @@ function pageAt(
     return Promise.resolve(answers.shift() ?? NO_SESSION);
   };
   if (o.ownership) ports.identity.ownership = o.ownership;
-  if (o.oneOwner) ports.identity.oneOwner = true;
+  if (o.oneOwner) {
+    ports.identity.oneOwner = true;
+    ports.identity.team = (path, body, token) => (path === "ownership" ? o.ownership!(body, token) as Promise<Result<Record<string, unknown>>> : Promise.resolve({ ok: true, value: {} }));
+  }
   const reads: string[] = [];
   const left: string[] = [];
   const host = stage(1280);

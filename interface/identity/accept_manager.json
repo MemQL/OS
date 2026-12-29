@@ -1,0 +1,270 @@
+{
+  "format": 1,
+  "screen": "identity/accept-manager",
+  "beforeSignIn": true,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "loading",
+      "title": "Checking the invitation",
+      "busy": true
+    },
+    {
+      "id": "new",
+      "title": "Become the Manager?",
+      "lead": "This is what a Manager can and can’t do. Enter your name and make a passkey, and you are the Manager from then on.",
+      "facts": [
+        {
+          "id": "people",
+          "label": "People"
+        },
+        {
+          "id": "apps",
+          "label": "Apps"
+        },
+        {
+          "id": "money",
+          "label": "Money"
+        },
+        {
+          "id": "ownership",
+          "label": "Ownership"
+        },
+        {
+          "id": "way-back",
+          "label": "If the Owner can’t sign in"
+        }
+      ],
+      "fields": [
+        {
+          "id": "name",
+          "label": "Your name",
+          "kind": "text",
+          "required": true
+        }
+      ],
+      "notices": [
+        {
+          "id": "roles-look-again",
+          "tone": "info",
+          "text": "Something here has changed in the meantime. Look through it again, and then confirm."
+        },
+        {
+          "id": "retry",
+          "tone": "info",
+          "text": "Nothing was accepted. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "info",
+          "text": "This browser can’t use a passkey, so nothing was accepted. Open this page on a device that has yours."
+        },
+        {
+          "id": "manager-name-missing",
+          "tone": "info",
+          "text": "Enter your name, in at most 120 letters, then accept."
+        }
+      ],
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Create passkey and accept",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "existing",
+      "title": "Become the Manager?",
+      "lead": "This is what a Manager can and can’t do. Your passkey confirms it. You are the Manager from then on, and sign in anew.",
+      "facts": [
+        {
+          "id": "people",
+          "label": "People"
+        },
+        {
+          "id": "apps",
+          "label": "Apps"
+        },
+        {
+          "id": "money",
+          "label": "Money"
+        },
+        {
+          "id": "ownership",
+          "label": "Ownership"
+        },
+        {
+          "id": "way-back",
+          "label": "If the Owner can’t sign in"
+        },
+        {
+          "id": "roles",
+          "label": "These roles of yours end"
+        },
+        {
+          "id": "permissions",
+          "label": "These permissions end"
+        }
+      ],
+      "notices": [
+        {
+          "id": "roles-look-again",
+          "tone": "info",
+          "text": "Something here has changed in the meantime. Look through it again, and then confirm."
+        },
+        {
+          "id": "retry",
+          "tone": "info",
+          "text": "Nothing was accepted. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "info",
+          "text": "This browser can’t use a passkey, so nothing was accepted. Open this page on a device that has yours."
+        }
+      ],
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Accept with passkey",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "accepted",
+      "title": "You’re the Manager",
+      "lead": "Sign in with your passkey to open the workspace. The Owner gets a letter that says so.",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Sign in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "over",
+      "title": "This invitation can’t be used",
+      "notices": [
+        {
+          "id": "manager-offer-over",
+          "tone": "info",
+          "text": "It is over: used, taken back or out of time. Ask the Owner for another one."
+        },
+        {
+          "id": "manager-address-in-use",
+          "tone": "info",
+          "text": "Somebody has this address here by now. Ask the Owner to invite you once more."
+        },
+        {
+          "id": "manager-there",
+          "tone": "info",
+          "text": "There is a Manager already, and there can be only one. Ask the Owner about it."
+        },
+        {
+          "id": "manager-not-on-team",
+          "tone": "info",
+          "text": "You are not on the team any more. Ask the Owner to bring you back first."
+        },
+        {
+          "id": "manager-own",
+          "tone": "info",
+          "text": "You are the Owner now, and the Owner can’t be the Manager as well. Sign in instead."
+        }
+      ],
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "problem",
+      "title": "You’re not the Manager yet",
+      "notices": [
+        {
+          "id": "manager-suspended",
+          "tone": "info",
+          "text": "Your account is suspended. Ask the Owner to let you back in, then look again."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "info",
+          "text": "You have not shown yet that this address is yours. Sign in once by email, then open the link again."
+        },
+        {
+          "id": "manager-unavailable",
+          "tone": "info",
+          "text": "That could not be read or stored. The invitation may still be good, so look again."
+        },
+        {
+          "id": "passkey-refused",
+          "tone": "info",
+          "text": "That was not a passkey of the invited person, so nothing was accepted. Look again, and use your own."
+        },
+        {
+          "id": "busy",
+          "tone": "info",
+          "text": "That was too many tries. Wait a minute, then look again."
+        },
+        {
+          "id": "unreachable",
+          "tone": "info",
+          "text": "The sign-in service can’t be reached. Check your connection, then look again."
+        },
+        {
+          "id": "server",
+          "tone": "info",
+          "text": "That was not done. Look again, and then repeat it."
+        },
+        {
+          "id": "uncertain",
+          "tone": "info",
+          "text": "It is not certain whether you accepted. Look again: if the invitation is over, sign in to see."
+        }
+      ],
+      "actions": [
+        {
+          "id": "read",
+          "label": "Look again",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}

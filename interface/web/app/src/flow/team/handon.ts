@@ -5,7 +5,7 @@
 import type { Clock, Failure, PasskeyPort } from "../../ports";
 import { makeFlow, noticeOf, type Flow } from "../flow";
 import type { Ownership } from "../ownership";
-import { goingOn, idsOf, leftFacts, listed, namesOf, questions, refuse, shownAt, staying, touch, type Left, type Named, type Page, type PersonNamed, type Refusals, type TeamCall, type TeamMate, type TeamPorts, type Values } from "./common";
+import { goingOn, idsOf, leftFacts, listed, namesOf, namedPeople, questions, refuse, shownAt, staying, touch, type Left, type Named, type Page, type PersonNamed, type Refusals, type TeamCall, type TeamMate, type TeamPorts, type Values } from "./common";
 
 export const HAND_ON_STEPS = ["loading", "both", "transfer-instance", "team", "confirm", "pending", "waiting", "problem"];
 export const TAKE_ON_STEPS = [
@@ -112,8 +112,6 @@ export const TAKE_ON_REFUSALS: Refusals = {
   ownership_uncertain: ["uncertain", "uncertain"],
 };
 
-const named = (people: readonly PersonNamed[] = []): Named[] => people.map((one) => ({ id: one.userId, name: one.name + (one.suspended ? " (suspended)" : "") }));
-
 /**
  * What whoever has the link of the letter reads and says. The proof stays in
  * this closure, and reading it changes nothing.
@@ -124,7 +122,7 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
   /** What becomes of the Manager. There is one at most, so with the former Owner as the Manager they are asked about without that. */
   const managerIs = (v: Values) => (!is.manager ? "" : (v.former === "manager" ? v["manager-else"] : v.manager) ?? "");
   const stops = (v: Values) => ["member", "gone"].includes(managerIs(v));
-  const left = (): Left => ({ people: named(is.broughtIn), days: is.daysToKeep ?? 0 });
+  const left = (): Left => ({ people: namedPeople(is.broughtIn), days: is.daysToKeep ?? 0 });
   const path = (v: Values) => [
     "offer", "former",
     ...(v.former === "member" ? ["former-roles"] : []),
@@ -138,7 +136,7 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
     if (as === "member") return `${who.name}: member with ${namesOf(q.ticked(roles))}`;
     return `${who.name}: ${as === "manager" ? "the Manager" : "not on the team any more"}`;
   };
-  const theirTeam = (v: Values): Values => (v.former === "manager" ? { team: namesOf(named(is.team), "Nobody") } : {});
+  const theirTeam = (v: Values): Values => (v.former === "manager" ? { team: namesOf(namedPeople(is.team), "Nobody") } : {});
   /** What goes on in the apps through whoever loses their place. */
   const ending = (v: Values) => {
     const kept = staying(v, left(), q);
@@ -161,10 +159,10 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
   const roles = () => is.roles ?? [];
   const pages: Record<string, Page> = {
     offer: { facts: () => ({ former: is.former?.name ?? "", manager: is.manager?.name ?? "" }) },
-    former: { facts: () => ({ former: is.former?.name ?? "", team: namesOf(named(is.team)) }) },
+    former: { facts: () => ({ former: is.former?.name ?? "", team: namesOf(namedPeople(is.team)) }) },
     "former-roles": { ticks: roles, need: "role-missing", facts: () => ({ former: is.former?.name ?? "" }) },
     manager: {
-      facts: () => ({ manager: namesOf(is.manager ? named([is.manager]) : []) }),
+      facts: () => ({ manager: namesOf(is.manager ? namedPeople([is.manager]) : []) }),
       off: (v) => ["field." + (v.former === "manager" ? "manager" : "manager-else")],
       not: (v) => (managerIs(v) === "member" && is.manager?.suspended ? "manager-suspended" : undefined),
     },

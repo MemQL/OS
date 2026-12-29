@@ -129,6 +129,8 @@ export interface Questions {
 }
 
 export const namesOf = (list: readonly Named[], none = ""): string => list.map((one) => one.name).join(", ") || none;
+/** People to name or to choose from. */
+export const namedPeople = (people: readonly PersonNamed[] = []): Named[] => people.map((one) => ({ id: one.userId, name: one.name + (one.suspended ? " (suspended)" : "") }));
 export const idsOf = (list: readonly Named[]): string[] => list.map((one) => one.id);
 
 /** path is which steps come, by what was answered so far. What was ticked at a step stays while the page is open. */

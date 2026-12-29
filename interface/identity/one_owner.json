@@ -122,27 +122,27 @@
       "notices": [
         {
           "id": "people",
-          "tone": "problem",
+          "tone": "info",
           "text": "The list of the team could not be read. Wait a moment, then continue again."
         },
         {
           "id": "invitation-not-sent",
-          "tone": "problem",
+          "tone": "info",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
         },
         {
           "id": "account-suspended",
-          "tone": "problem",
+          "tone": "info",
           "text": "The account with this address is suspended, so nothing was sent. End the suspension first, then send the invitation again."
         },
         {
           "id": "address-in-use",
-          "tone": "problem",
+          "tone": "info",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person."
         },
         {
           "id": "address-not-shown",
-          "tone": "problem",
+          "tone": "info",
           "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
@@ -167,7 +167,7 @@
       "notices": [
         {
           "id": "handover-own-team",
-          "tone": "problem",
+          "tone": "info",
           "text": "Somebody you chose is no longer a member, or is the person you hand on to. Look through your choice again."
         }
       ],
@@ -203,12 +203,12 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "problem",
+          "tone": "info",
           "text": "Nothing was sent. Confirm with your passkey to send the invitation."
         },
         {
           "id": "unsupported",
-          "tone": "problem",
+          "tone": "info",
           "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
         }
       ],
@@ -276,27 +276,27 @@
       "notices": [
         {
           "id": "not-yours",
-          "tone": "problem",
+          "tone": "info",
           "text": "Only the Owner hands the instance on. If you expected to be the Owner, ask whoever set up the instance."
         },
         {
           "id": "busy",
-          "tone": "problem",
+          "tone": "info",
           "text": "That was too many tries. Wait a minute, then look again."
         },
         {
           "id": "unreachable",
-          "tone": "problem",
+          "tone": "info",
           "text": "The sign-in service can’t be reached. Check your connection, then look again."
         },
         {
           "id": "server",
-          "tone": "problem",
+          "tone": "info",
           "text": "That was not done. Look again, and then repeat it."
         },
         {
           "id": "uncertain",
-          "tone": "problem",
+          "tone": "info",
           "text": "It is not certain whether the invitation was sent. Look before you send another one."
         }
       ]
@@ -383,12 +383,12 @@
       "notices": [
         {
           "id": "handover-answer-missing",
-          "tone": "problem",
+          "tone": "info",
           "text": "Choose what becomes of the former Owner, then continue."
         },
         {
           "id": "roles",
-          "tone": "problem",
+          "tone": "info",
           "text": "A member needs at least one role that is still here. Choose again."
         }
       ],
@@ -433,7 +433,7 @@
       "notices": [
         {
           "id": "role-missing",
-          "tone": "problem",
+          "tone": "info",
           "text": "Choose at least one role."
         }
       ],
@@ -503,17 +503,17 @@
       "notices": [
         {
           "id": "handover-manager-missing",
-          "tone": "problem",
+          "tone": "info",
           "text": "Choose what becomes of the Manager, then continue."
         },
         {
           "id": "manager-there",
-          "tone": "problem",
+          "tone": "info",
           "text": "There can be only one Manager. Choose something else for one of the two."
         },
         {
           "id": "manager-suspended",
-          "tone": "problem",
+          "tone": "info",
           "text": "The Manager is suspended, so they can’t become a member. Keep them as the Manager, or take them off the team."
         }
       ],
@@ -558,7 +558,7 @@
       "notices": [
         {
           "id": "role-missing",
-          "tone": "problem",
+          "tone": "info",
           "text": "Choose at least one role."
         }
       ],
@@ -696,12 +696,12 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "problem",
+          "tone": "info",
           "text": "The passkey was not created, and nothing has changed. Try again, or open the link on another device."
         },
         {
           "id": "unsupported",
-          "tone": "problem",
+          "tone": "info",
           "text": "This browser can’t create a passkey. Open the link in a browser or on a device that can."
         }
       ],
@@ -768,12 +768,12 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "problem",
+          "tone": "info",
           "text": "Nothing has changed. Accepting needs a passkey of your own account. If you have none, ask the Owner for a link to add one, then open this invitation again."
         },
         {
           "id": "unsupported",
-          "tone": "problem",
+          "tone": "info",
           "text": "This browser can’t use a passkey. Open the invitation on a device that has yours. If you have none, ask the Owner for a link to add one."
         }
       ],
@@ -872,27 +872,27 @@
       "notices": [
         {
           "id": "account-suspended",
-          "tone": "problem",
+          "tone": "info",
           "text": "Your account is suspended. Ask the Owner or the Manager to let you back in, then try again."
         },
         {
           "id": "address-in-use",
-          "tone": "problem",
+          "tone": "info",
           "text": "There is an account with your address already. Ask the Owner or the Manager to help you sign in to it."
         },
         {
           "id": "address-not-shown",
-          "tone": "problem",
+          "tone": "info",
           "text": "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again."
         },
         {
           "id": "not-changed",
-          "tone": "problem",
+          "tone": "info",
           "text": "Nothing was changed, and the invitation is still good. Try again."
         },
         {
           "id": "busy",
-          "tone": "problem",
+          "tone": "info",
           "text": "That was too many tries. Wait a minute, then try again."
         }
       ]
@@ -911,7 +911,7 @@
       "notices": [
         {
           "id": "uncertain",
-          "tone": "problem",
+          "tone": "info",
           "text": "It is not certain that the instance was handed over. Look who the Owner is before you try again."
         }
       ]

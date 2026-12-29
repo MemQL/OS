@@ -11,6 +11,8 @@ import signInView from "./data/view.sign-in.json";
 import acceptOwner from "../../../identity/accept_owner.json";
 import firstOwner from "../../../identity/first_owner.json";
 import ownership from "../../../identity/ownership.json";
+import manager from "../../../identity/manager.json";
+import acceptManager from "../../../identity/accept_manager.json";
 import oneOwner from "../../../identity/one_owner.json";
 
 /** The contents of the screens about the owners, as the instance holds them. */
@@ -26,6 +28,8 @@ function whereOneOwns(of: { steps: { id: string }[] }, steps: { id: string }[]):
 export const TEAM_CONTENTS: Record<string, Contents> = {
   "identity/ownership": whereOneOwns(ownership, oneOwner.ownership),
   "identity/accept-owner": whereOneOwns(acceptOwner, oneOwner.accept),
+  "identity/manager": manager as unknown as Contents,
+  "identity/accept-manager": acceptManager as unknown as Contents,
 };
 
 /** Such a screen as the instance sends it. */

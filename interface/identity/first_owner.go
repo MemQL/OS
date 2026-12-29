@@ -1,7 +1,7 @@
 package identity
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"slices"
 
@@ -37,6 +37,27 @@ func OwnershipContents(accept bool) screen.Contents {
 		return contents(acceptanceContents, func(s oneOwnersSteps) []screen.Step { return s.Accept })
 	}
 	return contents(ownershipContents, func(s oneOwnersSteps) []screen.Step { return s.Ownership })
+}
+
+//go:embed manager.json accept_manager.json
+var teamContents embed.FS
+
+// TeamContents are the screens that there are only where places decide: naming a Manager and
+// becoming it. Of these too Identity says what is there and what can be done.
+func TeamContents() []screen.Contents {
+	var all []screen.Contents
+	for _, name := range []string{"manager.json", "accept_manager.json"} {
+		data, err := teamContents.ReadFile(name)
+		if err != nil {
+			panic(err)
+		}
+		c, err := screen.ParseContents(data)
+		if err != nil {
+			panic(err)
+		}
+		all = append(all, c)
+	}
+	return all
 }
 
 type oneOwnersSteps struct{ Setup, Ownership, Accept []screen.Step }

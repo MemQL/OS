@@ -92,7 +92,7 @@ export async function startPage(
     replace: (path) => address.replace(path),
   };
   const settings = await readWithin(readSettings, timeoutMs);
-  if (path === "/identity/setup" && !settings.firstOwner) {
+  if (path === "/identity/setup" && !settings.firstOwner && !settings.oneOwner) {
     host.textContent = "Setup unavailable. Reopen your link to try again.";
     return { stop() {} };
   }

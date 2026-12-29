@@ -290,6 +290,11 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 			}
 		}
 	}
+	for _, contents := range identity.TeamContents() {
+		if err := contents.Check(); err != nil {
+			t.Error(err)
+		}
+	}
 	if got := stepIDs(give); slices.Contains(got, "transfer-organization") || !slices.Contains(got, "team") || !slices.Contains(got, "waiting") {
 		t.Errorf("the page goes through %v", got)
 	}

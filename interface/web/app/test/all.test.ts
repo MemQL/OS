@@ -52,6 +52,7 @@ import "./pieces.shared.test";
 import "./pieces.figures.test";
 import "./team.screens.test";
 import "./team.handon.test";
+import "./team.manager.test";
 
 const results = await runAll();
 await fetch("/result", {
