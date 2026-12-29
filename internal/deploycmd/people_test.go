@@ -20,9 +20,11 @@ import (
 // command that forgets one is refused here too.
 type fakePeople struct {
 	me       string
-	actor    string // my role in the organization, "" for none
-	runs     bool   // I run the instance: I may add people, grant and give links
-	places   bool   // it goes by places, so nobody changes a role, a group or a grant
+	actor    string              // my role in the organization, "" for none
+	runs     bool                // I run the instance: I may add people, grant and give links
+	places   bool                // it goes by places, so nobody changes a title, a group or a grant
+	team     map[string][]string // the roles of the team that somebody has, by their ids
+	ends     []any               // the money that ends for good with other roles
 	revision int
 	users    []rosterPerson // everybody with a sign-in; Role is their role here
 	off      []string       // whose sign-in is switched off: no roster lists them
@@ -58,6 +60,17 @@ func (f *fakePeople) roster() []map[string]any {
 		"revision": fmt.Sprint(f.revision), "people": people, "candidates": others, "groups": f.groups, "invitations": []any{}}}
 }
 
+// teamRoles are the roles that there are where places decide.
+func (f *fakePeople) teamRoles() []map[string]any {
+	role := func(id, name string, gives ...any) map[string]any {
+		return map[string]any{"roleId": id, "name": name, "permissions": gives}
+	}
+	return []map[string]any{
+		role("shipped-marketing", "Marketing", map[string]any{"permission": "campaigns/see", "says": "See campaigns", "gives": true}, map[string]any{"permission": "gone/away", "says": "", "gives": false}),
+		role("s1", "Sales, north", map[string]any{"permission": "campaigns/see", "says": "See campaigns", "gives": true}),
+	}
+}
+
 var errRefused = errors.New("the instance refused or could not complete the operation; reference ERR-1")
 
 func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
@@ -69,10 +82,15 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 	case "query currentUser":
 		return []map[string]any{{"id": f.me}}, nil
 	case "builtin accountAccess":
-		if f.actor == "" || args["accountId"] != "self" {
+		if f.actor == "" || bareOf(args["accountId"].(string)) != "self" {
 			return nil, errRefused
 		}
 		return f.roster(), nil
+	case "builtin myPermissions":
+		if !f.places {
+			return nil, errRefused
+		}
+		return []map[string]any{{"place": place(f.actor)}}, nil
 	case "query searchUsers":
 		if !f.runs {
 			return nil, errRefused
@@ -91,9 +109,47 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 			return nil, errRefused
 		}
 		return []map[string]any{{"id": args["accountId"], "ownerUserId": "v1:identity:user:boss"}}, nil
+	case "builtin rolesList":
+		roles := []any{}
+		for _, role := range f.teamRoles() {
+			people := []any{}
+			for _, u := range f.users {
+				if slices.Contains(f.team[u.ID], role["roleId"].(string)) {
+					people = append(people, map[string]any{"userId": u.ID, "name": u.Name})
+				}
+			}
+			role["people"] = people
+			roles = append(roles, role)
+		}
+		return []map[string]any{{"ok": true, "roles": roles, "withoutRole": []any{map[string]any{"userId": "dev", "name": "Dev"}}}}, nil
+	case "builtin personRolesCheck", "builtin personRolesSet":
+		who, roles := args["userId"].(string), args["roleIds"].([]string)
+		if who == f.me {
+			return []map[string]any{{"ok": false, "code": "roles_own", "message": "Nobody changes their own roles."}}, nil
+		}
+		if op == "builtin personRolesSet" {
+			if args["revision"] != fmt.Sprint("r", f.revision) {
+				return []map[string]any{{"ok": false, "code": "roles_look_again", "message": "Look again."}}, nil
+			}
+			f.revision++
+			f.team[who] = roles
+			f.changes = append(f.changes, fmt.Sprintf("roles of %s: %v", who, roles))
+		}
+		named := []any{}
+		for _, role := range f.teamRoles() {
+			if slices.Contains(roles, role["roleId"].(string)) {
+				named = append(named, map[string]any{"roleId": role["roleId"], "name": role["name"]})
+			}
+		}
+		return []map[string]any{{"ok": true, "roles": named, "rolesRevision": fmt.Sprint("r", f.revision), "gains": []any{map[string]any{"permission": "campaigns/see", "says": "See campaigns"}}, "loses": []any{}, "ends": f.ends}}, nil
 	case "mutation createUser":
-		if !f.runs {
+		roles, _ := args["roleIds"].([]string)
+		if !f.runs || f.places != (len(roles) > 0) {
 			return nil, errRefused
+		}
+		if f.places {
+			f.team[args["userId"].(string)] = roles
+			f.changes = append(f.changes, fmt.Sprintf("has %v", roles))
 		}
 		f.users = append(f.users, rosterPerson{ID: args["userId"].(string), Name: args["displayName"].(string), Email: args["primaryEmail"].(string)})
 		f.changes = append(f.changes, fmt.Sprintf("createUser %v as %v", args["primaryEmail"], args["role"]))
@@ -201,26 +257,32 @@ func testPeopleListsWhoIsInAndWhoIsNot(t *testing.T) {
 	}
 }
 
-// Where the instance goes by the permissions of each person, no role is given here. Each command
-// that gives or takes one says so before it changes anything, and people still lists who is there.
-func TestNoRoleIsGivenWherePermissionsCount(t *testing.T) {
+// aTeam is the same company where places decide, as this person sees it.
+func aTeam(actor string) *fakePeople {
+	f := anOrganization()
+	f.actor, f.runs, f.places, f.team = actor, true, true, map[string][]string{"ana": {"s1"}}
+	if actor == "admin" {
+		f.me = "dev"
+	}
+	return f
+}
+
+// Where the team has roles of its own, the commands list and give those, for the Owner and a
+// Manager. What goes by the older ones changes nothing and says so.
+func TestTheRolesOfTheTeamByCommand(t *testing.T) {
+	ctx := t.Context()
 	for _, actor := range []string{"owner", "admin"} {
-		f := anOrganization()
-		f.actor, f.runs, f.places = actor, true, true
-		if actor == "admin" {
-			f.me = "dev"
-		}
-		ctx := context.Background()
-		for name, run := range map[string]func() (map[string]any, error){
-			"person-role":           func() (map[string]any, error) { return PersonRole(ctx, f.call, "", "ana", "member") },
-			"person-remove":         func() (map[string]any, error) { return PersonRemove(ctx, f.call, "", "ana") },
-			"person-invite":         func() (map[string]any, error) { return PersonInvite(ctx, f.call, "", "eve@example.test", "", "member") },
-			"person-roles":          func() (map[string]any, error) { return PersonRoles(ctx, f.call, nil) },
-			"person-roles by group": func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}) },
-			"owner-access on":       func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "boss@example.test", true) },
-			"owner-access off":      func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "ana@example.test", false) },
+		f := aTeam(actor)
+		for name, c := range map[string]struct {
+			run  func() (map[string]any, error)
+			says error
+		}{
+			"person-remove":         {func() (map[string]any, error) { return PersonRemove(ctx, f.call, "", "ana") }, errNotRemovedHere},
+			"person-roles by group": {func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}) }, errNoAppGroups},
+			"owner-access on":       {func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "boss@example.test", true) }, errOwnerHasAll},
+			"owner-access off":      {func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "ana@example.test", false) }, errOwnerHasAll},
 		} {
-			if out, err := run(); !errors.Is(err, errPermissions) {
+			if out, err := c.run(); !errors.Is(err, c.says) {
 				t.Errorf("%s by the %s answered %v, %v", name, actor, out, err)
 			}
 		}
@@ -228,24 +290,122 @@ func TestNoRoleIsGivenWherePermissionsCount(t *testing.T) {
 			t.Errorf("the %s changed %q and granted %v", actor, f.changes, f.grants)
 		}
 		out, err := People(ctx, f.call, "")
+		dev := map[string]any{"id": "dev", "name": "Dev", "email": "dev@example.test", "place": "member", "roles": []string{}}
 		want := map[string]any{"accountId": "self", "organization": "Example Organization", "yourPlace": map[string]string{"owner": "owner", "admin": "manager"}[actor], "people": []map[string]any{
-			{"id": "boss", "name": "Boss", "email": "boss@example.test", "place": "owner"},
-			{"id": "dev", "name": "Dev", "email": "dev@example.test", "place": "member"},
-			{"id": "ana", "name": "Ana", "email": "ana@example.test", "place": "member"},
+			{"id": "boss", "name": "Boss", "email": "boss@example.test", "place": "owner"}, dev,
+			{"id": "ana", "name": "Ana", "email": "ana@example.test", "place": "member", "roles": []string{"Sales, north"}},
 		}}
 		if err != nil || !reflect.DeepEqual(out, want) {
 			t.Errorf("people by the %s:\n%v\nwant\n%v (%v)", actor, out, want, err)
+		}
+		out, err = PersonRoles(ctx, f.call, nil)
+		want = map[string]any{"withoutRole": []string{"Dev"}, "roles": []map[string]any{
+			{"id": "shipped-marketing", "name": "Marketing", "gives": []string{"See campaigns"}, "people": []string{}},
+			{"id": "s1", "name": "Sales, north", "gives": []string{"See campaigns"}, "people": []string{"Ana"}},
+		}}
+		if err != nil || !reflect.DeepEqual(out, want) || len(f.changes) != 0 {
+			t.Errorf("person-roles by the %s:\n%v\nwant\n%v (%v)", actor, out, want, err)
 		}
 		// Whoever lost a passkey gets a link as before.
 		if out, err := PersonLink(ctx, f.call, "", "ana@example.test"); err != nil || out["link"] == nil {
 			t.Errorf("person-link by the %s: %v, %v", actor, out, err)
 		}
+		f.changes = nil
+
+		// Roles go by their names or ids, and take the place of the ones before.
+		for role, ids := range map[string]string{"marketing": "[shipped-marketing]", " Sales, north": "[s1]", "s1, Marketing,marketing": "[s1 shipped-marketing]"} {
+			f := aTeam(actor)
+			out, err := PersonRole(ctx, f.call, "", "ana@example.test", role, false)
+			if err != nil || !slices.Equal(f.changes, []string{"roles of ana: " + ids}) || !reflect.DeepEqual(out["was"], []string{"Sales, north"}) || !reflect.DeepEqual(out["gains"], []string{"See campaigns"}) {
+				t.Errorf("person-role %q by the %s: %v (%v) after %q", role, actor, out, err, f.changes)
+			}
+		}
+		for _, no := range []struct{ who, role, says string }{
+			{"ana", "wholesale", `there is no role "wholesale". The roles are Marketing, Sales, north`}, {"ana", "", "there is no role"}, {"nobody@example.test", "marketing", "is not among the people"},
+			{f.me, "marketing", "Nobody changes their own roles."},
+		} {
+			if out, err := PersonRole(ctx, f.call, "", no.who, no.role, false); err == nil || !strings.Contains(err.Error(), no.says) {
+				t.Errorf("person-role %q of %s: %v, %v", no.role, no.who, out, err)
+			}
+		}
+
+		// Somebody new has their roles from the first moment.
+		for _, no := range []struct{ email, role, says string }{
+			{"eve@example.test", "member", "there is no role"}, {"eve", "marketing", "one email address"}, {"ana@example.test", "marketing", "Ana is here already"},
+		} {
+			if out, err := PersonInvite(ctx, f.call, "", no.email, "", no.role); err == nil || !strings.Contains(err.Error(), no.says) {
+				t.Errorf("person-invite %s as %q: %v, %v", no.email, no.role, out, err)
+			}
+		}
+		if len(f.changes) != 0 {
+			t.Errorf("the %s changed %q", actor, f.changes)
+		}
+		out, err = PersonInvite(ctx, f.call, "", "Eve@example.test", "Eve", "Marketing")
+		if err != nil || out["added"] != true || out["link"] == nil || !reflect.DeepEqual(out["roles"], []string{"Marketing"}) ||
+			!slices.Equal(f.changes, []string{"has [shipped-marketing]", "createUser eve@example.test as viewer", "link eve@example.test for 86400"}) {
+			t.Errorf("person-invite by the %s: %v (%v) after %q", actor, out, err, f.changes)
+		}
 	}
-	// A member manages nobody, there as elsewhere.
-	f := anOrganization()
-	f.me, f.actor, f.places = "ana", "member", true
-	if _, err := PersonRole(context.Background(), f.call, "", "dev", "member"); err == nil || errors.Is(err, errPermissions) {
-		t.Errorf("a member: %v", err)
+	// A member manages nobody, there as elsewhere, and is told who does, whatever they typed.
+	for _, actor := range []string{"member", ""} {
+		f := aTeam(actor)
+		f.me, f.runs = "ana", false
+		for _, role := range []string{"member", "marketing"} {
+			_, gives := PersonRole(ctx, f.call, "", "dev", role, false)
+			_, invites := PersonInvite(ctx, f.call, "", "eve@example.test", "", role)
+			_, lists := People(ctx, f.call, "")
+			_, removes := PersonRemove(ctx, f.call, "", "dev")
+			for what, err := range map[string]error{"gives": gives, "invites with": invites, "lists beside": lists, "removes beside": removes} {
+				if !errors.Is(err, errNotTheirTeam) || strings.Contains(err.Error(), "Admin") || strings.Contains(err.Error(), "Instance Owner") {
+					t.Errorf("a member %s %q: %v", what, role, err)
+				}
+			}
+		}
+		if len(f.changes) != 0 {
+			t.Errorf("a member changed %q", f.changes)
+		}
+	}
+}
+
+// The team is that of the main organization, so there are no roles of it in another one.
+func TestTheTeamIsOfTheMainOrganizationAlone(t *testing.T) {
+	for _, actor := range []string{"owner", "admin", "member"} {
+		for account, says := range map[string]error{"client-1": errOneTeam, "self": nil, "v1:accounts:account:self": nil} {
+			f := aTeam(actor)
+			_, gives := PersonRole(t.Context(), f.call, account, "ana", "marketing", false)
+			_, invites := PersonInvite(t.Context(), f.call, account, "eve@example.test", "", "marketing")
+			for what, err := range map[string]error{"person-role": gives, "person-invite": invites} {
+				if want := says; actor == "member" && want == nil {
+					if !errors.Is(err, errNotTheirTeam) {
+						t.Errorf("%s in %s by a member: %v", what, account, err)
+					}
+				} else if !errors.Is(err, want) {
+					t.Errorf("%s in %s by the %s: %v, want %v", what, account, actor, err, want)
+				}
+			}
+			if says != nil && len(f.changes) != 0 {
+				t.Errorf("in %s the %s changed %q", account, actor, f.changes)
+			}
+		}
+	}
+}
+
+// Money that was given to somebody alone ends for good with what it needs. That is named first, and
+// done only when whoever runs it says so.
+func TestMoneyDoesNotEndUnasked(t *testing.T) {
+	f := aTeam("owner")
+	out, err := PersonRole(t.Context(), f.call, "", "ana", "marketing", false)
+	if err != nil || !reflect.DeepEqual(out["ends"], []string{}) {
+		t.Errorf("nothing ends: %v (%v)", out, err)
+	}
+	f = aTeam("owner")
+	f.ends = []any{map[string]any{"permission": "commerce/sales", "says": "See the sales"}}
+	if out, err := PersonRole(t.Context(), f.call, "", "ana", "marketing", false); err == nil || !strings.Contains(err.Error(), "See the sales") || !strings.Contains(err.Error(), "--let-money-end") || len(f.changes) != 0 {
+		t.Errorf("unasked: %v (%v) after %q", out, err, f.changes)
+	}
+	out, err = PersonRole(t.Context(), f.call, "", "ana", "marketing", true)
+	if err != nil || !reflect.DeepEqual(out["ends"], []string{"See the sales"}) || len(f.changes) != 1 {
+		t.Errorf("as asked: %v (%v) after %q", out, err, f.changes)
 	}
 }
 
@@ -269,7 +429,7 @@ func testPersonRoleReplacesWhatThePersonHad(t *testing.T) {
 		{"new", "wholesale", "", []string{`members: new "viewer" remove=false`, "Wholesale only: new remove=false"}},
 	} {
 		f := anOrganization()
-		out, err := PersonRole(context.Background(), f.call, "self", tc.who, tc.role)
+		out, err := PersonRole(context.Background(), f.call, "self", tc.who, tc.role, false)
 		if err != nil {
 			t.Errorf("%s to %s: %v", tc.who, tc.role, err)
 			continue
@@ -323,13 +483,13 @@ func testPersonRoleRefusesInPlainWordsAndChangesNothing(t *testing.T) {
 		if tc.set != nil {
 			tc.set(f)
 		}
-		_, err := PersonRole(context.Background(), f.call, "self", tc.who, tc.role)
+		_, err := PersonRole(context.Background(), f.call, "self", tc.who, tc.role, false)
 		if err == nil || !strings.Contains(err.Error(), tc.says) || len(f.changes) != 0 {
 			t.Errorf("%s: %v after %q, want %q and no change", name, err, f.changes, tc.says)
 		}
 	}
 	// A client's organization has none of the roles that open one app.
-	if _, err := PersonRole(context.Background(), anOrganization().call, "client-1", "ana", "email"); err == nil || !strings.Contains(err.Error(), "main organization") {
+	if _, err := PersonRole(context.Background(), anOrganization().call, "client-1", "ana", "email", false); err == nil || !strings.Contains(err.Error(), "main organization") {
 		t.Errorf("a client's organization: %v", err)
 	}
 }
@@ -613,8 +773,9 @@ func TestMyAccessGoesByThePermissions(t *testing.T) {
 			"query currentUser":                     {{"id": "ana", "primaryEmail": "ana@example.test"}},
 			"builtin myAccounts":                    {{"accounts": []any{map[string]any{"accountId": "self", "name": "Example Organization", "role": c.place}}}},
 			"builtin effectiveCapabilitiesForActor": {{"role": c.place, "entries": c.entries, "organizationEntries": []any{}}},
+			"builtin myPermissions":                 {{"place": c.place, "roles": []any{"Marketing"}, "permissions": []any{map[string]any{"permission": "campaigns/see", "says": "See campaigns"}}}},
 		}, &seen))
-		if err != nil || !reflect.DeepEqual(out["opens"], c.want) {
+		if err != nil || !reflect.DeepEqual(out["opens"], c.want) || out["place"] != c.place || !reflect.DeepEqual(out["roles"], []any{"Marketing"}) || !reflect.DeepEqual(out["may"], []string{"See campaigns"}) {
 			t.Errorf("a %s with %d entries: %v (%v), want %v", c.place, len(c.entries), out["opens"], err, c.want)
 		}
 	}

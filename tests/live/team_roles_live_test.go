@@ -70,3 +70,14 @@ func givesRoles(t *testing.T, ctx context.Context, owner *livePerson, id string,
 		t.Fatalf("the roles %v of %s: %v", names, id, done)
 	}
 }
+
+// theirRoles are the names of somebody's roles, as whoever sees to the team reads them.
+func theirRoles(t *testing.T, ctx context.Context, by *livePerson, id string) []string {
+	t.Helper()
+	names := []string{}
+	roles, _ := by.mustRows(t, ctx, "personPermissions", call(t, "builtin personPermissions", fm{"userId": id}))[0]["roles"].([]any)
+	for _, role := range roles {
+		names = append(names, role.(map[string]any)["name"].(string))
+	}
+	return names
+}

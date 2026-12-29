@@ -1,6 +1,7 @@
 package deploycmd
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -80,9 +81,8 @@ type roster struct {
 	me               string
 }
 
-// errPermissions refuses to give or take a role on an instance that goes by what is ticked for
-// each person.
-var errPermissions = errors.New("no role is given on this instance: what somebody may do is ticked for each person, under their permissions, by the Owner or a Manager. This command changes none of that")
+// errPermissions refuses what goes by the older roles on an instance where the team has roles of its own.
+var errPermissions = errors.New("the older roles give nobody anything on this instance, and nothing was changed")
 
 const refused = "only somebody who manages this organization sees and changes its people: the Owner or a Manager, and where roles decide its Owner or an Admin, or the Instance Owner"
 
@@ -118,16 +118,28 @@ func shownRoster(ctx context.Context, c Call, account string) (*roster, error) {
 	}
 	row, err := single(ctx, c, "builtin accountAccess", map[string]any{"accountId": orDefault(account, primaryAccount)})
 	if err != nil {
-		return nil, fmt.Errorf(refused+" (%w)", err)
+		return nil, fmt.Errorf("%w (%w)", notShown(ctx, c, account), err)
 	}
 	r := &roster{me: bareOf(col(me, "id"))}
 	if err := decodeStored(row, r); err != nil {
 		return nil, errors.New("the instance's list of people cannot be read")
 	}
 	if !r.CanManageMembers && !r.byPermissions() {
-		return nil, errors.New(refused)
+		return nil, notShown(ctx, c, account)
 	}
 	return r, nil
+}
+
+// notShown says who sees the people of an organization, to somebody who does not. The instance
+// answers what somebody may do by their roles only where it goes by them.
+func notShown(ctx context.Context, c Call, account string) error {
+	if _, err := single(ctx, c, "builtin myPermissions", nil); err != nil {
+		return errors.New(refused)
+	}
+	if err := onlyTeam(account); err != nil {
+		return err
+	}
+	return errNotTheirTeam
 }
 
 // update makes one change, and keeps the list as it is after it: each change
@@ -318,18 +330,14 @@ func place(role string) string {
 
 // People lists the organization's people with the role of each, and who has a
 // sign-in on the instance and is not in it. On an instance that goes by permissions
-// it lists everybody with their place.
+// it lists everybody with their place and their roles.
 func People(ctx context.Context, c Call, account string) (map[string]any, error) {
 	r, err := shownRoster(ctx, c, account)
 	if err != nil {
 		return nil, err
 	}
 	if r.byPermissions() {
-		people := []map[string]any{}
-		for _, p := range r.People {
-			people = append(people, map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "place": place(p.Role)})
-		}
-		return map[string]any{"accountId": r.AccountID, "organization": r.AccountName, "yourPlace": place(r.ActorRole), "people": people}, nil
+		return teamPeople(ctx, c, r)
 	}
 	people, outside := []map[string]any{}, []map[string]any{}
 	for i := range r.People {
@@ -347,14 +355,18 @@ func People(ctx context.Context, c Call, account string) (map[string]any, error)
 }
 
 // PersonRole gives a person a role in place of the one they held, and names the
-// other groups they are still in: what those open stays open.
-func PersonRole(ctx context.Context, c Call, account, who, role string) (map[string]any, error) {
-	w, err := readRole(account, role)
-	if err != nil {
-		return nil, err
+// other groups they are still in: what those open stays open. Where the team has roles of its own,
+// moneyEnds says that money given to them alone may end for good.
+func PersonRole(ctx context.Context, c Call, account, who, role string, moneyEnds bool) (map[string]any, error) {
+	w, noRole := readRole(account, role)
+	r, err := shownRoster(ctx, c, account)
+	if goesByTeam(r, err) {
+		if err = cmp.Or(err, onlyTeam(account)); err != nil {
+			return nil, err
+		}
+		return teamPersonRole(ctx, c, r, who, role, moneyEnds)
 	}
-	r, err := managedRoster(ctx, c, account)
-	if err != nil {
+	if err = cmp.Or(noRole, err); err != nil {
 		return nil, err
 	}
 	who = strings.TrimSpace(who)
@@ -385,6 +397,9 @@ func PersonRole(ctx context.Context, c Call, account, who, role string) (map[str
 // PersonRemove takes a person out of the organization, and out of its groups.
 func PersonRemove(ctx context.Context, c Call, account, who string) (map[string]any, error) {
 	r, err := managedRoster(ctx, c, account)
+	if errors.Is(err, errPermissions) {
+		return nil, errNotRemovedHere
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -436,19 +451,28 @@ func signIns(ctx context.Context, c Call, who string) (*rosterPerson, error) {
 // Instance Owner does both. Where they are two people, each does their half and
 // the answer says what is left.
 func PersonInvite(ctx context.Context, c Call, account, email, name, role string) (map[string]any, error) {
-	w, err := readRole(account, role)
-	if err != nil {
-		return nil, err
-	}
-	email, role = strings.ToLower(strings.TrimSpace(email)), strings.ReplaceAll(role, " ", "") // as the next command takes them
+	w, noRole := readRole(account, role)
+	asked, email := role, strings.ToLower(strings.TrimSpace(email))
+	role = strings.ReplaceAll(role, " ", "") // as the next command takes it
+	var noAddress error
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
-		return nil, errors.New("--email takes one email address, like name@example.com")
+		noAddress = errors.New("--email takes one email address, like name@example.com")
+	}
+	if noRole == nil && noAddress != nil {
+		return nil, noAddress
 	}
 	// r is nil for somebody who does not manage the organization.
-	r, managing := managedRoster(ctx, c, account)
-	if errors.Is(managing, errPermissions) {
-		return nil, managing
+	r, managing := shownRoster(ctx, c, account)
+	if goesByTeam(r, managing) {
+		if err := cmp.Or(managing, onlyTeam(account), noAddress); err != nil {
+			return nil, err
+		}
+		return teamInvite(ctx, c, r, email, name, asked)
 	}
+	if noRole != nil {
+		return nil, noRole
+	}
+	var err error
 	var p *rosterPerson
 	if managing == nil {
 		p = r.find(email)
@@ -554,6 +578,9 @@ func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[str
 	named := len(groups) > 0
 	if !named {
 		r, err := managedRoster(ctx, c, primaryAccount)
+		if errors.Is(err, errPermissions) {
+			return teamRolesList(ctx, c)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -573,8 +600,8 @@ func PersonRoles(ctx context.Context, c Call, groups map[string]string) (map[str
 			}
 			groups[role.name] = g.ID
 		}
-	} else if err := givesRoles(ctx, c); err != nil {
-		return nil, err
+	} else if givesRoles(ctx, c) != nil {
+		return nil, errNoAppGroups
 	}
 	out := map[string]any{"groups": groups, "ready": true}
 	next := "the Instance Owner runs: person-roles"
@@ -633,8 +660,8 @@ func granted(row map[string]any, err error) error {
 // organization's, so they outlast the ownership. Closing therefore works for
 // anybody, also for somebody who owns nothing any more.
 func OwnerAccess(ctx context.Context, c Call, who string, open bool) (map[string]any, error) {
-	if err := givesRoles(ctx, c); err != nil {
-		return nil, err
+	if givesRoles(ctx, c) != nil {
+		return nil, errOwnerHasAll
 	}
 	who = strings.TrimSpace(who)
 	p, err := signIns(ctx, c, who)
@@ -734,6 +761,15 @@ func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 			!slices.ContainsFunc(role.grants, func(pair string) bool {
 				return !allowed[pair] && !(places && strings.HasSuffix(pair, " "+auth.ResourceData))
 			})
+	}
+	if places {
+		// A title says nothing here, so the answer has their place and the names of their roles.
+		is, err := single(ctx, c, "builtin myPermissions", nil)
+		if err != nil {
+			return nil, err
+		}
+		roles, _ := is["roles"].([]any)
+		return map[string]any{"email": col(me, "primaryEmail"), "place": string(on), "roles": append([]any{}, roles...), "may": inWords(is["permissions"]), "opens": opens}, nil
 	}
 	return map[string]any{"email": col(me, "primaryEmail"), "organizations": organizations, "opens": opens}, nil
 }

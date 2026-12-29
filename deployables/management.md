@@ -2,18 +2,26 @@
 
 The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants. Whoever came in by the link of an invitation confirms no change until they have signed in once by email or through the directory. A change can make an access code, which goes on without its person.
 
-## People and permissions
+## The team and its roles
 
-What somebody may do is ticked for each person, under their permissions, by the Owner or a Manager. There is one organization, with one Owner. No command gives or takes a permission. These two work for the Owner and the Managers:
+There is one organization, with one Owner. The Owner and the Managers may do everything but what is the Owner's alone. A member has at least one role, and may do what their roles give and what is ticked for them alone. The Owner and the Managers run these commands, signed in as themselves:
 
-* `people` lists everybody with their place: owner, manager or member.
-* `person-link --person ADDRESS` prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey).
+| Command | What it does |
+| --- | --- |
+| `people` | Lists everybody with their place: owner, manager or member. A member has their roles beside it. |
+| `person-roles` | Lists the roles: what each gives, and who has it. |
+| `person-role --person ADDRESS --role ROLES` | Gives a member these roles in place of the ones they had, and says what they gain and lose. When money that was given to them alone would end for good, it names that and changes nothing, unless `--let-money-end` is there. |
+| `person-invite --email ADDRESS --role ROLES` | Adds somebody new with these roles, and prints a link for their first passkey. |
+| `person-link --person ADDRESS` | Prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey). |
+| `my-access` | Says who you are on the team, your roles and what you may do. Anybody runs it. |
 
-`person-role`, `person-remove`, `person-invite`, `person-roles` and `owner-access` change nothing on such an instance, and say so. They are for one where roles decide.
+`ROLES` is a role by its name or its id, or several with commas between them, as in `--role "Developer,Marketing"`. Nobody changes their own roles, and a Manager gives only what they have. The roles themselves are made and changed in People.
+
+`person-remove`, `owner-access`, and `person-roles` with a flag change nothing on such an instance, and say so. They are for one where the older roles decide.
 
 ## People and roles
 
-This part is for an instance where roles decide, with `MEMQL_PLACES=off`.
+This part is for an instance where the older roles decide, with `MEMQL_PLACES=off`.
 
 Every step works by command, for the person it belongs to. Anybody with a sign-in runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. It says who signed in before the command runs, and the instance decides what that person may do. The commands work on the instance's main organization. `--account ID` names a client's.
 
