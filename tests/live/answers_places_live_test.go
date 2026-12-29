@@ -112,12 +112,12 @@ func askersByPlace() []asker {
 	return append(out,
 		asker{name: "a member with " + strings.Join(overlapping, " and "), like: aMemberIs, comes: member(overlapping...)},
 		asker{name: "a member with older titles", like: aMemberIs, comes: func(t *testing.T, w *answering) *livePerson { return w.hasOlderTitles(t) }},
-		asker{name: "a removed member", like: aMemberIs, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
+		asker{name: "a removed member", outside: true, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
 			p := w.asksWithTicks(t)
 			w.isInTheOrganization(t, p, fm{"status": "removed", "removedAt": aTime})
 			return p
 		}},
-		asker{name: "somebody of a client's alone", like: aMemberIs, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
+		asker{name: "somebody of a client's alone", outside: true, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
 			p := w.asksWithTicks(t)
 			w.isInTheOrganization(t, p, fm{"status": "removed", "removedAt": aTime})
 			w.writes(t, membershipKind, "acct-"+openClient+"-"+p.id, fm{"accountId": accountKind + ":" + openClient, "groupId": groupKind + ":acct-" + openClient, "userId": userKind + ":" + p.id,
@@ -256,6 +256,12 @@ func inThePlaces(t *testing.T, ctx context.Context) *answering {
 		}
 		if one.ticks != nil {
 			w.ticks(t, p, one.ticks)
+		}
+		switch one.whose {
+		case aStrays:
+			w.isInTheOrganization(t, p, fm{"status": "removed", "removedAt": aTime})
+		case aClientOwners, aClientPersons: // in the client company alone, as furnishesFromBefore writes it
+			w.says(t, userKind, p.id, fm{"place": nil})
 		}
 		w.people[one.whose] = p
 	}

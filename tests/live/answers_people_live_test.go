@@ -30,6 +30,7 @@ type asker struct {
 	comes     func(t *testing.T, w *answering) *livePerson
 	assistant bool // asks through the door for assistants
 	money     bool // is told of sums, where places decide
+	outside   bool // has no place where places decide, and is refused everything but what the file says
 	shut      bool // is kept out: no connection opens for them
 	// what they lose while they are connected, which they had when they came
 	loses []string

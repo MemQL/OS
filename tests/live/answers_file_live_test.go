@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // answersFile is what everybody gets today, and answersByRole what they get where roles decide,
@@ -42,7 +43,45 @@ const this = "this one"
 //
 // What the same people get is one line, and so is what they get of several whose records are
 // the same to them.
-func linesOf(answers map[string][]told) []string {
+func linesOf(answers map[string][]told) (out []string) {
+	in, outside := map[string][]told{}, map[string][]told{}
+	for _, a := range askers() {
+		if all, asked := answers[a.name]; asked && a.outside {
+			outside[a.name] = withoutNoPlace(all)
+		} else if asked {
+			in[a.name] = all
+		}
+	}
+	lines, more := linesByQuestion(in, false), linesByQuestion(outside, true)
+	seen := map[string]bool{}
+	for _, name := range inOrderOfAskers(answers) {
+		for _, one := range answers[name] {
+			if !seen[one.Question] {
+				seen[one.Question] = true
+				out = append(append(out, lines[one.Question]...), more[one.Question]...)
+			}
+		}
+	}
+	return out
+}
+
+// noPlace is how somebody without a place is refused: by the code, and where an answer has none, by
+// its sentence.
+var noPlace = []string{refuses + "no_place", refuses + "you have no place in this organization"}
+
+// withoutNoPlace has these answers without that refusal, which the head of the file says of whoever
+// has no place.
+func withoutNoPlace(all []told) []told {
+	all = slices.Clone(all)
+	for i := range all {
+		all[i].Facts = slices.DeleteFunc(slices.Clone(all[i].Facts), func(is fact) bool { return slices.Contains(noPlace, is.Does) })
+	}
+	return all
+}
+
+// linesByQuestion are the lines of each question about what these people get. With byName each
+// of them is named, also where all get the same.
+func linesByQuestion(answers map[string][]told, byName bool) map[string][]string {
 	type about struct{ question, whose string }
 	type line struct{ gets, who string }
 	var questions []string
@@ -71,7 +110,7 @@ func linesOf(answers map[string][]told) []string {
 			}
 		}
 	}
-	var out []string
+	out := map[string][]string{}
 	for _, question := range questions {
 		var order []line
 		of := map[line][]string{} // whose records they are of which this is said
@@ -87,6 +126,9 @@ func linesOf(answers map[string][]told) []string {
 			by := map[string][]fact{}
 			for is, people := range facts {
 				who := peopleAre(people, asked)
+				if byName {
+					who = strings.Join(inOrderOfAskers(people), ", ")
+				}
 				by[who] = append(by[who], is)
 			}
 			var lines []line
@@ -106,7 +148,7 @@ func linesOf(answers map[string][]told) []string {
 			if every := len(abouts[question]); every > 1 && every == len(of[one]) {
 				whose = "any"
 			}
-			out = append(out, strings.Join([]string{question, whose, one.gets, one.who}, " | "))
+			out[question] = append(out[question], strings.Join([]string{question, whose, one.gets, one.who}, " | "))
 		}
 	}
 	return out
@@ -392,7 +434,7 @@ var byWhoAsks = regexp.MustCompile(`^(?:refused:|says) (?:` + strings.Join([]str
 	"the server alone", "the Instance Owner alone", "the role \\w+ and those above", "their role writes no records", "it is not theirs", "capability_not_held", "group_capability_missing",
 	"organization_forbidden", "organization_owner", "account_access_refused", "account_membership_required", "access_caller_not_permitted", "access_subject_outranks_caller", "person_session_required",
 	"badge_grant_restricted", "not_allowed", "role_not_admin", "role_cannot_admit", "target_outranks_caller", "you do not outrank that person", "that account is not one your role", "that person belongs to",
-	"managing somebody else's badge", "you cannot issue an enrolment link", ".* is a cluster-owner action", "a personal access token is made and ended by its person", "there is no such work of yours",
+	"no_place", "you have no place in this organization", "row-authz: a row of … is its owner's alone and stays theirs", "managing somebody else's badge", "you cannot issue an enrolment link", ".* is a cluster-owner action", "a personal access token is made and ended by its person", "there is no such work of yours",
 }, "|") + ")")
 
 // theAnswer are the words that a call answers a question with. Any other says why it did nothing.
@@ -595,6 +637,9 @@ func everyCallIsAnswered(t *testing.T, answers map[string][]told) {
 		elsewhere := slices.Contains([]string{theirsUnplaced, nobodys, aClosedPersons, aClosedClients}, whose)
 		if auth.PlacesDecide() { // nobody works any more with a client from before, and nothing is done in an older way
 			elsewhere = elsewhere || slices.Contains([]string{aClientPersons, aClients}, whose)
+			if _, kind, _ := strings.Cut(question, " v1:"); memql.IsPersonal("v1:" + kind) { // nobody writes one of somebody else
+				elsewhere = elsewhere || whose != theirs
+			}
 			if maps.Equal(refused[about], map[string]bool{refuses + "under_permissions": true}) {
 				known = "an older way"
 			}
@@ -692,6 +737,10 @@ permission is a member for whom that one is ticked, with what it needs, and noth
 campaigns/see+write are two of them, and campaigns alone is one for each permission of that app:
 
     ` + strings.Join(ticks, "\n    ") + `
+
+Two people can sign in and have no place in the organization: a removed member, and somebody of a
+client's alone. Where no line names them they are refused with no_place, and "everybody" is said
+without them.
 
 A record that is written straight away is the Owner's to write: with "make", "change" and "put
 away", and with these calls. Everybody else is refused there, also where they have the permission.

@@ -68,6 +68,10 @@
 #     wholesale/reveal: Open a sealed tax number (and wholesale/see, which it needs)
 #     wholesale/set-up: Set up wholesale (and wholesale/see, which it needs)
 #
+# Two people can sign in and have no place in the organization: a removed member, and somebody of a
+# client's alone. Where no line names them they are refused with no_place, and "everybody" is said
+# without them.
+#
 # A record that is written straight away is the Owner's to write: with "make", "change" and "put
 # away", and with these calls. Everybody else is refused there, also where they have the permission.
 # For them another call asks for the permission and then does the work:
@@ -95,8 +99,6 @@
 #     Manager with the money is like Manager
 #     a member with deployables/build and pipelines/connect is like a member
 #     a member with older titles is like a member
-#     a removed member is like a member
-#     somebody of a client's alone is like a member
 #     a member who loses ticks while connected is like a member
 #     a badge of the Owner is like a member
 #     a badge of a Manager is like a badge of the Owner
@@ -216,11 +218,13 @@ make or change v1:cluster:spawnEvent | the organization's | refused: the server 
 make or change v1:cluster:spawnEvent | the organization's | refused: their role writes no records | Manager, a member
 read v1:common:attachment |  | shows attachment: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:common:attachment |  | shows attachment: theirs, theirs in no account | everybody
-make v1:common:attachment | theirs, another member's, a member's, a Manager's, a client's person's | makes attachment: this one | Owner
+make v1:common:attachment | theirs | makes attachment: this one | Owner
 make v1:common:attachment | any | refused: their role writes no records | Manager, a member
 make v1:common:attachment | theirs in no account, the Owner's | makes attachment: theirs | Owner
-change v1:common:attachment | any | changes attachment: this one | Owner
+make v1:common:attachment | another member's, a member's, a Manager's, a client's person's | refused: row-authz: a row of … is its owner's alone and stays theirs | Owner
+change v1:common:attachment | theirs, theirs in no account, the Owner's | changes attachment: this one | Owner
 change v1:common:attachment | any | refused: their role writes no records | Manager, a member
+change v1:common:attachment | another member's, a member's, a Manager's, a client's person's | refused: update(): no existing row for concept … id … (use insert() to create) | Owner
 read v1:deployables:customDomain |  | gets nothing | a member, but not deployables, a member with deployables/build and pipelines/connect
 read v1:deployables:customDomain |  | names package: nobody's; names store: nobody's; shows site: nobody's | Owner
 read v1:deployables:customDomain |  | names package: the organization's; names store: the organization's; shows customDomain: the organization's, nobody's; shows site: the organization's | Owner, Manager, deployables, a member with deployables/build and pipelines/connect
@@ -290,13 +294,16 @@ make or change v1:identity:accessRequest | the organization's | refused: the ser
 make or change v1:identity:accessRequest | the organization's | refused: their role writes no records | Manager, a member
 read v1:identity:account |  | shows account: the Owner's | Owner, a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 read v1:identity:account |  | shows account: theirs | everybody
-make v1:identity:account | theirs, another member's, a member's, a Manager's, a client's person's | makes account: this one | Owner
+make v1:identity:account | theirs | makes account: this one | Owner
 make v1:identity:account | any | refused: their role writes no records | Manager, a member
+make v1:identity:account | another member's, a member's, a Manager's, a client's person's | refused: row-authz: a row of … is its owner's alone and stays theirs | Owner
 make v1:identity:account | the Owner's | makes account: theirs | Owner
-change v1:identity:account | any | changes account: this one | Owner
+change v1:identity:account | theirs, the Owner's | changes account: this one | Owner
 change v1:identity:account | any | refused: their role writes no records | Manager, a member
-put away v1:identity:account | any | changes account: this one | Owner
+change v1:identity:account | another member's, a member's, a Manager's, a client's person's | refused: update(): no existing row for concept … id … (use insert() to create) | Owner
+put away v1:identity:account | theirs, the Owner's | changes account: this one | Owner
 put away v1:identity:account | any | refused: their role writes no records | Manager, a member
+put away v1:identity:account | another member's, a member's, a Manager's, a client's person's | refused: update(): no existing row for concept … id … (use insert() to create) | Owner
 read v1:identity:approvalLink |  | gets nothing | everybody
 make or change v1:identity:approvalLink | the organization's | refused: the server alone writes it | Owner
 make or change v1:identity:approvalLink | the organization's | refused: their role writes no records | Manager, a member
@@ -337,8 +344,8 @@ read v1:identity:group |  | shows group: theirs, the organization's, the group o
 make or change v1:identity:group | theirs | refused: their role writes no records | Manager, a member
 make or change v1:identity:group | theirs | refused: under_permissions | Owner
 read v1:identity:groupMembership |  | gets nothing | a member
+read v1:identity:groupMembership |  | names: somebody's who has no place; shows group: theirs, the organization's, the group of all its people; shows groupMembership: theirs, a member's, somebody's; shows user: theirs | Owner, Manager
 read v1:identity:groupMembership |  | shows group: a client's; shows groupMembership: a client's person's, a client's owner's | Owner
-read v1:identity:groupMembership |  | shows group: theirs, the organization's, the group of all its people; shows groupMembership: theirs, a member's; shows user: theirs | Owner, Manager
 read v1:identity:groupMembership |  | shows groupMembership: the Owner's | Manager
 make or change v1:identity:groupMembership | theirs | refused: their role writes no records | Manager, a member
 make or change v1:identity:groupMembership | theirs | refused: under_permissions | Owner
@@ -484,7 +491,7 @@ read v1:work:workStep |  | names workRun: theirs; shows workStep: theirs | every
 make or change v1:work:workStep | theirs | refused: the server alone writes it | Owner
 make or change v1:work:workStep | theirs | refused: their role writes no records | Manager, a member
 delete a record | theirs | refused: function … not found | everybody
-accountAccess | the organization's | names: somebody's who has no place, somebody's who wants to be deleted; offers a place as member, a place as viewer; shows group: this one, theirs, the group of all its people; shows invitation: this one; shows user: theirs, another member's, a member's, a Manager's, a client's person's, a client's owner's, somebody's | Owner, Manager
+accountAccess | the organization's | names: somebody's who wants to be deleted; offers a place as member, a place as viewer; shows group: this one, theirs, the group of all its people; shows invitation: this one; shows user: theirs, another member's, a member's, a Manager's, somebody's | Owner, Manager
 accountAccess | the organization's | refused: account_access_refused (this account requires an owner, developer or admin) | a member
 accountAccess | the organization's | shows user: the Owner's; they stand as admin | Manager
 accountAccess | the organization's | they stand as owner | Owner
@@ -547,8 +554,9 @@ accountlessPlace | any | refused: capability_not_held (execute app:accounts/plac
 accountlessPlace | any | refused: under_permissions | Owner
 myAccounts |  | is answered | everybody but a badge of the Owner
 myAccounts |  | refused: person_session_required | a badge of the Owner
+myAccounts |  | is answered | a removed member, somebody of a client's alone
 teamPeople |  | is answered | a badge of the Owner, but not a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
-teamPeople |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | everybody but a badge of the Owner
+teamPeople |  | names: a Manager, a member, another member, somebody's who wants to be deleted | everybody but a badge of the Owner
 teamPeople |  | names: the Owner | a badge of a Manager, a badge of a member with campaigns/write, a badge of a member with commerce/sales
 teamPeople |  | shows user: the Owner's | everybody but Owner, a badge of the Owner
 teamPeople |  | shows user: theirs | Owner
@@ -1763,7 +1771,7 @@ fleetPrivate | any | refused: capability_not_held (execute app:fleet/machines) |
 fleetPrivate | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/add
 fleetPrivate | the Owner's | changes fleet_machine | Owner
 fleetPrivate | the Owner's | refused: capability_not_held | Manager, fleet/add
-fleetRecipients |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | Owner, Manager, fleet/lend
+fleetRecipients |  | names: a Manager, a member, another member, somebody's who wants to be deleted | Owner, Manager, fleet/lend
 fleetRecipients |  | names: the Owner | Manager, fleet/lend
 fleetRecipients |  | refused: capability_not_held (execute app:fleet/lend) | a member, but not fleet/lend
 fleetRemove | theirs | changes fleet_device; changes fleet_machine | Owner, Manager, fleet/add
@@ -1870,6 +1878,7 @@ usersDueDeletionReminder |  | refused: their role writes no records | Manager, a
 archiveAccount |  | changes account: theirs; shows account: theirs | everybody
 cancelMyScheduledDeletion |  | changes user: theirs; shows user: theirs | everybody but a badge of the Owner
 cancelMyScheduledDeletion |  | refused: their role writes no records | a badge of the Owner
+cancelMyScheduledDeletion |  | changes user: theirs; shows user: theirs | a removed member, somebody of a client's alone
 clearMyAvatar |  | changes user: theirs; shows user: theirs | everybody
 createAccount |  | makes account: theirs | everybody
 createPATIdentity | theirs | makes identity: this one | everybody but a badge of the Owner
@@ -1889,6 +1898,7 @@ revokePATIdentity | the Owner's | changes identity: this one; shows identity: th
 scheduleMyAccountDeletion |  | changes user: theirs; shows user: theirs | everybody but Owner, a badge of the Owner
 scheduleMyAccountDeletion |  | refused: last_owner | Owner
 scheduleMyAccountDeletion |  | refused: their role writes no records | a badge of the Owner
+scheduleMyAccountDeletion |  | changes user: theirs; shows user: theirs | a removed member, somebody of a client's alone
 setAuthoredAutomationsEnabled |  | changes clusterSettings: the organization's; shows clusterSettings: the organization's | Owner, Manager
 setAuthoredAutomationsEnabled |  | names: the Owner | Manager
 setAuthoredAutomationsEnabled |  | refused: capability_not_held (update construct) | a member
@@ -1943,6 +1953,7 @@ clusterSettingsCurrent |  | names: the Owner | Manager
 clusterSettingsCurrent |  | refused: capability_not_held (create principal) | a member
 clusterSettingsCurrent |  | shows clusterSettings: the organization's | Owner, Manager
 currentUser |  | shows user: theirs | everybody
+currentUser |  | shows user: theirs | a removed member, somebody of a client's alone
 expiredAuditEvents |  | gets nothing | Manager, a member
 expiredAuditEvents |  | names groupMembership: theirs; names identity: the Owner's; names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who is kept out, somebody's who wants to be deleted; shows auditEvent: the organization's; they stand as owner | Owner
 groupById | theirs, the organization's | gets nothing | a member
@@ -2124,7 +2135,7 @@ peopleInviteSays |  | refused: capability_not_held (execute app:people/manage) |
 peopleInviteSays, a developer |  | refused: capability_not_held | Owner, Manager
 peopleInviteSays, a developer |  | refused: capability_not_held (execute app:people/manage) | a member
 peopleList |  | is answered | a member, but not a badge of the Owner
-peopleList |  | names: somebody's who has no place, somebody's who wants to be deleted; shows user: theirs, another member's, a member's, a Manager's, a client's person's, a client's owner's, somebody's | Owner, Manager
+peopleList |  | names: somebody's who wants to be deleted; shows user: theirs, another member's, a member's, a Manager's, somebody's | Owner, Manager
 peopleList |  | refused: capability_not_held | a badge of the Owner
 peopleList |  | shows user: the Owner's | Manager
 peopleRoles |  | is answered | everybody but a badge of the Owner
@@ -2266,9 +2277,9 @@ grantSet, a right denied | any | refused: under_permissions | everybody
 myPermissions |  | is answered | everybody
 permissionsOffered |  | refused: capability_not_held (read principal) | a member
 permissionsOffered |  | they mayChange; they mayGive | Owner, Manager
-personPermissions | theirs | is answered | Owner, Manager
+personPermissions | theirs, a client's person's | is answered | Owner, Manager
 personPermissions | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
-personPermissions | another member's, a member's, a client's person's | they mayChange; they mayGive | Owner, Manager
+personPermissions | another member's, a member's | they mayChange; they mayGive | Owner, Manager
 personPermissions | a Manager's, the Owner's | is answered | Manager
 personPermissions | a Manager's | they mayChange; they mayGive | Owner
 personPermissions | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
@@ -2278,7 +2289,7 @@ personPermissionsSet | another member's, a member's | changes tick: the organiza
 personPermissionsSet | a Manager's, the Owner's | says permissions_not_a_member | Manager
 personPermissionsSet | a Manager's | they mayChange; they mayGive | Owner
 personPermissionsSet | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
-personPermissionsSet | a client's person's | they mayChange; they mayGive | Owner, Manager
+personPermissionsSet | a client's person's | says permissions_person_closed | Owner, Manager
 rbacCanCreatePrincipal |  | says yes | everybody
 rbacGovernPrincipal | any | says yes | everybody
 roleCreate |  | refused: under_permissions | everybody
@@ -2381,8 +2392,11 @@ asks for their own access |  | they stand as manager | Manager
 asks for their own access |  | they stand as member | a member, a badge of a member with campaigns/write, a badge of a member with commerce/sales, but not a badge of the Owner
 asks for their own access |  | they stand as owner | Owner
 asks for their own access |  | they stand as reader | a badge of the Owner, but not a badge of a member with campaigns/write, a badge of a member with commerce/sales
+asks for their own access |  | is in the organization: false; is let into every account: false; is of the organization's staff: false; they stand as reader | a removed member, somebody of a client's alone
 asks for the kinds of record |  | is answered | everybody
+asks for the kinds of record |  | is answered | a removed member, somebody of a client's alone
 asks for the language |  | is answered | everybody
+asks for the language |  | is answered | a removed member, somebody of a client's alone
 asks for a badge of their own |  | makes identity: theirs | everybody but a badge of the Owner
 asks for a badge of their own |  | says badge_grant_restricted | a badge of the Owner
 asks for a badge for somebody | theirs | makes identity: this one | everybody but a badge of the Owner
@@ -2399,6 +2413,8 @@ asks for a badge's end | another member's | changes identity: this one | Owner, 
 asks for a badge's end | another member's, a Manager's, the Owner's | refused: managing somebody else's badge requires the owner or admin role | a member, but not a badge of the Owner
 asks for a badge's end | a Manager's, the Owner's | changes identity: this one | Owner
 asks for a badge's end | a Manager's, the Owner's | refused: that account is not one your role may act on | Manager
+asks for a badge's end | theirs | changes identity: this one | a removed member, somebody of a client's alone
+asks for a badge's end | another member's, a Manager's, the Owner's | refused: managing somebody else's badge requires the owner or admin role | a removed member, somebody of a client's alone
 asks for a token for an account | theirs | gets plainToken; makes identity: this one | everybody but a badge of the Owner
 asks for a token for an account | any | says badge_grant_restricted | a badge of the Owner
 asks for a token for an account | another member's, a member's, a Manager's, a client's person's | refused: no account with that id is yours | everybody but a badge of the Owner
@@ -2409,6 +2425,8 @@ asks for the end of a token for an account | any | says badge_grant_restricted |
 asks for the end of a token for an account | another member's, a member's, a Manager's, a client's person's | refused: no account token with that id is yours | everybody but a badge of the Owner
 asks for the end of a token for an account | the Owner's | changes identity: this one | Owner
 asks for the end of a token for an account | the Owner's | refused: no account token with that id is yours | everybody but Owner, a badge of the Owner
+asks for the end of a token for an account | theirs | changes identity: this one | a removed member, somebody of a client's alone
+asks for the end of a token for an account | another member's, a member's, a Manager's, the Owner's, a client's person's | refused: no account token with that id is yours | a removed member, somebody of a client's alone
 asks for a person's profile | theirs, another member's | changes user: this one | Owner, Manager
 asks for a person's profile | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person's profile | theirs, another member's, a Manager's | says badge_grant_restricted | a badge of the Owner
@@ -2416,6 +2434,7 @@ asks for a person's profile | a Manager's | changes user: this one; makes groupM
 asks for a person's profile | a Manager's, the Owner's | refused: target_outranks_caller | Manager
 asks for a person's profile | the Owner's | refused: role_not_admin | a member
 asks for a person's profile | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's profile | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person's role: a Viewer | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person's role: a Viewer | theirs | refused: the owner is changed at the ownership page, with the passkey of whoever gives the role and of whoever gets it | Owner
 asks for a person's role: a Viewer | theirs | refused: under_permissions | Manager
@@ -2425,12 +2444,14 @@ asks for a person's role: a Viewer | a Manager's | refused: under_permissions | 
 asks for a person's role: a Viewer | a Manager's, the Owner's | refused: you do not outrank that person | Manager
 asks for a person's role: a Viewer | the Owner's | refused: role_not_admin | a member
 asks for a person's role: a Viewer | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's role: a Viewer | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person's role: a Developer | theirs, another member's, a Manager's | refused: a user id and a valid role are required | Owner, Manager
 asks for a person's role: a Developer | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person's role: a Developer | theirs, another member's, a Manager's | says badge_grant_restricted | a badge of the Owner
 asks for a person's role: a Developer | the Owner's | refused: a user id and a valid role are required | Manager
 asks for a person's role: a Developer | the Owner's | refused: role_not_admin | a member
 asks for a person's role: a Developer | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's role: a Developer | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person's role: an Owner | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person's role: an Owner | theirs, another member's | refused: the owner is changed at the ownership page, with the passkey of whoever gives the role and of whoever gets it | Owner, Manager
 asks for a person's role: an Owner | theirs, another member's, a Manager's | says badge_grant_restricted | a badge of the Owner
@@ -2438,6 +2459,7 @@ asks for a person's role: an Owner | a Manager's | refused: the owner is changed
 asks for a person's role: an Owner | a Manager's, the Owner's | refused: you do not outrank that person | Manager
 asks for a person's role: an Owner | the Owner's | refused: role_not_admin | a member
 asks for a person's role: an Owner | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's role: an Owner | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person kept out | theirs | changes user: this one | Manager
 asks for a person kept out | theirs | refused: last_owner_deletion_validation | Owner
 asks for a person kept out | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
@@ -2447,9 +2469,11 @@ asks for a person kept out | a Manager's | changes user: this one | Owner
 asks for a person kept out | a Manager's, the Owner's | refused: target_outranks_caller | Manager
 asks for a person kept out | the Owner's | refused: role_not_admin | a member
 asks for a person kept out | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person kept out | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person let in again |  | changes user: somebody's | Owner, Manager
 asks for a person let in again |  | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person let in again |  | says badge_grant_restricted | a badge of the Owner
+asks for a person let in again |  | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person's way to sign in | theirs | changes user: this one | Owner
 asks for a person's way to sign in | theirs | is answered | Manager
 asks for a person's way to sign in | theirs, another member's, a Manager's, a client's person's | refused: role_not_admin | a member, but not a badge of the Owner
@@ -2459,6 +2483,7 @@ asks for a person's way to sign in | a Manager's | is answered | Owner
 asks for a person's way to sign in | a Manager's, the Owner's | refused: target_outranks_caller | Manager
 asks for a person's way to sign in | the Owner's | refused: role_not_admin | a member
 asks for a person's way to sign in | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's way to sign in | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a person's mailbox, shared | theirs, another member's | changes user: this one | Owner, Manager
 asks for a person's mailbox, shared | theirs, another member's, a Manager's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for a person's mailbox, shared | theirs, another member's, a Manager's | says badge_grant_restricted | a badge of the Owner
@@ -2466,6 +2491,7 @@ asks for a person's mailbox, shared | a Manager's | changes user: this one; make
 asks for a person's mailbox, shared | a Manager's, the Owner's | refused: target_outranks_caller | Manager
 asks for a person's mailbox, shared | the Owner's | refused: role_not_admin | a member
 asks for a person's mailbox, shared | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a person's mailbox, shared | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for a link by which a person signs in | theirs, another member's, a client's person's | gets enrolmentUrl; makes enrolmentToken: this one | Owner, Manager
 asks for a link by which a person signs in | theirs, another member's, a Manager's, a client's person's | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for a link by which a person signs in | theirs, another member's, a Manager's, a client's person's | says badge_grant_restricted | a badge of the Owner
@@ -2473,9 +2499,11 @@ asks for a link by which a person signs in | a Manager's | gets enrolmentUrl; ma
 asks for a link by which a person signs in | a Manager's, the Owner's | refused: you cannot issue an enrolment link for … -- that account is not one your role may act on | Manager
 asks for a link by which a person signs in | the Owner's | refused: role_cannot_admit | a member
 asks for a link by which a person signs in | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a link by which a person signs in | any | refused: role_cannot_admit | a removed member, somebody of a client's alone
 asks for the end of such a link | theirs | changes enrolmentToken: this one | Owner, Manager
 asks for the end of such a link | theirs | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for the end of such a link | theirs | says badge_grant_restricted | a badge of the Owner
+asks for the end of such a link | theirs | refused: role_cannot_admit | a removed member, somebody of a client's alone
 asks for a new recovery key | theirs | changes identity: this one | Owner
 asks for a new recovery key | theirs, another member's, a client's person's | gets recoveryKey; makes identity: this one | Owner, Manager
 asks for a new recovery key | theirs, another member's, a Manager's, a client's person's | refused: role_not_admin | a member, but not a badge of the Owner
@@ -2484,57 +2512,79 @@ asks for a new recovery key | a Manager's | gets recoveryKey; makes identity: th
 asks for a new recovery key | a Manager's, the Owner's | refused: target_outranks_caller | Manager
 asks for a new recovery key | the Owner's | refused: role_not_admin | a member
 asks for a new recovery key | the Owner's | says badge_grant_restricted | everybody but Manager, a member
+asks for a new recovery key | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for the end of a person's token | theirs, another member's | changes identity: this one | Owner, Manager
 asks for the end of a person's token | any | refused: role_not_admin | a member, but not a badge of the Owner
 asks for the end of a person's token | any | says badge_grant_restricted | a badge of the Owner
 asks for the end of a person's token | a Manager's, the Owner's | changes identity: this one | Owner
 asks for the end of a person's token | a Manager's, the Owner's | refused: target_outranks_caller | Manager
+asks for the end of a person's token | any | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for the end of a node's token | the Owner's | changes identity: this one | Owner, Manager
 asks for the end of a node's token | the Owner's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for the end of a node's token | the Owner's | says badge_grant_restricted | a badge of the Owner
+asks for the end of a node's token | the Owner's | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for an invitation: a Developer | any | refused: under_permissions | everybody but a badge of the Owner
 asks for an invitation: a Developer | any | says badge_grant_restricted | a badge of the Owner
+asks for an invitation: a Developer | any | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: an Admin | any | refused: under_permissions | everybody but a badge of the Owner
 asks for an invitation: an Admin | any | says badge_grant_restricted | a badge of the Owner
+asks for an invitation: an Admin | any | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: a Member | the organization's | gets invitationUrl; makes invitation: this one | Owner, Manager
 asks for an invitation: a Member | the organization's | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for an invitation: a Member | any | says badge_grant_restricted | a badge of the Owner
 asks for an invitation: a Member | a client's | refused: under_permissions | everybody but a badge of the Owner
+asks for an invitation: a Member | the organization's | refused: role_cannot_admit | a removed member, somebody of a client's alone
+asks for an invitation: a Member | a client's | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: a Viewer | the organization's | gets invitationUrl; makes invitation: this one | Owner, Manager
 asks for an invitation: a Viewer | the organization's | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for an invitation: a Viewer | any | says badge_grant_restricted | a badge of the Owner
 asks for an invitation: a Viewer | a client's | refused: under_permissions | everybody but a badge of the Owner
+asks for an invitation: a Viewer | the organization's | refused: role_cannot_admit | a removed member, somebody of a client's alone
+asks for an invitation: a Viewer | a client's | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: a Viewer who is an Admin of the account | any | refused: under_permissions | everybody but a badge of the Owner
 asks for an invitation: a Viewer who is an Admin of the account | any | says badge_grant_restricted | a badge of the Owner
+asks for an invitation: a Viewer who is an Admin of the account | any | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: a Viewer who is a Member of the account | the organization's | gets invitationUrl; makes invitation: this one | Owner, Manager
 asks for an invitation: a Viewer who is a Member of the account | the organization's | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for an invitation: a Viewer who is a Member of the account | any | says badge_grant_restricted | a badge of the Owner
 asks for an invitation: a Viewer who is a Member of the account | a client's | refused: under_permissions | everybody but a badge of the Owner
+asks for an invitation: a Viewer who is a Member of the account | the organization's | refused: role_cannot_admit | a removed member, somebody of a client's alone
+asks for an invitation: a Viewer who is a Member of the account | a client's | refused: under_permissions | a removed member, somebody of a client's alone
 asks for an invitation: a Viewer who is to own the account | any | refused: under_permissions | everybody but a badge of the Owner
 asks for an invitation: a Viewer who is to own the account | any | says badge_grant_restricted | a badge of the Owner
+asks for an invitation: a Viewer who is to own the account | any | refused: under_permissions | a removed member, somebody of a client's alone
 asks for the end of an invitation | the organization's | changes invitation: this one | Owner, Manager
 asks for the end of an invitation | the organization's | refused: role_cannot_admit | a member, but not a badge of the Owner
 asks for the end of an invitation | the organization's | says badge_grant_restricted | a badge of the Owner
+asks for the end of an invitation | the organization's | refused: role_cannot_admit | a removed member, somebody of a client's alone
 asks for yes to a request to join | the organization's | changes accessRequest: this one; gets invitationUrl; makes invitation: this one | Owner, Manager
 asks for yes to a request to join | the organization's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for yes to a request to join | the organization's | says badge_grant_restricted | a badge of the Owner
+asks for yes to a request to join | the organization's | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for the settings of the sign-in |  | changes clusterSettings: the organization's | Owner, Manager
 asks for the settings of the sign-in |  | refused: role_not_admin | a member, but not a badge of the Owner
 asks for the settings of the sign-in |  | says badge_grant_restricted | a badge of the Owner
+asks for the settings of the sign-in |  | refused: role_not_admin | a removed member, somebody of a client's alone
 asks for the websites that a program signs in from | the organization's | changes oauthClient: this one | Owner, Manager
 asks for the websites that a program signs in from | the organization's | refused: role_not_admin | a member, but not a badge of the Owner
 asks for the websites that a program signs in from | the organization's | says badge_grant_restricted | a badge of the Owner
+asks for the websites that a program signs in from | the organization's | refused: role_not_admin | a removed member, somebody of a client's alone
 the assistants' door |  | is answered | everybody but Owner, Manager, a member, a suspended member
 the assistants' door |  | refused: unauthenticated | Owner, Manager, a member, a suspended member
+the assistants' door |  | refused: unauthenticated | a removed member, somebody of a client's alone
 at the owners' page: what they own |  | owns the instance; owns the organization | Owner
 at the owners' page: what they own |  | refused: 401 | a suspended member
 at the owners' page: what they own |  | refused: 403 | Manager, a member
+at the owners' page: what they own |  | refused: 403 | a removed member, somebody of a client's alone
 at the owners' page: the organization, to somebody else |  | refused: 401 | a suspended member
 at the owners' page: the organization, to somebody else |  | refused: 403 | Owner, Manager, a member
+at the owners' page: the organization, to somebody else |  | refused: 403 | a removed member, somebody of a client's alone
 at the owners' page: the instance, to somebody else |  | is asked for a touch | Owner
 at the owners' page: the instance, to somebody else |  | refused: 401 | a suspended member
 at the owners' page: the instance, to somebody else |  | refused: 403 | Manager, a member
+at the owners' page: the instance, to somebody else |  | refused: 403 | a removed member, somebody of a client's alone
 at the passkeys' page: their own |  | changes identity: theirs; makes connectTicket: theirs; shows passkeys: 1 | everybody
+at the passkeys' page: their own |  | changes identity: theirs; makes connectTicket: theirs; shows passkeys: 1 | a removed member, somebody of a client's alone
 at the passkeys' page: those of an address | theirs | changes identity: this one; makes connectTicket: this one | everybody
 at the passkeys' page: those of an address | theirs, another member's, a Manager's | refused: 403 | Manager, a member
 at the passkeys' page: those of an address | theirs | shows passkeys: 1 | Owner
@@ -2542,30 +2592,44 @@ at the passkeys' page: those of an address | another member's, a Manager's | cha
 at the passkeys' page: those of an address | another member's | names: another member; shows passkeys: 1 | Owner
 at the passkeys' page: those of an address | a Manager's | names: a Manager; shows passkeys: 1 | Owner
 at the passkeys' page: those of an address | the Owner's | changes identity: theirs; makes connectTicket: theirs; refused: 403 | everybody
+at the passkeys' page: those of an address | theirs | changes identity: this one; makes connectTicket: this one; refused: 403 | a removed member, somebody of a client's alone
+at the passkeys' page: those of an address | another member's, a Manager's, the Owner's | changes identity: theirs; makes connectTicket: theirs; refused: 403 | a removed member, somebody of a client's alone
 a member's website: a passkey touched there |  | refused: 401 | everybody
+a member's website: a passkey touched there |  | refused: 401 | a removed member, somebody of a client's alone
 a member's website: a call with the browser's cookies |  | refused: unauthenticated | everybody
+a member's website: a call with the browser's cookies |  | refused: unauthenticated | a removed member, somebody of a client's alone
 a member's website: a token from the browser's cookies |  | changes authSession: theirs; the page cannot read the answer | Owner, Manager, a member
 a member's website: a token from the browser's cookies |  | refused: invalid_grant | a suspended member
+a member's website: a token from the browser's cookies |  | changes authSession: theirs; the page cannot read the answer | a removed member, somebody of a client's alone
 the apps' own page: a passkey touched there |  | changes identity: theirs; makes authCode: theirs; the page can read the answer | everybody
+the apps' own page: a passkey touched there |  | changes identity: theirs; makes authCode: theirs; the page can read the answer | a removed member, somebody of a client's alone
 the apps' own page: a call with the browser's cookies |  | refused: unauthenticated | everybody
+the apps' own page: a call with the browser's cookies |  | refused: unauthenticated | a removed member, somebody of a client's alone
 the apps' own page: a token from the browser's cookies |  | changes authSession: theirs; the page can read the answer | Owner, Manager, a member
 the apps' own page: a token from the browser's cookies |  | refused: invalid_grant | a suspended member
+the apps' own page: a token from the browser's cookies |  | changes authSession: theirs; the page can read the answer | a removed member, somebody of a client's alone
 asks for the end of a session | theirs | ends authSession: this one | everybody but a badge of the Owner
 asks for the end of a session | any | says badge_grant_restricted | a badge of the Owner
 asks for the end of a session | another member's, a member's, a Manager's, a client's person's | refused: no live session of yours has that id | everybody but a badge of the Owner
 asks for the end of a session | the Owner's, the organization's | ends authSession: this one | Owner
 asks for the end of a session | the Owner's, the organization's | refused: no live session of yours has that id | everybody but Owner, a badge of the Owner
+asks for the end of a session | theirs | ends authSession: this one | a removed member, somebody of a client's alone
+asks for the end of a session | another member's, a member's, a Manager's, the Owner's, the organization's, a client's person's | refused: no live session of yours has that id | a removed member, somebody of a client's alone
 asks for passkeys alone |  | changes user: theirs | everybody but Owner, a badge of the Owner
 asks for passkeys alone |  | is answered | Owner
 asks for passkeys alone |  | says badge_grant_restricted | a badge of the Owner
+asks for passkeys alone |  | changes user: theirs | a removed member, somebody of a client's alone
 asks for the end of all their sessions |  | ends authSession: the Owner's, the organization's | Owner
 asks for the end of all their sessions |  | ends authSession: theirs | everybody but a badge of the Owner
 asks for the end of all their sessions |  | says badge_grant_restricted | a badge of the Owner
+asks for the end of all their sessions |  | ends authSession: theirs | a removed member, somebody of a client's alone
 asks for the end of this session |  | ends authSession: theirs | everybody but a badge of the Owner
 asks for the end of this session |  | says badge_grant_restricted | a badge of the Owner
+asks for the end of this session |  | ends authSession: theirs | a removed member, somebody of a client's alone
 asks for a rest for the node |  | is answered | Owner, Manager
 asks for a rest for the node |  | refused: node maintenance requires a cluster owner or admin | a member, but not a badge of the Owner
 asks for a rest for the node |  | says badge_grant_restricted | a badge of the Owner
+asks for a rest for the node |  | refused: node maintenance requires a cluster owner or admin | a removed member, somebody of a client's alone
 a connection of a person |  | refused: Unauthenticated | everybody
 at the assistants' door: the apps |  | names the app branding, the app pipelines, the app wholesale; offers deployables, fleet | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: the apps |  | names the app campaigns | everybody but an agent provider of a member
@@ -2613,7 +2677,7 @@ at the assistants' door: fleet, for one machine | the Owner's | offers fleetLend
 at the assistants' door: fleet, for one machine | a client's person's | offers fleetChanges.wait, fleetExpect.add, fleetExpected.status, fleetMachines.list, fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetRecipients.list | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet reads fleetMachines.list |  | names machine: theirs, another member's, a member's, a Manager's, the Owner's | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet reads fleetMachines.list |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: fleet reads fleetRecipients.list |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: fleet reads fleetRecipients.list |  | names: a Manager, a member, another member, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet reads fleetRecipients.list |  | names: the Owner | an agent provider of a Manager
 at the assistants' door: fleet reads fleetRecipients.list |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet reads fleetModels.list |  | is answered | an agent provider of the Owner, an agent provider of a Manager
@@ -2655,7 +2719,7 @@ at the assistants' door: people, for one group | any | offers peopleGroups.list,
 at the assistants' door: people, for one invitation | the organization's | offers peopleCallOff.callOff | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people, for one invitation | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
 at the assistants' door: people reads peopleList.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people reads peopleList.list |  | names: a Manager, a client's owner, a client's person, a member, another member, somebody's who has no place, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads peopleList.list |  | names: a Manager, a member, another member, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleList.list |  | names: the Owner | an agent provider of a Manager
 at the assistants' door: people reads peopleGroups.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleGroups.list |  | names group: theirs; names: a member | an agent provider of the Owner, an agent provider of a Manager

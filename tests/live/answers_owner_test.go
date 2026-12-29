@@ -28,6 +28,7 @@ var getsNothing = regexp.MustCompile(` \| (refused: |gets nothing|lacks )[^|]*$`
 // question, whose record, and what whoever owned both got.
 var theOwnerGetsAnother = []struct{ line, why string }{
 	{`read v1:work:work(Goal|Run|Step) \|.*(a|another) member's`, "somebody's work holds the words that they asked with, and is theirs alone"},
+	{`(make|change|put away) v1:(common:attachment|identity:account) \|.*`, "what somebody uploads, and what they note of a customer, is written by them alone"},
 	{`((read|put away) v1:pipelines:sourceCredential|sourceCredentialRevoke|revokeSourceCredential) \|.*`, "somebody's connection is theirs alone"},
 	{`read v1:deployables:package \|  \| shows sourceCredential: .*`, "a repository names the connection of somebody else, and shows nothing of it"},
 	{`(read v1:deployables:sitePreviewGrant|revokeSitePreviewGrant) \|.*(a|another) member's`, "a look at a sandbox is of whoever opened it"},
@@ -35,6 +36,7 @@ var theOwnerGetsAnother = []struct{ line, why string }{
 
 	{`accountAccessUpdate, .*`, "there is one organization, and nobody joins or leaves it: they are ticked"},
 	{`accountAccess \| .* \| they .*`, "nothing of it is changed that way"},
+	{`accountAccess \| the organization's \| (names: somebody's who has no place|shows user: a client's (owner|person)'s)`, "they are not in the organization, and nobody is let in that way"},
 	{`(accountlessPlace|accountlessPeople) \|.*`, "whoever is there is in the organization"},
 	{`(groupCreate|groupUpdate|groupArchive|groupMemberAdd|groupMemberRemove|peopleGroup(Create|Add|AddSays|Remove|Rename|RenameSays|Archive|ArchiveSays)) \|.*`, "nobody has anything by a group"},
 	{`(grantSet(, a right (given|denied))?|grantRevoke|roleCreate|(roleUpdate|roleDeactivate), one (above an Admin|below a Viewer)) \|.*`, "nobody has anything by a grant or by a role that somebody made"},
