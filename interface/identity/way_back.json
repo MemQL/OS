@@ -1,0 +1,448 @@
+{
+  "format": 1,
+  "screen": "identity/way-back",
+  "beforeSignIn": false,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "loading",
+      "title": "The way back",
+      "busy": true
+    },
+    {
+      "id": "manager",
+      "title": "The Owner can’t sign in?",
+      "lead": "Start a link that lets the Owner add a new passkey. Or, if they are gone, ask to take the instance over. The Owner gets a letter about either at once.",
+      "facts": [
+        {
+          "id": "link",
+          "label": "The link for the Owner"
+        },
+        {
+          "id": "instance",
+          "label": "Taking over the instance"
+        }
+      ],
+      "notices": [
+        {
+          "id": "way-back-no-letters",
+          "tone": "info",
+          "text": "No letter can reach the Owner from here, so nothing can start. The Owner’s recovery key helps, or whoever set the instance up."
+        },
+        {
+          "id": "way-back-too-soon",
+          "tone": "info",
+          "text": "The Owner was written to less than a day ago. Wait until a day has passed, then start again."
+        },
+        {
+          "id": "way-back-older-node",
+          "tone": "info",
+          "text": "The instance is being updated. Wait until the update is done, then start again."
+        },
+        {
+          "id": "way-back-too-early",
+          "tone": "info",
+          "text": "Not all of the days have counted yet, so the instance can’t be taken over. Look here on which day it can."
+        },
+        {
+          "id": "way-back-owner-returns",
+          "tone": "info",
+          "text": "Somebody came with the Owner’s recovery key, so the instance stays theirs for now. Wait a day, then look again."
+        },
+        {
+          "id": "way-back-over",
+          "tone": "info",
+          "text": "This way back is over: the Owner signed in, one of you ended it, or its time ran out. Start a new one if it is still needed."
+        }
+      ],
+      "actions": [
+        {
+          "id": "link",
+          "label": "A link for the Owner",
+          "does": "link",
+          "weight": "primary"
+        },
+        {
+          "id": "instance",
+          "label": "The Owner is gone",
+          "does": "instance",
+          "weight": "secondary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "owner",
+      "title": "The way back",
+      "lead": "The Manager can start a link for a new passkey, or ask to take over an instance whose Owner is gone. If you didn’t want what you read here, end it.",
+      "facts": [
+        {
+          "id": "link",
+          "label": "The link for the Owner"
+        },
+        {
+          "id": "instance",
+          "label": "Taking over the instance"
+        },
+        {
+          "id": "none",
+          "label": "Today"
+        }
+      ],
+      "notices": [
+        {
+          "id": "way-back-over",
+          "tone": "info",
+          "text": "It was over already: you signed in, one of you ended it, or its time ran out. Nothing else is left to do."
+        },
+        {
+          "id": "way-back-older-node",
+          "tone": "info",
+          "text": "The instance is being updated. Wait until the update is done, then look again."
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "end-link",
+          "label": "End the link",
+          "does": "endLink",
+          "weight": "secondary"
+        },
+        {
+          "id": "end-instance",
+          "label": "Stop the takeover",
+          "does": "endInstance",
+          "weight": "secondary"
+        }
+      ]
+    },
+    {
+      "id": "link",
+      "title": "Send the Owner a link?",
+      "lead": "The Owner gets a letter now. A day after it went out they get a link that adds a passkey. It works once, for a day, and you never see it. Any sign-in of the Owner stops it, and so can either of you.",
+      "facts": [
+        {
+          "id": "opens",
+          "label": "The link goes out on"
+        }
+      ],
+      "actions": [
+        {
+          "id": "start",
+          "label": "Start the way back",
+          "does": "startLink",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "link-on",
+      "title": "The link is under way",
+      "lead": "Any sign-in of the Owner stops it, and so can either of you. If the letter does not go out, end this, repair what sends the letters, and start again.",
+      "facts": [
+        {
+          "id": "asked",
+          "label": "You asked on"
+        },
+        {
+          "id": "letter",
+          "label": "The letter to the Owner"
+        },
+        {
+          "id": "link",
+          "label": "The link"
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "end",
+          "label": "End it",
+          "does": "end",
+          "weight": "secondary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "instance",
+      "title": "Ask to take the instance over?",
+      "lead": "The Owner gets a letter now and one each week. After 30 days with letters you can become the Owner, and they become the Manager. Any sign-in of the Owner stops it, and so can either of you.",
+      "facts": [
+        {
+          "id": "opens",
+          "label": "You can take it over on"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "info",
+          "text": "Nothing was asked for. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "info",
+          "text": "This browser can’t use a passkey, so nothing was asked for. Open this page on a device that has yours."
+        }
+      ],
+      "actions": [
+        {
+          "id": "start",
+          "label": "Ask with passkey",
+          "does": "startInstance",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "instance-on",
+      "title": "You asked to take over",
+      "lead": "The Owner gets a letter each week. A day without a letter doesn’t count. Any sign-in of the Owner stops it, and so can either of you.",
+      "facts": [
+        {
+          "id": "asked",
+          "label": "You asked on"
+        },
+        {
+          "id": "letter",
+          "label": "The first letter to the Owner"
+        },
+        {
+          "id": "days",
+          "label": "Days that have counted"
+        },
+        {
+          "id": "opens",
+          "label": "You can take it over on"
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "end",
+          "label": "End it",
+          "does": "end",
+          "weight": "secondary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "ready",
+      "title": "Become the Owner?",
+      "lead": "The Owner has not come back. With your passkey the instance is yours: its apps, its data and its sales. The former Owner becomes the Manager, without the money, and their recovery key ends.",
+      "facts": [
+        {
+          "id": "until",
+          "label": "You can do this until"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "info",
+          "text": "Nothing has changed. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "info",
+          "text": "This browser can’t use a passkey, so nothing has changed. Open this page on a device that has yours."
+        }
+      ],
+      "actions": [
+        {
+          "id": "take",
+          "label": "Become the Owner",
+          "does": "take",
+          "weight": "primary"
+        },
+        {
+          "id": "end",
+          "label": "End it",
+          "does": "end",
+          "weight": "secondary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "title": "End this?",
+      "lead": "It stops at once. Whoever starts it again begins from nothing, and a day after the last letter at the earliest.",
+      "facts": [
+        {
+          "id": "which",
+          "label": "This ends"
+        }
+      ],
+      "actions": [
+        {
+          "id": "stop",
+          "label": "End it",
+          "does": "stop",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "taken",
+      "title": "You’re the Owner",
+      "lead": "Everything here is yours now. Get a recovery key next, add a second passkey, and decide who the Manager is.",
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "not-yours",
+      "title": "This is for the Owner and the Manager",
+      "notices": [
+        {
+          "id": "manager-required",
+          "tone": "info",
+          "text": "Only the Manager starts a way back for the Owner. If the Owner can’t sign in, tell the Manager."
+        },
+        {
+          "id": "person-session-required",
+          "tone": "info",
+          "text": "This needs you in person. Sign out, sign in with your passkey, then open this page again."
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "problem",
+      "title": "Look how it stands",
+      "notices": [
+        {
+          "id": "way-back-unavailable",
+          "tone": "info",
+          "text": "How the way back stands could not be read or stored. Look again before you repeat it."
+        },
+        {
+          "id": "ownership-uncertain",
+          "tone": "info",
+          "text": "It is not certain whether the instance is yours now. Look again. If you are the Owner, get a recovery key."
+        },
+        {
+          "id": "passkey-refused",
+          "tone": "info",
+          "text": "That was not a passkey of yours, so nothing was done. Look again, and confirm with one that belongs to you here."
+        },
+        {
+          "id": "passkey-ended",
+          "tone": "info",
+          "text": "Your passkey or your sign-in ended in the meantime. Sign in again, and then look here once more."
+        },
+        {
+          "id": "busy",
+          "tone": "info",
+          "text": "That was too many tries. Wait a minute, then look again."
+        },
+        {
+          "id": "unreachable",
+          "tone": "info",
+          "text": "The sign-in service can’t be reached. Check your connection, then look again."
+        },
+        {
+          "id": "server",
+          "tone": "info",
+          "text": "That was not done. Look again, and then repeat it."
+        },
+        {
+          "id": "uncertain",
+          "tone": "info",
+          "text": "It is not certain whether that was done. Look again before you repeat it."
+        }
+      ],
+      "actions": [
+        {
+          "id": "read",
+          "label": "Look again",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}

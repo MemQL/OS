@@ -72,7 +72,7 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true, "/deployables": true}
 
 // teamPaths are those about who has the instance, where one person owns it.
-var teamPaths = []string{"/identity/ownership", "/identity/manager", "/identity/leave", "/identity/setup"}
+var teamPaths = []string{"/identity/ownership", "/identity/manager", "/identity/leave", "/identity/way-back", "/identity/setup"}
 
 // asset is a file of the bundle as the page loads it, as it is and, from
 // smallest bytes, gzipped, each form with its own tag.

@@ -55,6 +55,14 @@ page says what ends, what goes on in the apps through them, who can bring them
 back and when their data is erased, and a passkey confirms exactly that. Whoever
 has none reads whom to ask. `leave.json` has the screen.
 
+At `/identity/way-back` the Manager starts a link for an Owner who can't sign
+in, or asks for the instance when the Owner is gone. The page says on which day
+what happens and what stops it, and that nothing goes on while a letter that is
+due has not gone out. The Owner reads the same there, and either of the two ends
+it. Once the days have counted the Manager takes the instance with a passkey.
+The link itself goes to the Owner alone and opens `/identity/enroll`.
+`way_back.json` has the screen.
+
 The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
 own the instance and another one its organization. In the parts after them the
 Instance Owner is the Owner where there is one.

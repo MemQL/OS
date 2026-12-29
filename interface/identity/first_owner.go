@@ -39,14 +39,14 @@ func OwnershipContents(accept bool) screen.Contents {
 	return contents(ownershipContents, func(s oneOwnersSteps) []screen.Step { return s.Ownership })
 }
 
-//go:embed manager.json accept_manager.json leave.json
+//go:embed manager.json accept_manager.json leave.json way_back.json
 var teamContents embed.FS
 
 // TeamContents are the screens that there are only where places decide: naming a Manager and
 // becoming it. Of these too Identity says what is there and what can be done.
 func TeamContents() []screen.Contents {
 	var all []screen.Contents
-	for _, name := range []string{"manager.json", "accept_manager.json", "leave.json"} {
+	for _, name := range []string{"manager.json", "accept_manager.json", "leave.json", "way_back.json"} {
 		data, err := teamContents.ReadFile(name)
 		if err != nil {
 			panic(err)

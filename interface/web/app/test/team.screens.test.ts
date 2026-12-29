@@ -6,6 +6,7 @@ import { parseView } from "../src/view";
 import { shownAt, type Refusals } from "../src/flow/team/common";
 import { END_REFUSALS, MANAGER_REFUSALS, MANAGER_STEPS, TAKE_PLACE_REFUSALS, TAKE_PLACE_STEPS } from "../src/flow/team/manager";
 import { LEAVE_REFUSALS, LEAVE_STEPS } from "../src/flow/team/leave";
+import { WAY_BACK_REFUSALS, WAY_BACK_STEPS } from "../src/flow/team/wayback";
 import { HAND_ON_REFUSALS, HAND_ON_STEPS, TAKE_ON_REFUSALS, TAKE_ON_STEPS } from "../src/flow/team/handon";
 
 /** Each page: its steps, what it says to a refusal, and every code that Identity refuses its calls with. */
@@ -34,6 +35,11 @@ const PAGES: Record<string, { steps: string[]; refusals: Refusals; codes: string
     steps: LEAVE_STEPS,
     refusals: LEAVE_REFUSALS,
     codes: "leaving_owner leaving_not_on_team leaving_unavailable person_session_required passkey_ended passkey_refused roles_look_again",
+  },
+  "identity/way-back": {
+    steps: WAY_BACK_STEPS,
+    refusals: WAY_BACK_REFUSALS,
+    codes: "manager_required person_session_required way_back_no_letters way_back_too_soon way_back_older_node way_back_too_early way_back_owner_returns way_back_over way_back_unavailable passkey_ended passkey_refused ownership_uncertain",
   },
 };
 /** Codes of a page that mean something else in another of its acts. */

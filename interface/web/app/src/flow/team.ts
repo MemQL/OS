@@ -6,6 +6,7 @@ import type { Challenged } from "./touch";
 import type { TeamPorts } from "./team/common";
 import { HAND_ON_STEPS, handOnFlow } from "./team/handon";
 import { LEAVE_STEPS, leaveFlow } from "./team/leave";
+import { WAY_BACK_STEPS, wayBackFlow } from "./team/wayback";
 import { MANAGER_STEPS, managerFlow } from "./team/manager";
 
 export { TAKE_ON_STEPS, takeOnFlow } from "./team/handon";
@@ -32,4 +33,5 @@ export const TEAM_PAGES: Record<string, { steps: readonly string[]; flow(world: 
   },
   "/identity/manager": { steps: MANAGER_STEPS, flow: (world, { open }) => managerFlow(on(world, "manager"), { home: () => open("/") }) },
   "/identity/leave": { steps: LEAVE_STEPS, flow: (world, { open, left }) => leaveFlow(on(world, "leave"), { home: () => open("/"), ownership: () => open("/identity/ownership"), left }) },
+  "/identity/way-back": { steps: WAY_BACK_STEPS, flow: (world, { open }) => wayBackFlow(on(world, "way-back"), () => open("/")) },
 };

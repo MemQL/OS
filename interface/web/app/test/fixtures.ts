@@ -14,6 +14,7 @@ import ownership from "../../../identity/ownership.json";
 import manager from "../../../identity/manager.json";
 import acceptManager from "../../../identity/accept_manager.json";
 import leave from "../../../identity/leave.json";
+import wayBack from "../../../identity/way_back.json";
 import oneOwner from "../../../identity/one_owner.json";
 
 /** The contents of the screens about the owners, as the instance holds them. */
@@ -32,6 +33,7 @@ export const TEAM_CONTENTS: Record<string, Contents> = {
   "identity/manager": manager as unknown as Contents,
   "identity/accept-manager": acceptManager as unknown as Contents,
   "identity/leave": leave as unknown as Contents,
+  "identity/way-back": wayBack as unknown as Contents,
 };
 
 /** Such a screen as the instance sends it. */
