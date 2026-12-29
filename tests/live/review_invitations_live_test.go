@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -112,7 +113,14 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 
 	// The organization's sender and template, and the host its links open on.
 	run(operator, "", "email-link-key")
+	mails := []string{"reviews/decide", "campaigns/write", "campaigns/set-up"}
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, operator, person, append(mails, "campaigns/send")...)
+	}
 	for resource, verb := range map[string]string{"app:campaigns": "read", "app:campaigns/write": "execute", "app:campaigns/send": "execute", "app:campaigns/set-up": "execute"} {
+		if auth.PlacesDecide() {
+			break
+		}
 		operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
 			"verb": verb, "resourceType": resource, "effect": "allow"}))
 	}
@@ -179,6 +187,14 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	// While they are on, their email is changed only by somebody who may send.
 	maySend := func(effect string) {
 		t.Helper()
+		if auth.PlacesDecide() {
+			may := slices.Clone(mails)
+			if effect == "allow" {
+				may = append(may, "campaigns/send")
+			}
+			mayToo(t, ctx, operator, person, may...)
+			return
+		}
 		operator.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{"subjectKind": "user", "subjectId": person,
 			"verb": "execute", "resourceType": "app:campaigns/send", "effect": effect}))
 	}

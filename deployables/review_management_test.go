@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"strings"
 	"testing"
 )
@@ -82,6 +83,7 @@ func TestReviewReasonParity(t *testing.T) {
 }
 
 func TestReviewPolicyAuthority(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	r := inventoryReader{moderator: "merchant", can: func(key string) bool { return key == partPrefix+"publish" || key == partPrefix+"reviews" }}
 	if !r.canHideReviews("merchant", true) {
 		t.Fatal("authorized approver missing")

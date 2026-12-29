@@ -132,7 +132,7 @@ func everybody(s setting) []discoverytest.Row {
 	for id, role := range map[string]string{"dora": "developer", "ada": "admin", "mo": "member", "vi": "viewer", "lee": "member", "tim": "viewer", "una": "viewer", "sam": "member"} {
 		rows = append(rows, placed("self", "acct-self", id, role))
 	}
-	for id, role := range map[string]string{"cleo": "developer", "cato": "admin", "cem": "member", "cid": "viewer"} {
+	for id, role := range map[string]string{"cleo": "developer", "cato": "admin", "cem": "member", "cid": "viewer", "carla": "owner"} {
 		rows = append(rows, placed(client, "acct-"+client, id, role))
 	}
 	if s.account == client {

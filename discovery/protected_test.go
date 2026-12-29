@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The original cross-operation review is pinned independently of the
@@ -119,6 +120,7 @@ func TestProtectedDependencyWithoutArguments(t *testing.T) {
 // the server's alone. That holds for the ceremony's own step. Any other step
 // with an operation of the server's alone is one nobody can take.
 func TestACeremonysMutationMayBeTheServersAlone(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	mutation := func(operation string, alone bool) *memql.Function {
 		return &memql.Function{Name: operation, Enabled: true, ServerOnly: alone, FunctionKind: "mutation", Origin: "unified:identity/mutations.memql:" + operation}
 	}

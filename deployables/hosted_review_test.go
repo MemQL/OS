@@ -10,10 +10,12 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/pipelines"
 )
 
 func TestGeneratedHostedPipeline(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg = "v1:deployables:package:demo"
 	const acct = "v1:accounts:account:self"

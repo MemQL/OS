@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func discovered(t *testing.T, ctx context.Context, who *livePerson, target map[string]any) map[string]discovery.Task {
@@ -32,6 +33,7 @@ func discovered(t *testing.T, ctx context.Context, who *livePerson, target map[s
 }
 
 func TestDiscoveryActionsLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "action discovery"))

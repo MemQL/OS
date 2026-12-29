@@ -233,6 +233,7 @@ func TestDomainsTakeTheirPermission(t *testing.T) {
 // A web address is removed for whoever has the permission, in a session of their own, and the
 // instance writes it. Where places don't decide it is the caller's own change.
 func TestAWebAddressIsRemovedWithItsPermission(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const id = CustomDomainConcept + ":d0"
 	world := func(may asks, account string) (*customDomains, *[]askedOf) {
 		calls := &[]askedOf{}
@@ -634,6 +635,7 @@ func TestArchivingAndBringingBack(t *testing.T) {
 
 // The page offers it to whoever has the permission, and says what bringing back comes to.
 func TestThePageOffersTheArchive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	was := "" // what it was before it was archived, where that is known
 	page := func(status string, permissions ...string) *operationPage {

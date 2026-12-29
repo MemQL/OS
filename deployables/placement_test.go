@@ -9,9 +9,11 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedPlacementCreation(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
 	const account = "v1:accounts:account:self"

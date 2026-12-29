@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestPlatformDeploymentRequiresTheCallersRepositoryGrant(t *testing.T) {
@@ -90,6 +91,10 @@ func (q *platformCredentialQuery) Execute(ctx context.Context, query string) (*m
 	return memql.NewResultWithOutput([]map[string]any{q.credential}), nil
 }
 func TestPlatformAuthorityFollowsThePersonalGrantOnEachAction(t *testing.T) {
+	discoverytest.BothWays(t, testPlatformAuthorityFollowsThePersonalGrantOnEachAction)
+}
+
+func testPlatformAuthorityFollowsThePersonalGrantOnEachAction(t *testing.T) {
 	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
 	cipher, _, err := secret.Encrypt("fixture")
 	if err != nil {
@@ -137,6 +142,10 @@ func TestPlatformAuthorityFollowsThePersonalGrantOnEachAction(t *testing.T) {
 // Whoever may not is told so. Whoever could not be asked about is not, and a read that
 // failed is kept for whoever listens.
 func TestPlatformAuthorityThatCouldNotBeAskedIsNoRefusal(t *testing.T) {
+	discoverytest.BothWays(t, testPlatformAuthorityThatCouldNotBeAskedIsNoRefusal)
+}
+
+func testPlatformAuthorityThatCouldNotBeAskedIsNoRefusal(t *testing.T) {
 	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
 	cipher, _, err := secret.Encrypt("fixture")
 	if err != nil {

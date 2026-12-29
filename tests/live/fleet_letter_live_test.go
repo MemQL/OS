@@ -25,13 +25,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
+	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 )
 
-func TestFleetWaitsForTheLetterLive(t *testing.T) {
+func TestFleetWaitsForTheLetterLive(t *testing.T) { eachWay(t, testFleetWaitsForTheLetterLive) }
+
+func testFleetWaitsForTheLetterLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	const mia = "mia@example.test"
@@ -51,6 +55,9 @@ func TestFleetWaitsForTheLetterLive(t *testing.T) {
 	pairMachine(t, ctx, owner, sites, "studio") // as before: the owner came in by no link
 	// The owner invites somebody, and whoever has the link comes.
 	whoever := comesByTheLink(t, ctx, owner, signIn, api, "self", "member", mia)
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, theId(t, ctx, whoever), "fleet/add")
+	}
 
 	// code asks for one that a machine is added with.
 	code := func(p *livePerson) (given bool, refused string) {
@@ -112,6 +119,37 @@ func mailbox(t *testing.T) signInMailbox {
 // theirs.
 func comesByTheLink(t *testing.T, ctx context.Context, owner *livePerson, signIn, api, account, role, address string) *livePerson {
 	t.Helper()
+	at := invitationLink(t, ctx, owner, account, role, address)
+	link, err := url.Parse(at)
+	if err != nil {
+		t.Fatal("the invitation has no link")
+	}
+	connectionSecret("invitation", link.Query().Get("code"))
+	var accepted struct{ EnrolmentCode string }
+	fromPage(t, ctx, "/invitation/accept", map[string]string{"code": link.Query().Get("code")}, &accepted)
+	connectionSecret("enrolment", accepted.EnrolmentCode)
+	whoever := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
+	if status, _ := whoever.register(t, signIn, "Enrolment "+accepted.EnrolmentCode); status != http.StatusOK {
+		t.Fatalf("whoever accepted adds their passkey: %d", status)
+	}
+	whoever.signIn(t, ctx, signIn, "whoever")
+	whoever.connect(t, ctx, api)
+	return whoever
+}
+
+// invitationLink has the owner invite an address, from the People page and with a touch. Where
+// places decide the owner invites in their own session.
+func invitationLink(t *testing.T, ctx context.Context, owner *livePerson, account, role, address string) string {
+	t.Helper()
+	if auth.PlacesDecide() {
+		reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
+			RequestId: "invite", Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
+				Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: account, AccountRole: "member"}}}}})
+		if err != nil || !reply.GetIdentityAdminResult().GetOk() {
+			t.Fatalf("inviting is refused: %v %s", err, reply.GetIdentityAdminResult().GetErrorMessage())
+		}
+		return reply.GetIdentityAdminResult().GetInvitationUrl()
+	}
 	access, _ := connectAssistantIn(t, ctx, owner, account)
 	door := atDoor{openDoor(t, ctx, access), owner}
 	invite := fm{"app": "people", "task": "peopleInvite.invite", "inputs": fm{"email": address, "role": role}, "request": "press Invite", "surface": "page"}
@@ -128,21 +166,13 @@ func comesByTheLink(t *testing.T, ctx context.Context, owner *livePerson, signIn
 	}
 	var left struct{ Link struct{ URL string } }
 	fromPage(t, ctx, "/approve/link", map[string]string{"request": asked.Approval.ID, "key": touched.LinkKey}, &left)
-	link, err := url.Parse(left.Link.URL)
-	if err != nil {
-		t.Fatal("the page of the approval has no link")
-	}
-	connectionSecret("invitation", link.Query().Get("code"))
-	var accepted struct{ EnrolmentCode string }
-	fromPage(t, ctx, "/invitation/accept", map[string]string{"code": link.Query().Get("code")}, &accepted)
-	connectionSecret("enrolment", accepted.EnrolmentCode)
-	whoever := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
-	if status, _ := whoever.register(t, signIn, "Enrolment "+accepted.EnrolmentCode); status != http.StatusOK {
-		t.Fatalf("whoever accepted adds their passkey: %d", status)
-	}
-	whoever.signIn(t, ctx, signIn, "whoever")
-	whoever.connect(t, ctx, api)
-	return whoever
+	return left.Link.URL
+}
+
+// theId is somebody's id, as they read it.
+func theId(t *testing.T, ctx context.Context, p *livePerson) string {
+	t.Helper()
+	return memql.BareShortId(fmt.Sprint(p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]))
 }
 
 // sendsLetters has the owner connect the instance's mail, and starts a sign-in node that may
@@ -154,6 +184,12 @@ func sendsLetters(t *testing.T, ctx context.Context, letters signInMailbox, owne
 	if err := connection.Run(); err != nil {
 		t.Fatal("the mail is not connected")
 	}
+	return startsLetters(t, ctx)
+}
+
+// startsLetters starts a sign-in node that sends letters over the mail that the instance has.
+func startsLetters(t *testing.T, ctx context.Context) string {
+	t.Helper()
 	for setting, value := range map[string]string{"MEMQL_DEPLOY_PROVIDER": "kubernetes", "MEMQL_IDENTITY_MX_VALIDATION_ENABLED": "false", "MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS": lettersPage,
 		"MEMQL_IDENTITY_BROWSER_PROVIDER": "email", "MEMQL_IDENTITY_BROWSER_ORIGIN": lettersPage, "MEMQL_IDENTITY_BROWSER_FROM": "login@example.test", "MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT": "https://" + liveACSHost} {
 		t.Setenv(setting, value)

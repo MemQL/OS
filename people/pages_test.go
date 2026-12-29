@@ -59,7 +59,9 @@ func pages(t *testing.T, s setting, p *provider, method string) (all [][]string)
 
 // Each list that can grow comes in pages which hold everybody once, and which the door
 // for assistants does not have to cut.
-func TestALongListComesInPages(t *testing.T) {
+func TestALongListComesInPages(t *testing.T) { discoverytest.BothWays(t, testALongListComesInPages) }
+
+func testALongListComesInPages(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	rows := crowd(170)
 	for i := range 230 {
@@ -97,6 +99,10 @@ func TestALongListComesInPages(t *testing.T) {
 // Whoever joins or leaves while somebody reads page after page changes nothing for the
 // others: each of them is there once, also when the one a page ended with is gone.
 func TestPagesHoldWhilePeopleComeAndGo(t *testing.T) {
+	discoverytest.BothWays(t, testPagesHoldWhilePeopleComeAndGo)
+}
+
+func testPagesHoldWhilePeopleComeAndGo(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s, crowd(300)...)
 	first, next := pageOf(t, s, p, "list", "")
@@ -120,6 +126,7 @@ func TestPagesHoldWhilePeopleComeAndGo(t *testing.T) {
 
 // Two of one name, or of one address, always stand in the same order.
 func TestRowsOfOneNameKeepTheirOrder(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inClient("admin")
 	var rows []discoverytest.Row
 	for _, id := range []string{"z1", "z3", "z2"} {

@@ -8,12 +8,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
 // What a person may not see of a machine is null, and never left out: whom it is
 // lent to is told its name, whose it is, how it is and that they can use it.
 func TestWhatIsToldOfAMachineThatIsOnlyShared(t *testing.T) {
+	discoverytest.BothWays(t, testWhatIsToldOfAMachineThatIsOnlyShared)
+}
+
+func testWhatIsToldOfAMachineThatIsOnlyShared(t *testing.T) {
 	p, _ := withACall(t)
 	list := func(person, role string) map[string]any {
 		t.Helper()
@@ -70,6 +76,10 @@ func TestWhatIsToldOfAMachineThatIsOnlyShared(t *testing.T) {
 // Whoever it is lent to stands there also when the Engine has no name for them,
 // so that it can be taken back. An Engine that did not answer is a failure.
 func TestAShareWithSomebodyWhoIsGoneIsListed(t *testing.T) {
+	discoverytest.BothWays(t, testAShareWithSomebodyWhoIsGoneIsListed)
+}
+
+func testAShareWithSomebodyWhoIsGoneIsListed(t *testing.T) {
 	p, store := withOneMachine(t)
 	var machine queue.StoredMachine
 	if err := json.Unmarshal(store.stored, &machine); err != nil {
@@ -82,8 +92,12 @@ func TestAShareWithSomebodyWhoIsGoneIsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const shares = `"shares":[{"kind":"everyone","id":"everyone","name":"Everyone"},{"kind":"person","id":"gone","name":null},{"kind":"person","id":"u3","name":"Ben Ito"},` +
+	shares := `"shares":[{"kind":"everyone","id":"everyone","name":"Everyone"},{"kind":"person","id":"gone","name":null},{"kind":"person","id":"u3","name":"Ben Ito"},` +
 		`{"kind":"group","id":"g1","name":"Studio"},{"kind":"group","id":"archived","name":null}]`
+	if auth.PlacesDecide() { // where a group gives nobody anything
+		note := `,"note":"` + givesNothing + `"}`
+		shares = strings.NewReplacer(`"Studio"}`, `"Studio"`+note, `"archived","name":null}`, `"archived","name":null`+note).Replace(shares)
+	}
 	if got := string(rows[0].Payload); !strings.Contains(got, shares) || !strings.Contains(got, `"owner":null`) {
 		t.Errorf("the machine is %s, want %s and no owner's name", got, shares)
 	}

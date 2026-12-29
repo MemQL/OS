@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/deployables/sites"
@@ -23,14 +24,17 @@ import (
 type ask struct {
 	what  string // which of its uses, for a call with several
 	args  fm
-	about []string       // whose it is asked about, where that is not everybody whose it can be
-	page  string         // the call that says the revision which this one names
-	by    *regexp.Regexp // who asks it, where that is not everybody
+	about []string              // whose it is asked about, where that is not everybody whose it can be
+	page  string                // the call that says the revision which this one names
+	by    func(who string) bool // who asks it, where that is not everybody
 }
 
 // ofOneRole is whoever has one role, on the instance and in the organization alike or in one of
-// the two alone, and everybody beside the pairs.
-var ofOneRole = regexp.MustCompile(`^(?:Owner\[O|Developer\[D|Admin\[A|Member\[M|Viewer\[V|[A-Z][a-z]+\[-|Client|Closed client|an? |the )`)
+// the two alone, and everybody beside the pairs. Where places decide each has one place, and all of
+// them are asked.
+func ofOneRole(who string) bool { return auth.PlacesDecide() || hasOneRole.MatchString(who) }
+
+var hasOneRole = regexp.MustCompile(`^(?:Owner\[O|Developer\[D|Admin\[A|Member\[M|Viewer\[V|[A-Z][a-z]+\[-|Client|Closed client|an? |the )`)
 
 // stands is what an argument of that name is, where a call requires it.
 var stands = map[string]string{
@@ -94,7 +98,7 @@ var asked = map[string][]ask{
 	"clientAccountsBrowse":    {{args: fm{"includeArchived": true}}},
 	"configureAccountDomains": {{args: fm{"accountId": "{account}", "domains": []any{"example.org"}, "defaultDomain": "example.org"}}},
 	"createClientAccount":     {{args: fm{"accountId": "{word}", "name": "{word}"}}},
-	"updateClientAccount":     {{args: fm{"accountId": "{account}", "notes": "{word}"}}},
+	"updateClientAccount":     {{args: fm{"accountId": "{account}", "notes": "{word}"}}, {what: "its name", args: fm{"accountId": "{account}", "name": "{word}"}}},
 
 	// Brands.
 	"brandKitCreate":        {{args: fm{"accountId": "{account}", "name": "{word}", "light": lightKit, "dark": darkKit, "offered": true}}},
@@ -110,7 +114,8 @@ var asked = map[string][]ask{
 	// Campaigns.
 	"campaignConfigureNewsletter": {{args: fm{"siteId": "{v1:deployables:site}", "audienceId": "{v1:campaigns:audience}", "consentText": "Yes, write to me about {word}.", "enabled": true, "expectedRevision": "{v1:campaigns:newsletterBinding.at}"}}},
 	"campaignCount": {{what: "people", args: fm{"of": "people", "audienceId": "{v1:campaigns:audience}"}}, {what: "subscribers", args: fm{"of": "subscribers", "audienceId": "{v1:campaigns:audience}"}},
-		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}}},
+		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}},
+		{what: "engagement", args: fm{"of": "engagement", "journeyId": "{v1:campaigns:journey}", "kind": "opened"}}},
 	"campaignPeople":     {{args: fm{"audienceId": "{v1:campaigns:audience}"}}, {what: "how many", args: fm{"audienceId": "{v1:campaigns:audience}", "countOnly": true}}},
 	"campaignLinkKey":    {{}, {what: "a new one", args: fm{"rotate": true}}},
 	"campaignMovePerson": {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
@@ -119,9 +124,11 @@ var asked = map[string][]ask{
 	"campaignSaveJourney": {{what: "a new one", args: fm{"journeyId": "{word}", "accountId": "{account}", "name": "{word}", "trigger": aTrigger, "steps": aJourney}, about: inEach},
 		{what: "one that is there", args: fm{"journeyId": "{v1:campaigns:journey}", "accountId": "{account}", "name": "{word}", "trigger": aTrigger, "steps": aJourney, "expectedRevision": "{v1:campaigns:journey.at}"}}},
 	"campaignSaveSender": {{what: "a new one", args: fm{"senderIdentityId": "{word}", "accountId": "{account}", "address": "{word}@example.test", "fromName": "{word}"}, about: theAccounts},
-		{what: "one that is there", args: fm{"senderIdentityId": "{v1:campaigns:senderIdentity}", "accountId": "{account}", "address": "{word}@example.test", "fromName": "{word}"}}},
+		{what: "one that is there", args: fm{"senderIdentityId": "{v1:campaigns:senderIdentity}", "accountId": "{account}", "address": "{word}@example.test", "fromName": "{word}"}},
+		{what: "one of no series", args: fm{"senderIdentityId": "{sender of no series}", "accountId": "{account}", "address": "{word}@example.test", "fromName": "{word}"}}},
 	"campaignSaveTemplate": {{what: "a new one", args: fm{"templateId": "{word}", "accountId": "{account}", "name": "{word}", "content": aText, "expectedRevision": ""}, about: theAccounts},
 		{what: "one that is there", args: fm{"templateId": "{v1:campaigns:template}", "accountId": "{account}", "name": "{word}", "content": aText, "expectedRevision": "{v1:campaigns:template.at}"}},
+		{what: "one of no series", args: fm{"templateId": "{letter of no series}", "accountId": "{account}", "name": "{word}", "content": aText, "expectedRevision": "{letter of no series.at}"}},
 		{what: "published", args: fm{"templateId": "{v1:campaigns:template}", "accountId": "{account}", "name": "{v1:campaigns:template.name}", "content": with(aText, fm{"subject": "{v1:campaigns:template.subject}"}), "action": "publish",
 			"expectedRevision": "{v1:campaigns:template.at}"}}},
 	"campaignSendNewsletter":   {{args: fm{"templateId": "{v1:campaigns:template}", "audienceId": "{v1:campaigns:audience}", "senderIdentityId": "{v1:campaigns:senderIdentity}"}}},
@@ -134,9 +141,7 @@ var asked = map[string][]ask{
 	"campaignTestEmail":           {{args: fm{"templateId": "{v1:campaigns:template}", "senderIdentityId": "{v1:campaigns:senderIdentity}", "to": "{word}@example.test"}}},
 	"consentEventsBySubscriber":   {{args: fm{"emailDigest": "{v1:campaigns:consentEvent.emailDigest}"}}},
 	"consentStatus":               {{args: fm{"emailDigest": "{v1:campaigns:consentEvent.emailDigest}"}}},
-	"deliveryCounts":              {{args: fm{"journeyId": "{v1:campaigns:journey}"}}},
 	"journeyEnrollmentsByStatus":  {{args: fm{"journeyId": "{v1:campaigns:journey}", "status": "failed"}}},
-	"newsletterEngagementCounts":  {{args: fm{"journeyId": "{v1:campaigns:journey}", "kind": "opened"}}},
 	"recipientInAudienceByDigest": {{args: fm{"audienceId": "{v1:campaigns:audience}", "emailDigest": "{v1:campaigns:recipient.emailDigest}"}}},
 	"templateAtRevision":          {{args: fm{"templateId": "{v1:campaigns:template}", "revision": "{v1:campaigns:template.at}"}}},
 
@@ -306,7 +311,7 @@ var asked = map[string][]ask{
 	"grantById":                    {{args: fm{"grantId": "{v1:rbac:grant}"}}},
 	"grantRevoke":                  {{args: fm{"grantId": "{v1:rbac:grant}"}}},
 	"grantSet":                     {{what: "a right given", args: grants("allow")}, {what: "a right denied", args: grants("deny")}},
-	"personInvitationCallOff":      {{args: fm{"invitationId": "{v1:identity:invitation}"}, about: []string{aClients, aClosedClients}}},
+	"personInvitationCallOff":      {{args: fm{"invitationId": "{v1:identity:invitation}"}, about: []string{theOrgs, aClients, aClosedClients}}},
 	"revokeUserSession":            {{args: fm{"sessionId": "{v1:identity:authSession}"}, about: themAndThree}},
 	"setUserDisplayName":           {{args: fm{"userId": "{person}", "displayName": "{word}"}, about: themAndThree}},
 	"grantsForResource":            {{args: fm{"resourceType": "{v1:rbac:grant.resourceType}"}}},
@@ -625,7 +630,11 @@ func required(fn *memql.Function) fm {
 // arguments name. Nobody is asked about themselves twice.
 func (w *answering) aboutWhom(one ask) []string {
 	text, _ := json.Marshal(one.args)
-	out := w.whoseItCanBe(one, string(text))
+	can := w.whoseItCanBe(one, string(text))
+	out := slices.DeleteFunc(slices.Clone(can), notHereToday)
+	if len(out) == 0 && len(can) > 0 {
+		out = []string{theOrgs}
+	}
 	if strings.Contains(string(text), "{person}") {
 		out = slices.DeleteFunc(slices.Clone(out), func(sort string) bool {
 			p := w.people[sort]
@@ -648,7 +657,7 @@ func (w *answering) whoseItCanBe(one ask, args string) []string {
 			person = true
 		default:
 			var out []string
-			for _, sort := range everySort {
+			for _, sort := range sortsHere() {
 				if of := w.records[found[1]][sort]; of != nil && of.whose == sort {
 					out = append(out, sort)
 				}
@@ -660,7 +669,7 @@ func (w *answering) whoseItCanBe(one ask, args string) []string {
 	}
 	switch {
 	case person:
-		return slices.DeleteFunc(slices.Clone(everySort), func(sort string) bool { return sort == theirsUnplaced || nobodysIn(w.accountOf(sort)) == sort })
+		return slices.DeleteFunc(slices.Clone(sortsHere()), func(sort string) bool { return sort == theirsUnplaced || nobodysIn(w.accountOf(sort)) == sort })
 	case account:
 		return theAccounts
 	}

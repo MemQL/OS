@@ -762,7 +762,7 @@ func objectField(m map[string]any, key string) map[string]any {
 // only a floor: the engine says atLeast when the rows it counted reached its
 // read window. The read is fresh.
 func (s *Store) count(ctx context.Context, op string, args map[string]any) (n int, atLeast bool, err error) {
-	res, err := s.query(memql.ContextWithFreshRead(ctx), op, args)
+	res, err := s.query(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ctx)), op, args)
 	if err != nil {
 		return 0, false, err
 	}

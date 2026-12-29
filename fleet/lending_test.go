@@ -11,8 +11,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -29,6 +31,10 @@ func everyRole(role string) func(context.Context, queue.Actor) (queue.Access, er
 // their role, in every operation that touches sharing. The workbench is refused
 // because it is not there yet, which is another answer.
 func TestNothingElseIsEverShared(t *testing.T) {
+	discoverytest.BothWays(t, testNothingElseIsEverShared)
+}
+
+func testNothingElseIsEverShared(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	call := func(ctx context.Context, method string, change map[string]any) error {
@@ -94,7 +100,7 @@ func lent(t *testing.T, store *oneMachine) queue.Share {
 	if err := json.Unmarshal(store.changed, &machine); err != nil {
 		t.Fatalf("nothing was stored: %v", err)
 	}
-	if machine.Owner != (queue.Actor{Account: "a1", Person: "u1"}) {
+	if machine.Owner != (queue.Actor{Account: "self", Person: "u1"}) {
 		t.Fatalf("the machine is now %+v's", machine.Owner)
 	}
 	return machine.Share
@@ -103,6 +109,10 @@ func lent(t *testing.T, store *oneMachine) queue.Share {
 // A person or a group is added to those who have the machine already, and one of
 // them is taken away and leaves the others. A second time is done and changes nothing.
 func TestSharingChangesOneAtATime(t *testing.T) {
+	discoverytest.BothWays(t, testSharingChangesOneAtATime)
+}
+
+func testSharingChangesOneAtATime(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	one := func(method, kind, who string) (queue.Share, error) {
@@ -130,6 +140,11 @@ func TestSharingChangesOneAtATime(t *testing.T) {
 		{"lend", "group", "g1", queue.Share{People: []string{"u2", "u3"}, Groups: []string{"g1"}}},
 		{"unlend", "person", "u2", queue.Share{People: []string{"u3"}, Groups: []string{"g1"}}},
 	} {
+		if auth.PlacesDecide() { // nothing is lent to a group there
+			if step.want.Groups = nil; step.kind == "group" {
+				continue
+			}
+		}
 		if got, err := one(step.method, step.kind, step.who); err != nil || !reflect.DeepEqual(got, step.want) {
 			t.Errorf("%s %s %s: %+v %v, want %+v", step.method, step.kind, step.who, got, err, step.want)
 		}
@@ -141,6 +156,9 @@ func TestSharingChangesOneAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	machine.Share = queue.Share{Everyone: true, People: []string{"gone"}, Groups: []string{"archived"}}
+	if auth.PlacesDecide() {
+		machine.Share.Groups = nil
+	}
 	store.stored, _ = json.Marshal(machine)
 	for _, step := range []struct {
 		kind, who string
@@ -150,6 +168,11 @@ func TestSharingChangesOneAtATime(t *testing.T) {
 		{"person", "gone", queue.Share{People: []string{}, Groups: []string{"archived"}}},
 		{"group", "archived", queue.Share{People: []string{}, Groups: []string{}}},
 	} {
+		if auth.PlacesDecide() {
+			if step.want.Groups = nil; step.kind == "group" {
+				continue
+			}
+		}
 		if got, err := one("unlend", step.kind, step.who); err != nil || !reflect.DeepEqual(got, step.want) {
 			t.Errorf("taking back %s %s: %+v %v, want %+v", step.kind, step.who, got, err, step.want)
 		}
@@ -160,6 +183,10 @@ func TestSharingChangesOneAtATime(t *testing.T) {
 // account. Whether an id is nobody's, another account's or their own is one
 // answer. Nothing is changed, and the words say no more than the change.
 func TestAMachineIsLentOnlyWithinTheAccount(t *testing.T) {
+	discoverytest.BothWays(t, testAMachineIsLentOnlyWithinTheAccount)
+}
+
+func testAMachineIsLentOnlyWithinTheAccount(t *testing.T) {
 	p, store := withOneMachine(t)
 	people := p.people.(*twoPeople)
 	refused := func(ctx context.Context, what string, args map[string]any, want error) {
@@ -214,6 +241,10 @@ func TestAMachineIsLentOnlyWithinTheAccount(t *testing.T) {
 // change will act on, and they change nothing. No name, however it is made,
 // makes them longer than a person is shown, or leaves the machine out.
 func TestTheWordsOfSharing(t *testing.T) {
+	discoverytest.BothWays(t, testTheWordsOfSharing)
+}
+
+func testTheWordsOfSharing(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	ask := func(kind, who string) words {
@@ -230,7 +261,9 @@ func TestTheWordsOfSharing(t *testing.T) {
 	if got, want := ask("person", "u3"), (words{`Let "Ben Ito" use inference on "studio".`, []string{`It was added on 20 November 2025, and has "Example M1" and 64 GiB.`, `This is "ben@example.test".`, "No app uses shared machines yet. When one does, their requests run here. You can take this back at any time."}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("for a person: %q", got)
 	}
-	if got, want := ask("group", "g1"), (words{`Let the group "Studio" use inference on "studio".`, []string{`It was added on 20 November 2025, and has "Example M1" and 64 GiB.`, "The group has 2 people now, and whoever joins it later can use it too.", "No app uses shared machines yet. When one does, their requests run here. You can take this back at any time."}}); !reflect.DeepEqual(got, want) {
+	if auth.PlacesDecide() {
+		// Nothing is lent to a group there.
+	} else if got, want := ask("group", "g1"), (words{`Let the group "Studio" use inference on "studio".`, []string{`It was added on 20 November 2025, and has "Example M1" and 64 GiB.`, "The group has 2 people now, and whoever joins it later can use it too.", "No app uses shared machines yet. When one does, their requests run here. You can take this back at any time."}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("for a group: %q", got)
 	}
 	// Whoever shares hears of it before they do, from their assistant too.
@@ -256,6 +289,10 @@ func TestTheWordsOfSharing(t *testing.T) {
 // somebody else's. Whoever lends to that one person reads it, and nowhere that the address
 // says who they are. A group is lent to as a whole, whoever is in it.
 func TestTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
+	discoverytest.BothWays(t, testTheWordsSayWhoseAddressNobodyHasShown)
+}
+
+func testTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
 	p, _ := withOneMachine(t)
 	p.people = namesakes{{Kind: queue.Person, who: "u3", Name: "Ben Ito", Detail: "ben@example.test", notShown: true}, {Kind: queue.Person, who: "u4", Name: "Ben Ito", Detail: "ito@example.test"}, {Kind: queue.Group, who: "g1", Name: "Studio", Detail: "2 people"}}
 	const byALink = "They came in by a link, and nobody has shown that the address is theirs, so it could be somebody else."
@@ -264,6 +301,9 @@ func TestTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
 		{"person", "u4", `Let "Ben Ito" use inference on "studio".`, `This is "ito@example.test".`},
 		{"group", "g1", `Let the group "Studio" use inference on "studio".`, "The group has 2 people now, and whoever joins it later can use it too."},
 	} {
+		if c.kind == "group" && auth.PlacesDecide() {
+			continue // nothing is lent to one there
+		}
 		var w words
 		payload(t, p, ownersCall(nil), "lendSays", map[string]any{"id": "m1", "capability": "inference", "kind": c.kind, "who": c.who}, &w)
 		if w.Says != c.says || len(w.Details) != 3 || w.Details[1] != c.about {
@@ -276,11 +316,19 @@ func TestTheWordsSayWhoseAddressNobodyHasShown(t *testing.T) {
 // Whatever looks like the end of a name is not in one: of a machine, of its owner and of
 // whoever it is lent to.
 func TestNoNameEndsEarlyInTheWords(t *testing.T) {
+	discoverytest.BothWays(t, testNoNameEndsEarlyInTheWords)
+}
+
+func testNoNameEndsEarlyInTheWords(t *testing.T) {
 	p, store := withOneMachine(t)
 	for _, like := range `ʺ˝ˮ״″‶〃〝〞〟「“”«»❝❞"` {
 		name := "Mia" + string(like) + " use inference on " + string(like) + "Old Mac"
 		rename(t, store, name)
-		p.people = everybody{Kind: queue.Group, who: "g1", Name: name, Detail: "2 people"}
+		kind, a := queue.Group, "the group "
+		if auth.PlacesDecide() {
+			kind, a = queue.Person, ""
+		}
+		p.people = everybody{Kind: kind, who: "g1", Name: name, Detail: "2 people"}
 		const reads = `"Mia' use inference on 'Old Mac"`
 		for _, c := range []struct {
 			ctx    context.Context
@@ -288,7 +336,7 @@ func TestNoNameEndsEarlyInTheWords(t *testing.T) {
 			args   map[string]any
 			says   string
 		}{
-			{ownersCall(nil), "lendSays", map[string]any{"id": "m1", "capability": "inference", "kind": "group", "who": "g1"}, "Let the group " + reads + " use inference on " + reads + "."},
+			{ownersCall(nil), "lendSays", map[string]any{"id": "m1", "capability": "inference", "kind": string(kind), "who": "g1"}, "Let " + a + reads + " use inference on " + reads + "."},
 			{callOf("v1:identity:user:u5", nil), "removeSays", map[string]any{"id": "m1"}, "Remove " + reads + " from the fleet. It belongs to " + reads + "."},
 		} {
 			var w words
@@ -302,6 +350,7 @@ func TestNoNameEndsEarlyInTheWords(t *testing.T) {
 // People keeps the names of groups to 100 characters and shows them whole. Cut here, two of
 // them could look the same to whoever lends.
 func TestTheNameOfAGroupIsShownWhole(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	p, store := withOneMachine(t)
 	rename(t, store, strings.Repeat("m", 120))
 	early, late := strings.Repeat("a", 45)+"early"+strings.Repeat("b", 50), strings.Repeat("a", 45)+"later"+strings.Repeat("b", 50)
@@ -317,7 +366,9 @@ func TestTheNameOfAGroupIsShownWhole(t *testing.T) {
 
 // Each thing that can be lent is lent by its own name, also one that Fleet does
 // not have yet: the words are of what was asked for, never of what is usual.
-func TestTheWordsNameWhatIsLent(t *testing.T) {
+func TestTheWordsNameWhatIsLent(t *testing.T) { discoverytest.BothWays(t, testTheWordsNameWhatIsLent) }
+
+func testTheWordsNameWhatIsLent(t *testing.T) {
 	was := slices.Clone(capabilities)
 	t.Cleanup(func() { capabilities = was })
 	for i, c := range was {
@@ -339,9 +390,18 @@ func TestTheWordsNameWhatIsLent(t *testing.T) {
 // name changes, and say when even that is the same for two machines. What a
 // machine said of itself does not make them too long.
 func TestTheWordsTellMachinesApart(t *testing.T) {
+	discoverytest.BothWays(t, testTheWordsTellMachinesApart)
+}
+
+func testTheWordsTellMachinesApart(t *testing.T) {
 	p, store := withOneMachine(t)
 	p.people = namesakes{{Kind: queue.Group, who: "g1", Name: "Studio", Detail: "2 people"}, {Kind: queue.Group, who: "g2", Name: "Studio", Detail: "1 person"}}
 	asks := map[string]map[string]any{"lendSays": {"id": "m1", "capability": "inference", "kind": "group", "who": "g2"}, "removeSays": {"id": "m1"}}
+	who := "Another group has this name. This one has 1 person now, and whoever joins it later can use it too."
+	if auth.PlacesDecide() {
+		p.people = namesakes{{Kind: queue.Person, who: "u3", Name: "Ben Ito", Detail: "ben@example.test"}}
+		asks["lendSays"]["kind"], asks["lendSays"]["who"], who = "person", "u3", `This is "ben@example.test".`
+	}
 	long := strings.Repeat("c", 100)
 	for _, c := range []struct{ said, line string }{
 		{`{"chip":"Example M1","memory":64,"added":"2026-01-02T03:04:05Z"}`, `It was added on 2 January 2026, and has "Example M1" and 64 GiB.`},
@@ -377,8 +437,8 @@ func TestTheWordsTellMachinesApart(t *testing.T) {
 				if w.Details[0] != c.line || next == 2 && w.Details[1] != other.line || strings.HasPrefix(w.Details[next], "Another machine") {
 					t.Errorf("%s of %s beside %q: %q", method, c.said, other, w)
 				}
-				if group := "Another group has this name. This one has 1 person now, and whoever joins it later can use it too."; method == "lendSays" && w.Details[next] != group {
-					t.Errorf("with two groups of that name: %q", w)
+				if method == "lendSays" && w.Details[next] != who {
+					t.Errorf("of whom it is for: %q", w)
 				}
 			}
 		}
@@ -388,6 +448,10 @@ func TestTheWordsTellMachinesApart(t *testing.T) {
 // Whoever has a machine renamed first, so that the person takes it for another
 // one, still has them read which it is.
 func TestANewNameDoesNotHideAMachine(t *testing.T) {
+	discoverytest.BothWays(t, testANewNameDoesNotHideAMachine)
+}
+
+func testANewNameDoesNotHideAMachine(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	var before, after words
@@ -405,6 +469,10 @@ func TestANewNameDoesNotHideAMachine(t *testing.T) {
 // Of a machine that somebody else lends them, a person learns no hardware, so
 // the words do not say that it is like their own.
 func TestTheWordsKeepWhatOthersHave(t *testing.T) {
+	discoverytest.BothWays(t, testTheWordsKeepWhatOthersHave)
+}
+
+func testTheWordsKeepWhatOthersHave(t *testing.T) {
 	p, store := withOneMachine(t)
 	p.resolve = roles(map[string]string{"u1": "developer", "u9": "developer"})
 	store.lent = "u9"

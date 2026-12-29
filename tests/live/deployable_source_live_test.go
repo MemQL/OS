@@ -23,6 +23,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // Only the provider is simulated. The anonymous fixture serves its default
@@ -61,6 +62,7 @@ func (u *registrationUpstream) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func TestGeneratedSourceLive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "generated source registration"))

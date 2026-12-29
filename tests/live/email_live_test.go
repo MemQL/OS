@@ -140,7 +140,9 @@ func (f *endToEndACS) posts() int {
 	return len(f.mail)
 }
 
-func TestEmailLive(t *testing.T) {
+func TestEmailLive(t *testing.T) { eachWay(t, testEmailLive) }
+
+func testEmailLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -170,7 +172,7 @@ func TestEmailLive(t *testing.T) {
 	nodeA, publicA, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	manager := enrol(t, ctx, identity, owner, "developer")
+	manager := helps(t, ctx, identity, owner, "deployables/see")
 	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
 	if len(me) != 1 {
 		t.Fatalf("the owner reads itself as %v", me)
@@ -493,10 +495,11 @@ func TestEmailLive(t *testing.T) {
 	if rows := nl.binding(t, ctx, siteID); len(rows) != 1 || !instant(rows[0]["createdAt"]).Equal(instant(bound["revision"])) {
 		t.Fatalf("after the developer's refused save, newsletterForSite answers %v, want the revision %v", rows, bound["revision"])
 	}
-	granted := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, owner, "developer-one", "deployables/see", "campaigns/set-up")
+	} else if granted := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{
 		"subjectKind": "user", "subjectId": "developer-one", "verb": "execute", "resourceType": "app:campaigns/set-up", "effect": "allow",
-	}))
-	if len(granted) != 1 || granted[0]["ok"] != true {
+	})); len(granted) != 1 || granted[0]["ok"] != true {
 		t.Fatalf("grantSet answered %v, want the developer granted the campaigns set-up part", granted)
 	}
 	rebound, why, err := rebind()

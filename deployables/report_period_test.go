@@ -13,11 +13,14 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // A report has five periods, which together are too long for some readers. One
 // of them can be asked for, and nothing else of the answer changes with it.
-func TestAReportOfOnePeriod(t *testing.T) {
+func TestAReportOfOnePeriod(t *testing.T) { discoverytest.BothWays(t, testAReportOfOnePeriod) }
+
+func testAReportOfOnePeriod(t *testing.T) {
 	p, _ := withOneWebsite(t)
 	report := visitorReport(t)
 	p.health = func(_ context.Context, _, _, metric, _ string) (map[string]any, error) {

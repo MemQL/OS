@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
-// status is what fleetExpected answers u1 in a1.
+// status is what fleetExpected answers u1 in self.
 func status(t *testing.T, p *provider) map[string]any {
 	t.Helper()
 	rows, err := p.run(through(ownersCall(map[string]any{"class": "assistant"}), theOwner), "expected", nil)
@@ -48,7 +50,7 @@ func TestAPressIsOpenForHalfAnHour(t *testing.T) {
 	}
 	// Another press starts the half hour again.
 	p.now = func() time.Time { return readAt.Add(10 * time.Minute) }
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	if got := status(t, p); got["until"] != until.Add(10*time.Minute).Format(time.RFC3339) {
 		t.Error("after another press:", got)
 	}
@@ -61,12 +63,18 @@ func TestAPressIsOpenForHalfAnHour(t *testing.T) {
 // A press counts where it was made. In another of the person's accounts nothing
 // is open.
 func TestAPressIsShownWhereItWasMade(t *testing.T) {
+	discoverytest.BothWays(t, testAPressIsShownWhereItWasMade)
+}
+
+func testAPressIsShownWhereItWasMade(t *testing.T) {
 	p, _, _ := withAYard(t)
-	press(t, p, "u1", "a2")
+	if !auth.PlacesDecide() { // there is one organization there
+		press(t, p, "u1", "a2")
+	}
 	if got := status(t, p); got["open"] != false || got["until"] != nil {
 		t.Error("a press in another account shows here:", got)
 	}
-	press(t, p, "u2", "a1")
+	press(t, p, "u2", "self")
 	if got := status(t, p); got["open"] != false {
 		t.Error("another person's press shows here:", got)
 	}
@@ -75,24 +83,30 @@ func TestAPressIsShownWhereItWasMade(t *testing.T) {
 // The name is shown while the press is open, so that a page that is loaded anew
 // has it, and goes with it. Another press brings its own, or none.
 func TestTheNameGoesWithThePress(t *testing.T) {
+	discoverytest.BothWays(t, testTheNameGoesWithThePress)
+}
+
+func testTheNameGoesWithThePress(t *testing.T) {
 	p, y, _ := withAYard(t)
-	pressNamed(t, p, "u1", "a1", "Front desk")
+	pressNamed(t, p, "u1", "self", "Front desk")
 	if got := status(t, p); got["name"] != "Front desk" {
 		t.Error("after the press:", got)
 	}
-	pressNamed(t, p, "u1", "a1", "Back office")
+	pressNamed(t, p, "u1", "self", "Back office")
 	if got := status(t, p); got["name"] != "Back office" {
 		t.Error("after another press:", got)
 	}
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	if got := status(t, p); got["open"] != true || got["name"] != nil {
 		t.Error("after a press without a name:", got)
 	}
-	pressNamed(t, p, "u1", "a2", "Elsewhere")
+	if !auth.PlacesDecide() {
+		pressNamed(t, p, "u1", "a2", "Elsewhere")
+	}
 	if got := status(t, p); got["name"] != nil {
 		t.Error("the name of a press in another account shows here:", got)
 	}
-	pressNamed(t, p, "u1", "a1", "Front desk")
+	pressNamed(t, p, "u1", "self", "Front desk")
 	p.now = func() time.Time { return readAt.Add(30 * time.Minute) }
 	if got := status(t, p); got["open"] != false || got["name"] != nil {
 		t.Error("after half an hour:", got)
@@ -219,7 +233,7 @@ func TestFleetOffersToAddAMachine(t *testing.T) {
 func TestTheFileTheDoorsTestsReadIsHowItStands(t *testing.T) {
 	p, _, _ := withAYard(t)
 	handsOut(p)
-	pressNamed(t, p, "u1", "a1", "Front desk")
+	pressNamed(t, p, "u1", "self", "Front desk")
 	file, err := os.ReadFile("testdata/assistant/fleetExpected.json")
 	var kept map[string]any
 	if err != nil || json.Unmarshal(file, &kept) != nil {
@@ -233,7 +247,7 @@ func TestTheFileTheDoorsTestsReadIsHowItStands(t *testing.T) {
 // Old presses are swept, as codes are.
 func TestExpiredPressesAreSwept(t *testing.T) {
 	p, y, _ := withAYard(t)
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	if err := p.maintain(t.Context()); err != nil || len(y.kept.windows) != 1 {
 		t.Fatal("a press that is still open", err, y.kept.windows)
 	}

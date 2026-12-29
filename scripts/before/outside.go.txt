@@ -1,0 +1,34 @@
+package main
+
+// This file is compiled into the programs of an earlier version for a test (scripts/before.sh).
+// What they ask of a server that is not on this machine they ask of LIVE_OUTSIDE instead, where the
+// test answers for the mail service and for GitHub. Nothing of theirs leaves the machine.
+
+import (
+	"net"
+	"net/http"
+	"os"
+)
+
+type outside struct {
+	at   string
+	near http.RoundTripper
+}
+
+func (o outside) RoundTrip(r *http.Request) (*http.Response, error) {
+	if ip := net.ParseIP(r.URL.Hostname()); ip != nil && ip.IsLoopback() {
+		return o.near.RoundTrip(r)
+	}
+	to := r.Clone(r.Context())
+	to.Header.Set("X-Live-Outside", r.URL.Scheme+"://"+r.URL.Host)
+	to.URL.Scheme, to.URL.Host, to.Host = "http", o.at, r.URL.Host
+	return o.near.RoundTrip(to)
+}
+
+func init() {
+	at := os.Getenv("LIVE_OUTSIDE")
+	if at == "" {
+		panic("LIVE_OUTSIDE names no address")
+	}
+	http.DefaultTransport = outside{at: at, near: http.DefaultTransport}
+}

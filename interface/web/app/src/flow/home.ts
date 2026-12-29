@@ -117,7 +117,7 @@ function recoveryOf(mine: Loose[]): Recovery | undefined {
 export function homeFlow(
   api: ApiPort,
   ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
-  options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
+  options: FlowOptions & { oneOwner?: boolean | undefined; examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
   let accountId = "";
@@ -170,7 +170,8 @@ export function homeFlow(
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
       owners=owner;
       recovery = recoveryOf(mine.rows);
-      const offer = !recovery?.waits && owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
+      // One Owner has nothing to choose, and is reminded of nothing.
+      const offer = !options.oneOwner && !recovery?.waits && owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
       // An unavailable app never delays the rest of home or moves focus.
       appAllowed = false;
       if (ends.openApp) {
@@ -185,7 +186,7 @@ export function homeFlow(
       const card = offer || recovery?.waits ? undefined : await cardDue(mine.rows);
       if (!live()) return;
       const facts=factsOf(user.rows,mine.rows,words);
-      if (owner) facts.role = words[owner.instance?(owner.organization?"role-both":"role-instance-owner"):"role-organization-owner"]||facts.role||"";
+      if (owner) facts.role = words[options.oneOwner?"role-owner":owner.instance?(owner.organization?"role-both":"role-instance-owner"):"role-organization-owner"]||facts.role||"";
       if (recovery?.from) facts.recovery = recovery.from;
       core.show({ facts, off:hidden() });
       if (card) core.go(card);

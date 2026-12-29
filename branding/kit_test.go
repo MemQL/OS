@@ -7,6 +7,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestAccountKitIdentifiers(t *testing.T) {
@@ -36,6 +37,10 @@ func TestAccountKitIdentifiers(t *testing.T) {
 }
 
 func TestKitScopeRequiresActiveMembershipAndTheRightRole(t *testing.T) {
+	discoverytest.BothWays(t, testKitScopeRequiresActiveMembershipAndTheRightRole)
+}
+
+func testKitScopeRequiresActiveMembershipAndTheRightRole(t *testing.T) {
 	memberships := []memql.PersonAccount{{AccountID: "self", Role: "developer", Name: "Primary"}, {AccountID: "other", Role: "owner", Name: "Other"}}
 	for _, tc := range []struct {
 		target    string
@@ -60,6 +65,10 @@ func TestWriteRequiresTheAuthorizedOperation(t *testing.T) {
 }
 
 func TestBrandingRequiresBothTheStorageRoleAndAccountRole(t *testing.T) {
+	discoverytest.BothWays(t, testBrandingRequiresBothTheStorageRoleAndAccountRole)
+}
+
+func testBrandingRequiresBothTheStorageRoleAndAccountRole(t *testing.T) {
 	for _, tc := range []struct {
 		cluster, account string
 		write, want      bool
@@ -86,6 +95,10 @@ func TestBrandingRequiresBothTheStorageRoleAndAccountRole(t *testing.T) {
 // does for everybody else; what a person's role in the organization opens is
 // for the capability checks that follow.
 func TestBrandingKnowsTheTwoOwnersApart(t *testing.T) {
+	discoverytest.BothWays(t, testBrandingKnowsTheTwoOwnersApart)
+}
+
+func testBrandingKnowsTheTwoOwnersApart(t *testing.T) {
 	for _, tc := range []struct {
 		session auth.Role
 		primary string

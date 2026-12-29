@@ -5,9 +5,14 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestSandboxRequiresSuccessfulMatchingPlanAndExplicitTestingStore(t *testing.T) {
+	discoverytest.BothWays(t, testSandboxRequiresSuccessfulMatchingPlanAndExplicitTestingStore)
+}
+
+func testSandboxRequiresSuccessfulMatchingPlanAndExplicitTestingStore(t *testing.T) {
 	for _, tc := range []string{"valid", "wrong site", "different candidate", "another app", "different source", "unsuccessful", "no testing", "no candidate", "other account", "already bound", "other store account", "archived", "live store", "changed during probe"} {
 		t.Run(tc, func(t *testing.T) {
 			f := newTokenFixture(t)

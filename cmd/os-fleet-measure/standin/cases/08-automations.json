@@ -13,7 +13,7 @@
       },
       {
         "role": "user",
-        "text": "Design a short automations workflow. Return screens in exactly this order. Copy each id, fields, operations and next exactly. Add title, lead and button to every screen. Write concise English. Use a verb for each button.\n[{\"id\":\"list\",\"fields\":[],\"operations\":[\"journeys\"],\"next\":\"details\"},{\"id\":\"details\",\"fields\":[],\"operations\":[\"journeyById\",\"journeyEnrollmentCounts\"],\"next\":\"edit\"},{\"id\":\"edit\",\"fields\":[\"name\",\"trigger\",\"steps\"],\"operations\":[\"campaignSaveJourney\"],\"next\":\"state\"},{\"id\":\"state\",\"fields\":[\"action\"],\"operations\":[\"campaignSetJourneyState\"],\"next\":\"runs\"},{\"id\":\"runs\",\"fields\":[\"status\"],\"operations\":[\"journeyEnrollmentsByStatus\"],\"next\":\"retry\"},{\"id\":\"retry\",\"fields\":[],\"operations\":[\"campaignRetryEnrollments\"],\"next\":\"list\"}]"
+        "text": "Design a short automations workflow. Return screens in exactly this order. Copy each id, fields, operations and next exactly. Add title, lead and button to every screen. Write concise English. Use a verb for each button.\n[{\"id\":\"list\",\"fields\":[],\"operations\":[\"journeys\"],\"next\":\"details\"},{\"id\":\"details\",\"fields\":[\"of\"],\"operations\":[\"journeyById\",\"campaignCount\"],\"next\":\"edit\"},{\"id\":\"edit\",\"fields\":[\"name\",\"trigger\",\"steps\"],\"operations\":[\"campaignSaveJourney\"],\"next\":\"state\"},{\"id\":\"state\",\"fields\":[\"action\"],\"operations\":[\"campaignSetJourneyState\"],\"next\":\"runs\"},{\"id\":\"runs\",\"fields\":[\"status\"],\"operations\":[\"journeyEnrollmentsByStatus\"],\"next\":\"retry\"},{\"id\":\"retry\",\"fields\":[],\"operations\":[\"campaignRetryEnrollments\"],\"next\":\"list\"}]"
       }
     ],
     "schema": {
@@ -31,6 +31,7 @@
                   "enum": [
                     "action",
                     "name",
+                    "of",
                     "status",
                     "steps",
                     "trigger"
@@ -70,7 +71,7 @@
                   "enum": [
                     "journeys",
                     "journeyById",
-                    "journeyEnrollmentCounts",
+                    "campaignCount",
                     "campaignSaveJourney",
                     "campaignSetJourneyState",
                     "journeyEnrollmentsByStatus",
@@ -122,10 +123,12 @@
       },
       {
         "id": "details",
-        "fields": [],
+        "fields": [
+          "of"
+        ],
         "operations": [
           "journeyById",
-          "journeyEnrollmentCounts"
+          "campaignCount"
         ],
         "next": "edit"
       },

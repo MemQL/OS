@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -82,7 +83,14 @@ func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site s
 		}
 		return person("deployableSection", args)
 	}
-	for _, page := range []map[string]any{read("reviewSettings", ""), operator("reviewSettings")} {
+	pages := []map[string]any{read("reviewSettings", ""), operator("reviewSettings")}
+	if auth.PlacesDecide() { // where whoever decides about reviews hides them, and nobody else sees the page
+		if !strings.Contains(fmt.Sprint(pages[0]["records"]), "hideReviews") || strings.Contains(fmt.Sprint(pages[0]), "Example feedback") || len(pages[1]["records"].([]any)) != 0 || pages[1]["facts"] != nil {
+			t.Fatal("unapproved policy access", pages)
+		}
+		pages = nil
+	}
+	for _, page := range pages {
 		if len(page["records"].([]any)) != 0 || !strings.Contains(fmt.Sprint(page["facts"]), "Public display") || strings.Contains(fmt.Sprint(page), "Example feedback") {
 			t.Fatal("unapproved policy access")
 		}

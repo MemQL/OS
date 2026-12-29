@@ -13,8 +13,10 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
@@ -61,7 +63,9 @@ func find(t *testing.T, l listing, id string) version {
 	return version{}
 }
 
-func TestListOfAFreshScreen(t *testing.T) {
+func TestListOfAFreshScreen(t *testing.T) { discoverytest.BothWays(t, testListOfAFreshScreen) }
+
+func testListOfAFreshScreen(t *testing.T) {
 	f := newFixture(t)
 	shape := signInShape(t)
 	starters := generate.Starters(shape)
@@ -145,6 +149,10 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 }
 
 func TestGenerateAddsDistinctVersions(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateAddsDistinctVersions)
+}
+
+func testGenerateAddsDistinctVersions(t *testing.T) {
 	f := newFixture(t)
 	shape := signInShape(t)
 	l := f.must(owner, opGenerate, signIn(nil))
@@ -181,6 +189,10 @@ func TestGenerateAddsDistinctVersions(t *testing.T) {
 }
 
 func TestGenerateTwiceNeverRepeats(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateTwiceNeverRepeats)
+}
+
+func testGenerateTwiceNeverRepeats(t *testing.T) {
 	f := newFixture(t)
 	f.must(owner, opGenerate, signIn(nil))
 	l := f.must(developer, opGenerate, signIn(nil))
@@ -194,7 +206,9 @@ func TestGenerateTwiceNeverRepeats(t *testing.T) {
 	}
 }
 
-func TestGenerateCount(t *testing.T) {
+func TestGenerateCount(t *testing.T) { discoverytest.BothWays(t, testGenerateCount) }
+
+func testGenerateCount(t *testing.T) {
 	f := newFixture(t)
 	if l := f.must(owner, opGenerate, signIn(map[string]any{"count": 1})); l.Generated != 1 {
 		t.Errorf("count 1 made %d", l.Generated)
@@ -217,13 +231,21 @@ func TestGenerateCount(t *testing.T) {
 }
 
 func TestGenerateNeedsAManager(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateNeedsAManager)
+}
+
+func testGenerateNeedsAManager(t *testing.T) {
 	f := newFixture(t)
-	for _, who := range []string{admin, plainUser, viewer, stranger} {
+	refused, says := []string{admin, plainUser, viewer, stranger}, "only an owner or a developer of the account may change its screens"
+	if auth.PlacesDecide() {
+		refused, says = refused[1:], "this takes the permission"
+	}
+	for _, who := range refused {
 		_, err := f.call(who, opGenerate, signIn(nil))
 		if !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%s: %v", who, err)
 		}
-		if who != stranger && !strings.Contains(err.Error(), "only an owner or a developer of the account may change its screens") {
+		if who != stranger && !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v", who, err)
 		}
 	}
@@ -233,6 +255,10 @@ func TestGenerateNeedsAManager(t *testing.T) {
 }
 
 func TestGenerateStopsAtTheLimit(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateStopsAtTheLimit)
+}
+
+func testGenerateStopsAtTheLimit(t *testing.T) {
 	f := newFixture(t)
 	shape := signInShape(t)
 	var have []screen.Arrangement
@@ -255,6 +281,10 @@ func TestGenerateStopsAtTheLimit(t *testing.T) {
 }
 
 func TestGenerateLeavesOutWhatWasDisliked(t *testing.T) {
+	discoverytest.BothWays(t, testGenerateLeavesOutWhatWasDisliked)
+}
+
+func testGenerateLeavesOutWhatWasDisliked(t *testing.T) {
 	f := newFixture(t)
 	shape := signInShape(t)
 	var have []screen.Arrangement
@@ -299,6 +329,10 @@ func storedAsRead(t *testing.T, row map[string]any, shape screen.Shape) screen.A
 // more" on sign-in writes the very rows that release wrote, so a rollback to
 // it reads them.
 func TestAVersionThatPlacesNoPieceIsStoredAsBeforeThePieces(t *testing.T) {
+	discoverytest.BothWays(t, testAVersionThatPlacesNoPieceIsStoredAsBeforeThePieces)
+}
+
+func testAVersionThatPlacesNoPieceIsStoredAsBeforeThePieces(t *testing.T) {
 	f := newFixture(t)
 	f.must(owner, opGenerate, signIn(map[string]any{"count": 2}))
 	var want []savedRow
@@ -341,6 +375,10 @@ func withAScreenOfFigures(t *testing.T, f *fixture) screen.Shape {
 // A version that places a piece is stored whole, its six pieces' options
 // with the rest.
 func TestAVersionThatPlacesAPieceIsStoredWhole(t *testing.T) {
+	discoverytest.BothWays(t, testAVersionThatPlacesAPieceIsStoredWhole)
+}
+
+func testAVersionThatPlacesAPieceIsStoredWhole(t *testing.T) {
 	f := newFixture(t)
 	shape := withAScreenOfFigures(t, f)
 	if !shape.Has(screen.RoleFigures) {
@@ -443,7 +481,9 @@ func TestVoteRefusals(t *testing.T) {
 	}
 }
 
-func TestDefaultSelect(t *testing.T) {
+func TestDefaultSelect(t *testing.T) { discoverytest.BothWays(t, testDefaultSelect) }
+
+func testDefaultSelect(t *testing.T) {
 	f := newFixture(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8].ID
 	l := f.must(owner, opSelect, signIn(map[string]any{"versionId": generated}))
@@ -531,6 +571,10 @@ func TestAChoiceOfAnotherAccountOrScreenIsNotTaken(t *testing.T) {
 }
 
 func TestVersionsOfAnotherShapeAreKeptAndNotShown(t *testing.T) {
+	discoverytest.BothWays(t, testVersionsOfAnotherShapeAreKeptAndNotShown)
+}
+
+func testVersionsOfAnotherShapeAreKeptAndNotShown(t *testing.T) {
 	f := newFixture(t)
 	old := otherShape(t)
 	made := generate.More(old, nil, nil, 7, 3)
@@ -572,7 +616,9 @@ func TestABrokenStoredVersionIsNotShown(t *testing.T) {
 	}
 }
 
-func TestAccountsDoNotMix(t *testing.T) {
+func TestAccountsDoNotMix(t *testing.T) { discoverytest.BothWays(t, testAccountsDoNotMix) }
+
+func testAccountsDoNotMix(t *testing.T) {
 	f := newFixture(t)
 	b := map[string]any{"accountId": "client-b"}
 	l := f.must(owner, opGenerate, signIn(b))

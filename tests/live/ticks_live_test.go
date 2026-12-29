@@ -16,16 +16,13 @@ package live
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,17 +33,11 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
-	"github.com/MemQL/Engine/component/database/dbtest"
-	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
-	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
-	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
-	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 	"github.com/uptrace/bun"
-	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // use is one use of a call, as answers.txt names it, and whose record it is asked about.
@@ -437,155 +428,23 @@ func everyTick(t *testing.T, calls map[string][]use) (all []string) {
 	return all
 }
 
-// ticking is an instance where places decide. hosted is its sign-in node that sends letters,
-// confirms what the Owner was last told to confirm a newsletter with, used which of the
+// ticking is an instance where places decide. confirms is what the Owner was last told to confirm a newsletter with, used which of the
 // allowed differences there were, and answersThem which calls answer some member. money says that
 // the money in a call counts for whoever is asked, and counts that it is the member with the
 // permission, for whom both are noted.
 type ticking struct {
 	*answering
-	hosted, confirms string
-	money, counts    bool
-	managers         []*livePerson
-	used             map[string]bool
-	answersThem      map[string]bool
+	confirms      string
+	money, counts bool
+	managers      []*livePerson
+	used          map[string]bool
+	answersThem   map[string]bool
 }
 
-// newTicking starts an instance where places decide, with its Owner. Its parts are those of
-// newAnswering, but for what only an instance without places has: a second owner, roles, groups
-// and client companies.
+// newTicking is an instance where places decide, with its Owner.
 func newTicking(t *testing.T, ctx context.Context) *ticking {
 	t.Helper()
-	w := &ticking{used: map[string]bool{}, answersThem: map[string]bool{}, answering: &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
-		why: &reasons{t: t, by: map[string]string{}, read: map[string]int64{}}}}
-	// The setting is read once in a process, and other tests here have nodes without places.
-	t.Setenv(auth.PlacesEnv, "on")
-	t.Cleanup(auth.SetPlacesDecide(true))
-	key, master := make([]byte, 32), make([]byte, 32)
-	rand.Read(key)
-	rand.Read(master)
-	outside := http.DefaultTransport
-	http.DefaultTransport = onlyTheStores{outside}
-	sourceFixture(t).advance(t, aCommit, map[string]string{"dist/index.html": "Hello",
-		"memql-package.yaml": "formatVersion: 1\nname: sample\ndeployables: [{name: docs, kind: static, path: .}]"})
-	http.DefaultTransport = signInMailbox{&fakeACS{key: key, next: publicSource{http.DefaultTransport}}, w.letters}
-	t.Cleanup(func() { http.DefaultTransport = outside })
-	w.mailKey, w.files = base64.StdEncoding.EncodeToString(key), t.TempDir()
-	for name, value := range map[string]string{"MEMQL_DATABASE_DSN": dbtest.EmptyDatabase(t, "what a tick opens"), "MEMQL_FILE_STORAGE_DIR": w.files, "MEMQL_DOMAIN": "example.test",
-		"MEMQL_ASSISTANT_DOOR_URL": "https://" + apiHost + "/mcp", "MEMQL_NODE_RECONCILE_GRACE_SECONDS": "3600", "MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS": shellOrigin,
-		"MEMQL_IDENTITY_PASSKEY_REGISTER_PER_HOUR": "1000", "MEMQL_IDENTITY_RATE_LIMIT_PER_IP_PER_HOUR": "1000", "MEMQL_IDENTITY_ACCESS_TOKEN_TTL_SECONDS": "3600", secret.EnvMasterKey: hex.EncodeToString(master)} {
-		t.Setenv(name, value)
-	}
-	for _, part := range []string{"MEMQL_FLEET", "MEMQL_GENERATED_CHANGES", "MEMQL_PRODUCT_REVIEWS", "MEMQL_REVIEW_LINKS", "MEMQL_REVIEW_EXPORT", "MEMQL_REVIEW_ERASE", "MEMQL_PUBLIC_REQUEST_HEALTH", "MEMQL_CONSENTED_AUDIENCE"} {
-		t.Setenv(part, "on")
-	}
-	gatedPackage(t, "self")
-	start := func(kind string) (web, api string) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		n, web, api := startSourceTestNode(t, ctx, kind)
-		w.nodes = append(w.nodes, n)
-		return web, api
-	}
-	w.signIn, _ = start("identity")
-	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+w.signIn)
-	build, _ := start("workbench")
-	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+build)
-	w.web, w.api = start("bff")
-	w.sites, _ = start("sites")
-	t.Setenv("LIVE_SIGNIN_HTTP", w.signIn)
-	t.Setenv("LIVE_API_HTTP", w.web)
-	w.db = sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
-	t.Cleanup(func() { w.db.Close() })
-	w.owner = claimOwner(t, ctx, w.signIn)
-	w.owner.connect(t, ctx, w.api)
-	w.kinds = slices.DeleteFunc(slices.Collect(maps.Values(nodes.All())), func(c *nodes.Concept) bool { return strings.HasPrefix(c.Name, "v1:gatefixture:") })
-	slices.SortFunc(w.kinds, func(a, b *nodes.Concept) int { return strings.Compare(a.Name, b.Name) })
-	w.stopsTheClocks(t)
-	w.filesNothing(t)
-	w.telling = beingTold()
-	for _, fn := range w.nodes[0].Engine().Functions().Snapshot() {
-		if fn.Enabled && !fn.ServerOnly {
-			w.calls = append(w.calls, fn)
-		}
-	}
-	w.owner.id = memql.BareShortId(fmt.Sprint(w.does(t, w.owner, "query currentUser", nil)[0]["id"]))
-	w.hosted = sendsLetters(t, ctx, signInMailbox{&fakeACS{key: key}, w.letters}, w.owner, w.api)
-	t.Setenv("MEMQL_DEPLOY_PROVIDER", "") // the sign-in node with letters alone has one
-	w.does(t, w.owner, "builtin campaignLinkKey", nil)
-	return w
-}
-
-// comesIn is somebody new: a member with nothing ticked.
-func (w *ticking) comesIn(t *testing.T) *livePerson {
-	t.Helper()
-	return w.signsIn(t, w.invites(t))
-}
-
-// withMoney is what the test calls the Manager for whom the Owner has ticked the money.
-const withMoney = "Manager with the money"
-
-// becomesManager is somebody new who is a Manager. No call names one yet, so the server writes it
-// into their record here.
-func (w *ticking) becomesManager(t *testing.T) *livePerson {
-	t.Helper()
-	address := w.invites(t)
-	p := w.signsIn(t, address)
-	inside := auth.ContextWithToken(auth.ContextWithInternalOrigin(auth.ContextWithAccess(w.ctx, auth.SystemActor("ticks-live-test"))), &auth.TokenInfo{Subject: "ticks-live-test"})
-	if _, err := w.nodes[0].Engine().Execute(inside, fmt.Sprintf(`mutation updateUser(userId: %s, payload: {place: "manager"})`, parser.QuoteString(userKind+":"+p.id))); err != nil {
-		t.Fatal(err)
-	}
-	return w.signsIn(t, address) // a change of what somebody is ends their session
-}
-
-// invites has the Owner invite somebody, who takes the link. It returns their address.
-func (w *ticking) invites(t *testing.T) string {
-	t.Helper()
-	w.words++
-	address := fmt.Sprintf("member%d@example.test", w.words)
-	says := w.tells(w.owner, &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
-		Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: "self", AccountRole: "member"}}})
-	link, err := url.Parse(says.GetInvitationUrl())
-	if err != nil || !says.GetOk() || link.Query().Get("code") == "" {
-		t.Fatalf("inviting %s: %s %v", address, says.GetErrorMessage(), err)
-	}
-	connectionSecret("invitation", link.Query().Get("code"))
-	var accepted struct{ EnrolmentCode string }
-	fromPage(t, w.ctx, "/invitation/accept", map[string]string{"code": link.Query().Get("code")}, &accepted)
-	connectionSecret("enrolment", accepted.EnrolmentCode)
-	return address
-}
-
-// signsIn signs somebody in by a letter. Until the first one nobody knows that the address is
-// theirs, and much is closed to them.
-func (w *ticking) signsIn(t *testing.T, address string) *livePerson {
-	t.Helper()
-	p := comesByTheLetter(t, w.ctx, signInMailbox{mail: w.letters}, w.hosted, address)
-	p.connect(t, w.ctx, w.api)
-	p.id = memql.BareShortId(fmt.Sprint(w.does(t, p, "query currentUser", nil)[0]["id"]))
-	return p
-}
-
-// withTicks is a member who has these ticks and what they need.
-func (w *ticking) withTicks(t *testing.T, permissions ...string) *livePerson {
-	t.Helper()
-	all := slices.Clone(permissions)
-	for i := 0; i < len(all); i++ {
-		app, _, _ := strings.Cut(all[i], "/")
-		if need := registered(t, all[i]).Needs; need != "" && !slices.Contains(all, app+"/"+need) {
-			all = append(all, app+"/"+need)
-		}
-	}
-	p := w.comesIn(t)
-	w.ticks(t, p, all)
-	return p
-}
-
-// ticks has the Owner say what somebody may do: these and nothing else.
-func (w *ticking) ticks(t *testing.T, p *livePerson, permissions []string) {
-	t.Helper()
-	w.does(t, w.owner, "builtin personPermissionsSet", fm{"userId": p.id, "permissions": permissions})
+	return &ticking{used: map[string]bool{}, answersThem: map[string]bool{}, answering: byPlaces(t, ctx, "what a tick opens")}
 }
 
 // furnishesTicks puts into the instance what everybody is asked about: records of three people

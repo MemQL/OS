@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // linkkey_test.go -- campaignLinkKey: the instance's link key, made inside the
@@ -168,7 +169,7 @@ func linkKeyWorker(t *testing.T) (*Worker, *secretTable, *holdLog) {
 	t.Setenv("MEMQL_MASTER_KEY", strings.Repeat("ab", 32))
 	gate := &holdLog{}
 	table := &secretTable{rows: map[string]map[string]any{}, gate: gate}
-	return &Worker{store: NewStore(table), hold: gate.hold}, table, gate
+	return &Worker{store: NewStore(table), hold: gate.hold, capable: ticked("link-key")}, table, gate
 }
 
 // linkKeyAs runs campaignLinkKey as the caller of ctx, and answers its reply
@@ -212,6 +213,10 @@ func openedKey(t *testing.T, sealed any) string {
 // instance; the answer is its fingerprint and never the key. A second key is
 // refused while one is held, and a lock somebody else holds is a sentence.
 func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
+	discoverytest.BothWays(t, testLinkKeyIsMadeInTheInstance)
+}
+
+func testLinkKeyIsMadeInTheInstance(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), "system:campaigns:link-key")
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +233,7 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 			w, table, gate := linkKeyWorker(t)
 			for _, rotate := range []bool{false, true} {
 				reply, _, err := linkKeyAs(t, w, ctx, rotate)
-				if !errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || reply != nil {
+				if !errors.Is(err, memql.ErrCapabilityNotHeld) && !(auth.PlacesDecide() && strings.HasPrefix(err.Error(), auth.PersonSessionRequired)) || errors.Is(err, memql.ErrInvalidArgument) || reply != nil {
 					t.Errorf("rotate %v answered %v (%v), want a refusal of a capability not held", rotate, reply, err)
 				}
 			}
@@ -239,7 +244,7 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 	}
 
 	w, table, gate := linkKeyWorker(t)
-	reply, sent, err := linkKeyAs(t, w, ownerCall(), false)
+	reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), false)
 	if err != nil {
 		t.Fatalf("the owner's call: %v", err)
 	}
@@ -256,9 +261,12 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 				i, read.statement, read.held, ac, memql.FreshReadFromContext(read.ctx), name)
 		}
 	}
-	written := calls[2]
+	written, writer := calls[2], "owner-1"
+	if auth.PlacesDecide() { // the instance writes it for them, and it says who made it
+		writer = "system:campaigns:link-key"
+	}
 	ac, _ := auth.AccessFromContext(written.ctx)
-	if !strings.HasPrefix(written.statement, "mutation setGlobalSecret(") || written.held != 1 || ac == nil || ac.UserId != "owner-1" || ac.Synthetic {
+	if !strings.HasPrefix(written.statement, "mutation setGlobalSecret(") || written.held != 1 || ac == nil || ac.UserId != writer || ac.Synthetic != auth.PlacesDecide() {
 		t.Errorf("the key was written holding %d locks, as %+v: want under campaign-link-key, as the owner", written.held, ac)
 	}
 	if taken, held := gate.snapshot(); !slices.Equal(taken, []string{"campaign-link-key"}) || held != 0 {
@@ -281,7 +289,7 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 		t.Error("the answer carries the key")
 	}
 
-	again, sent, err := linkKeyAs(t, w, ownerCall(), false)
+	again, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), false)
 	if err != nil || again["reason"] != "link_key_exists" || again["message"] != keyExistsSentence(secret.Fingerprint(key)) || len(again) != 2 {
 		t.Errorf("a second key answered %s (%v), want link_key_exists and its sentence", sent, err)
 	}
@@ -290,7 +298,7 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 	}
 
 	other, otherTable, _ := linkKeyWorker(t)
-	if _, _, err := linkKeyAs(t, other, ownerCall(), false); err != nil {
+	if _, _, err := linkKeyAs(t, other, signedIn("owner-1", auth.RoleOwner, nil), false); err != nil {
 		t.Fatalf("the other instance's key: %v", err)
 	}
 	if otherArgs := otherTable.writes()[0]; openedKey(t, otherArgs["encryptedValue"]) == key || otherArgs["id"] == args["id"] {
@@ -299,7 +307,7 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 
 	busy, busyTable, busyGate := linkKeyWorker(t)
 	busyGate.err = fmt.Errorf("%w: lock wait ended", memql.ErrWriteGateBusy)
-	_, _, err = linkKeyAs(t, busy, ownerCall(), false)
+	_, _, err = linkKeyAs(t, busy, signedIn("owner-1", auth.RoleOwner, nil), false)
 	refusedAs(t, err, linkKeyBusySentence)
 	if calls := busyTable.statements(); len(calls) != 0 {
 		t.Errorf("a call that found the lock busy ran %d statements", len(calls))
@@ -311,6 +319,10 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 // it for an owner, whatever role the terminal leaves them. Both are told that the owner
 // does it signed in as themselves, before any lock is taken or anything read.
 func TestNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
+	discoverytest.BothWays(t, testNeitherABadgeNorAProgramMakesALinkKey)
+}
+
+func testNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
 	for who, claims := range map[string]map[string]any{
 		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
 		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
@@ -341,6 +353,10 @@ func TestNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
 // between its two writes leaves both names on one key, and the next one
 // finishes it, dropping no key: the key it keeps is the one both names held.
 func TestRotationKeepsThePreviousKey(t *testing.T) {
+	discoverytest.BothWays(t, testRotationKeepsThePreviousKey)
+}
+
+func testRotationKeepsThePreviousKey(t *testing.T) {
 	k0, k1 := strings.Repeat("a", 39)+"Key0", strings.Repeat("b", 39)+"Key1"
 	noKeyRead := func(_ context.Context, name string) (string, error) {
 		t.Errorf("the rotation read the secret %s", name)
@@ -351,7 +367,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 	w.secret = noKeyRead
 	table.seal(t, "c1", linkKeySecret, k1)
 	c1 := table.row("c1")
-	reply, sent, err := linkKeyAs(t, w, ownerCall(), true)
+	reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), true)
 	writes := table.writes()
 	if err != nil || len(writes) != 2 {
 		t.Fatalf("the rotation answered %s (%v) after %d writes, want two", sent, err, len(writes))
@@ -388,7 +404,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 	table.seal(t, "c1", linkKeySecret, k1)
 	table.seal(t, "p0", previousLinkKeySecret, k0)
 	c1 = table.row("c1")
-	reply, sent, err = linkKeyAs(t, w, ownerCall(), true)
+	reply, sent, err = linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), true)
 	writes = table.writes()
 	if err != nil || len(writes) != 2 || writes[0]["id"] != "p0" || writes[0]["name"] != previousLinkKeySecret ||
 		writes[0]["encryptedValue"] != c1["encryptedValue"] || writes[1]["id"] != "c1" || writes[1]["name"] != linkKeySecret {
@@ -420,7 +436,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 			for _, row := range tc.rows {
 				table.seal(t, row[0], row[1], k1)
 			}
-			reply, sent, err := linkKeyAs(t, w, ownerCall(), tc.rotate)
+			reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), tc.rotate)
 			if err != nil || reply["reason"] != tc.reason || reply["message"] != tc.message || len(reply) != 2 {
 				t.Errorf("answered %s (%v), want %s and its sentence", sent, err, tc.reason)
 			}
@@ -436,7 +452,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 	w, table, _ = linkKeyWorker(t)
 	table.seal(t, "c1", linkKeySecret, k1)
 	t.Setenv("MEMQL_MASTER_KEY", "")
-	if reply, sent, err := linkKeyAs(t, w, ownerCall(), true); err == nil || reply != nil || errors.Is(err, memql.ErrInvalidArgument) {
+	if reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), true); err == nil || reply != nil || errors.Is(err, memql.ErrInvalidArgument) {
 		t.Errorf("a rotation on a node that cannot seal answered %s (%v), want the node's error", sent, err)
 	}
 	if writes := table.writes(); len(writes) != 0 {
@@ -451,7 +467,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 			table.seal(t, "c1", linkKeySecret, k1)
 		}
 		gate.lost = true
-		reply, sent, err := linkKeyAs(t, w, ownerCall(), rotate)
+		reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), rotate)
 		if !errors.Is(err, memql.ErrWriteGateLost) || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) || reply != nil {
 			t.Errorf("rotate %v with the lock lost answered %s (%v), want the lost lock as the node's error", rotate, sent, err)
 		}
@@ -471,7 +487,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 		}
 		return nil
 	}
-	if reply, sent, err := linkKeyAs(t, w, ownerCall(), true); err == nil {
+	if reply, sent, err := linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), true); err == nil {
 		t.Fatalf("a rotation whose second write failed answered %s", sent)
 	} else if reply != nil {
 		t.Errorf("a failed rotation answered %v", reply)
@@ -482,7 +498,7 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 		t.Errorf("a rotation cut between its writes left the keys of fingerprints %s and %s (%v), want both names on the current key",
 			secret.Fingerprint(keys.Current), secret.Fingerprint(keys.Previous), err)
 	}
-	reply, sent, err = linkKeyAs(t, w, ownerCall(), true)
+	reply, sent, err = linkKeyAs(t, w, signedIn("owner-1", auth.RoleOwner, nil), true)
 	keys, readErr := w.linkKeys(context.Background())
 	if err != nil || reply["status"] != "rotated" || reply["previous"] != secret.Fingerprint(k1) || reply["dropped"] != "" ||
 		readErr != nil || keys.Previous != k1 || keys.Current == k1 || reply["fingerprint"] != secret.Fingerprint(keys.Current) {

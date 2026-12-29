@@ -2,9 +2,11 @@ package storefront_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 	_ "github.com/MemQL/OS/deployables"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
@@ -16,6 +18,10 @@ import (
 // asked. The writes run at internal origin, where the Engine asks for no role and only the
 // guard is left to refuse.
 func TestNoWriteByABadgeOrAProgramChangesAStoresToken(t *testing.T) {
+	discoverytest.BothWays(t, testNoWriteByABadgeOrAProgramChangesAStoresToken)
+}
+
+func testNoWriteByABadgeOrAProgramChangesAStoresToken(t *testing.T) {
 	store := func(id, token string) discoverytest.Row {
 		return discoverytest.Row{Kind: "v1:deployables:store", ID: id, Fields: map[string]any{
 			"accountId": "v1:accounts:account:self", "domain": id + ".myshopify.com", "storefrontTokenRef": token}}
@@ -44,7 +50,13 @@ func TestNoWriteByABadgeOrAProgramChangesAStoresToken(t *testing.T) {
 			t.Errorf("%s by the person: %v", write, err)
 		}
 		for who, call := range callers {
-			if _, err := e.Execute(call, write); changes && !auth.IsPersonSessionRequired(err) || !changes && err != nil {
+			// Where places decide a badge has no more than its person's permissions leave it, and
+			// may be refused the whole write.
+			if _, err := e.Execute(call, write); auth.PlacesDecide() {
+				if no := errors.Is(err, memql.ErrCapabilityNotHeld) || auth.IsPersonSessionRequired(err); changes && !no || err != nil && !no {
+					t.Errorf("%s by %s: %v, want its refusal: %t", write, who, err, changes)
+				}
+			} else if changes && !auth.IsPersonSessionRequired(err) || !changes && err != nil {
 				t.Errorf("%s by %s: %v, want its refusal: %t", write, who, err, changes)
 			}
 		}

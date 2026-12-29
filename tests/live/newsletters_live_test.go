@@ -334,29 +334,15 @@ func TestNewslettersLive(t *testing.T) {
 		t.Errorf("email-status printed the newsletters %v and the journeys %v", status["newsletters"], status["journeys"])
 	}
 
-	// 9. A Viewer of the instance reads and sends nothing, a member of the
-	// organization or not, until they are granted the campaigns parts: then
-	// they do all of it, in their organization.
+	// 9. A member with nothing ticked reads and sends nothing. With what the Owner ticks of
+	// campaigns they do all of it, on the stream that they have open.
 	shown[2] = january
 	const byTheInstance = "the instance refused or could not complete the operation"
 	refused(viewer, byTheInstance, "email-people", "--audience", news, "--count")
 	refused(viewer, byTheInstance, shown...)
-	for _, part := range []struct{ verb, resource string }{{"read", "app:campaigns"}, {"execute", "app:campaigns/write"}, {"execute", "app:campaigns/send"}, {"execute", "app:campaigns/set-up"}} {
-		if granted := owner.mustRows(t, ctx, "grantSet", call(t, "builtin grantSet", map[string]any{
-			"subjectKind": "user", "subjectId": "viewer-one", "verb": part.verb, "resourceType": part.resource, "effect": "allow"})); len(granted) != 1 || granted[0]["ok"] != true {
-			t.Fatalf("grantSet answered %v", granted)
-		}
-	}
-	refused(viewer, "There is no audience", "email-people", "--audience", news, "--count")
-	refused(viewer, "There is no", shown...)
-	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "self"}))
-	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
-		"accountId": "self", "operation": "members", "role": "admin", "userIds": []string{"viewer-one"}, "revision": access[0]["revision"]}))
-	// Joining an organization ends the sign-in.
-	viewer.signIn(t, ctx, identity, "newsletters")
-	viewer.connect(t, ctx, api)
+	mayToo(t, ctx, owner, "viewer-one", "campaigns/see", "campaigns/people", "campaigns/write", "campaigns/send", "campaigns/set-up")
 	if out := as(viewer, "email-people", "--audience", news, "--count"); fmt.Sprint(out["total"]) != "8" {
-		t.Errorf("granted, the viewer counts %v", out)
+		t.Errorf("with the permission the viewer counts %v", out)
 	}
 	untracked := as(viewer, shown...)
 	shown = append(shown, "--track")

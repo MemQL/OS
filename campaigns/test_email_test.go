@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -60,6 +61,27 @@ func withoutRight(missing error) func(context.Context, string, string, string) b
 		}
 		return !errors.Is(missing, errNoPart(resource))
 	}
+}
+
+// without is the refusal of whoever lacks a permission: old, or where places decide one that names it.
+func without(old error, permission string) error { return named(forbidden(old.Error()), permission) }
+
+// toSend are the refusals of whoever lacks one of the rights for something that takes this part.
+// Where places decide, the permission is all it takes.
+func toSend(part string) []error {
+	if auth.PlacesDecide() {
+		return []error{errNoPart(part)}
+	}
+	return []error{errNoSendAuthority, errNoPart(part)}
+}
+
+// firstAsked is what a change asks for before anything is read or locked: a write of the
+// organization's data, and where places decide whether it is somebody who sees the app.
+func firstAsked() capabilityAsk {
+	if auth.PlacesDecide() {
+		return capabilityAsk{"self", auth.VerbRead, appResource}
+	}
+	return capabilityAsk{"self", auth.VerbUpdate, auth.ResourceData}
 }
 
 func TestATestEmailIsTheEmailAndNothingElse(t *testing.T) {
@@ -178,7 +200,11 @@ func TestATestEmailSaysWhyItIsNotSent(t *testing.T) {
 }
 
 func TestATestEmailNeedsTheRightsToSend(t *testing.T) {
-	for _, denied := range []error{errNoSendAuthority, errNoPart(sendPart)} {
+	discoverytest.BothWays(t, testATestEmailNeedsTheRightsToSend)
+}
+
+func testATestEmailNeedsTheRightsToSend(t *testing.T) {
+	for _, denied := range toSend(sendPart) {
 		sw := newSendWorld(t)
 		sw.w.capable = withoutRight(denied)
 		if _, err := sw.testEmail(testEmailArgs()); !errors.Is(err, denied) {

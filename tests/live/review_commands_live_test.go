@@ -7,7 +7,8 @@ package live
 // names themselves as the store's approver, reads a review, decides on it,
 // shows the reviews on the website, removes one, saves the record and erases a
 // writer's data, with nothing but os-deploy. A developer of the instance reads
-// and decides nothing.
+// and decides nothing. Where places decide it is a member who may decide on
+// reviews. The Owner names them the approver, saves the record and erases.
 
 import (
 	"bytes"
@@ -26,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/secret"
@@ -33,7 +35,9 @@ import (
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
-func TestReviewCommandsLive(t *testing.T) {
+func TestReviewCommandsLive(t *testing.T) { eachWay(t, testReviewCommandsLive) }
+
+func testReviewCommandsLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -151,36 +155,53 @@ func TestReviewCommandsLive(t *testing.T) {
 	if seen := run(operator, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) == 0 {
 		t.Fatalf("the Instance Owner read %v", seen)
 	}
-	developer := enrol(t, ctx, identity, operator, "developer")
+	developer := helps(t, ctx, identity, operator, "deployables/see")
 	run(developer, "the instance refused", "review", "--site", site, "--id", "rev-1")
-	grant("developer-one", "reviews")
-	grant("developer-one", "publish")
-	if seen := run(developer, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) != 0 {
-		t.Fatalf("the developer read %v", seen)
-	}
-	decide(developer, "you can read this review but not decide on it", revision(developer), "--decision", "publish")
-	run(developer, "not open to you", "review-settings", "--site", site, "--approver", "me")
-
-	hosted := separateOwnerRoles(t, ctx, endpoint)
-	head := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	handOrganizationOver(t, ctx, hosted, operator, head, "head@example.test", "Store Owner", func() string {
-		select {
-		case letter := <-m.mail:
-			return letter
-		case <-time.After(12 * time.Second):
-			return ""
+	// head decides for the store, names says who approves, and keeps saves and erases.
+	var head, names, keeps *livePerson
+	id, signIn := "", identity
+	if auth.PlacesDecide() {
+		// Whoever decides on reviews does not by that say who approves.
+		mayToo(t, ctx, operator, "developer-one", "reviews/decide")
+		run(developer, "not open to you", "review-settings", "--site", site, "--approver", "me")
+		mayToo(t, ctx, operator, "developer-one", "deployables/see")
+		head, names, keeps, id = enrol(t, ctx, identity, operator, "user"), operator, operator, "user-one"
+		head.connect(t, ctx, api)
+	} else {
+		grant("developer-one", "reviews")
+		grant("developer-one", "publish")
+		if seen := run(developer, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != words || len(seen["decisions"].(map[string]any)) != 0 {
+			t.Fatalf("the developer read %v", seen)
 		}
-	})
-	head.signIn(t, ctx, hosted, "owners")
-	head.connect(t, ctx, api)
-	operator.signIn(t, ctx, hosted, "owners")
-	operator.connect(t, ctx, api)
-	id := strings.TrimPrefix(fmt.Sprint(head.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
+		decide(developer, "you can read this review but not decide on it", revision(developer), "--decision", "publish")
+		run(developer, "not open to you", "review-settings", "--site", site, "--approver", "me")
 
-	// The Organization Owner needs the parts first. With the reviews part alone
+		hosted := separateOwnerRoles(t, ctx, endpoint)
+		head = &livePerson{passkey: newPasskey(t, liveOrigin)}
+		handOver(t, ctx, hosted, operator, head, "head@example.test", "Store Owner", func() string {
+			select {
+			case letter := <-m.mail:
+				return letter
+			case <-time.After(12 * time.Second):
+				return ""
+			}
+		})
+		head.signIn(t, ctx, hosted, "owners")
+		head.connect(t, ctx, api)
+		operator.signIn(t, ctx, hosted, "owners")
+		operator.connect(t, ctx, api)
+		names, keeps, signIn = head, head, hosted
+		id = strings.TrimPrefix(fmt.Sprint(head.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
+	}
+
+	// They need the part first, also the Organization Owner. With that alone
 	// they decide, and change no policy.
 	run(head, "the instance refused", "reviews", "--site", site)
-	grant(id, "reviews")
+	if auth.PlacesDecide() {
+		mayToo(t, ctx, operator, id, "reviews/decide")
+	} else {
+		grant(id, "reviews")
+	}
 	if listed := run(head, "", "reviews", "--site", site); len(listed["reviews"].([]any)) != 1 || strings.Contains(fmt.Sprint(listed), "Tom") {
 		t.Fatalf("listed %v", listed)
 	}
@@ -225,18 +246,23 @@ func TestReviewCommandsLive(t *testing.T) {
 
 	// The owner names the first approver: nobody outside the organization, no
 	// member without the parts, and nobody who only helps run the instance.
-	grant(id, "publish")
-	enrol(t, ctx, hosted, operator, "user")
-	for _, person := range []string{"nobody", "user-one", "developer-one"} {
-		run(head, "the approver was not named", "review-settings", "--site", site, "--approver", person)
+	others := []string{"nobody", "developer-one"}
+	if !auth.PlacesDecide() {
+		grant(id, "publish")
+		enrol(t, ctx, signIn, operator, "user")
+		others = append(others, "user-one")
+	}
+	for _, person := range others {
+		run(names, "the approver was not named", "review-settings", "--site", site, "--approver", person)
 	}
 	run(head, "not open to you", "review-settings", "--site", site, "--display", "on")
-	if held := run(head, "", "review-settings", "--site", site, "--approver", "me"); !strings.Contains(fmt.Sprint(held["policy"]), id) {
+	if held := run(names, "", "review-settings", "--site", site, "--approver", id); !strings.Contains(fmt.Sprint(held["policy"]), id) {
 		t.Fatalf("named %v", held)
 	}
 	if served() != "" {
 		t.Fatal("naming an approver showed the reviews")
 	}
+	run(operator, "not open to you", "review-settings", "--site", site, "--display", "on")
 	run(head, "", "review-settings", "--site", site, "--display", "on")
 	if got := served(); got != words {
 		t.Fatalf("the website shows %q, want the review as it was written, %q", got, words)
@@ -259,14 +285,14 @@ func TestReviewCommandsLive(t *testing.T) {
 		t.Fatalf("the log does not say who removed: %v", entry)
 	}
 	export := filepath.Join(t.TempDir(), "reviews.json")
-	if saved := run(head, "", "review-export", "--site", site, "--file", export); saved["reviews"] != 1.0 || saved["decisions"] != 4.0 {
+	if saved := run(keeps, "", "review-export", "--site", site, "--file", export); saved["reviews"] != 1.0 || saved["decisions"] != 4.0 {
 		t.Fatalf("saved %v", saved)
 	}
 	held, err := os.ReadFile(export)
 	if err != nil || !json.Valid(held) || !strings.Contains(string(held), "setApprover") || !strings.Contains(string(held), "Tom ") {
 		t.Fatalf("the export holds %s, %v", held, err)
 	}
-	if gone := run(head, "", "review-erase", "--site", site, "--id", "rev-1", "--revision", revision(head)); gone["applied"] != "erase" || gone["status"] != "removed" {
+	if gone := run(keeps, "", "review-erase", "--site", site, "--id", "rev-1", "--revision", revision(keeps)); gone["applied"] != "erase" || gone["status"] != "removed" {
 		t.Fatalf("erased %v", gone)
 	}
 	if seen := run(head, "", "review", "--site", site, "--id", "rev-1"); seen["review"] != nil || seen["author"] != nil || len(seen["decisions"].(map[string]any)) != 0 || !strings.Contains(fmt.Sprint(seen["writerData"]), "Erased") {
@@ -278,10 +304,10 @@ func TestReviewCommandsLive(t *testing.T) {
 		t.Fatalf("the policy's log holds %q, %v", changes, err)
 	}
 
-	// Whoever owns the instance names themselves too, and the organization's
-	// owner takes it back.
+	// Whoever owns the instance names themselves too, and the one before is
+	// named again.
 	run(operator, "", "review-settings", "--site", site, "--approver", "me")
-	run(head, "", "review-settings", "--site", site, "--approver", "me")
+	run(names, "", "review-settings", "--site", site, "--approver", id)
 
 	checkReviewInvitations(t, ctx, db, key, public, site, host, id, head, operator, run)
 }

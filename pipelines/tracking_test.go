@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestTrackingReviewsExactSource(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	source := map[string]any{
 		"id": packageConcept + ":demo", "accountId": accountConcept + ":self", "ownerUserId": "operator",
 		"sourceKind": "repo", "status": "active", "repoUrl": "https://github.com/example/project.git",
@@ -65,6 +67,7 @@ func TestTrackingReviewsExactSource(t *testing.T) {
 // whoever connected it. Once its connection has ended, everybody else does who may add repositories
 // there. That is asked elsewhere.
 func TestWhoLooksAfterARepository(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, boss = "v1:identity:user:adder", "v1:identity:user:boss"
 	for _, c := range []struct {
 		account, repository, person, connectedBy string

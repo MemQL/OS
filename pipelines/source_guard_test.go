@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"maps"
 	"testing"
 )
@@ -42,6 +43,10 @@ func TestCheckedRegistrationOnlyAppliesToTheSameWrite(t *testing.T) {
 // A source leaves a repository of the platform only while the connection that it has may write there.
 // Whoever owns the instance moves it on without that.
 func TestASourceLeavesAPlatformRepositoryWithItsGrantOrByTheInstanceOwner(t *testing.T) {
+	discoverytest.BothWays(t, testASourceLeavesAPlatformRepositoryWithItsGrantOrByTheInstanceOwner)
+}
+
+func testASourceLeavesAPlatformRepositoryWithItsGrantOrByTheInstanceOwner(t *testing.T) {
 	const person = "v1:identity:user:u1"
 	for role, leaves := range map[auth.Role]bool{auth.RoleDeveloper: false, auth.RoleOwner: true} {
 		e, _, _ := sourceOf(t)

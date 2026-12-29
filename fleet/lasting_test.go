@@ -24,6 +24,10 @@ import (
 // before. Nothing changes for anybody else, nor for them in the rest of Fleet. Who asks
 // through an assistant, as a page does, is told in one sentence what to do.
 func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
+	discoverytest.BothWays(t, testNothingThatLastsBeforeAnAddressIsShown)
+}
+
+func testNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 	lasts := []string{"expect", "lend", "lendSays", "pair", "share"}
 	ended := errors.New("the credential has ended")
 	seeds, err := tree.ReadFile("seeds.memql")
@@ -42,7 +46,7 @@ func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 	calls := func(person map[string]any, over context.Context, stands error) map[string]outcome {
 		t.Helper()
 		p, store := withOneMachine(t)
-		store.stored = bytes.ReplaceAll(store.stored, []byte(`"a1"`), []byte(`"self"`))
+		store.stored = bytes.ReplaceAll(store.stored, []byte(`"self"`), []byte(`"self"`))
 		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": "owner", "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
 		for name, value := range person {
 			row.Fields[name] = value
@@ -111,12 +115,14 @@ func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 			}
 		}
 	}
-	// A badge at a shared terminal and a program that runs for a person never got anything
-	// from Fleet. Of what lasts they hear that it takes the person, signed in as themselves.
+	// A badge at a shared terminal and a program that runs for a person get nothing from Fleet.
+	// Of what lasts they hear where roles decide that it takes the person, signed in as
+	// themselves. Where places decide they have no permission here at all.
 	for _, class := range []string{"badge", "app_session"} {
 		claims := map[string]any{"sub": discoverytest.Person, "sid": "s1", "class": class, "role": "developer", "role_ceiling": "developer"}
 		for method, got := range calls(nil, auth.ContextWithAccess(auth.ContextWithClaims(theirs, claims), auth.FallbackFromClaims(claims)), nil) {
-			if got.err == nil || got.opened || auth.IsPersonSessionRequired(got.err) != slices.Contains(lasts, method) {
+			asPerson := discovery.ByPlace(func() bool { return slices.Contains(lasts, method) }, func() bool { return auth.IsPersonSessionRequired(got.err) })
+			if got.err == nil || got.opened || auth.IsPersonSessionRequired(got.err) != asPerson {
 				t.Errorf("%s of a caller of the class %s: %v, with the storage opened: %v", method, class, got.err, got.opened)
 			}
 		}

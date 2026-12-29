@@ -70,6 +70,10 @@ func TestACampaignsReadThatFailedIsRecorded(t *testing.T) {
 // that there is no receipt, or that the organization is closed. What the owner of the automation
 // may do is no part of it: here they may only look.
 func TestAStepHearsWhatCouldNotBeRead(t *testing.T) {
+	discoverytest.BothWays(t, testAStepHearsWhatCouldNotBeRead)
+}
+
+func testAStepHearsWhatCouldNotBeRead(t *testing.T) {
 	for _, account := range []string{"self", discoverytest.Client} {
 		const owner = "v1:identity:user:" + discoverytest.Person
 		theirs := map[string]any{"ownerUserId": owner, "accountId": "v1:accounts:account:" + account}

@@ -28,7 +28,7 @@ func (d *twoPeople) roster(_ context.Context, account string) ([]recipient, erro
 	if d.failed != nil {
 		return nil, d.failed
 	}
-	if d.hidden || account != "a1" {
+	if d.hidden || account != "self" {
 		return nil, nil
 	}
 	return []recipient{
@@ -46,6 +46,10 @@ func (d *twoPeople) name(_ context.Context, kind queue.Kind, id string) (string,
 // Whom a machine can be lent to are the account's people and groups, as the
 // Engine shows them to whoever asks. The person themselves is not among them.
 func TestTheRecipientsAreTheAccountsOwn(t *testing.T) {
+	discoverytest.BothWays(t, testTheRecipientsAreTheAccountsOwn)
+}
+
+func testTheRecipientsAreTheAccountsOwn(t *testing.T) {
 	p, _ := withOneMachine(t)
 	people := p.people.(*twoPeople)
 	list := func(ctx context.Context) (string, error) {
@@ -78,6 +82,7 @@ func TestTheRecipientsAreTheAccountsOwn(t *testing.T) {
 // The real Engine answers a manager with the people and groups of the account
 // they are in, as it does on its own page, and nobody else.
 func TestTheEngineSaysWhoIsInTheAccount(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	user := func(id, name, role string, active bool) discoverytest.Row {
 		return discoverytest.Row{Kind: "v1:identity:user", ID: id, Fields: map[string]any{"role": role, "active": active, "displayName": name, "primaryEmail": id + "@example.test"}}
 	}
@@ -121,6 +126,10 @@ func TestTheEngineSaysWhoIsInTheAccount(t *testing.T) {
 // A name is what the Engine tells the caller. Somebody who is gone has none, and
 // neither has a group that the caller may not see. That is no failure.
 func TestTheEngineNamesOnlyWhoIsThere(t *testing.T) {
+	discoverytest.BothWays(t, testTheEngineNamesOnlyWhoIsThere)
+}
+
+func testTheEngineNamesOnlyWhoIsThere(t *testing.T) {
 	rows := []discoverytest.Row{
 		{Kind: "v1:identity:user", ID: "u2", Fields: map[string]any{"role": "user", "active": true, "displayName": "Ben Ito"}},
 		{Kind: "v1:identity:user", ID: "u4", Fields: map[string]any{"role": "user", "active": false, "displayName": "Gone Away"}},

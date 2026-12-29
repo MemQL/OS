@@ -19,6 +19,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // ticked answers a question about a right as the Engine does of a member of self
@@ -391,6 +392,7 @@ func TestTheCatalogueOffersWhatIsTicked(t *testing.T) {
 
 // Each refusal for a permission says which one, in the words with which it is ticked.
 func TestEveryRefusalOfEmailNamesItsPermission(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const see, write, send, setUp = "See newsletters and results", "Write and edit", "Send, and switch series on or off", "Set up sending"
 	w, _ := readinessWorker(t, connectedRows())
 	w.capable = ticked()

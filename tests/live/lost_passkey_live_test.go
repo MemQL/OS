@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/secret"
@@ -55,7 +56,9 @@ func touchedAt(t *testing.T, ctx context.Context, node string, p *livePerson, as
 	return page.send(t, ctx)
 }
 
-func TestLostPasskeyLive(t *testing.T) {
+func TestLostPasskeyLive(t *testing.T) { eachWay(t, testLostPasskeyLive) }
+
+func testLostPasskeyLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	key, master := make([]byte, 32), make([]byte, 32)
@@ -104,7 +107,11 @@ func TestLostPasskeyLive(t *testing.T) {
 	}
 	comesIn(owner, second)
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	handOrganizationOver(t, ctx, second, owner, next, "next@example.test", "Next Owner", func() string { return letter("next@example.test", "You are invited") })
+	if auth.PlacesDecide() { // where there is one Owner, a member is there beside them
+		next = enrolAs(t, ctx, second, owner, "next-one", "user")
+	} else {
+		handOver(t, ctx, second, owner, next, "next@example.test", "Next Owner", func() string { return letter("next@example.test", "You are invited") })
+	}
 	comesIn(next, second)
 	comesIn(owner, second)
 
@@ -257,9 +264,17 @@ func TestLostPasskeyLive(t *testing.T) {
 		t.Errorf("the key opens at %s at one node and at %s at the other, called off at %s", opens, again, calledOff)
 	}
 	letter("owner@example.test", "Somebody used your recovery key\n")
-	letter("next@example.test", "Somebody used the recovery key of the Instance Owner\n")
+	if !auth.PlacesDecide() {
+		letter("next@example.test", "Somebody used the recovery key of the Instance Owner\n")
+	}
 	for own, p := range map[bool]*livePerson{true: owner, false: next} {
 		got := news(p)
+		if auth.PlacesDecide() && p == next {
+			if got != nil {
+				t.Errorf("while the key waits a member reads %v", got)
+			}
+			continue
+		}
 		at, _ := got["opensAt"].(string)
 		if told, err := time.Parse(time.RFC3339, at); err != nil || told.Sub(opens).Abs() > time.Second || got["own"] != own || got["owns"] != "instance" {
 			t.Errorf("while the key waits an owner reads %v; it is their own: %v", got, own)

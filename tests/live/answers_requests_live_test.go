@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/MemQL/Engine/component/auth"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/siteaccess"
@@ -153,13 +154,14 @@ func (w *answering) sends(t *testing.T, p *livePerson, message fm) answered {
 		t.Fatalf("no answer within a minute: %s", text)
 	}
 	if err != nil {
-		got.ended = true
+		got.ended, got.raw = true, err.Error()
 		return got
 	}
 	body, err := protojson.Marshal(reply)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got.raw = string(body)
 	var is map[string]any
 	mustJSON(t, body, &is)
 	for name := range is {
@@ -231,18 +233,20 @@ func (w *answering) ofPages(t *testing.T, p *livePerson) (out []question) {
 	if p.passkey == nil {
 		return out
 	}
-	touched := func() (is passkeysPage) {
-		mustJSON(t, touchedAt(t, w.ctx, w.signIn, p, fm{"purpose": "passkeys"}).body, &is)
-		return is
+	touched := func() (is passkeysPage, raw string) {
+		body := touchedAt(t, w.ctx, w.signIn, p, fm{"purpose": "passkeys"}).body
+		mustJSON(t, body, &is)
+		return is, string(body)
 	}
 	shows := func(is passkeysPage) fact { return fact{Does: "shows passkeys: " + fmt.Sprint(len(is.Passkeys))} }
 	about := w.aboutWhom(ask{args: fm{"address": "of {person}"}, about: themAndThree})
 	return append(out,
 		question{text: "at the passkeys' page: their own", about: []string{""}, asks: func(string) answered {
-			return answered{more: []fact{shows(touched())}}
+			is, raw := touched()
+			return answered{more: []fact{shows(is)}, raw: raw}
 		}},
 		question{text: "at the passkeys' page: those of an address", about: about, asks: func(whose string) answered {
-			is := touched()
+			is, _ := touched()
 			a := pageRequest{method: http.MethodPost, address: w.signIn, host: identityHost, path: "/passkeys/find", origin: liveOrigin,
 				body: fm{"ticket": is.Ticket, "address": w.fills("{address}", &held{whose: whose})}}.send(t, w.ctx)
 			got := w.answeredTo(t, a, "")
@@ -263,21 +267,34 @@ func (w *answering) theDoor(t *testing.T, p *livePerson) question {
 	}}
 }
 
-// ofAssistants are the questions of an assistant, which has that door and no other: which
-// apps are open to it, what each offers, for one record too, and what it reads there.
-func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
-	t.Helper()
-	out = append(out, w.theDoor(t, p), question{text: "a connection of a person", about: []string{""}, asks: func(string) answered {
+// aConnection asks whether a person's connection opens with what they have.
+func (w *answering) aConnection(p *livePerson) question {
+	return question{text: "a connection of a person", about: []string{""}, asks: func(string) answered {
 		conn, err := client.Connect(w.ctx, client.ConnectConfig{Endpoint: w.api, Token: p.token})
 		for errors.Is(err, io.EOF) { // refused before it had said hello, and then it is not told why
 			conn, err = client.Connect(w.ctx, client.ConnectConfig{Endpoint: w.api, Token: p.token})
 		}
 		if err != nil {
-			return answered{refused: status.Code(err).String()}
+			return answered{refused: status.Code(err).String(), raw: err.Error()}
 		}
 		conn.Close()
 		return answered{}
-	}})
+	}}
+}
+
+// ofOneKeptOut are the questions of somebody who was suspended and has still what they had: the
+// token of their last session, its cookies and their passkey.
+func (w *answering) ofOneKeptOut(t *testing.T, p *livePerson) []question {
+	noPasskey := *p
+	noPasskey.passkey = nil // the page for passkeys is of whoever signs in
+	return slices.Concat([]question{w.aConnection(p), w.theDoor(t, p)}, w.ofPages(t, &noPasskey), w.ofWebsites(t, p))
+}
+
+// ofAssistants are the questions of an assistant, which has that door and no other: which
+// apps are open to it, what each offers, for one record too, and what it reads there.
+func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
+	t.Helper()
+	out = append(out, w.theDoor(t, p), w.aConnection(p))
 	door, owners := openDoor(t, w.ctx, p.token), openDoor(t, w.ctx, w.hasAnAssistant(t, w.owner).token)
 	tells := func(tool string, inputs fm, value any) answered {
 		asked, _ := json.Marshal(inputs)
@@ -286,6 +303,7 @@ func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
 		for got.refused = door.ask(t, w.ctx, tool, inputs, &is); got.refused == "try_again"; got.refused = door.ask(t, w.ctx, tool, inputs, &is) {
 			time.Sleep(time.Second)
 		}
+		got.raw = string(door.body)
 		if w.why.last = string(is); got.refused == "" {
 			mustJSON(t, is, value)
 		}
@@ -323,6 +341,9 @@ func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
 		}
 		// Everybody's assistant is asked for whatever the Instance Owner's is offered.
 		var is struct{ Reads, Actions []offered }
+		if auth.PlacesDecide() && app == "email" { // whose one task no assistant is offered
+			continue
+		}
 		owners.tell(t, w.ctx, "describe_app", fm{"app": app}, &is)
 		for _, read := range is.Reads {
 			inputs, about := w.inputsOf(app, read)
@@ -391,6 +412,7 @@ func (w *answering) inputsOf(app string, is offered) (inputs fm, about []string)
 // answeredTo is what an answer over HTTP comes to for a page of that origin.
 func (w *answering) answeredTo(t *testing.T, a shellAnswer, origin string) (got answered) {
 	t.Helper()
+	got.raw = fmt.Sprint(a.header, "\n", string(a.body))
 	if a.status >= http.StatusBadRequest {
 		var says struct {
 			Error, Code string
@@ -437,7 +459,7 @@ func (w *answering) ofWebsites(t *testing.T, p *livePerson) (out []question) {
 		return nil
 	}
 	website := "https://" + fmt.Sprint(w.filled(w.records[siteKind][aDevelopers]).fields["hostname"])
-	for _, from := range []struct{ who, origin string }{{"a Developer's website", website}, {"the apps' own page", shellOrigin}} {
+	for _, from := range []struct{ who, origin string }{{map[bool]string{true: "a member's website", false: "a Developer's website"}[auth.PlacesDecide()], website}, {"the apps' own page", shellOrigin}} {
 		out = append(out, question{text: from.who + ": a passkey touched there", about: []string{""}, asks: func(string) answered { return w.signsInAt(t, p, from.origin) }})
 		for _, one := range withCookies {
 			address := map[string]string{apiHost: w.web, identityHost: w.signIn}[one.host]

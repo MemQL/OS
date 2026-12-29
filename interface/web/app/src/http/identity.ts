@@ -66,7 +66,7 @@ function server<T>(status: number): Result<T> {
 
 export function httpIdentity(
   base: string,
-  options?: { firstOwner?: boolean; timeoutMs?: number; locks?: RefreshLocks | null },
+  options?: { firstOwner?: boolean; oneOwner?: boolean; timeoutMs?: number; locks?: RefreshLocks | null },
 ): HttpIdentity {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locks = options?.locks === undefined ? browserLocks() : options.locks;
@@ -148,6 +148,7 @@ export function httpIdentity(
   }
 
   return {
+    ...(options?.oneOwner ? { oneOwner: true } : {}),
     ...(options?.firstOwner
       ? {
           ownership: async (body: Record<string, unknown>, token?: string) => {

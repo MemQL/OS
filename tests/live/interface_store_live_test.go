@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/secret"
@@ -32,7 +33,9 @@ import (
 	"github.com/MemQL/OS/interface/store"
 )
 
-func TestInterfaceStoreLive(t *testing.T) {
+func TestInterfaceStoreLive(t *testing.T) { eachWay(t, testInterfaceStoreLive) }
+
+func testInterfaceStoreLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "the interface store on fresh nodes"))
@@ -62,6 +65,9 @@ func TestInterfaceStoreLive(t *testing.T) {
 		role := name
 		if name == "outsider" {
 			role = "user"
+		}
+		if auth.PlacesDecide() && name != "owner" {
+			role = "viewer" // whatever they are
 		}
 		rows := p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
 		if len(rows) != 1 || rows[0]["role"] != role {
@@ -179,7 +185,14 @@ func TestInterfaceStoreLive(t *testing.T) {
 		t.Errorf("the developer's list: mayManage %v, default %v, chosen %v, %d versions", row["mayManage"], row["default"], row["chosen"], len(versions(row)))
 	}
 	t.Log("the developer's own list: mayManage true, the starter it chose is the default and the choice, 14 versions")
-	for _, who := range []string{"admin", "user", "viewer"} {
+	watch := []string{"admin", "user", "viewer"}
+	if auth.PlacesDecide() { // where an Admin is a Manager, and manages them
+		watch = watch[1:]
+		if row := ok("admin", "interfaceVersionList", nil); row["mayManage"] != true || row["default"] != b {
+			t.Errorf("a Manager's list: mayManage %v, default %v", row["mayManage"], row["default"])
+		}
+	}
+	for _, who := range watch {
 		row := ok(who, "interfaceVersionList", map[string]any{"accountId": "v1:accounts:account:self"})
 		if row["mayManage"] != false || row["default"] != b {
 			t.Errorf("%s's list: mayManage %v, default %v", who, row["mayManage"], row["default"])
@@ -188,9 +201,11 @@ func TestInterfaceStoreLive(t *testing.T) {
 		refused(who, "interfaceDefaultSelect", map[string]any{"versionId": a})
 	}
 	t.Log("admin, user and viewer: list and vote succeed; generate and default are refused with PermissionDenied capability_not_held")
-	refused("outsider", "interfaceVersionList", nil)
 	refused("outsider", "interfaceVersionGenerate", nil)
-	refused("outsider", "interfaceVersionVote", map[string]any{"versionId": a, "value": "like"})
+	if !auth.PlacesDecide() { // where everybody is in the one organization
+		refused("outsider", "interfaceVersionList", nil)
+		refused("outsider", "interfaceVersionVote", map[string]any{"versionId": a, "value": "like"})
+	}
 	refused("outsider", "interfaceDefaultSelect", map[string]any{"versionId": a})
 	refused("owner", "interfaceVersionList", map[string]any{"accountId": "nosuch"})
 	refused("owner", "interfaceVersionGenerate", map[string]any{"accountId": "nosuch"})
@@ -229,9 +244,12 @@ func TestInterfaceStoreLive(t *testing.T) {
 	if len(choices) != 1 || !sameUser(fmt.Sprint(choices[0]["firstChosenBy"]), people["owner"].id) || !sameUser(fmt.Sprint(choices[0]["chosenBy"]), people["developer"].id) || choices[0]["versionId"] != b {
 		t.Errorf("the choice rows: %v", choices)
 	}
-	votes := rows("v1:interface:interfaceVote")
-	if len(votes) != 5 {
-		t.Errorf("%d vote rows, want one a person: %v", len(votes), votes)
+	votes, voters := rows("v1:interface:interfaceVote"), 5
+	if auth.PlacesDecide() {
+		voters = 1 // what somebody voted for is theirs alone
+	}
+	if len(votes) != voters {
+		t.Errorf("%d vote rows, want %d: %v", len(votes), voters, votes)
 	}
 	for _, v := range votes {
 		if sameUser(fmt.Sprint(v["voterId"]), people["admin"].id) && v["reason"] != "too busy for a sign-in" {
@@ -241,7 +259,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 	if n := len(rows("v1:interface:interfaceVersion")); n != 6 {
 		t.Errorf("%d version rows, want 6", n)
 	}
-	t.Log("stored: one choice whose firstChosenBy is the owner and chosenBy the developer; 5 votes, one a person; 6 versions")
+	t.Log("stored: one choice whose firstChosenBy is the owner and chosenBy the developer; the votes, one a person; 6 versions")
 
 	// What a client may not do.
 	_, err := people["owner"].queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)",
@@ -259,7 +277,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 	} else {
 		t.Logf("a client's call of a stored query is refused: %s %s", reply.Code, reply.ProtocolCode)
 	}
-	if n := len(rows("v1:interface:interfaceVote")); n != 5 {
+	if n := len(rows("v1:interface:interfaceVote")); n != voters {
 		t.Errorf("%d vote rows after the direct insert", n)
 	}
 
@@ -292,7 +310,9 @@ func TestInterfaceStoreLive(t *testing.T) {
 	t.Logf("the viewer reads the appearance (quiet, plain, normal, mayManage false) and the view: the chosen starter, look quiet, brand %q in the built-in kit %v with its colours and two marks", vb["name"], vb["kit"])
 	_, err = run("viewer", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})
 	refusedRun("viewer", "interfaceAppearanceSet", err)
-	refused("outsider", "interfaceViewRead", nil)
+	if !auth.PlacesDecide() {
+		refused("outsider", "interfaceViewRead", nil)
+	}
 	t.Log("the viewer's set of the look and the outsider's read of a view are refused with PermissionDenied capability_not_held")
 
 	set := mustRun("owner", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})

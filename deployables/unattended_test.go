@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -59,6 +60,10 @@ func TestAWebsiteOfAnAutomaticRunIsOnTheRecordOfWhoeverAddedTheSource(t *testing
 // The instance stages a version and nothing more. It never shows one to a website's visitors, whatever
 // asks it to.
 func TestTheInstanceStagesAndDoesNotPublish(t *testing.T) {
+	discoverytest.BothWays(t, testTheInstanceStagesAndDoesNotPublish)
+}
+
+func testTheInstanceStagesAndDoesNotPublish(t *testing.T) {
 	instance, err := memql.ContextAsInstance(t.Context(), "system:pipelines:poll")
 	if err != nil {
 		t.Fatal(err)

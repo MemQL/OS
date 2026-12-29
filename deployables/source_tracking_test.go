@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedRepositoryTracking(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg = "v1:deployables:package:demo"
 	const acct = "v1:accounts:account:self"
@@ -155,6 +157,7 @@ func TestGeneratedRepositoryTracking(t *testing.T) {
 // analyze it or to change its builds. Once its connection has ended everybody who may add
 // repositories connects it again, and until then nobody is offered to analyze it.
 func TestWhoLooksAfterARepository(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg, at, adder, boss = "v1:deployables:package:demo", "2026-12-08T09:00:00Z", "v1:identity:user:adder", "v1:identity:user:boss"
 	for _, c := range []struct {
@@ -283,14 +286,22 @@ func TestWhoLooksAfterARepository(t *testing.T) {
 // Once a repository can no longer be read with its connection, its page says so to everybody who
 // reads it: why, since when, and that the websites stay as they are. It names nobody.
 func TestTheSourcePageSaysThatItsConnectionHasEnded(t *testing.T) {
+	discoverytest.BothWays(t, testTheSourcePageSaysThatItsConnectionHasEnded)
+}
+
+func testTheSourcePageSaysThatItsConnectionHasEnded(t *testing.T) {
 	const pkg, acct, at = "v1:deployables:package:demo", "v1:accounts:account:self", "2026-12-08T09:00:00Z"
 	site := map[string]any{"id": "v1:deployables:site:web", "kind": "static", "status": "live", "hostname": "web.example", "packageId": pkg, "accountId": acct, "createdAt": at}
-	source := map[string]any{"id": pkg, "sourceKind": "repo", "status": "active", "ownerUserId": "v1:identity:user:somebody", "accountId": acct, "createdAt": at, "autoDeploy": true, "credentialId": "one"}
+	source := map[string]any{"id": pkg, "sourceKind": "repo", "status": "active", "ownerUserId": "v1:identity:user:the-adder", "accountId": acct, "createdAt": at, "autoDeploy": true, "credentialId": "one"}
 	r := inventoryReader{read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
 		return map[string][]map[string]any{"siteById": {site}, "packageById": {source}}[name], nil
 	}}
+	gone := "whoever connected it no longer has a technical role in its organization"
+	if auth.PlacesDecide() {
+		gone = "whoever connected it may no longer connect repositories in its organization"
+	}
 	for _, c := range []struct{ ended, credential, says string }{
-		{"", "one", ""}, {"person", "one", "whoever connected it no longer has a technical role in its organization"}, {"revoked", "one", "its GitHub connection was taken back"},
+		{"", "one", ""}, {"person", "one", gone}, {"revoked", "one", "its GitHub connection was taken back"},
 		{"refused", "one", "GitHub no longer accepts its connection"}, {"refused", "", "GitHub no longer shows it without a connection"},
 	} {
 		source["connectionEnded"], source["connectionEndedAt"], source["credentialId"] = c.ended, "", c.credential
@@ -307,7 +318,7 @@ func TestTheSourcePageSaysThatItsConnectionHasEnded(t *testing.T) {
 				t.Errorf("ended as %q the page says %s", c.ended, facts)
 			}
 		}
-		if strings.Contains(facts, "somebody") {
+		if strings.Contains(facts, "the-adder") {
 			t.Errorf("the page names the person: %s", facts)
 		}
 	}

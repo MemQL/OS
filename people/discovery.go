@@ -39,7 +39,7 @@ func changing(refusals ...discovery.OfferedRefusal) *discovery.Offered {
 // method and its intent have one name.
 func onRecord(operation, kind, intent, effect string, affects []string, more ...string) discovery.Binding {
 	b := discovery.Binding{Channel: "builtin", Operation: operation, Endpoint: manages(intent), Subject: kind, RecordType: kind, Intent: intent, Effect: effect, Shape: "one",
-		RequiresRecord: true, Check: open(intent), Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: affects,
+		ByRole: true, RequiresRecord: true, Check: open(intent), Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: affects,
 		Offered: changing()}
 	for _, input := range more {
 		b.Inputs[input] = discovery.Person
@@ -51,6 +51,12 @@ func onRecord(operation, kind, intent, effect string, affects []string, more ...
 	return b
 }
 
+// byPlace gives some fields of a read other words where places decide.
+func byPlace(b discovery.Binding, says map[string]string) discovery.Binding {
+	b.Offered.Read.ByPlace = says
+	return b
+}
+
 func init() {
 	field := func(name, says string) discovery.OfferedField { return discovery.OfferedField{Name: name, Says: says} }
 	everything := []string{"peopleList", "peopleGroups"}
@@ -59,36 +65,38 @@ func init() {
 	takesOut := onRecord("peopleGroupRemove", "group", "takeOut", "Take somebody out of a group, or leave it. They stay in the company, and lose what is shared with the group.", everything, "person")
 	takesOut.Offered = changing(groupHoldsBack)
 	callsItOff := onRecord("peopleCallOff", "invitation", "callOff", "Call off an invitation that nobody has accepted yet. Its link stops working.", []string{"peopleInvitations"})
-	callsItOff.Offered = changing(notCalledOff)
+	callsItOff.Offered, callsItOff.ByRole = changing(notCalledOff), false
 	discovery.Register(discovery.App{
 		ID: "people", Domain: "people", Provider: pluginName, Name: "People",
 		Purpose:  "See the people, groups and invitations of your company, and change them where your role allows it.",
 		Resource: resource, RecordType: "person", RecordTypes: []string{"person", "group", "invitation"}, Inspect: inspect,
 		Tasks: []discovery.Binding{
-			reading("peopleList", "list", "person", "id",
+			byPlace(reading("peopleList", "list", "person", "id",
 				field("name", "Their name, or their address when they gave none; an empty list means that the people are shown to the company's managers alone."),
 				field("email", "The address that they sign in with; it tells apart two people of one name."),
 				field("role", "Their role in this company, from the highest on: owner, developer, admin, member or viewer."),
 				field("me", "Whether this is the person that you work for."),
 				field("may", "What your person can do about them: setRole, add (into a group) and takeOut (of a group); empty when nothing.")),
+				map[string]string{"role": "What they are on this team: owner, manager or member."}),
 			reading("peopleGroups", "groups", "group", "id",
 				field("name", "The group's name."),
 				field("kind", "company for the company's own group, which holds everybody and stays as it is, or custom."),
 				field("people", "The ids of the people in it, as peopleList.list has them; somebody who is suspended is left out."),
 				field("holdsBack", "What it takes away from whoever is in it, or null when that is not known; while there is any, nobody can be taken out of it here."),
 				field("may", "What your person can do with it: add, takeOut, rename and archive; empty when nothing.")),
-			reading("peopleInvitations", "invitations", "invitation", "id",
+			byPlace(reading("peopleInvitations", "invitations", "invitation", "id",
 				field("email", "The address that was invited."),
 				field("role", "The role that they get in this company when they accept."),
 				field("groups", "The ids of the groups that they join when they accept, as peopleGroups.list has them."),
 				field("expires", "When it ends by itself, in UTC."),
 				field("delivery", "Where its link is: email when it was sent to that address, page when it was left on the page where it was approved, failed, or null when not known."),
 				field("may", "callOff when your person can call it off here; when empty, that is not possible here.")),
+				map[string]string{"role": "member, as whoever accepts an invitation is one."}),
 			reading("peopleRoles", "roles", "role", "name",
 				field("name", "A role that your person may give, as peopleSetRole.setRole takes it."),
 				field("says", "What the role allows.")),
 			setsRole,
-			{Channel: "builtin", Operation: "peopleInvite", Endpoint: manages("invite"), Subject: "invitation", Intent: "invite", Shape: "one", Confirm: true,
+			{Channel: "builtin", Operation: "peopleInvite", Endpoint: manages("invite"), Subject: "invitation", Intent: "invite", Shape: "one", Confirm: true, ByRole: true,
 				Inputs: map[string]string{"email": discovery.Person, "role": discovery.Person, "group": discovery.Person}, Outputs: []string{"ok", "id", "delivery"},
 				Affects: []string{"peopleInvitations"}, Variants: rolesToInviteTo,
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "peopleInvite" + says, Refusals: []discovery.OfferedRefusal{
@@ -98,7 +106,7 @@ func init() {
 			takesOut,
 			onRecord("peopleGroupRename", "group", "rename", "Give a group another name. Who is in it and what is shared with it stay the same.", []string{"peopleGroups"}, "name"),
 			onRecord("peopleGroupArchive", "group", "archive", "Archive a group. Everybody in it leaves it and loses what is shared with it. They stay in the company.", append(everything, "peopleInvitations")),
-			{Channel: "builtin", Operation: "peopleGroupCreate", Endpoint: manages("create"), Subject: "group", Intent: "create", Shape: "one",
+			{Channel: "builtin", Operation: "peopleGroupCreate", Endpoint: manages("create"), Subject: "group", Intent: "create", Shape: "one", ByRole: true,
 				Inputs: map[string]string{"name": discovery.Person}, Outputs: []string{"ok", "id"}, Affects: everything, Check: managesPeople,
 				Offered: changing()},
 		}})

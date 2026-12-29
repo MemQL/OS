@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
@@ -87,7 +88,9 @@ func gzippedSize(t *testing.T, b []byte) int {
 	return out.Len()
 }
 
-func TestInterfaceShellLive(t *testing.T) {
+func TestInterfaceShellLive(t *testing.T) { eachWay(t, testInterfaceShellLive) }
+
+func testInterfaceShellLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	sites, api := os.Getenv("LIVE_SITES_HTTP"), os.Getenv("LIVE_API_HTTP")
@@ -150,7 +153,9 @@ func TestInterfaceShellLive(t *testing.T) {
 
 	// Its settings.
 	settings := askNode(t, ctx, sites, http.MethodGet, "/_interface/settings.json", nil)
-	if want := `{"identity":"https://identity.test","api":"https://api.example.test"}`; settings.status != http.StatusOK || string(settings.body) != want {
+	// Places decide at the nodes that all tests share.
+	want := `{"oneOwner":true,"identity":"https://identity.test","api":"https://api.example.test"}`
+	if settings.status != http.StatusOK || string(settings.body) != want {
 		t.Errorf("the settings: status %d, %s", settings.status, settings.body)
 	}
 
@@ -453,7 +458,7 @@ func (pg thePage) signIn(label string, p *pagePerson, path, authorization string
 // person of the role, as the owner's screen does.
 func enrolment(t *testing.T, ctx context.Context, owner *livePerson, id, role string) string {
 	t.Helper()
-	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": id, "primaryEmail": id + "@example.test", "role": role}))
+	createsUser(t, ctx, owner, id, id, id+"@example.test", role)
 	return enrolmentCode(t, ctx, owner, id)
 }
 
@@ -734,12 +739,16 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	pg.signInAt(dev)
 
 	// 5. The API accepts that token, with no credentials.
+	stands, place := "developer", "developer"
+	if auth.PlacesDecide() {
+		stands, place = "viewer", "manager" // the first, whatever they are
+	}
 	me := pg.api(dev, "query", "currentUser", nil)
-	if me.code != "" || len(me.rows) != 1 || me.rows[0]["role"] != "developer" || me.rows[0]["displayName"] != "developer-one" {
+	if me.code != "" || len(me.rows) != 1 || me.rows[0]["role"] != stands || me.rows[0]["displayName"] != "developer-one" {
 		t.Fatalf("currentUser as the developer: %d rows, refused %q", len(me.rows), me.code)
 	}
 	accounts, _ := pg.one(dev, "builtin", "myAccounts", nil)["accounts"].([]any)
-	if self := listed(accounts, "accountId", "self"); self["role"] != "developer" {
+	if self := listed(accounts, "accountId", "self"); self["role"] != place {
 		t.Fatalf("myAccounts as the developer: %d accounts, self %v", len(accounts), self)
 	}
 	screenArgs := func(more map[string]any) map[string]any {
@@ -802,7 +811,7 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	// 7. A viewer placed in the account likes it through the same calls, and
 	// may not choose the default.
 	code := enrolment(t, ctx, owner, "viewer-one", "viewer")
-	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "viewer-one"}))
+	joins(t, ctx, owner, "viewer-one")
 	viewer := pg.addPasskey("the viewer", code)
 	pg.signInAt(viewer)
 	liked := pg.one(viewer, "builtin", "interfaceVersionVote", screenArgs(map[string]any{"versionId": g, "value": "like"}))
@@ -814,6 +823,27 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 		t.Fatalf("interfaceDefaultSelect as the viewer: %d rows, refused %q %q", len(r.rows), r.code, r.protocol)
 	}
 	t.Log("the viewer, placed in acct-self, added a passkey and signed in at the page; its like is kept; interfaceDefaultSelect is refused with PermissionDenied capability_not_held")
+
+	// Somebody without a place still signs in. The page says so by the code of the refusal, and by
+	// that alone: what it reads on every path has it.
+	if auth.PlacesDecide() {
+		hasNoPlace(t, "viewer-one")
+		pg.signInAt(viewer)
+		if r := pg.api(viewer, "query", "currentUser", nil); r.code != "" || len(r.rows) != 1 || r.rows[0]["displayName"] != "viewer-one" {
+			t.Errorf("currentUser without a place: %v, refused %q %q", r.rows, r.code, r.protocol)
+		}
+		if mine, _ := pg.one(viewer, "builtin", "myAccounts", nil)["accounts"].([]any); len(mine) != 0 {
+			t.Errorf("myAccounts without a place: %v", mine)
+		}
+		for name, args := range map[string]map[string]any{
+			"interfaceViewRead": {"accountId": "self", "screen": "os/home"}, "interfaceLookRead": {"accountId": "self"}, "deployablesInventory": {"accountId": "self"},
+		} {
+			if r := pg.api(viewer, "builtin", name, args); r.code != "PermissionDenied" || r.protocol != "no_place" || len(r.rows) != 0 {
+				t.Errorf("%s without a place: %d rows, refused %q %q", name, len(r.rows), r.code, r.protocol)
+			}
+		}
+		t.Log("the viewer, taken out of the organization, signs in and reads their own row and no account; everything else is refused with PermissionDenied no_place")
+	}
 
 	// 9. The sandbox, while the developer is signed in: a draft site, opened
 	// through the page with the token of the developer's sign-in.

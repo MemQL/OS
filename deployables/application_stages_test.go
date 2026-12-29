@@ -8,10 +8,15 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 func TestApplicationStages(t *testing.T) {
+	discoverytest.BothWays(t, testApplicationStages)
+}
+
+func testApplicationStages(t *testing.T) {
 	const account = "v1:accounts:account:self"
 	const when = "2026-12-01T00:00:00Z"
 	const owner = "v1:identity:user:owner"
@@ -146,7 +151,11 @@ func TestApplicationStages(t *testing.T) {
 		t.Fatal("whoever owns the instance reads less")
 	}
 	ac.Role = "user"
-	for _, deny := range []func(){func() { authorized = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleDeveloper }, func() { ac.Role = auth.RoleAdmin }, func() { site["status"] = "archived" }} {
+	denies := []func(){func() { authorized = false }, func() { site["status"] = "archived" }}
+	if !auth.PlacesDecide() { // where the permission is all it takes, whoever they are
+		denies = append(denies, func() { r.canCreate = false }, func() { ac.Role = auth.RoleDeveloper }, func() { ac.Role = auth.RoleAdmin })
+	}
+	for _, deny := range denies {
 		deny()
 		if _, err := page("work", ""); err == nil {
 			t.Fatal("ungranted work queue")

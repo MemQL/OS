@@ -147,33 +147,39 @@ func (q placeQuery) Query([]driver.Value) (driver.Rows, error) {
 	if q.asked == q.fails {
 		return nil, errors.New("the database did not answer")
 	}
-	parts := question.FindStringSubmatch(q.query)
-	if parts == nil {
-		q.t.Errorf("the stand-in database cannot read %s", q.query)
-		return nil, errors.New("the question cannot be read")
+	// Several questions can come as one, each in brackets.
+	each := []string{q.query}
+	if inner, several := strings.CutPrefix(q.query, "("); several {
+		each = strings.Split(strings.TrimSuffix(inner, ")"), ") UNION ALL (")
 	}
-	kind, by, list := parts[1], parts[2], parts[3]
-	found := &placeRows{kind: kind}
-	for _, row := range q.rows[kind] {
-		var fields map[string]any
-		if err := json.Unmarshal([]byte(row[1]), &fields); err != nil {
-			return nil, err
+	found := &placeRows{}
+	for _, one := range each {
+		parts := question.FindStringSubmatch(one)
+		if parts == nil {
+			q.t.Errorf("the stand-in database cannot read %s", one)
+			return nil, errors.New("the question cannot be read")
 		}
-		value := text(fields, "userId")
-		if by == "id" {
-			value = row[0]
-		}
-		if by == "" || strings.Contains(list, "'"+value+"'") {
-			found.left = append(found.left, row)
+		kind, by, list := parts[1], parts[2], parts[3]
+		for _, row := range q.rows[kind] {
+			var fields map[string]any
+			if err := json.Unmarshal([]byte(row[1]), &fields); err != nil {
+				return nil, err
+			}
+			value := text(fields, "userId")
+			if by == "id" {
+				value = row[0]
+			}
+			if by == "" || strings.Contains(list, "'"+value+"'") {
+				found.left = append(found.left, placeRow{kind, row[0], row[1]})
+			}
 		}
 	}
 	return found, nil
 }
 
-type placeRows struct {
-	kind string
-	left [][2]string
-}
+type placeRow struct{ kind, id, payload string }
+
+type placeRows struct{ left []placeRow }
 
 func (*placeRows) Columns() []string {
 	return []string{"id", "createdAt", "createdBy", "concept", "type", "schema", "payload", "metadata", "provenance"}
@@ -183,8 +189,8 @@ func (r *placeRows) Next(out []driver.Value) error {
 	if len(r.left) == 0 {
 		return io.EOF
 	}
-	copy(out, []driver.Value{r.left[0][0], time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "test", r.kind, "object",
-		[]byte("{}"), []byte(r.left[0][1]), []byte("{}"), []byte(`{"kind":"system","name":"test"}`)})
+	copy(out, []driver.Value{r.left[0].id, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "test", r.left[0].kind, "object",
+		[]byte("{}"), []byte(r.left[0].payload), []byte("{}"), []byte(`{"kind":"system","name":"test"}`)})
 	r.left = r.left[1:]
 	return nil
 }
@@ -286,19 +292,34 @@ func listed(t *testing.T, page map[string]any, field string) []string {
 // their session is in, newest first, and nothing else. So does an assistant of
 // theirs, in the account it is connected to.
 func TestWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
+	discoverytest.BothWays(t, testWorkMineIsThePersonsOwnInThisAccount)
+}
+
+func testWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
 	r, store, _, now := readers(t)
 	opened := *now
-	want := map[[2]string][]string{{"u2", "self"}: {}}
-	for i, whose := range [][2]string{{"u1", "a1"}, {"u1", "a1"}, {"u2", "a1"}, {"u1", "a2"}, {"u2", "a1"}, {"u1", "a1"}} {
+	want, began, in := map[[2]string][]string{{"u2", "self"}: {}}, [][2]string{{"u1", "a1"}, {"u1", "a1"}, {"u2", "a1"}, {"u1", "a2"}, {"u2", "a1"}, {"u1", "a1"}}, "a1"
+	if !discovery.NeedsDataRight() {
+		// Where places decide, everybody is in the organization, and what was done elsewhere is there for nobody.
+		want, in = map[[2]string][]string{{"founder", "self"}: {}}, "self"
+		for i := range began {
+			if began[i][1] == "a1" {
+				began[i][1] = in
+			}
+		}
+	}
+	for i, whose := range began {
 		// The first falls on a whole second and the next on its half, which as
 		// text are in order only with every digit there.
 		*now = opened.Add(time.Duration(i) * 500 * time.Millisecond)
 		ticket := begin(t, r, Origin{Person: whose[0], Account: whose[1], Client: "helper", Surface: "chat", Statement: fmt.Sprint("request ", i)}, pause)
-		want[whose] = slices.Insert(want[whose], 0, ticket.Goal)
+		if discovery.NeedsDataRight() || whose[1] == in {
+			want[whose] = slices.Insert(want[whose], 0, ticket.Goal)
+		}
 	}
 	// The engine stores an id in full where the row was written with a short one.
-	store.rows[want[[2]string{"u1", "a1"}][0]]["ownerUserId"] = "v1:identity:user:u1"
-	store.rows[want[[2]string{"u1", "a1"}][1]]["accountId"] = "v1:accounts:account:a1"
+	store.rows[want[[2]string{"u1", in}][0]]["ownerUserId"] = "v1:identity:user:u1"
+	store.rows[want[[2]string{"u1", in}][1]]["accountId"] = "v1:accounts:account:" + in
 	for _, careless := range []bool{false, true} {
 		// What the query let through is looked at again.
 		store.careless = careless
@@ -319,24 +340,26 @@ func TestWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
 	// One record, whole. Text that would mean something elsewhere comes back
 	// as it was written.
 	o := chat
-	o.Surface, o.Statement = "page", "<script>alert(\"1\")</script> && \u202e; DROP\x00 `it`\n"
+	o.Account, o.Surface, o.Statement = in, "page", "<script>alert(\"1\")</script> && \u202e; DROP\x00 `it`\n"
 	*now = opened.Add(time.Minute)
 	pressed := begin(t, r, o, pause)
 	*now = now.Add(2 * time.Second)
 	end(t, r, pressed, "done", "", "")
-	first := answer(t, session("u1", "a1", nil), r, "mine", nil)["records"].([]any)[0]
+	first := answer(t, session("u1", in, nil), r, "mine", nil)["records"].([]any)[0]
 	if want := (map[string]any{"id": pressed.Goal, "statement": o.Statement, "client": "helper", "surface": "page", "state": "ended", "steps": 1.0,
 		"startedAt": stored(opened.Add(time.Minute)), "lastActivityAt": stored(*now)}); !reflect.DeepEqual(first, want) {
 		t.Errorf("a record is\n%#v, want\n%#v", first, want)
 	}
 }
 
-func TestWorkMinePages(t *testing.T) {
+func TestWorkMinePages(t *testing.T) { discoverytest.BothWays(t, testWorkMinePages) }
+
+func testWorkMinePages(t *testing.T) {
 	r, store, _, now := readers(t)
 	pages := func(args map[string]any) (sizes []int, seen []string) {
 		t.Helper()
 		for {
-			page := answer(t, session("u1", "a1", nil), r, "mine", args)
+			page := answer(t, session("u1", "self", nil), r, "mine", args)
 			ids := listed(t, page, "id")
 			sizes, seen = append(sizes, len(ids)), append(seen, ids...)
 			next, more := page["next"]
@@ -369,7 +392,7 @@ func TestWorkMinePages(t *testing.T) {
 		t.Errorf("45 goals come as pages of %v", sizes)
 	}
 	for _, after := range []any{"no marker", 20, true, map[string]any{}} {
-		if page, err := ask(session("u1", "a1", nil), r, "mine", map[string]any{"after": after}); !errors.Is(err, memql.ErrInvalidArgument) {
+		if page, err := ask(session("u1", "self", nil), r, "mine", map[string]any{"after": after}); !errors.Is(err, memql.ErrInvalidArgument) {
 			t.Errorf("after %v: %v %v", after, page, err)
 		}
 	}
@@ -400,7 +423,7 @@ func conversation(t *testing.T, r *Recorder, store *memoryRows, now *time.Time) 
 	begin(t, r, o, Step{App: "fleet", Task: "task.12"})
 	// Another run at the goal, from an hour before, that has no step.
 	early := stored(now.Add(-time.Hour))
-	if err := store.write(t.Context(), "workRunStart", map[string]any{"runId": earlierRun, "goalId": opened.Goal, "ownerUserId": "u1", "accountId": "a1", "startedAt": early}); err != nil {
+	if err := store.write(t.Context(), "workRunStart", map[string]any{"runId": earlierRun, "goalId": opened.Goal, "ownerUserId": "u1", "accountId": "self", "startedAt": early}); err != nil {
 		t.Fatal(err)
 	}
 	store.rows[earlierRun]["heartbeatAt"], store.rows[earlierRun]["status"] = early, "succeeded"
@@ -413,6 +436,10 @@ func conversation(t *testing.T, r *Recorder, store *memoryRows, now *time.Time) 
 const earlierRun = "earlier-run"
 
 func TestWorkOneShowsRunsAndStepsInOrder(t *testing.T) {
+	discoverytest.BothWays(t, testWorkOneShowsRunsAndStepsInOrder)
+}
+
+func testWorkOneShowsRunsAndStepsInOrder(t *testing.T) {
 	r, store, _, now := readers(t)
 	opened := *now
 	goal := conversation(t, r, store, now)
@@ -439,12 +466,12 @@ func TestWorkOneShowsRunsAndStepsInOrder(t *testing.T) {
 		map[string]any{"id": goal.Run, "state": "active", "startedAt": at(0), "lastActivityAt": at(11), "steps": steps},
 	}}
 	for _, id := range []string{goal.Goal, goalConcept + ":" + goal.Goal} {
-		if got := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": id}); !reflect.DeepEqual(got, want) {
+		if got := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": id}); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s reads\n%v, want\n%v", id, got, want)
 		}
 	}
 	// The list counts the steps of both runs, and says when the last one ended.
-	page := answer(t, session("u1", "a1", nil), r, "mine", nil)
+	page := answer(t, session("u1", "self", nil), r, "mine", nil)
 	record := page["records"].([]any)[0].(map[string]any)
 	if record["steps"] != 12.0 || record["state"] != "active" || record["lastActivityAt"] != at(11) {
 		t.Errorf("in the list it is %v", record)
@@ -457,25 +484,29 @@ func TestWorkOneShowsRunsAndStepsInOrder(t *testing.T) {
 	// A run and a step that are about somebody else, or done elsewhere, are not
 	// shown whatever they name.
 	store.careless = true
-	other := begin(t, r, Origin{Person: "u2", Account: "a1", Client: "helper", Surface: "chat", Statement: "not theirs"}, pause)
+	other := begin(t, r, Origin{Person: "u2", Account: "self", Client: "helper", Surface: "chat", Statement: "not theirs"}, pause)
 	store.rows[other.Run]["goalId"], store.rows[other.Step]["runId"] = goal.Goal, goal.Run
 	elsewhere := begin(t, r, Origin{Person: "u1", Account: "a2", Client: "helper", Surface: "chat", Statement: "not here"}, pause)
 	store.rows[elsewhere.Run]["goalId"], store.rows[elsewhere.Step]["runId"] = goal.Goal, goal.Run
-	if got := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": goal.Goal}); !reflect.DeepEqual(got, want) {
+	if got := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": goal.Goal}); !reflect.DeepEqual(got, want) {
 		t.Errorf("with rows of others it reads\n%v, want\n%v", got, want)
 	}
-	if got := answer(t, session("u1", "a1", nil), r, "mine", nil)["records"].([]any)[0].(map[string]any)["steps"]; got != 12.0 {
+	if got := answer(t, session("u1", "self", nil), r, "mine", nil)["records"].([]any)[0].(map[string]any)["steps"]; got != 12.0 {
 		t.Errorf("with rows of others it counts %v steps", got)
 	}
 }
 
 func TestWorkOneOfAnotherPersonIsNotThere(t *testing.T) {
+	discoverytest.BothWays(t, testWorkOneOfAnotherPersonIsNotThere)
+}
+
+func testWorkOneOfAnotherPersonIsNotThere(t *testing.T) {
 	r, _, _, _ := readers(t)
 	mine := begin(t, r, chat, pause)
 	theirs, elsewhere := chat, chat
 	theirs.Person, elsewhere.Account = "u2", "a2"
 	others := begin(t, r, theirs, pause)
-	u1 := session("u1", "a1", nil)
+	u1 := session("u1", "self", nil)
 	missing, unknown := ask(u1, r, "one", map[string]any{"id": "NOSUCHGOAL"})
 	if missing != nil || !errors.Is(unknown, memql.ErrInvalidArgument) {
 		t.Fatalf("a goal that does not exist: %v %v", missing, unknown)
@@ -491,19 +522,19 @@ func TestWorkOneOfAnotherPersonIsNotThere(t *testing.T) {
 		"an id of another concept":     runConcept + ":" + mine.Goal,
 		"nothing, spelled as an empty": "",
 	} {
-		for who, ctx := range both("u1", "a1") {
+		for who, ctx := range both("u1", "self") {
 			if got, err := ask(ctx, r, "one", map[string]any{"id": id}); got != nil || err == nil || err.Error() != unknown.Error() || !errors.Is(err, memql.ErrInvalidArgument) {
 				t.Errorf("%s reads %s: %v %v, want %v", who, what, got, err, unknown)
 			}
 		}
 	}
 	// The account's owner has the list of everybody's work, and no more of it.
-	for who, ctx := range both("boss", "a1") {
+	for who, ctx := range both("founder", "self") {
 		if got, err := ask(ctx, r, "one", map[string]any{"id": mine.Goal}); got != nil || err == nil || err.Error() != unknown.Error() {
 			t.Errorf("%s, who owns the account, reads a member's goal: %v %v", who, got, err)
 		}
 	}
-	for who, ctx := range both("u1", "a1") {
+	for who, ctx := range both("u1", "self") {
 		if got, err := ask(ctx, r, "one", map[string]any{"id": mine.Goal}); err != nil || got["id"] != mine.Goal {
 			t.Errorf("%s reads the person's own: %v %v", who, got, err)
 		}
@@ -513,7 +544,9 @@ func TestWorkOneOfAnotherPersonIsNotThere(t *testing.T) {
 // A conversation's run is never closed. It reads as ended from the moment a
 // step could no longer join it, and as active until then, though its only step
 // is done. An assistant is told so.
-func TestAnIdleRunReadsAsEnded(t *testing.T) {
+func TestAnIdleRunReadsAsEnded(t *testing.T) { discoverytest.BothWays(t, testAnIdleRunReadsAsEnded) }
+
+func testAnIdleRunReadsAsEnded(t *testing.T) {
 	until := fmt.Sprintf("in a conversation until %.0f minutes after", IdleAfter.Minutes())
 	offeredtest.Says(t, "workMine.list", "state", until+" lastActivityAt", "active does not mean that a step is unfinished")
 	offeredtest.Says(t, "workOne.read", "state", until+" its last step", "what became of each step is its status in runs")
@@ -524,9 +557,9 @@ func TestAnIdleRunReadsAsEnded(t *testing.T) {
 	for idle, want := range map[time.Duration]string{0: "active", 29 * time.Minute: "active", IdleAfter: "ended", 31 * time.Minute: "ended"} {
 		*now = last.Add(idle)
 		holds(t, "run", store.row(t, ticket.Run), map[string]any{"status": "running"})
-		whole := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": ticket.Goal})
+		whole := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": ticket.Goal})
 		run := whole["runs"].([]any)[0].(map[string]any)
-		if in := listed(t, answer(t, session("u1", "a1", nil), r, "mine", nil), "state")[0]; whole["state"] != want || run["state"] != want || in != want {
+		if in := listed(t, answer(t, session("u1", "self", nil), r, "mine", nil), "state")[0]; whole["state"] != want || run["state"] != want || in != want {
 			t.Errorf("idle for %s, the goal reads %v, its run %v and in the list %v, want %s", idle, whole["state"], run["state"], in, want)
 		}
 		o := chat
@@ -541,15 +574,19 @@ func TestAnIdleRunReadsAsEnded(t *testing.T) {
 // A press on a page is one step, and is over with it. Nothing can join it, so an
 // assistant is told that what is active can go on, and not that more can come.
 func TestAPressReadsAsEndedWithItsStep(t *testing.T) {
+	discoverytest.BothWays(t, testAPressReadsAsEndedWithItsStep)
+}
+
+func testAPressReadsAsEndedWithItsStep(t *testing.T) {
 	r, _, _, _ := readers(t)
 	press := chat
 	press.Surface = surfacePage
 	ticket := begin(t, r, press, pause)
 	reads := func(want string) {
 		t.Helper()
-		whole := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": ticket.Goal})
+		whole := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": ticket.Goal})
 		run := whole["runs"].([]any)[0].(map[string]any)
-		if in := listed(t, answer(t, session("u1", "a1", nil), r, "mine", nil), "state")[0]; whole["state"] != want || run["state"] != want || in != want {
+		if in := listed(t, answer(t, session("u1", "self", nil), r, "mine", nil), "state")[0]; whole["state"] != want || run["state"] != want || in != want {
 			t.Errorf("the goal reads %v, its run %v and in the list %v, want %s", whole["state"], run["state"], in, want)
 		}
 	}
@@ -564,10 +601,14 @@ func TestAPressReadsAsEndedWithItsStep(t *testing.T) {
 // What runs a step can stop before it closes it. The step says running from then
 // on, also when its run is over.
 func TestAStepThatWasNeverClosedStillSaysRunning(t *testing.T) {
+	discoverytest.BothWays(t, testAStepThatWasNeverClosedStillSaysRunning)
+}
+
+func testAStepThatWasNeverClosedStillSaysRunning(t *testing.T) {
 	r, _, _, now := readers(t)
 	ticket := begin(t, r, chat, pause)
 	*now = now.Add(IdleAfter)
-	run := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": ticket.Goal})["runs"].([]any)[0].(map[string]any)
+	run := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": ticket.Goal})["runs"].([]any)[0].(map[string]any)
 	if step := run["steps"].([]any)[0].(map[string]any); run["state"] != "ended" || step["status"] != "running" || step["finishedAt"] != "" {
 		t.Errorf("the run reads %v", run)
 	}
@@ -587,6 +628,10 @@ func TestAnAssistantIsToldEachWordOfAValue(t *testing.T) {
 // An assistant reads its person's work exactly as they do, and nobody's but
 // theirs. A caller that is neither gets nothing, and no row is asked for.
 func TestWorkAdmitsAnAssistantForBothReads(t *testing.T) {
+	discoverytest.BothWays(t, testWorkAdmitsAnAssistantForBothReads)
+}
+
+func testWorkAdmitsAnAssistantForBothReads(t *testing.T) {
 	r, store, at, now := readers(t)
 	goal := conversation(t, r, store, now)
 	o := chat
@@ -594,19 +639,19 @@ func TestWorkAdmitsAnAssistantForBothReads(t *testing.T) {
 	begin(t, r, o, pause)
 	calls := map[string]map[string]any{"mine": nil, "one": {"id": goal.Goal}}
 	for method, args := range calls {
-		own := answer(t, session("u1", "a1", nil), r, method, args)
-		if got, err := ask(through("u1", "a1"), r, method, args); err != nil || !reflect.DeepEqual(got, own) {
+		own := answer(t, session("u1", "self", nil), r, method, args)
+		if got, err := ask(through("u1", "self"), r, method, args); err != nil || !reflect.DeepEqual(got, own) {
 			t.Errorf("%s through the assistant: %v %v, want %v", method, got, err, own)
 		}
 	}
 	calls["account"] = nil
 	for what, ctx := range map[string]context.Context{
-		"a personal access token": session("u1", "a1", map[string]any{"pat_id": "p1"}),
-		"a badge":                 session("u1", "a1", map[string]any{"class": "badge"}),
-		"an assistant's token that came in another way": session("u1", "a1", map[string]any{"class": "assistant"}),
-		"the person's borrowed authority":               auth.ContextWithUserActor(session("u1", "a1", nil), "v1:identity:user:u1"),
-		"one person's assistant in another's session":   auth.ContextWithAssistantSession(session("u1", "a1", nil), auth.AssistantCaller{UserID: "v1:identity:user:u2", SessionID: "s1", Label: "helper", Account: "a1"}),
-		"the cluster": auth.ContextWithSystemActor(session("u1", "a1", nil), "test"),
+		"a personal access token": session("u1", "self", map[string]any{"pat_id": "p1"}),
+		"a badge":                 session("u1", "self", map[string]any{"class": "badge"}),
+		"an assistant's token that came in another way": session("u1", "self", map[string]any{"class": "assistant"}),
+		"the person's borrowed authority":               auth.ContextWithUserActor(session("u1", "self", nil), "v1:identity:user:u1"),
+		"one person's assistant in another's session":   auth.ContextWithAssistantSession(session("u1", "self", nil), auth.AssistantCaller{UserID: "v1:identity:user:u2", SessionID: "s1", Label: "helper", Account: "self"}),
+		"the cluster": auth.ContextWithSystemActor(session("u1", "self", nil), "test"),
 		"nobody":      context.Background(),
 	} {
 		at.asked, store.reads = 0, nil
@@ -624,6 +669,7 @@ func TestWorkAdmitsAnAssistantForBothReads(t *testing.T) {
 // Work is read where the person is: in the account of their session, while
 // they are in it and the account has the app.
 func TestWorkIsReadWhereThePersonIs(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	r, store, at, _ := readers(t)
 	mine := begin(t, r, Origin{Person: "u2", Account: "a2", Client: "helper", Surface: "chat", Statement: "from when they were there"}, pause)
 	unbound := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), map[string]any{"sub": "v1:identity:user:u1"}),
@@ -665,8 +711,18 @@ func TestWorkIsReadWhereThePersonIs(t *testing.T) {
 // A right counts as it is when the call is made, and not as it was at the call
 // before: a session can outlive its person's place in the account.
 func TestARightThatChangesBetweenTwoCalls(t *testing.T) {
+	discoverytest.BothWays(t, testARightThatChangesBetweenTwoCalls)
+}
+
+func testARightThatChangesBetweenTwoCalls(t *testing.T) {
 	r, store, at, _ := readers(t)
-	calls := map[string]map[string]any{"mine": nil, "one": {"id": begin(t, r, chat, pause).Goal}, "account": nil}
+	places := !discovery.NeedsDataRight()
+	o, in := chat, "a1"
+	if places {
+		in = "self"
+	}
+	o.Account = in
+	calls := map[string]map[string]any{"mine": nil, "one": {"id": begin(t, r, o, pause).Goal}, "account": nil}
 	may := func(who string, ctx context.Context, want bool, methods ...string) {
 		t.Helper()
 		for _, method := range methods {
@@ -678,12 +734,23 @@ func TestARightThatChangesBetweenTwoCalls(t *testing.T) {
 		}
 	}
 
-	member, helper := session("u1", "a1", nil), through("u1", "a1")
+	member, helper := session("u1", in, nil), through("u1", in)
 	may("a member", member, true, "mine", "one")
 	may("their assistant", helper, true, "mine", "one")
-	at.change("v1:identity:groupMembership", "acct-a1-u1", map[string]any{"status": "removed"})
+	at.change("v1:identity:groupMembership", "acct-"+in+"-u1", map[string]any{"status": "removed"})
 	may("a person who left", member, false, "mine", "one")
 	may("the assistant of a person who left", helper, false, "mine", "one")
+
+	if places {
+		// What everybody did is for a Manager, whose call loses it with their membership.
+		member := session("u2", in, nil)
+		manager := auth.ContextWithAccess(member, &auth.AccessContext{UserId: "v1:identity:user:u2", Role: auth.RoleManager})
+		may("a member", member, false, "account")
+		may("a Manager", manager, true, "account", "mine")
+		at.change("v1:identity:groupMembership", "acct-self-u2", map[string]any{"status": "removed"})
+		may("a Manager who left", manager, false, "account", "mine")
+		return
+	}
 
 	// The account's row says who owns it. As the engine does when that changes,
 	// both people are also given a developer's place there.
@@ -699,6 +766,7 @@ func TestARightThatChangesBetweenTwoCalls(t *testing.T) {
 }
 
 func TestWorkAccountIsForTheAccountsOwner(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	r, store, at, now := readers(t)
 	open := func(person, account string) string {
 		t.Helper()
@@ -783,6 +851,10 @@ func TestWorkAccountIsForTheAccountsOwner(t *testing.T) {
 // A read of the record that failed is said to have failed. It is never an empty
 // list, a goal that is not there or a caller who may not ask.
 func TestAReadThatFailedIsNoAnswer(t *testing.T) {
+	discoverytest.BothWays(t, testAReadThatFailedIsNoAnswer)
+}
+
+func testAReadThatFailedIsNoAnswer(t *testing.T) {
 	r, store, at, now := readers(t)
 	var goal Ticket
 	for range 21 {
@@ -794,9 +866,9 @@ func TestAReadThatFailedIsNoAnswer(t *testing.T) {
 		args    map[string]any
 		queries []string
 	}{
-		"mine":    {session("u1", "a1", nil), nil, []string{"workGoalsOfPerson", "workRunsOfGoals", "workStepsOfRuns"}},
-		"one":     {session("u1", "a1", nil), map[string]any{"id": goal.Goal}, []string{"workRecorderGoal", "workRunsOfGoals", "workStepsOfRuns"}},
-		"account": {session("boss", "a1", nil), nil, []string{"workGoalsInAccount", "workRunsOfGoals", "workStepsOfRuns", "name"}},
+		"mine":    {session("u1", "self", nil), nil, []string{"workGoalsOfPerson", "workRunsOfGoals", "workStepsOfRuns"}},
+		"one":     {session("u1", "self", nil), map[string]any{"id": goal.Goal}, []string{"workRecorderGoal", "workRunsOfGoals", "workStepsOfRuns"}},
+		"account": {session("founder", "self", nil), nil, []string{"workGoalsInAccount", "workRunsOfGoals", "workStepsOfRuns", "name"}},
 	}
 	failed := func(what string, got map[string]any, err error) {
 		t.Helper()
@@ -955,26 +1027,30 @@ func TestTheNameOfAPerson(t *testing.T) {
 
 // More runs and steps than one read answers are read to the end.
 func TestALongConversationIsReadToTheEnd(t *testing.T) {
+	discoverytest.BothWays(t, testALongConversationIsReadToTheEnd)
+}
+
+func testALongConversationIsReadToTheEnd(t *testing.T) {
 	r, store, _, now := readers(t)
 	opened := begin(t, r, chat, pause)
 	for seq := 2; seq <= 3*memoryPage+1; seq++ {
-		if err := store.write(t.Context(), "workStepBegin", map[string]any{"stepId": fmt.Sprintf("STEP%d", 9999-seq), "runId": opened.Run, "ownerUserId": "u1", "accountId": "a1",
+		if err := store.write(t.Context(), "workStepBegin", map[string]any{"stepId": fmt.Sprintf("STEP%d", 9999-seq), "runId": opened.Run, "ownerUserId": "u1", "accountId": "self",
 			"seq": seq, "app": "fleet", "task": "t", "startedAt": stored(*now)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	steps := answer(t, session("u1", "a1", nil), r, "one", map[string]any{"id": opened.Goal})["runs"].([]any)[0].(map[string]any)["steps"].([]any)
+	steps := answer(t, session("u1", "self", nil), r, "one", map[string]any{"id": opened.Goal})["runs"].([]any)[0].(map[string]any)["steps"].([]any)
 	for i, step := range steps {
 		if step.(map[string]any)["seq"] != float64(i+1) {
 			t.Fatalf("step %d is %v", i+1, step)
 		}
 	}
-	if count := answer(t, session("u1", "a1", nil), r, "mine", nil)["records"].([]any)[0].(map[string]any)["steps"]; len(steps) != 3*memoryPage+1 || count != float64(len(steps)) {
+	if count := answer(t, session("u1", "self", nil), r, "mine", nil)["records"].([]any)[0].(map[string]any)["steps"]; len(steps) != 3*memoryPage+1 || count != float64(len(steps)) {
 		t.Errorf("%d steps are shown and %v counted, want %d", len(steps), count, 3*memoryPage+1)
 	}
 	// A read that never comes to its end is a failure, and not a loop.
 	store.stuck = true
-	if got, err := ask(session("u1", "a1", nil), r, "mine", nil); got != nil || err == nil {
+	if got, err := ask(session("u1", "self", nil), r, "mine", nil); got != nil || err == nil {
 		t.Errorf("with pages that do not move on: %v %v", got, err)
 	}
 }
@@ -982,6 +1058,10 @@ func TestALongConversationIsReadToTheEnd(t *testing.T) {
 // What Work's marks name is in its answers: the rows, their ids, each field and
 // both ends of a page. The list of everybody's work is not offered.
 func TestWorkOffersWhatItAnswers(t *testing.T) {
+	discoverytest.BothWays(t, testWorkOffersWhatItAnswers)
+}
+
+func testWorkOffersWhatItAnswers(t *testing.T) {
 	marks := map[string]discovery.Mark{}
 	for _, m := range discovery.Marks() {
 		if m.App == "work" {
@@ -1003,7 +1083,7 @@ func TestWorkOffersWhatItAnswers(t *testing.T) {
 	*now = now.Add(20 * time.Hour)
 
 	list := marks["workMine"]
-	page := answer(t, through("u1", "a1"), r, "mine", nil)
+	page := answer(t, through("u1", "self"), r, "mine", nil)
 	read := list.Offered.Read
 	rows, _ := page[read.Rows].([]any)
 	if len(rows) != 20 || rows[0].(map[string]any)[read.Key] != goal.Goal {
@@ -1012,14 +1092,14 @@ func TestWorkOffersWhatItAnswers(t *testing.T) {
 	if list.Inputs[read.After] != discovery.Cursor || len(list.Inputs) != 1 {
 		t.Errorf("the next page is asked for by %v", list.Inputs)
 	}
-	if rest := answer(t, through("u1", "a1"), r, "mine", map[string]any{read.After: page[read.Next]}); len(rest[read.Rows].([]any)) != 1 {
+	if rest := answer(t, through("u1", "self"), r, "mine", map[string]any{read.After: page[read.Next]}); len(rest[read.Rows].([]any)) != 1 {
 		t.Errorf("the page after %q by %q is %v", read.Next, read.After, rest)
 	}
 	one := marks["workOne"]
 	if one.RecordType != "work" || !one.RequiresRecord || !maps.Equal(one.Inputs, map[string]string{"id": discovery.Record}) {
 		t.Errorf("one is asked for by %v of a %q", one.Inputs, one.RecordType)
 	}
-	for operation, record := range map[string]any{"workMine": rows[0], "workOne": answer(t, through("u1", "a1"), r, "one", map[string]any{"id": goal.Goal})} {
+	for operation, record := range map[string]any{"workMine": rows[0], "workOne": answer(t, through("u1", "self"), r, "one", map[string]any{"id": goal.Goal})} {
 		fields := record.(map[string]any)
 		delete(fields, "id")
 		var want []string
@@ -1039,6 +1119,10 @@ func TestWorkOffersWhatItAnswers(t *testing.T) {
 // Its tests read them from files, so each file has to hold what Work answers.
 // Work draws new ids every time, and the files have fixed ones in their place.
 func TestTheFilesTheDoorsTestsReadAreWorksAnswers(t *testing.T) {
+	discoverytest.BothWays(t, testTheFilesTheDoorsTestsReadAreWorksAnswers)
+}
+
+func testTheFilesTheDoorsTestsReadAreWorksAnswers(t *testing.T) {
 	r, store, _, now := readers(t)
 	goal := conversation(t, r, store, now)
 	fixed := strings.NewReplacer(goal.Goal, "goal-1", goal.Run, "later-run")
@@ -1046,7 +1130,7 @@ func TestTheFilesTheDoorsTestsReadAreWorksAnswers(t *testing.T) {
 		method string
 		args   map[string]any
 	}{"workMine": {"mine", nil}, "workOne": {"one", map[string]any{"id": goal.Goal}}} {
-		data, err := json.Marshal(answer(t, through("u1", "a1"), r, call.method, call.args))
+		data, err := json.Marshal(answer(t, through("u1", "self"), r, call.method, call.args))
 		if err != nil {
 			t.Fatal(operation, err)
 		}
@@ -1089,7 +1173,7 @@ func TestTheCatalogueLooksAtTheGoalItself(t *testing.T) {
 		store.failRead = c.fail
 		ctx, failures := auth.ContextWithReadFailures(context.Background())
 		request := discovery.Request{Engine: engine, Target: discovery.Target{ID: c.id, Kind: "work"},
-			Session: memql.DiscoverySession{Person: "u1", Account: memql.PersonAccount{AccountID: "a1"}}}
+			Session: memql.DiscoverySession{Person: "u1", Account: memql.PersonAccount{AccountID: "self"}}}
 		request.Facts = inspectGoal(discovery.Asking(ctx), request)
 		if got := itsPersons(ctx, request); got != c.want || (failures.Err() != nil) != (c.fail != "") {
 			t.Errorf("%s: %v, with %v noted", c.what, got, failures.Err())
@@ -1100,9 +1184,13 @@ func TestTheCatalogueLooksAtTheGoalItself(t *testing.T) {
 // Whoever may read their work reads it, or is told that something could not be
 // read. They are not told that it is not theirs.
 func TestNoWorkIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.BothWays(t, testNoWorkIsRefusedForWhatWasNotRead)
+}
+
+func testNoWorkIsRefusedForWhatWasNotRead(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin} {
 		r := &Recorder{engine: discoverytest.Instance(t, role, false, "")}
-		for _, account := range []string{"self", discoverytest.Client} {
+		for _, account := range discoverytest.Accounts() {
 			discoverytest.NeverRefused(t, fmt.Sprintf("the work in %s of its %s", account, role), discoverytest.AssistantIn(role, account), func(ctx context.Context) error {
 				_, _, _, err := r.reader(ctx, discoverytest.Person)
 				return err

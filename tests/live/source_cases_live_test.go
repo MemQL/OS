@@ -363,20 +363,20 @@ func TestSourceDeliveryLive(t *testing.T) {
 		t.Error("polling did not resume after the project layout was restored")
 	}
 	// A shared account does not transfer one person's pasted credential.
-	developer := enrol(t, ctx, identity, owner, "developer")
-	developer.connect(t, ctx, api)
-	devMe := developer.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
-	devID := devMe[0]["id"].(string)
-	if _, err := developer.queries.ExecuteNamed(ctx, "packageSetAutoDeploy", call(t, "builtin packageSetAutoDeploy", map[string]any{"packageId": packageID, "autoDeploy": false})); err == nil {
-		t.Fatal("another developer changed the owner's deployment policy")
+	member := enrol(t, ctx, identity, owner, "viewer")
+	member.connect(t, ctx, api)
+	memberMe := member.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	memberID := memberMe[0]["id"].(string)
+	if _, err := member.queries.ExecuteNamed(ctx, "packageSetAutoDeploy", call(t, "builtin packageSetAutoDeploy", map[string]any{"packageId": packageID, "autoDeploy": false})); err == nil {
+		t.Fatal("another member changed the owner's deployment policy")
 	}
-	devCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, devID), &auth.AccessContext{UserId: devID, Role: auth.Role("developer")})
+	memberCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, memberID), &auth.AccessContext{UserId: memberID, Role: auth.Role("viewer")})
 	rawPackage := func(rowID string, data map[string]any) error {
 		b, e := json.Marshal(data)
 		if e != nil {
 			t.Fatal(e)
 		}
-		_, e = developer.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString("v1:deployables:package"), parser.QuoteString("v1:deployables:package:"+rowID), b))
+		_, e = member.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString("v1:deployables:package"), parser.QuoteString("v1:deployables:package:"+rowID), b))
 		return e
 	}
 	if e := rawPackage(packageID, map[string]any{"repoUrl": "https://github.com/example/other"}); e == nil {
@@ -384,17 +384,19 @@ func TestSourceDeliveryLive(t *testing.T) {
 	}
 	const other = "sample-other-source"
 	if e := rawPackage(other, map[string]any{"ownerUserId": ownerID, "name": "other", "accountId": "self", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id, "status": "active"}); e == nil {
-		rows := developer.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": other}))
-		if len(rows) != 1 || memql.BareShortId(fmt.Sprint(rows[0]["ownerUserId"])) != memql.BareShortId(devID) {
+		rows := member.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": other}))
+		if len(rows) != 1 || memql.BareShortId(fmt.Sprint(rows[0]["ownerUserId"])) != memql.BareShortId(memberID) {
 			t.Fatal("a direct insert impersonated the credential owner")
 		}
 	}
-	if _, err := developer.queries.ExecuteNamed(ctx, "createPackage", call(t, "mutation createPackage", map[string]any{"packageId": "sample-dev", "accountId": "self", "name": "mine", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id})); err == nil {
-		t.Error("a developer registered a source with another person's credential")
+	// They may connect repositories themselves, with a connection of their own.
+	mayToo(t, ctx, owner, "viewer-one", "pipelines/see", "pipelines/connect")
+	if _, err := member.queries.ExecuteNamed(ctx, "packageRegisterSource", call(t, "builtin packageRegisterSource", map[string]any{"packageId": "sample-dev", "accountId": "self", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id})); err == nil {
+		t.Error("a member registered a source with another person's credential")
 	}
-	if snapshot, e := sources.Fetch(devCtx, "sample-dev"); e == nil {
+	if snapshot, e := sources.Fetch(memberCtx, "sample-dev"); e == nil {
 		snapshot.Close()
-		t.Fatal("a developer could fetch with another person's credential")
+		t.Fatal("a member could fetch with another person's credential")
 	}
 	if _, err = owner.queries.ExecuteNamed(ctx, "sourceCredentialRevoke", call(t, "builtin sourceCredentialRevoke", map[string]any{"credentialId": id})); err != nil {
 		t.Fatal(err)

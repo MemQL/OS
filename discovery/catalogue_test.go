@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestBindingsFailClosed(t *testing.T) {
@@ -84,6 +86,7 @@ func TestBindingsFailClosed(t *testing.T) {
 	bad()
 }
 func TestOwnershipContractsStayDistinct(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	assign := ownershipTask(memql.OwnershipOffer{Action: "assign", Scope: "organization"})
 	bound := ownershipTask(memql.OwnershipOffer{Action: "assign", Scope: "organization", Bound: true})
 	transfer := ownershipTask(memql.OwnershipOffer{Action: "transfer", Scope: "organization"})
@@ -199,6 +202,7 @@ func TestPrivateOptionalFilterNeverBecomesAnInput(t *testing.T) {
 }
 
 func TestOwnershipTasksDescribeConsequencesAndInputs(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, o := range []memql.OwnershipOffer{{Action: "claim"}, {Action: "defer"}, {Action: "assign", Scope: "organization"}, {Action: "assign", Scope: "organization", Bound: true}, {Action: "transfer", Scope: "organization"}, {Action: "transfer", Scope: "instance"}, {Action: "cancel", Scope: "organization"}, {Action: "disable"}, {Action: "enable"}, {Action: "snooze"}} {
 		task := ownershipTask(o)
 		if task.Label == "" || task.Effect == "" || task.Adapter != "ownerSettings" || task.Confirm != (o.Action == "claim" || o.Action == "assign" || o.Action == "transfer" || o.Action == "disable" || o.Action == "cancel") {
@@ -215,6 +219,26 @@ func TestOwnershipTasksDescribeConsequencesAndInputs(t *testing.T) {
 		}
 		if o.Action == "transfer" && (len(task.Inputs) != 1 || task.Inputs[0].Type != "email" || task.Inputs[0].Source != Person || !task.Inputs[0].Required) {
 			t.Error("unrecognized recipient contract")
+		}
+	}
+}
+
+// Where places decide an instance has one Owner. The one thing to hand on is all of it, and no
+// word speaks of a second role.
+func TestTheOneOwnerHasOneThingToHandOn(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	if roles := ownerRoles(); len(roles) != 1 || roles[0] != (OwnerRole{"instance", "Owner"}) {
+		t.Errorf("the owners are %v", roles)
+	}
+	hand := ownershipTask(memql.OwnershipOffer{Action: "transfer", Scope: "instance"})
+	if !slices.Equal(hand.Outputs, []string{"instance"}) || len(hand.Inputs) != 1 || hand.Inputs[0].Type != "email" || !hand.Confirm {
+		t.Errorf("handing on is %+v", hand)
+	}
+	for _, task := range []Task{hand, ownershipTask(memql.OwnershipOffer{Action: "cancel", Scope: "instance"})} {
+		for _, older := range []string{"Instance Owner", "Organization Owner", "role", "assignment"} {
+			if task.Label == "" || strings.Contains(task.Label+task.Effect, older) {
+				t.Errorf("%s speaks of %q: %s. %s", task.ID, older, task.Label, task.Effect)
+			}
 		}
 	}
 }

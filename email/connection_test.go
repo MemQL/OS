@@ -19,6 +19,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The owner's builtin, which checks the instance's one ACS connection and
@@ -36,7 +37,22 @@ var (
 
 // connectionOwnerContext is a signed-in cluster owner, owner-1.
 func connectionOwnerContext() context.Context {
-	return auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "owner-1", Role: auth.RoleOwner})
+	return signedIn("owner-1", auth.RoleOwner, "", nil)
+}
+
+// writesTheConnection is who writes what is sealed for the owner: the instance where places
+// decide, and the owner elsewhere.
+func writesTheConnection() string {
+	if auth.PlacesDecide() {
+		return "system:email:connection"
+	}
+	return "owner-1"
+}
+
+// ownersRight is the right to a connection where the Owner alone has it.
+func ownersRight(ctx context.Context, account, verb, resource string) bool {
+	ac, _ := auth.AccessFromContext(ctx)
+	return ac.IsClusterOwner() && connects(ctx, account, verb, resource)
 }
 
 // connectionFixture is a Service whose holds, secret lookups, calls and
@@ -92,6 +108,7 @@ func newConnectionFixture(t *testing.T) *connectionFixture {
 	f := &connectionFixture{answer: acsAsMeasured(t, connectionKeyBytes)}
 	verified := 0
 	f.service = &Service{
+		rights: rights(ownersRight),
 		hold: func(_ context.Context, key string) (acsOperationGate, error) {
 			f.events = append(f.events, "hold "+key)
 			return connectionGate{
@@ -184,11 +201,17 @@ func (f *connectionFixture) connect(t *testing.T, ctx context.Context, endpoint,
 // and the instance itself are refused before anything is held, asked, looked
 // up or written; the owner's call of the builtin is answered ok.
 func TestConnectionNeedsTheClusterOwner(t *testing.T) {
+	discoverytest.BothWays(t, testConnectionNeedsTheClusterOwner)
+}
+
+func testConnectionNeedsTheClusterOwner(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), "system:email:connection-test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	as := func(ac *auth.AccessContext) context.Context { return auth.ContextWithAccess(context.Background(), ac) }
+	as := func(ac *auth.AccessContext) context.Context {
+		return auth.ContextWithClaims(auth.ContextWithAccess(context.Background(), ac), map[string]any{"sub": ac.UserId})
+	}
 	for name, ctx := range map[string]context.Context{
 		"no access":             context.Background(),
 		"a developer":           as(&auth.AccessContext{UserId: "developer-1", Role: auth.RoleDeveloper}),
@@ -219,6 +242,10 @@ func TestConnectionNeedsTheClusterOwner(t *testing.T) {
 // of at least 32 bytes, is refused by its reason, with nothing held, asked or
 // written.
 func TestConnectionRefusesABadEndpointOrKey(t *testing.T) {
+	discoverytest.BothWays(t, testConnectionRefusesABadEndpointOrKey)
+}
+
+func testConnectionRefusesABadEndpointOrKey(t *testing.T) {
 	short := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("c", 31)))
 	for _, tc := range []struct{ name, endpoint, key, reason string }{
 		{"plain http", "http://x.communication.azure.com", connectionKey, "endpoint_invalid"},
@@ -256,6 +283,10 @@ func TestConnectionRefusesABadEndpointOrKey(t *testing.T) {
 // passes. Any other answer, or none within the bound, refuses the connection,
 // and nothing is looked up or written.
 func TestConnectionProbeSendsNoMail(t *testing.T) {
+	discoverytest.BothWays(t, testConnectionProbeSendsNoMail)
+}
+
+func testConnectionProbeSendsNoMail(t *testing.T) {
 	t.Run("the resource's key", func(t *testing.T) {
 		f := newConnectionFixture(t)
 		reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint, connectionKey)
@@ -369,6 +400,10 @@ func TestConnectionProbeSendsNoMail(t *testing.T) {
 // name, read fresh, is written again under its id; a name with no row gets a
 // fresh id. Two rows under either name are ambiguous, and nothing is written.
 func TestConnectionReplacesTheRowItFinds(t *testing.T) {
+	discoverytest.BothWays(t, testConnectionReplacesTheRowItFinds)
+}
+
+func testConnectionReplacesTheRowItFinds(t *testing.T) {
 	f := newConnectionFixture(t)
 	f.found = map[string][]string{AccessKeySecret: {"stored-key-row"}}
 	reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint+"/", connectionKey)
@@ -396,8 +431,8 @@ func TestConnectionReplacesTheRowItFinds(t *testing.T) {
 		if value, err := secret.Decrypt(sealed); err != nil || value != tc.value {
 			t.Errorf("%s was sealed as %q (%v), want %q", tc.name, value, err, tc.value)
 		}
-		if row["name"] != tc.name || row["fingerprint"] != secret.Fingerprint(tc.value) || row["kind"] != "vendor_api_key" || row["addedBy"] != "owner-1" || f.writers[i] != "owner-1" {
-			t.Errorf("%s was written as %v by %q, want its name and fingerprint, kind vendor_api_key, added by and written as owner-1", tc.name, row, f.writers[i])
+		if row["name"] != tc.name || row["fingerprint"] != secret.Fingerprint(tc.value) || row["kind"] != "vendor_api_key" || row["addedBy"] != "owner-1" || f.writers[i] != writesTheConnection() {
+			t.Errorf("%s was written as %v by %q, want its name and fingerprint, kind vendor_api_key, added by owner-1 and written as %s", tc.name, row, f.writers[i], writesTheConnection())
 		}
 	}
 	if id := f.written[1]["id"]; id != "stored-key-row" {
@@ -427,6 +462,10 @@ func TestConnectionReplacesTheRowItFinds(t *testing.T) {
 // before they are written. A hold lost by then ends the connection with that
 // error, and nothing is written.
 func TestConnectionWritesNothingOnceItsHoldIsLost(t *testing.T) {
+	discoverytest.BothWays(t, testConnectionWritesNothingOnceItsHoldIsLost)
+}
+
+func testConnectionWritesNothingOnceItsHoldIsLost(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		lostAt int

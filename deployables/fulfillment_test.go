@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 func TestAccessReview(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const account = "v1:accounts:account:self"
 	const when = "2026-12-01T00:00:00Z"

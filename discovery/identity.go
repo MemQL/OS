@@ -32,13 +32,14 @@ func init() {
 		// The write that makes a person goes by the role alone. A grant opens the
 		// call and not the write.
 		{ID: "directory", Title: "Manage people", Operations: "createUser searchUsers setUserDisplayName userById userCount userDisplayById", Check: instanceGate(auth.AtLeastAdmin)},
-		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity", Check: instanceGate(auth.IsOwner)},
+		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents", Check: instanceGate(auth.IsOwner)},
+		{ID: "signIns", Title: "Review everybody's sign-ins", Operations: "recentAuthActivity", Check: runsTheInstance("recentAuthActivity")},
 		// All of these ask for the right to change people, so one stands for them.
 		{ID: "revocation", Title: "Review sessions, tokens and badges, or call off an account deletion", Operations: "badgeIdentitiesForUser cancelUserDeletion patIdentitiesForUser patIdentityById revokeUserSession sessionsForSubjectAdmin", Check: instanceCall("revokeUserSession")},
 		{ID: "groups", Title: "Review group membership", Operations: "groupsAll groupsBrowse groupById groupsForUser groupsForAccount membersOfGroup", Check: groupsShown},
 		{ID: "accounts", Title: "Manage my customer accounts", Operations: "accountById accounts archiveAccount createAccount updateAccount", Check: ownAccounts},
 		{ID: "configuration", Title: "Review instance configuration", Operations: "clusterSettingsCurrent", Check: instanceCall("clusterSettingsCurrent")},
-		{ID: "authoredAutomations", Title: "Halt or resume authored automations", Operations: "setAuthoredAutomationsEnabled", Check: instanceGate(auth.IsOwner)},
+		{ID: "authoredAutomations", Title: "Halt or resume authored automations", Operations: "setAuthoredAutomationsEnabled", Check: runsTheInstance("setAuthoredAutomationsEnabled")},
 		{ID: "machines", Title: "Review machine credentials", Operations: "nodeTokenIdentitiesAdmin", Check: instanceCall("nodeTokenIdentitiesAdmin")},
 		// A grant opens the list as well. The message that sets the origins of a
 		// client goes by the role alone.
@@ -59,13 +60,20 @@ func init() {
 var instanceRole = OwnerRole{"instance", "Instance Owner"}
 var organizationRole = OwnerRole{"organization", "Organization Owner"}
 
+// ownerRoles are the two owner roles, and where places decide the one Owner.
+func ownerRoles() []OwnerRole {
+	roles := []OwnerRole{instanceRole, organizationRole}
+	ByPlace(func() bool { return true }, func() bool { roles = []OwnerRole{{instanceRole.Subject, "Owner"}}; return true })
+	return roles
+}
+
 func bindOwnership(e *memql.MemQLEngine, d *Description, plan memql.OwnershipPlan) bool {
 	required, ok := e.OwnershipConcepts()
 	if !ok {
 		return false
 	}
 	d.OwnerRevision = plan.Revision
-	d.OwnerRoles = []OwnerRole{instanceRole, organizationRole}
+	d.OwnerRoles = ownerRoles()
 	for _, o := range plan.Offers {
 		t := ownershipTask(o)
 		if t.Label == "" {
@@ -86,10 +94,15 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 	if subject == "" {
 		subject = "ownership"
 	}
+	roles := ownerRoles()
+	outputs := []string{}
+	for _, r := range roles {
+		outputs = append(outputs, r.Subject)
+	}
 	t := Task{
 		ID: "ownership." + subject + "." + o.Action, Subject: subject, Intent: o.Action,
 		Channel: "identity", Operation: "ownership", Adapter: "ownerSettings", Shape: "one",
-		Inputs: []Input{}, Outputs: []string{instanceRole.Subject, organizationRole.Subject}, Affects: []string{"ownership"},
+		Inputs: []Input{}, Outputs: outputs, Affects: []string{"ownership"},
 	}
 	switch o.Action {
 	case "claim":
@@ -106,13 +119,16 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 		} else {
 			t.Label, t.Effect = "Transfer the "+role+" role", "You keep this role until the recipient accepts."
 		}
+		if len(roles) == 1 {
+			t.Label, t.Effect = "Hand over the instance", "You stay the Owner until the recipient accepts. Then all of it is theirs at once, and you become a member with nothing ticked."
+		}
 		t.Effect += " Confirm with your passkey to send the invitation. It expires in 24 hours."
 		t.Confirm = true
 		if !o.Bound {
 			t.Inputs = []Input{{Name: "email", Type: "email", Source: Person, Required: true, MaxLength: 254, Description: "Use the recipient’s own address. They’ll verify it before accepting."}}
 		}
 	case "cancel":
-		t.Label, t.Effect, t.Confirm = "Cancel invitation", "The invitation link will stop working. The current assignments will stay in place.", true
+		t.Label, t.Effect, t.Confirm = "Cancel invitation", "The invitation link will stop working. Nothing else changes.", true
 	case "snooze":
 		t.Label, t.Effect = "Remind me in 30 days", "Keep both roles and show the reminder in 30 days."
 	case "disable":
@@ -152,7 +168,36 @@ func sessionTasks(ctx context.Context, r Request) ([]Task, error) {
 		}
 		out = append(out, t)
 	}
+	if t, ok := organizationName(ctx, r); ok {
+		out = append(out, t)
+	}
 	return out, nil
+}
+
+// organizationName offers the name of the one organization to whoever may change it where places
+// decide, the Owner or a Manager in their own session. A Manager changes nothing else of its record.
+func organizationName(ctx context.Context, r Request) (Task, bool) {
+	const operation = "updateClientAccount"
+	f, ok := r.Engine.DiscoverableFunction(ctx, operation)
+	_, others := auth.RequirePersonSession(ctx)
+	if !ok || others != nil || NeedsDataRight() || !r.Session.Account.Primary || f.Origin != "unified:accounts/mutations.memql" || f.ArgsSchema == nil {
+		return Task{}, false
+	}
+	t := Task{ID: "accounts.rename", Subject: "organization", Intent: "rename", Operation: operation, Channel: "mutation",
+		Effect: "Change the name of your organization.", Shape: "one", Outputs: []string{"name"}, Affects: []string{"myAccounts"}}
+	for _, field := range f.ArgsSchema.Fields {
+		switch field.Name {
+		case "accountId":
+			in := InputOf(field, Fixed)
+			in.Value = r.Session.Account.AccountID
+			t.Inputs = append(t.Inputs, in)
+		case "name":
+			in := InputOf(field, Person)
+			in.Required = true
+			t.Inputs = append(t.Inputs, in)
+		}
+	}
+	return t, len(t.Inputs) == 2
 }
 
 func personalTasks() []Binding {
@@ -300,6 +345,14 @@ func instanceCall(operation string) Check {
 	return func(ctx context.Context, r Request) bool {
 		_, ok := r.Engine.DiscoverableFunction(ctx, operation)
 		return ok && r.Session.Account.Primary && personal(ctx, r)
+	}
+}
+
+// runsTheInstance is for whoever looks after how the instance runs: its owner, and where places
+// decide whoever the Engine lets call the operation, who is the Owner or a Manager.
+func runsTheInstance(operation string) Check {
+	return func(ctx context.Context, r Request) bool {
+		return ByPlace(func() bool { return instanceGate(auth.IsOwner)(ctx, r) }, func() bool { return instanceCall(operation)(ctx, r) })
 	}
 }
 

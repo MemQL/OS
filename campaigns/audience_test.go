@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // audience_test.go -- campaignSaveAudience: one of an organization's
@@ -130,6 +131,10 @@ func TestSaveAudienceMovesAlongItsLifecycle(t *testing.T) {
 }
 
 func TestSaveAudienceHoldsItsRules(t *testing.T) {
+	discoverytest.BothWays(t, testSaveAudienceHoldsItsRules)
+}
+
+func testSaveAudienceHoldsItsRules(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		ctx    context.Context
@@ -174,8 +179,8 @@ func TestSaveAudienceHoldsItsRules(t *testing.T) {
 
 	closed := newSaveWorld(t)
 	closed.capable = func(string, string, string) bool { return false }
-	if _, err := closed.saveAudience(saveAudienceArgs()); err == nil || err.Error() != noSendAuthority {
-		t.Errorf("no send authority: %v, want %q", err, noSendAuthority)
+	if _, err := closed.saveAudience(saveAudienceArgs()); !errors.Is(err, without(errNoSendAuthority, "see")) {
+		t.Errorf("no send authority: %v, want %q", err, without(errNoSendAuthority, "see"))
 	}
 	for name, sw := range map[string]*saveWorld{"moved": moved, "closed": closed} {
 		if writes := sw.engine.writes(); len(writes) != 0 {
@@ -193,6 +198,10 @@ func TestSaveAudienceHoldsItsRules(t *testing.T) {
 // save that would is refused whole. A name, a description, a list that no
 // running series is on and a new list ask for no more than writing.
 func TestWhomARunningSeriesWritesToIsItsSendersToChange(t *testing.T) {
+	discoverytest.BothWays(t, testWhomARunningSeriesWritesToIsItsSendersToChange)
+}
+
+func testWhomARunningSeriesWritesToIsItsSendersToChange(t *testing.T) {
 	with := func(key, value string) func(map[string]any) { return func(a map[string]any) { a[key] = value } }
 	on := func(audience, account, status, kind string) map[string]any {
 		return storedJourneyRow("j1", account, status, map[string]any{"trigger": map[string]any{"kind": kind, "audienceId": audience}})
@@ -241,8 +250,8 @@ func TestWhomARunningSeriesWritesToIsItsSendersToChange(t *testing.T) {
 					}
 					return
 				}
-				if !errors.Is(err, errAudienceRunning) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
-					t.Errorf("error = %v, want %q", err, errAudienceRunning)
+				if !errors.Is(err, alsoSends(errAudienceRunning)) || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+					t.Errorf("error = %v, want %q", err, alsoSends(errAudienceRunning))
 				}
 				if writes := sw.engine.writes(); len(writes) != 0 {
 					t.Errorf("wrote %v", writes)

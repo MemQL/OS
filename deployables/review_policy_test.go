@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The store's named approver turns the display on and may name another person.
 // The organization's owner names the first one, or replaces one who is gone.
 // A moderator who is neither is offered nothing, and an operator never is.
 func TestReviewPolicyOffers(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	site := map[string]any{"id": "v1:deployables:site:web", "createdAt": "2026-12-20T09:00:00Z"}
 	parts := func(held ...string) func(string) bool {
@@ -105,13 +107,15 @@ func TestDecidingOnReviewsNamesNoApprover(t *testing.T) {
 
 // Naming an approver takes one person, judged by the organization's own rules
 // before anything is written.
-func TestReviewApproverIsJudged(t *testing.T) {
+func TestReviewApproverIsJudged(t *testing.T) { discoverytest.BothWays(t, testReviewApproverIsJudged) }
+
+func testReviewApproverIsJudged(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	site := map[string]any{"id": "v1:deployables:site:web", "createdAt": "2026-12-20T09:00:00Z"}
 	refused := errors.New("not one of the organization's moderators")
 	var judged []string
 	page := func() *operationPage {
-		r := inventoryReader{moderator: "head", owner: true, can: func(string) bool { return true },
+		r := inventoryReader{moderator: "head", owner: true, leads: true, can: func(string) bool { return true },
 			recheckReview:  func(context.Context, map[string]any, string, bool) error { return nil },
 			judgesApprover: func(_ context.Context, person string) error { judged = append(judged, person); return refused }}
 		v := &operationPage{Revision: "read", changes: map[string]operation{}}

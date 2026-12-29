@@ -43,7 +43,9 @@ import (
 	"github.com/MemQL/OS/deployables/sites"
 )
 
-func TestNewsletterSignupLive(t *testing.T) {
+func TestNewsletterSignupLive(t *testing.T) { eachWay(t, testNewsletterSignupLive) }
+
+func testNewsletterSignupLive(t *testing.T) {
 	const binary = "bin/os-deploy"
 	if _, err := os.Stat(binary); err != nil {
 		t.Fatalf("build the deployment command through make test-live: %v", err)
@@ -61,7 +63,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	developer := enrol(t, ctx, identity, owner, "developer")
+	developer := helps(t, ctx, identity, owner, "campaigns/see", "deployables/see")
 	developer.connect(t, ctx, api)
 	mutate := func(name string, args map[string]any) {
 		t.Helper()
@@ -109,8 +111,11 @@ func TestNewsletterSignupLive(t *testing.T) {
 
 	// Each organization's newsletter asks people to confirm.
 	audience := nl.audienceOf(t, ctx, "self", "newsletter", "required")
-	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
-	elsewhere := nl.audienceOf(t, ctx, "client-b", "newsletter", "required")
+	elsewhere := "nobodys-audience" // where places decide there is no other organization
+	if !auth.PlacesDecide() {
+		owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
+		elsewhere = nl.audienceOf(t, ctx, "client-b", "newsletter", "required")
+	}
 
 	const sentence = "Yes, email me news and offers. I can unsubscribe anytime."
 	consent := filepath.Join(t.TempDir(), "consent.txt")

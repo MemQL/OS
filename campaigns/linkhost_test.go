@@ -13,6 +13,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // linkhost_test.go -- campaignSetLinkHost: the host an organization's email
@@ -101,7 +102,7 @@ func newLinkHostWorld(t *testing.T) *linkHostWorld {
 		store: NewStore(lw.engine),
 		capable: func(_ context.Context, account, verb, resource string) bool {
 			return (account == "self" || account == "client-b") &&
-				(verb == auth.VerbUpdate && resource == auth.ResourceData || verb == auth.VerbExecute && resource == setUpPart)
+				(verb == auth.VerbUpdate && resource == auth.ResourceData || verb == auth.VerbExecute && resource == setUpPart || verb == auth.VerbRead && resource == appResource)
 		},
 		hold: lw.gate.hold,
 		holder: func(ctx context.Context, host string) (string, bool, error) {
@@ -185,6 +186,10 @@ func linkHostReadFailures() map[string]func(*linkHostWorld) {
 // is asked. Every site, custom domain and link host read is the instance's. A
 // failed read is the node's error, never a refusal, and writes nothing.
 func TestLinkHostMustServeTheSite(t *testing.T) {
+	discoverytest.BothWays(t, testLinkHostMustServeTheSite)
+}
+
+func testLinkHostMustServeTheSite(t *testing.T) {
 	for _, tc := range []struct {
 		name, account, site, hostname, stored string
 	}{
@@ -296,6 +301,10 @@ func TestLinkHostMustServeTheSite(t *testing.T) {
 // back. A lock somebody else holds is a sentence, and a lock lost before the
 // write is the node's error; neither writes, and the busy one reads nothing.
 func TestSettingTheSameHostAgainWritesNothing(t *testing.T) {
+	discoverytest.BothWays(t, testSettingTheSameHostAgainWritesNothing)
+}
+
+func testSettingTheSameHostAgainWritesNothing(t *testing.T) {
 	for _, tc := range []struct{ name, site, hostname string }{
 		{"as stored", "s1", "shop.example.test"},
 		{"in another spelling", "v1:deployables:site:s1", "SHOP.example.test."},
@@ -381,6 +390,10 @@ func TestSettingTheSameHostAgainWritesNothing(t *testing.T) {
 // read; and an organization the caller may use: one filed away, one the caller
 // cannot see and none at all are refused as requireOrganization refuses them.
 func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
+	discoverytest.BothWays(t, testSetLinkHostNeedsSendAuthority)
+}
+
+func testSetLinkHostNeedsSendAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		name, account string
 		capable       func(verb, resource string) bool // nil: as the world's
@@ -388,7 +401,7 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 		unseen        bool                             // the organization's account row is not answered
 		want          error
 	}{
-		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == setUpPart }, "", false, errNoSendAuthority},
+		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == setUpPart }, "", false, without(errNoSendAuthority, "see")},
 		{"no set-up part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", false, errNoPart(setUpPart)},
 		{"an organization filed away", "self", nil, "archived", false, errOrganizationClosed},
 		{"an organization the caller cannot see", "client-b", nil, "", true, errOrganizationClosed},
@@ -396,6 +409,9 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lw := newLinkHostWorld(t)
+			if auth.PlacesDecide() && tc.want == errNoPart(setUpPart) {
+				tc.want = errNoPart(appResource + "/see") // they hold nothing there
+			}
 			if tc.capable != nil {
 				lw.w.capable = func(_ context.Context, _, verb, resource string) bool { return tc.capable(verb, resource) }
 			}

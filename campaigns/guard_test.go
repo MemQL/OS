@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // referenceRows answers the guard's reference reads from the rows it holds,
@@ -40,6 +42,10 @@ func (r *referenceRows) read(_ context.Context, op string, args map[string]any) 
 // part there; the suppression list is the instance's alone; and every row it
 // names is read, in the same account, unless an optional one is left empty.
 func TestOnlyCampaignsWritesItsRows(t *testing.T) {
+	discoverytest.BothWays(t, testOnlyCampaignsWritesItsRows)
+}
+
+func testOnlyCampaignsWritesItsRows(t *testing.T) {
 	const (
 		self    = "v1:accounts:account:self"
 		clientB = "v1:accounts:account:client-b"
@@ -201,7 +207,7 @@ func TestOnlyCampaignsWritesItsRows(t *testing.T) {
 					t.Fatalf("refused: %v", err)
 				}
 			case "denied":
-				if !errors.Is(err, memql.ErrCapabilityNotHeld) || !errors.Is(err, denied) {
+				if !errors.Is(err, memql.ErrCapabilityNotHeld) || !errors.Is(err, denied) && !(auth.PlacesDecide() && strings.Contains(err.Error(), "this takes the permission")) {
 					t.Fatalf("answered %v, want it denied", err)
 				}
 			default:

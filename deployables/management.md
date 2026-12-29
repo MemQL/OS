@@ -2,7 +2,18 @@
 
 The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants. Whoever came in by the link of an invitation confirms no change until they have signed in once by email or through the directory. A change can make an access code, which goes on without its person.
 
+## People and permissions
+
+What somebody may do is ticked for each person, under their permissions, by the Owner or a Manager. There is one organization, with one Owner. No command gives or takes a permission. These two work for the Owner and the Managers:
+
+* `people` lists everybody with their place: owner, manager or member.
+* `person-link --person ADDRESS` prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey).
+
+`person-role`, `person-remove`, `person-invite`, `person-roles` and `owner-access` change nothing on such an instance, and say so. They are for one where roles decide.
+
 ## People and roles
+
+This part is for an instance where roles decide, with `MEMQL_PLACES=off`.
 
 Every step works by command, for the person it belongs to. Anybody with a sign-in runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. It says who signed in before the command runs, and the instance decides what that person may do. The commands work on the instance's main organization. `--account ID` names a client's.
 

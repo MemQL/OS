@@ -44,6 +44,20 @@ result for preview and publishes a selected version. When a visitor joins
 a newsletter, Campaigns records consent and runs the journey. Email tracks
 the provider's send operation.
 
+## Updating an instance to places
+
+Since places decide who may do what, a title from before opens nothing. Everybody but the Owner is
+a member with nothing open until the Owner ticks permissions for them, and an open invitation that
+names a title is over. Keep the time short in which nodes of both versions run, because each goes by
+its own rules, and end the older API nodes first.
+
+A repository that somebody else connected is not built automatically from then on. Its websites stay
+online as they are, and the Owner gets a letter. What changed meanwhile is built once that person has
+the permissions `pipelines/connect` and `deployables/build`, or once the Owner has connected it. So that automatic builds never stop, start the new version with `MEMQL_PLACES=off` on every
+node first, have the Owner connect the repositories that others connected, and take the setting away
+after that. The last released version lets nobody but whoever added a repository connect it, so this
+cannot be done before the update.
+
 ## MemQL Interface and the Engine
 
 [MemQL Interface](interface/) provides screens. Its [backend](interface/store/)

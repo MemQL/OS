@@ -47,7 +47,8 @@ var routes = func() map[string]route {
 	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
 	add("campaigns", "newsletter manager", "one email sent once to a list after a look, set by os-deploy", restricted, "campaignSendNewsletter campaignTestEmail")
-	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters deliveryCounts newsletterEngagementCounts")
+	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters")
+	add("campaigns", "campaigns reader", "counts that campaignCount asks for whoever reads campaigns", backing, "audienceRosterSize audienceSubscriberCount journeyEnrollmentCounts deliveryCounts newsletterEngagementCounts")
 	add("campaigns", "campaigns reader", "a list's people and where each stands, shown by os-deploy", restricted, "campaignPeople")
 	add("campaigns", "newsletter manager", "one person added to a list by hand, who still confirms, set by os-deploy", restricted, "campaignAddPerson")
 
@@ -93,7 +94,8 @@ var routes = func() map[string]route {
 
 	add("identity", "signed-in person", "their own list of customers", restricted, "accounts accountById createAccount archiveAccount updateAccount")
 	add("identity", "account token issuer", "scoped token management", protected, "accountTokenById accountTokensForAccount createAccountTokenIdentity revokeAccountTokenIdentity")
-	add("identity", "instance owner", "audit search with redaction and subject checks", protected, "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity")
+	add("identity", "instance owner", "audit search with redaction and subject checks", protected, "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents")
+	add("identity", "instance owner, and a Manager where places decide", "everybody's sign-ins, with the network address for the owner alone", protected, "recentAuthActivity")
 	add("identity", "signed-in person", "activity view with network, token and detail redaction", protected, "authActivityForSelf")
 	add("identity", "signed-in person", "verified profile image upload", protected, "setMyAvatar")
 	add("identity", "signed-in person of any role", "deletion of their own account with cooldown, refused to the last owner and to the owner of a client account", protected, "scheduleMyAccountDeletion cancelMyScheduledDeletion")
@@ -109,7 +111,7 @@ var routes = func() map[string]route {
 	add("identity", "applicant", "public request with abuse controls", protected, "createAccessRequest")
 	add("identity", "instance administrator", "cluster configuration", restricted, "clusterSettingsCurrent")
 	add("identity", "instance administrator", "registered sign-in clients and the origins each is allowed", restricted, "registeredOAuthClients")
-	add("identity", "instance owner", "switch for authored automations", restricted, "setAuthoredAutomationsEnabled")
+	add("identity", "instance owner, and a Manager where places decide", "switch for authored automations", restricted, "setAuthoredAutomationsEnabled")
 	add("identity", "identity service", "authorization and sign-in protocol", backing, "authCodeByCodeHash authSessionByPreviousRefreshTokenHash authSessionByRefreshTokenHash authSessionByTokenHash badgeByKeyHash deviceCodeByDeviceCodeHash deviceCodeByUserCodeHash enrolmentTokenByHash magicLinkRequestByTokenHash oAuthClientByClientId oAuthClientCORSGrants oidcIdentityBySubject passkeyByCredentialId patIdentityByKeyHash userInvitationByTokenHash")
 	add("identity", "identity service", "issuance, assertion, consumption and rotation", backing, "createAuthCode createAuthSession createDeviceCode createEnrolmentToken createIdentity createMagicLinkRequest createUserOnFirstLogin consumeAuthCode consumeEnrolmentToken consumeMagicLinkRequest recordPasskeyAssertion redeemDeviceCode revokeEnrolmentToken rotateAuthSession updateIdentity")
 	add("identity", "identity service", "bootstrap, accounting and security events", backing, "bumpPATLastUsedAt createAuditEvent createClusterSettings stampNodeTokenBootstrap touchBadgeLastUsed touchDeviceCodePoll configureSelfAccount groupEnsureOperatorMembership")
@@ -123,6 +125,8 @@ var routes = func() map[string]route {
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("people", "manager of a company's people", "the words of a change that its person approves", backing, "peopleSetRoleSays peopleGroupAddSays peopleGroupRenameSays peopleGroupArchiveSays peopleInviteSays")
 
+	add("people", "instance owner", "who came over from the time when roles decided and has nothing open; nobody where roles decide", "for the Owner, not for an assistant", "ownerFirstLook")
+
 	add("work", "account owner", "everybody's work in the account, by a direct call; where places decide, for the Owner and the Manager and without the words", "for whoever answers for the account, not for an assistant", "workAccount")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
 	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
@@ -133,9 +137,9 @@ var routes = func() map[string]route {
 	add("wholesale", "intake operator or authorized merchant", "where a store's team is told of new applications, shown by os-deploy", restricted, "wholesaleTeamById")
 	add("wholesale", "authorized merchant", "what became of the emails to a store's team, shown by os-deploy", restricted, "applicationNoticeById applicationNoticesForStore")
 	add("wholesale", "scheduler", "emails to the stores' teams", "automation only", "wholesaleNotifyTeam")
-	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")
+	add("campaigns", "instance owner, or whoever has the permission where places decide", "protected link signing key management", protected, "campaignLinkKey")
 	add("pipelines", "repository manager", "personal source credentials", protected, "sourceCredentialCreate")
-	add("email", "instance owner", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
+	add("email", "instance owner, or whoever has the permission where places decide", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
 	return result
 }()
 
@@ -172,8 +176,6 @@ var contextual = map[string]string{
 	"campaigns/campaignTestEmail":               "newsletters.send",
 	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
 	"campaigns/consentStatus":                   "subscriber.consentHistory",
-	"campaigns/deliveryCounts":                  "newsletters.results",
-	"campaigns/newsletterEngagementCounts":      "newsletters.results",
 	"campaigns/newsletters":                     "newsletters.results",
 	"campaigns/newsletterConsentById":           "subscriber.consentRecord",
 	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",

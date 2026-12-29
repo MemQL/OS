@@ -43,6 +43,7 @@ query audience audienceById {
 /// How many people one audience holds, as a {count, atLeast} aggregate: past the engine's window,
 /// count is the window and atLeast is true.
 @actor
+@serverOnly
 query recipient audienceRosterSize {
   args {
     audienceId  string!
@@ -55,6 +56,7 @@ query recipient audienceRosterSize {
 /// How many people in one audience can be mailed now, as a {count, atLeast} aggregate. Pending and
 /// unsubscribed members are on the list but are not counted.
 @actor
+@serverOnly
 query recipient audienceSubscriberCount {
   args {
     audienceId  string!
@@ -331,6 +333,7 @@ query journey journeyById {
 
 /// How many runs of one automation are in a status, at a step, or ended for a reason.
 @actor
+@serverOnly
 query journeyEnrollment journeyEnrollmentCounts {
  args {
  journeyId string!
@@ -345,6 +348,7 @@ query journeyEnrollment journeyEnrollmentCounts {
 /// How many messages of one email, or of one newsletter, came to a status, or were settled as one of
 /// the provider's by its delivery reports.
 @actor
+@serverOnly
 query delivery deliveryCounts {
   args {
     templateId      string
@@ -362,6 +366,7 @@ query delivery deliveryCounts {
 
 /// How many messages of one newsletter were opened, or had a link followed.
 @actor
+@serverOnly
 query newsletterEngagement newsletterEngagementCounts {
   args {
     journeyId  string!

@@ -23,10 +23,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/secret"
@@ -51,15 +53,17 @@ const (
 // calls gives it a name of their own.
 var sampleGroup = map[string]any{}
 
+type ownerCall struct {
+	app, kind, name string
+	args            map[string]any
+	answers         owners
+}
+
 // ownerCalls are what an owner does in each app: a look, and a change where
 // one call makes it. Whoever owns the instance does all of it. The Organization
 // Owner here is new to the instance, so a Viewer of it: they see the sites and the
 // screens and choose the people.
-var ownerCalls = []struct {
-	app, kind, name string
-	args            map[string]any
-	answers         owners
-}{
+var ownerCalls = []ownerCall{
 	{"branding", "builtin", "brandKitList", map[string]any{"accountId": "self"}, ownsInstance},
 	{"branding", "builtin", "brandKitCreate", map[string]any{"accountId": "self", "name": "Harbor",
 		"light": map[string]any{"background": "#ffffff", "text": "#111111", "accent": "#004488", "onAccent": "#ffffff"},
@@ -91,7 +95,9 @@ var ownerCalls = []struct {
 	{"work", "mutation", "workRunClose", map[string]any{"runId": "alpha", "status": "succeeded"}, 0},
 }
 
-func TestOwnerRolesLive(t *testing.T) {
+func TestOwnerRolesLive(t *testing.T) { eachWay(t, testOwnerRolesLive) }
+
+func testOwnerRolesLive(t *testing.T) {
 	apps, _ := filepath.Glob("*/memql.toml")
 	for _, file := range apps {
 		asked := false
@@ -157,7 +163,12 @@ func TestOwnerRolesLive(t *testing.T) {
 	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
 	defer db.Close()
 	sampleReviews(t, ctx, db, owner)
-	sampleGroup["id"] = owner.mustRows(t, ctx, "groupCreate", call(t, "builtin groupCreate", map[string]any{"name": "Sample", "accountId": "self"}))[0]["groupId"]
+	ownerCalls := ownerCalls
+	if auth.PlacesDecide() { // nobody has anything by a group there
+		ownerCalls = slices.DeleteFunc(slices.Clone(ownerCalls), func(c ownerCall) bool { return c.name == "peopleGroupRename" })
+	} else {
+		sampleGroup["id"] = owner.mustRows(t, ctx, "groupCreate", call(t, "builtin groupCreate", map[string]any{"name": "Sample", "accountId": "self"}))[0]["groupId"]
+	}
 	named := func(p *livePerson) {
 		t.Helper()
 		p.id = strings.TrimPrefix(fmt.Sprint(p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))[0]["id"]), "v1:identity:user:")
@@ -231,7 +242,7 @@ func TestOwnerRolesLive(t *testing.T) {
 
 	hands := func(from, to *livePerson, email, name string) {
 		t.Helper()
-		handOrganizationOver(t, ctx, hosted, from, to, email, name, func() string {
+		handOver(t, ctx, hosted, from, to, email, name, func() string {
 			select {
 			case letter := <-m.mail:
 				return letter
@@ -243,6 +254,23 @@ func TestOwnerRolesLive(t *testing.T) {
 	}
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
 	hands(owner, next, "next@example.test", "Next Owner")
+	if auth.PlacesDecide() {
+		// The new Owner does everything, and whoever was the Owner is a member with nothing ticked.
+		// For everybody else nothing has changed.
+		asks(both, "the new Owner", next)
+		again(owner)
+		others["former owner"], before["former owner"] = owner, before["user"]
+		for who, p := range others {
+			again(p)
+			for name, err := range refusals("the "+who, p) {
+				if was := before[who][name]; (err == nil) != (was == nil) {
+					t.Errorf("%s answers the %s %v, and before the instance was handed on %v", name, who, err, was)
+				}
+			}
+		}
+		applies("after")
+		return
+	}
 	mayReadSales(next)
 	again(owner)
 	asks(instance, "the Instance Owner", owner)
@@ -283,7 +311,8 @@ func TestOwnerRolesLive(t *testing.T) {
 	gives(developer, "admin")
 }
 
-// separateOwnerRoles gives the instance's owner both roles by the command, and
+// separateOwnerRoles gives the instance's owner both roles by the command, or where places decide
+// opens their page with it, and
 // starts a sign-in node to take over that sends its own letters through the
 // mail service at endpoint and has no claim mailbox. It answers that node's
 // address.
@@ -365,18 +394,28 @@ func (p *livePerson) confirms(t *testing.T, ctx context.Context, hosted string, 
 	p.passkey.origin, p.passkey.rp = liveOrigin, ""
 }
 
-// handOrganizationOver has from invite to, by their email, to own the
-// organization, and to accept. letter waits for the invitation; "" is none.
-func handOrganizationOver(t *testing.T, ctx context.Context, hosted string, from, to *livePerson, email, name string, letter func() string) {
+// handOver has from invite to, by their email, to own the organization, and to accept. Where places
+// decide the instance goes with it. letter waits for the invitation; "" is none.
+func handOver(t *testing.T, ctx context.Context, hosted string, from, to *livePerson, email, name string, letter func() string) {
 	t.Helper()
-	from.confirms(t, ctx, hosted, map[string]any{"action": "invite", "scope": "organization", "email": email})
+	if auth.PlacesDecide() {
+		handOn(t, ctx, hosted, "instance", "the Owner", from, to, email, name, letter)
+		return
+	}
+	handOn(t, ctx, hosted, "organization", "Organization Owner", from, to, email, name, letter)
+}
+
+// handOn is handOver of one of the two, which makes to what the letter calls it.
+func handOn(t *testing.T, ctx context.Context, hosted, scope, become string, from, to *livePerson, email, name string, letter func() string) {
+	t.Helper()
+	from.confirms(t, ctx, hosted, map[string]any{"action": "invite", "scope": scope, "email": email})
 	text := letter()
 	if text == "" {
 		t.Fatal("no invitation arrived")
 	}
 	_, link, _ := strings.Cut(text, shellOrigin+"/identity/setup#handoff=")
 	proof, _, _ := strings.Cut(link, "\n")
-	if !strings.Contains(text, "You are invited to become Organization Owner on "+strings.TrimPrefix(shellOrigin, "https://")+".") || len(proof) != 43 {
+	if !strings.Contains(text, "You are invited to become "+become+" on "+strings.TrimPrefix(shellOrigin, "https://")+".") || len(proof) != 43 {
 		t.Fatal("the letter is not an invitation")
 	}
 	to.confirms(t, ctx, hosted, map[string]any{"action": "accept", "proof": proof, "name": name})

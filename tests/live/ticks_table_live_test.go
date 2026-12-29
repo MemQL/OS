@@ -34,12 +34,12 @@ var enough = map[string][]use{
 
 	"campaigns/see": about(aDevelopers, "audiences", "audienceById", "templates", "templatesForAccount", "templateById", "templateAtRevision",
 		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById",
-		"newsletterEngagementCounts", "campaignSendingReadiness", "campaignPeople, how many",
-		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages"),
-	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend", "audienceRosterSize", "audienceSubscriberCount", "journeyEnrollmentCounts", "deliveryCounts",
+		"campaignSendingReadiness", "campaignPeople, how many",
+		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages", "campaignCount, engagement"),
+	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend",
 		"consentEventsBySubscriber", "consentStatus", "journeyEnrollmentsByStatus", "newsletterConsentById", "newsletterSignupById", "recipientById", "recipientInAudienceByDigest"),
 	"campaigns/write": append(about(theOrgs, "campaignSaveTemplate, a new one", "campaignSaveAudience, a new one"),
-		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveAudience, one that is there",
+		about(aDevelopers, "campaignSaveTemplate, published", "campaignSaveTemplate, one of no series", "campaignSaveAudience, one that is there",
 			"campaignSaveJourney, a new one", "campaignSaveJourney, one that is there", "campaignAddPerson")...),
 	// A series that is on sends this template.
 	"campaigns/send + campaigns/write": about(aDevelopers, "campaignSaveTemplate, one that is there"),
@@ -48,7 +48,7 @@ var enough = map[string][]use{
 	// And sends from this sender.
 	"campaigns/send + campaigns/set-up": about(aDevelopers, "campaignSaveSender, one that is there"),
 	"campaigns/set-up": append(about(theOrgs, "campaignSaveSender, a new one"),
-		about(aDevelopers, "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
+		about(aDevelopers, "campaignSaveSender, one of no series", "campaignSetLinkHost", "campaignConfigureNewsletter", "campaignMovePerson")...),
 
 	"commerce/sales":                   about(aDevelopers, "commerceStatistics"),
 	"commerce/sales + deployables/see": about(aDevelopers, "deployableDetails"),
@@ -328,7 +328,8 @@ var notHere = map[string][]string{
 	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
 		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
-		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer"},
+		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
+		"updateClientAccount, its name"},
 	"it is for the Owner, the Manager and whoever is named for it, and nobody else is given it": {
 		"deployableChange, reviewPolicy: setApprover"},
 	"it is for the one person whom the store names for its reviews, and no permission makes somebody that": {
@@ -342,6 +343,8 @@ var notHere = map[string][]string{
 		"interfaceOwnChoiceClear", "interfaceOwnChoiceSet", "interfaceVersionList", "interfaceVersionVote", "interfaceViewRead"},
 	"everybody sees what was done for them, and the Owner and the Manager what was done for everybody": {
 		"workAccount", "workMine", "workOne"},
+	"it is for the Owner, and nobody else is given it": {
+		"ownerFirstLook"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",

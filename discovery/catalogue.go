@@ -111,9 +111,12 @@ type Binding struct {
 	Inputs                                             map[string]string
 	Outputs                                            []string
 	RequiresRecord                                     bool
-	Check                                              Check
-	Confirm                                            bool
-	Affects                                            []string
+	// ByRole marks what goes by roles and groups alone. Where places decide that is refused,
+	// and nobody is offered it.
+	ByRole  bool
+	Check   Check
+	Confirm bool
+	Affects []string
 }
 
 // Register is for provider initialization. The node only includes linked apps.
@@ -464,6 +467,9 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				d.WithRecord = []string{}
 			}
 			for _, b := range a.Tasks {
+				if b.ByRole && !NeedsDataRight() {
+					continue
+				}
 				kind := b.RecordType
 				if kind == "" {
 					kind = a.RecordType

@@ -11,6 +11,11 @@ who calls, in the account of their session, with `accountAccess` and
 `accountAccessUpdate`, invites with `personInvite` and calls an invitation off with
 `personInvitationCallOff`. It stores nothing and grants nothing.
 
+Where places decide, roles and groups give nobody anything, and the Engine changes neither.
+The lists are answered then as ever. The Owner and the Managers call an invitation off, `may` is
+empty for everything else, and no other change is offered. `role` is `owner`, `manager` or `member`
+there, and `member` for every invitation.
+
 ## Reading
 
 | Operation | What it answers |
@@ -39,6 +44,14 @@ In an account without an owner that the Engine knows, it refuses every change. S
 nothing is open there either.
 
 Somebody who was suspended is on no list, and still in their groups.
+
+`ownerFirstLook` tells the Owner alone, in their own session, who came over from the time when
+roles decided: `members` are on the team with nothing open, and `elsewhere` belong to other
+accounts alone and have no place on the team. Each has an `id`, a `name` and an `email`. A member
+is there until a permission is ticked for them, or they are removed or suspended. Nothing can be
+ticked for somebody under `elsewhere`, who is there until they are removed or suspended. Whoever was let in
+since is never there, and neither is a former Owner who handed the instance on since. Where roles
+decide nobody is answered. `more` says that there are others besides the 200 shown of each.
 
 A client's managers have People when the list of apps of their account has
 `app:people`. Without it they are answered `not_allowed`, and no empty list.
