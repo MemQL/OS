@@ -101,8 +101,9 @@ var enough = map[string][]use{
 	"fleet/use": append(about("", "fleetAsk, any machine"), about(theirs, "fleetAnswer", "fleetCancel")...),
 	"fleet/add": append(about("", "fleetPairCode", "fleetExpect", "fleetExpected"),
 		about(theirs, "fleetPause", "fleetRevoke", "fleetPrivate", "fleetRename", "fleetUnlend", "fleetRemove", "fleetRemoveSays")...),
-	"fleet/lend":   append(about("", "fleetRecipients"), about(theirs, "fleetShare", "fleetLend", "fleetLendSays")...),
-	"fleet/manage": append(about("", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
+	"fleet/lend": append(about("", "fleetRecipients"), about(theirs, "fleetShare", "fleetLend", "fleetLendSays")...),
+	// With it somebody sees everybody's computers, as the Owner does.
+	"fleet/manage": append(about("", "fleetMachines, everybody's", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
 
 	"pipelines/see": about("", "listPlatformRepositories"),
 	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "createPackage", "packageRegisterSource", "deployableSource", "deployablePlacement, all"),
@@ -134,6 +135,7 @@ var askedHere = map[string]ask{
 	"deployableChange, tracking: automation":                     {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "tracking", "operation": "automation", "revision": "{revision}"}, page: "deployableSection"},
 	"packageDeploy, an app without a website": {args: fm{"packageId": "{" + notPlaced + "}", "deploymentId": "{analysis of the " + notPlaced + "}", "confirm": true,
 		"placements": fm{"fresh": fm{"hostname": "fresh.example.test", "accountId": accountKind + ":self", "target": "candidate", "reviewedSite": "absent"}}}},
+	"fleetMachines, everybody's":               {args: fm{}},
 	"fleetSettings, changing them":             {args: fm{"limits": fm{"perPerson": 7}}},
 	"deployablePlacement, one: checkSource":    {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
 	"deployablePlacement, one: cancelAnalysis": {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
@@ -163,6 +165,7 @@ var partly = map[string]map[string]string{
 	"deployableSection, settings when it is off": {"deployables/build": "the settings of the live website stay", "deployables/publish": "the settings of the sandbox stay"},
 	"deployableSection, domains":                 {"deployables/domains": "whoever sees a website sees where it is"},
 	"deployableInventory":                        {"deployables/see": "whoever has a part of a website's page sees which websites have it"},
+	"fleetMachines, everybody's":                 {"fleet/manage": "whoever sees computers sees their own and those lent to them"},
 	"deployableDetails":                          {"commerce/sales": "whoever sees a website sees the rest of the page"},
 }
 
@@ -248,6 +251,7 @@ var allowed = []allowance{
 	aMemberMay("deployableSection, wholesale", bySetUp, "offers close", "shows site another Developer's: records", tellsIn+"records[].id close", tellsIn+"records[].label a text", tellsIn+"records[].note a text"),
 	aMemberMay("deployableSection, wholesale", byDecide, "offers enableFollowUp", "offers publishMapPolicy", "offers publishPriceSheet", "offers publishTerms", tellsIn+"records[].id a text"),
 
+	aMemberMay("fleetRecipients", "a name that is the beginning of an address is told to whoever manages people", tellsIn+"recipients[].name somemember"),
 	aMemberMay("fleetMachines", "somebody else's computer takes fleet/manage, unless it is lent to them", "names machine a Member's", "names machine another Developer's",
 		"names machine the Instance Owner's", "names machine the Organization Owner's", tellsIn+"machines[].name studio", tellsIn+"machines[].owner somemember", tellsIn+"machines[].models none"),
 }
@@ -263,8 +267,7 @@ var refusesThem = regexp.MustCompile(`^(capability_not_held( \(.*\))?|organizati
 
 // alsoThem are further reasons with which a call waits, and what about the person each means.
 var alsoThem = map[string]string{
-	"no custom domain … that you can read":      "an address of the organization is not shown to them",
-	"whom they lend it to is not shown to them": "who is on the team is not shown to them",
+	"no custom domain … that you can read": "an address of the organization is not shown to them",
 }
 
 // waits are calls that a permission is not yet enough for, and the reason with which the member
@@ -281,7 +284,7 @@ var notYet = map[string][]waits{
 	"deployables/build": {
 		{both: "it is not theirs to write",
 			calls: []string{"revokeSitePreviewGrant"},
-			later: "somebody else's pass to a sandbox is ended by whoever has it"},
+			later: "the record is only for whoever has the pass, so ending somebody else's waits until records follow a permission"},
 	},
 	"deployables/domains": {
 		{both: "the Instance Owner alone writes it",
@@ -295,14 +298,6 @@ var notYet = map[string][]waits{
 		{member: "gets nothing",
 			calls: []string{"storeById", "storeByDomain", "storeChoices"},
 			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-	},
-	"fleet/lend": {
-		{member: "less than the Owner: names a Member; names another Developer; names somebody else's; names the Organization Owner; tells data[].….payload.recipients[].detail a text; tells data[].….payload.recipients[].id a text; tells data[].….payload.recipients[].kind group; tells data[].….payload.recipients[].kind person; tells data[].….payload.recipients[].name a text; tells data[].….payload.recipients[].name somemember",
-			calls: []string{"fleetRecipients"},
-			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
-		{member: "whom they lend it to is not shown to them",
-			calls: []string{"fleetLend", "fleetLendSays"},
-			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
 	},
 	"pipelines/connect": {
 		{member: "organization_forbidden (this app is not available to you in this organization)", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",

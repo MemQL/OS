@@ -781,9 +781,6 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 			is.no = lessThan + strings.Join(lacks, "; ")
 		}
 	}
-	if is.no == "invalid argument" && strings.HasPrefix(one.text, "fleetLend") && !strings.Contains(w.asks(p, "fleetRecipients", "builtin fleetRecipients()").body, lentTo) {
-		is.no = "whom they lend it to is not shown to them"
-	}
 	if is.no != "" && is.wrote {
 		is.no += ", and it was written"
 	}

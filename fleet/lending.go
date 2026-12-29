@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/fleet/queue"
@@ -74,7 +75,7 @@ func (p *provider) loan(ctx context.Context, a queue.Actor, args map[string]any)
 	if err != nil {
 		return l, err
 	}
-	if kind != queue.Person && kind != queue.Group || who == "" {
+	if kind != queue.Person && (kind != queue.Group || !groupsBorrow()) || who == "" {
 		return l, memql.ErrInvalidArgument
 	}
 	if err := p.open(ctx, a, queue.Lend, func(s *session) (err error) {
@@ -124,7 +125,27 @@ func (r recipient) called() string {
 	if r.Kind == queue.Group {
 		return "the group " + discovery.Quoted(r.Name, discovery.LongestGroup)
 	}
+	if r.unnamed {
+		return unnamed
+	}
 	return discovery.Quoted(r.Name, longestName)
+}
+
+// unnamed is somebody on the team without a name, as the words name them.
+const unnamed = "somebody who has given no name yet"
+
+// placed is the line on somebody of whom the name and the place are all that is told.
+func (l loan) placed() string {
+	is := map[auth.Place]string{auth.PlaceOwner: "This is the Owner.", auth.PlaceManager: "This is a Manager.", auth.PlaceMember: "This is a team member."}[l.to.place]
+	switch {
+	case l.namesakes && l.to.unnamed:
+		return is + " Somebody else has given no name either, and this may not be the one you mean."
+	case l.namesakes:
+		return is + " Somebody else has the same name, and this may not be the one you mean."
+	case l.to.unnamed:
+		return is
+	}
+	return is + " People choose their own names."
 }
 
 func (p *provider) lendSays(ctx context.Context, a queue.Actor, args map[string]any) (any, error) {
@@ -139,6 +160,8 @@ func (p *provider) lendSays(ctx context.Context, a queue.Actor, args map[string]
 	case l.to.Kind == queue.Person && l.to.notShown:
 		// The address can be anybody's too, so nothing says that this is who they are.
 		about, beware = "The address is "+discovery.Quoted(l.to.Detail, longestAddress)+".", " "+discovery.AddressNotShown
+	case l.to.place != "":
+		about = l.placed()
 	case l.to.Kind == queue.Person:
 		// People choose their own names. The address is how the account knows them.
 		about = "This is " + discovery.Quoted(l.to.Detail, longestAddress) + "."

@@ -159,22 +159,10 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		return nil, err
 	}
 	// Each name is asked for once, and after the transaction.
-	type entry struct {
-		kind queue.Kind
-		id   string
-	}
-	names := map[entry]*string{}
+	names := p.naming(ctx)
 	named := func(kind queue.Kind, id string) (*string, error) {
-		at := entry{kind, id}
-		if name, asked := names[at]; asked {
-			return name, nil
-		}
-		name, err := p.people.name(ctx, kind, id)
-		if err != nil {
-			return nil, err
-		}
-		names[at] = orNull(name)
-		return names[at], nil
+		name, err := names(kind, id)
+		return orNull(name), err
 	}
 	return page(list, after, func(m queue.MachineInfo) (machineRow, error) {
 		row := machineRow{Agent: m.Agent, Name: m.Name, State: m.State, Online: m.Online, Available: m.Available, Paused: m.Paused, Seen: m.Seen, Mine: m.Mine, Capabilities: []capabilityRow{}}
@@ -204,6 +192,9 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		shares := []shareRow{}
 		if m.Share.Everyone {
 			shares = append(shares, shareRow{queue.Everyone, string(queue.Everyone), orNull("Everyone")})
+		}
+		if !groupsBorrow() {
+			m.Share.Groups = nil
 		}
 		for _, kept := range []struct {
 			kind queue.Kind

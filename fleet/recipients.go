@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -27,6 +28,10 @@ type recipient struct {
 	// shown yet that the address is theirs. Without it nothing is known of that. The words
 	// of a touch say it, and the list does not.
 	notShown bool
+	// place is set where the Engine tells their name and place alone, as it does everybody
+	// on the team. Detail says the same in words, and unnamed that they never gave a name.
+	place   auth.Place
+	unnamed bool
 }
 
 // directory is what the Engine tells a caller of people and groups. Fleet keeps
@@ -40,6 +45,11 @@ type directory interface {
 	// name is what one of them is called, or "" when they are gone or the caller
 	// may not know.
 	name(ctx context.Context, kind queue.Kind, id string) (string, error)
+}
+
+// team is a directory that also says who is on the team, to everybody on it.
+type team interface {
+	onTheTeam(ctx context.Context) ([]recipient, error)
 }
 
 type engineDirectory struct{ engine *memql.MemQLEngine }
@@ -69,7 +79,10 @@ func (d engineDirectory) roster(ctx context.Context, account string) ([]recipien
 	rows, err := d.ask(ctx, "builtin accountAccess", map[string]any{"accountId": account})
 	// The Engine says this in words alone.
 	if err != nil && strings.Contains(err.Error(), "account_access_refused:") {
-		return nil, nil
+		if discovery.NeedsDataRight() {
+			return nil, nil
+		}
+		return d.onTheTeam(ctx)
 	}
 	if err == nil && len(rows) != 1 {
 		err = errors.New("no answer")
@@ -77,12 +90,49 @@ func (d engineDirectory) roster(ctx context.Context, account string) ([]recipien
 	if err != nil {
 		return nil, fmt.Errorf("%w: reading who is in the account: %w", unread, err)
 	}
-	return recipientsIn(rows[0]), nil
+	known := recipientsIn(rows[0])
+	if !groupsBorrow() {
+		known = slices.DeleteFunc(known, func(r recipient) bool { return r.Kind == queue.Group })
+	}
+	return known, nil
+}
+
+// groupsBorrow is whether a machine that is lent to a group is lent to those in it. Where places
+// decide a group gives nobody anything.
+func groupsBorrow() bool { return discovery.NeedsDataRight() }
+
+// placeNames are the places in the words of a list.
+var placeNames = map[auth.Place]string{auth.PlaceOwner: "Owner", auth.PlaceManager: "Manager", auth.PlaceMember: "Team member"}
+
+// noName stands in a list for the name of somebody who never gave one.
+const noName = "No name given yet"
+
+// onTheTeam are the people with a place, whom the Engine tells everybody on the team of by name
+// and place, and nothing else.
+func (d engineDirectory) onTheTeam(ctx context.Context) ([]recipient, error) {
+	rows, err := d.ask(ctx, "builtin teamPeople", nil)
+	if err == nil && len(rows) != 1 {
+		err = errors.New("no answer")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: reading who is on the team: %w", unread, err)
+	}
+	var known []recipient
+	people, _ := rows[0]["people"].([]any)
+	for _, entry := range people {
+		person, _ := entry.(map[string]any)
+		place := auth.Place(text(person, "place"))
+		one := recipient{Kind: queue.Person, who: text(person, "id"), Name: text(person, "name"), Detail: placeNames[place], place: place}
+		if one.Name == "" {
+			one.Name, one.unnamed = noName, true
+		}
+		known = append(known, one)
+	}
+	return known, nil
 }
 
 // recipientsIn are the people and groups in the Engine's answer of who is in an account.
 func recipientsIn(answer map[string]any) []recipient {
-	text := func(row map[string]any, field string) string { v, _ := row[field].(string); return v }
 	list := func(field string) []map[string]any {
 		var entries []map[string]any
 		all, _ := answer[field].([]any)
@@ -141,6 +191,42 @@ func (d engineDirectory) name(ctx context.Context, kind queue.Kind, id string) (
 	}
 	name, _ := rows[0][field].(string)
 	return name, nil
+}
+
+// naming answers what people and groups are called, each asked for once. Where the caller may not
+// read somebody's record, everybody on the team is asked for, once too.
+func (p *provider) naming(ctx context.Context) func(queue.Kind, string) (string, error) {
+	type entry struct {
+		kind queue.Kind
+		id   string
+	}
+	known, asked := map[entry]string{}, false
+	return func(kind queue.Kind, id string) (string, error) {
+		at := entry{kind, id}
+		if name, ok := known[at]; ok {
+			return name, nil
+		}
+		name, err := p.people.name(ctx, kind, id)
+		if err != nil {
+			return "", err
+		}
+		people, ok := p.people.(team)
+		if name == "" && kind == queue.Person && ok && !asked && !discovery.NeedsDataRight() {
+			everybody, err := people.onTheTeam(ctx)
+			if err != nil {
+				return "", err
+			}
+			asked = true
+			for _, one := range everybody {
+				if of := (entry{queue.Person, one.who}); known[of] == "" {
+					known[of] = one.Name
+				}
+			}
+			name = known[at]
+		}
+		known[at] = name
+		return name, nil
+	}
 }
 
 // recordID is what an assistant can name a record by.

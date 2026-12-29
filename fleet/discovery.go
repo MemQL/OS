@@ -30,7 +30,8 @@ func init() {
 				Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Check: func(ctx context.Context, r discovery.Request) bool {
 					m, _ := r.Facts.(machineChoices)
 					return m.own && m.lend
-				},
+				}, Variants: withoutGroups(discovery.Variant{Effect: "Let one person of fleetRecipients use inference on this machine. The others keep theirs. " + noAppYet,
+					Choices: map[string][]any{"kind": {string(queue.Person)}}}),
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "fleetLendSays", Refusals: []discovery.OfferedRefusal{ownAddress}}}},
 			{Channel: "builtin", Operation: "fleetUnlend", Subject: "machine", Intent: "unshare", Effect: "Stop sharing at once with one person, one group or everyone. Whoever has it through a group too keeps it.", Shape: "one", RequiresRecord: true,
 				Inputs:  map[string]string{"id": discovery.Record, "capability": discovery.Person, "kind": discovery.Person, "who": discovery.Person},
@@ -63,10 +64,11 @@ func init() {
 					}}},
 			},
 			{Channel: "builtin", Operation: "fleetRecipients", Subject: "recipient", Intent: "list", Effect: "List the people and groups a machine can be shared with.", Shape: "many", Outputs: []string{"recipients"}, Check: fleetArea(queue.Lend),
+				Variants: withoutGroups(discovery.Variant{Effect: "List the people a machine can be shared with."}),
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "recipients", Key: "id", ReadAgainSeconds: 300, Fields: []discovery.OfferedField{
 					{Name: "kind", Says: "person or group; the record is this, a dot and the id that fleetLend takes as who."},
 					{Name: "name", Says: "The name; two can have the same one."},
-					{Name: "detail", Says: "A person's email address, or how many are in the group."},
+					{Name: "detail", Says: "A person's email address or their place on the team, or how many are in the group."},
 				}}}},
 			{Channel: "builtin", Operation: "fleetModels", Subject: "model", Intent: "list", Effect: "List which models do which size of work in the whole account.", Shape: "many", Outputs: []string{"sizes"}, Check: fleetArea(queue.Manage),
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{Rows: "sizes", Key: "size", Fields: []discovery.OfferedField{
@@ -95,6 +97,16 @@ func init() {
 					{Name: "needs", Says: "What a machine needs to join, as a list of short phrases."},
 				}}}},
 		}})
+}
+
+// withoutGroups is how a task is offered where a group borrows nothing. Elsewhere it is as it is.
+func withoutGroups(v discovery.Variant) func(context.Context, discovery.Request) []discovery.Variant {
+	return func(context.Context, discovery.Request) []discovery.Variant {
+		if groupsBorrow() {
+			return []discovery.Variant{{}}
+		}
+		return []discovery.Variant{v}
+	}
 }
 
 // modelTask is one of the two things to do with a model. The operation is one,
