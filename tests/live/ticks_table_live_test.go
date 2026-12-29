@@ -278,16 +278,6 @@ type waits struct {
 
 // notYet has them by permission. One that works has to go from here.
 var notYet = map[string][]waits{
-	"branding/change": {
-		{both: "capability_not_held (no access to brand kits in this account)",
-			calls: []string{"brandKitCreate", "brandKitUpdate", "brandKitSetPalette", "brandKitSelectDefault", "brandKitDelete", "brandAssetUpload", "brandAssetDelete"}},
-		{both: "capability_not_held (only an owner or a developer of the account may change its screens)",
-			calls: []string{"interfaceAppearanceSet", "interfaceVersionGenerate", "interfaceDefaultSelect"}},
-	},
-	"branding/see": {
-		{both: "capability_not_held (no access to brand kits in this account)",
-			calls: []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead"}},
-	},
 	"deployables/build": {
 		{both: "it is not theirs to write",
 			calls: []string{"revokeSitePreviewGrant"},
@@ -347,7 +337,7 @@ var notHere = map[string][]string{
 	"everybody has their own look and their own vote, and sees the look of the organization": {
 		"interfaceAppearanceRead", "interfaceLookPreview", "interfaceLookRead", "interfaceLookSaveWelcome", "interfaceLookSet", "interfaceLookSnooze",
 		"interfaceOwnChoiceClear", "interfaceOwnChoiceSet", "interfaceVersionList", "interfaceVersionVote", "interfaceViewRead"},
-	"everybody sees what was done for them, and the Owner what was done for everybody": {
+	"everybody sees what was done for them, and the Owner and the Manager what was done for everybody": {
 		"workAccount", "workMine", "workOne"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",

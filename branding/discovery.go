@@ -3,7 +3,6 @@ package branding
 import (
 	"context"
 
-	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/discovery"
 )
 
@@ -75,7 +74,11 @@ func inspectKit(ctx context.Context, r discovery.Request) any {
 	if err != nil {
 		return nil
 	}
-	c := catalog{ctx: auth.ContextWithInternalOrigin(ctx), rows: engineRows{s.engine}, starter: starterKit(account, member.Name), failures: failures}
+	stored, err := storageContext(ctx)
+	if err != nil {
+		return nil
+	}
+	c := catalog{ctx: stored, rows: engineRows{s.engine}, starter: starterKit(account, member.Name), failures: failures}
 	if c.loadDefault() != nil {
 		return nil
 	}

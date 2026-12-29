@@ -122,7 +122,7 @@ var routes = func() map[string]route {
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("people", "manager of a company's people", "the words of a change that its person approves", backing, "peopleSetRoleSays peopleGroupAddSays peopleGroupRenameSays peopleGroupArchiveSays peopleInviteSays")
 
-	add("work", "account owner", "everybody's work in the account, by a direct call", "for an account's owner, not for an assistant", "workAccount")
+	add("work", "account owner", "everybody's work in the account, by a direct call; where places decide, for the Owner and the Manager and without the words", "for whoever answers for the account, not for an assistant", "workAccount")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
 	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
 	project("wholesale", "authorized merchant", "versioned policy or staff evidence through the reviewed form", "deployableChange", "wholesaleUpdateProgram")

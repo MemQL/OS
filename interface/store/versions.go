@@ -89,7 +89,7 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 		return listing{}, err
 	}
 	if (op == opGenerate || op == opSelect) && !c.mayWrite {
-		return listing{}, deniedManager
+		return listing{}, refusedChange()
 	}
 	var act func(context.Context, caller, *state) error
 	switch op {

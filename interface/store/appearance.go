@@ -63,7 +63,7 @@ func (s *service) appearance(ctx context.Context, op string, args map[string]any
 		return st.answer(c), nil
 	case opAppearanceSet:
 		if !c.mayWrite {
-			return appearance{}, deniedManager
+			return appearance{}, refusedChange()
 		}
 		lookID, isText := args["look"].(string)
 		if _, known := look.ByID(lookID); !isText || !known {

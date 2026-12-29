@@ -35,6 +35,11 @@ instance.
 `discovery.Caller` who is calling, because an assistant holds its person's
 grants and the grant of the read cannot tell the two apart.
 
+Where places decide, `workAccount` is for the Owner and the Manager. It then has
+no `statement`. Each record has its `actions` instead, in order: `app`, `task`,
+`status`, `refusal`, `errorRef`, `startedAt` and `finishedAt`. What somebody asked
+for is theirs alone, and so is which record it was about.
+
 Each answers for the account the caller's session is in, and only while they
 are in it. Every role is granted `read` on `app:work`. A client account's own
 people read the record there once the account's list of apps names `app:work`.

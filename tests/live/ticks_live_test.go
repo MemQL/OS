@@ -162,6 +162,9 @@ func TestATickIsEnoughLive(t *testing.T) {
 			w.leavesThePageToThem(t, name, members[name], part[0], part[1])
 		}
 	}
+	if some.String() == "" {
+		w.showsWhatWasDone(t, map[string]*livePerson{"the Owner": w.owner, "a Manager": manager}, everyOther)
+	}
 	if asked == 0 {
 		t.Errorf("no permission here is called %q", some)
 	}
@@ -217,6 +220,22 @@ func (w *ticking) leavesThePageToThem(t *testing.T, name string, p *livePerson, 
 		if code := door.ask(t, w.ctx, one.tool, with(of, one.more), nil); !slices.Contains(one.codes, code) {
 			t.Errorf("%s: their agent provider asks for %v: %q", name, one.more, code)
 		}
+	}
+}
+
+// showsWhatWasDone asks for everybody's work: the Owner and the Manager see what was done and for
+// whom, and not what was asked for. Nobody else sees any of it.
+func (w *ticking) showsWhatWasDone(t *testing.T, leads map[string]*livePerson, member *livePerson) {
+	t.Helper()
+	for who, p := range leads {
+		rows := w.does(t, p, "builtin workAccount", nil)
+		all, _ := json.Marshal(rows)
+		if records, _ := rows[0]["records"].([]any); len(records) == 0 || !strings.Contains(string(all), `"actions":[{`) || strings.Contains(string(all), "statement") {
+			t.Errorf("%s sees of everybody's work %.600s", who, all)
+		}
+	}
+	if says := w.asks(member, "workAccount", "builtin workAccount()"); says.body != "" {
+		t.Errorf("a member sees everybody's work: %.300s", says.body)
 	}
 }
 
@@ -771,12 +790,13 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 	return is
 }
 
-// saysWho looks at who is on record for a website, its addresses, a store and a secret: whoever
+// saysWho looks at who is on record for a website, its addresses, a store, a secret and a look: whoever
 // asked, also where the instance wrote it for them.
 func (w *ticking) saysWho(t *testing.T, one use, after int64) {
 	t.Helper()
 	rows, err := w.db.QueryContext(w.ctx, `SELECT now->>'concept', now->>'createdBy' FROM written WHERE seq > $1 AND now->>'createdBy' LIKE 'system:%'
-		AND now->>'concept' IN ('v1:deployables:site', 'v1:deployables:package', 'v1:deployables:customDomain', 'v1:deployables:store', 'v1:platform:globalSecret')
+		AND now->>'concept' IN ('v1:deployables:site', 'v1:deployables:package', 'v1:deployables:customDomain', 'v1:deployables:store', 'v1:platform:globalSecret',
+			'v1:branding:brandKit', 'v1:branding:brandKitVersion', 'v1:branding:brandDefault')
 		AND NOT (now->>'concept' = 'v1:deployables:package' AND now->>'createdBy' = 'system:app:deployables:version')`, after) // the automation that notes which version is live
 	if err != nil {
 		t.Fatal(err)

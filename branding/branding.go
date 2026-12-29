@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/MemQL/Engine/app"
@@ -176,14 +177,18 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	if !auth.RoleIsOwnSession(ctx) && (len(accounts) == 0 || !accounts[0].Primary) {
 		return zero, denied
 	}
-	a, err := memberAccount(accounts, account, ac.Role, write)
-	if err != nil {
+	var a memql.PersonAccount
+	if discovery.NeedsDataRight() {
+		if a, err = memberAccount(accounts, account, ac.Role, write); err != nil {
+			return zero, err
+		}
+		capable := s.engine.OrganizationCapable
+		if !s.engine.MayAccessAccountContent(ctx, account) || !capable(ctx, account, "read", "data") || !capable(ctx, account, "read", "app:branding") ||
+			write && !capable(ctx, account, "execute", "app:branding/manage") {
+			return zero, denied
+		}
+	} else if a, err = s.permitted(ctx, accounts, account, write); err != nil {
 		return zero, err
-	}
-	capable := s.engine.OrganizationCapable
-	if !s.engine.MayAccessAccountContent(ctx, account) || !capable(ctx, account, "read", "data") || !capable(ctx, account, "read", "app:branding") ||
-		write && !capable(ctx, account, "execute", "app:branding/manage") {
-		return zero, denied
 	}
 	// The primary account is seeded before the owner names it.
 	if a.Primary {
@@ -197,6 +202,36 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 		}
 	}
 	return a, nil
+}
+
+// permitted is authorize where places decide: the permission to see the look, or to change it,
+// says who may.
+func (s *service) permitted(ctx context.Context, accounts []memql.PersonAccount, account string, write bool) (memql.PersonAccount, error) {
+	permission := "branding/see"
+	if write {
+		permission = "branding/change"
+	}
+	at := slices.IndexFunc(accounts, func(a memql.PersonAccount) bool { return accountPrefix+a.AccountID == account })
+	if at < 0 || !s.engine.MayAccessAccountContent(ctx, account) {
+		return memql.PersonAccount{}, denied
+	}
+	if !discovery.Permitted(ctx, s.engine, account, permission) {
+		return memql.PersonAccount{}, discovery.NotPermitted(permission)
+	}
+	return accounts[at], nil
+}
+
+// storageContext is the context in which a catalog reads and writes its rows. Their rule keeps them
+// for the Owner. So where places decide the instance does it for whoever admit let in, and
+// the row says who that was.
+func storageContext(ctx context.Context) (context.Context, error) {
+	if !discovery.NeedsDataRight() {
+		var err error
+		if ctx, err = discovery.InstanceFor(ctx, "system:branding:look"); err != nil {
+			return nil, err
+		}
+	}
+	return auth.ContextWithInternalOrigin(ctx), nil
 }
 
 // admit authorizes the caller with fresh reads of the target account. What could
@@ -244,7 +279,10 @@ func (s *service) run(ctx context.Context, args map[string]any, op operation) ([
 	if err != nil {
 		return nil, err
 	}
-	c := catalog{ctx: auth.ContextWithInternalOrigin(ctx), rows: engineRows{s.engine}, files: s.files, starter: starterKit(account, member.Name), failures: failures}
+	if ctx, err = storageContext(ctx); err != nil {
+		return nil, err
+	}
+	c := catalog{ctx: ctx, rows: engineRows{s.engine}, files: s.files, starter: starterKit(account, member.Name), failures: failures}
 	if hold != nil {
 		c.hold = hold
 	}
