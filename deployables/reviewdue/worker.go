@@ -113,7 +113,7 @@ func validBuyer(c Candidate, b Binding, a Buyer, now time.Time) bool {
 		return false
 	}
 	for _, l := range a.Order.Lines {
-		if l.Product == c.Product && l.Amount > 0 && !l.GiftCard && !l.Deleted && a.Order.Subscriber == c.Subscriber && (!l.Subscription || c.Subscriber != (Digest{})) {
+		if l.Product == c.Product && l.Amount > 0 && !l.GiftCard && !l.Deleted && l.Subscription == (c.Subscriber != (Digest{})) && (!l.Subscription || a.Order.Subscriber == c.Subscriber) {
 			return true
 		}
 	}

@@ -117,10 +117,7 @@ func checkReviewInvitationWorker(t *testing.T, ctx context.Context, db *sql.DB, 
 	run(reviewdue.Result{Settled: 1})
 	svc.buyer.Order.Key = reviewdue.Digest{4}
 	run(reviewdue.Result{Settled: 1})
-	// Who subscribed to it and buys it once is the same buyer. Another one is asked for themselves.
 	svc.buyer.Order.Lines = []reviewdue.Line{{Product: line.Product, Amount: 25}}
-	run(reviewdue.Result{Settled: 1})
-	svc.buyer.Order.Subscriber = reviewdue.Digest{5}
 	svc.buyer.Permission = "suppressed"
 	run(reviewdue.Result{Suppressed: 1})
 	svc.buyer.Permission = "allowed"

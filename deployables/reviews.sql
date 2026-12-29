@@ -82,7 +82,6 @@ CREATE TABLE IF NOT EXISTS deployables_review_requests (
 
 -- Private handover state. Only a confirmed provider receipt enables a buyer
 -- link. A terminal receipt retains the deduplication key, never the envelope.
--- subscription_digest is of the buyer and the product, also of one bought once.
 CREATE TABLE IF NOT EXISTS deployables_review_invitations (
  account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
  line_digest text NOT NULL CHECK(line_digest ~ '^[0-9a-f]{64}$'),

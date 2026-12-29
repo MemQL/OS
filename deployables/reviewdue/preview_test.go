@@ -112,28 +112,6 @@ func TestReplaySuppressionAndRetry(t *testing.T) {
 	}
 }
 
-// A buyer is asked once about a product, for the first order that has it, also when they bought it
-// once and subscribed to it. What names no buyer is asked about by its order.
-func TestABuyerIsAskedOnceAboutAProduct(t *testing.T) {
-	s := fixture()
-	first := s.orders[0]
-	first.Subscriber, first.Processed = Digest{7}, first.Processed.Add(-time.Hour)
-	again := first
-	again.Key, again.Processed = Digest{2}, first.Processed.Add(time.Minute)
-	subscribed := again
-	subscribed.Key, subscribed.Lines = Digest{3}, []Line{{Product: Digest{1}, Amount: 10, Subscription: true}, {Product: Digest{2}, Amount: 10}}
-	other := again
-	other.Key, other.Subscriber = Digest{4}, Digest{8}
-	s.orders = []Order{subscribed, other, again, first}
-	s.preview(t, Summary{Ready: 3}) // the product, what else they bought, and the other buyer's
-	if s.checks[0].Order != first.Key || s.checks[0].Subscriber != first.Subscriber {
-		t.Fatalf("asked about %+v first", s.checks[0])
-	}
-	first.Subscriber, again.Subscriber = Digest{}, Digest{}
-	s.orders = []Order{first, again}
-	s.preview(t, Summary{Ready: 2})
-}
-
 func TestSubscriptionAndFailClosed(t *testing.T) {
 	s := fixture()
 	first := s.orders[0]

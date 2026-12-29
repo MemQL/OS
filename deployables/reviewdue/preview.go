@@ -26,8 +26,6 @@ type Policy struct {
 // ID, link or credential is part of this contract.
 type Digest [32]byte
 
-// Subscriber stands for the buyer in all their orders, whether they subscribed
-// or bought once.
 type Order struct {
 	Scope
 	Key, Subscriber, Recipient          Digest
@@ -51,7 +49,7 @@ type Candidate struct {
 
 // Check describes one current, scoped receipt. Recoverable requires the
 // original unexpired envelope with an unchanged recipient and serving
-// identity. PriorDelivery refers only to an earlier order of the same buyer.
+// identity. PriorDelivery refers only to an earlier subscription delivery.
 type Check struct {
 	Candidate
 	Permission, State          string
@@ -82,8 +80,8 @@ func (s *Summary) count(c Check, now time.Time) {
 	case c.State == "sent" || c.State == "skipped" || c.State == "erased" || c.State == "reviewed":
 		s.Settled++
 	case c.PriorDelivery:
-		// A new attempt requires a later paid order and a confirmed failed,
-		// lapsed request. Unknown handovers stay on hold.
+		// A new subscription attempt requires a later paid delivery and a
+		// confirmed failed, lapsed request. Unknown handovers stay on hold.
 		if c.Subscriber != (Digest{}) && c.State == "failed" && !c.Expires.IsZero() && !now.Before(c.Expires) {
 			s.Ready++
 		} else {
@@ -162,7 +160,7 @@ func eligibleCandidates(ctx context.Context, scope Scope, from, to time.Time, or
 	var candidates []targetLine
 	held := 0
 	type pair struct{ key, product Digest }
-	seen, asked := map[pair]bool{}, map[pair]bool{}
+	seen, subscriptions := map[pair]bool{}, map[pair]bool{}
 	for _, o := range orders {
 		if !o.eligible(from, to) {
 			continue
@@ -173,17 +171,19 @@ func eligibleCandidates(ctx context.Context, scope Scope, from, to time.Time, or
 				continue
 			}
 			seen[key] = true
-			if o.Subscriber != (Digest{}) {
-				buyer := pair{o.Subscriber, l.Product}
-				if asked[buyer] {
+			target := Candidate{Scope: scope, Order: o.Key, Product: l.Product}
+			if l.Subscription {
+				if o.Subscriber == (Digest{}) {
+					held++
 					continue
 				}
-				asked[buyer] = true
-			} else if l.Subscription {
-				held++
-				continue
+				sub := pair{o.Subscriber, l.Product}
+				if subscriptions[sub] {
+					continue
+				}
+				subscriptions[sub] = true
+				target.Subscriber = o.Subscriber
 			}
-			target := Candidate{Scope: scope, Order: o.Key, Subscriber: o.Subscriber, Product: l.Product}
 			if err := ctx.Err(); err != nil {
 				return nil, 0, err
 			}
