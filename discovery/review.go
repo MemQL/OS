@@ -92,7 +92,8 @@ var routes = func() map[string]route {
 
 	add("identity", "signed-in person", "their own list of customers", restricted, "accounts accountById createAccount archiveAccount updateAccount")
 	add("identity", "account token issuer", "scoped token management", protected, "accountTokenById accountTokensForAccount createAccountTokenIdentity revokeAccountTokenIdentity")
-	add("identity", "instance owner", "audit search with redaction and subject checks", protected, "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity")
+	add("identity", "instance owner", "audit search with redaction and subject checks", protected, "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents")
+	add("identity", "instance owner, and a Manager where places decide", "everybody's sign-ins, with the network address for the owner alone", protected, "recentAuthActivity")
 	add("identity", "signed-in person", "activity view with network, token and detail redaction", protected, "authActivityForSelf")
 	add("identity", "signed-in person", "verified profile image upload", protected, "setMyAvatar")
 	add("identity", "signed-in person of any role", "deletion of their own account with cooldown, refused to the last owner and to the owner of a client account", protected, "scheduleMyAccountDeletion cancelMyScheduledDeletion")
@@ -108,7 +109,7 @@ var routes = func() map[string]route {
 	add("identity", "applicant", "public request with abuse controls", protected, "createAccessRequest")
 	add("identity", "instance administrator", "cluster configuration", restricted, "clusterSettingsCurrent")
 	add("identity", "instance administrator", "registered sign-in clients and the origins each is allowed", restricted, "registeredOAuthClients")
-	add("identity", "instance owner", "switch for authored automations", restricted, "setAuthoredAutomationsEnabled")
+	add("identity", "instance owner, and a Manager where places decide", "switch for authored automations", restricted, "setAuthoredAutomationsEnabled")
 	add("identity", "identity service", "authorization and sign-in protocol", backing, "authCodeByCodeHash authSessionByPreviousRefreshTokenHash authSessionByRefreshTokenHash authSessionByTokenHash badgeByKeyHash deviceCodeByDeviceCodeHash deviceCodeByUserCodeHash enrolmentTokenByHash magicLinkRequestByTokenHash oAuthClientByClientId oAuthClientCORSGrants oidcIdentityBySubject passkeyByCredentialId patIdentityByKeyHash userInvitationByTokenHash")
 	add("identity", "identity service", "issuance, assertion, consumption and rotation", backing, "createAuthCode createAuthSession createDeviceCode createEnrolmentToken createIdentity createMagicLinkRequest createUserOnFirstLogin consumeAuthCode consumeEnrolmentToken consumeMagicLinkRequest recordPasskeyAssertion redeemDeviceCode revokeEnrolmentToken rotateAuthSession updateIdentity")
 	add("identity", "identity service", "bootstrap, accounting and security events", backing, "bumpPATLastUsedAt createAuditEvent createClusterSettings stampNodeTokenBootstrap touchBadgeLastUsed touchDeviceCodePoll configureSelfAccount groupEnsureOperatorMembership")
@@ -132,9 +133,9 @@ var routes = func() map[string]route {
 	add("wholesale", "intake operator or authorized merchant", "where a store's team is told of new applications, shown by os-deploy", restricted, "wholesaleTeamById")
 	add("wholesale", "authorized merchant", "what became of the emails to a store's team, shown by os-deploy", restricted, "applicationNoticeById applicationNoticesForStore")
 	add("wholesale", "scheduler", "emails to the stores' teams", "automation only", "wholesaleNotifyTeam")
-	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")
+	add("campaigns", "instance owner, or whoever has the permission where places decide", "protected link signing key management", protected, "campaignLinkKey")
 	add("pipelines", "repository manager", "personal source credentials", protected, "sourceCredentialCreate")
-	add("email", "instance owner", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
+	add("email", "instance owner, or whoever has the permission where places decide", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
 	return result
 }()
 

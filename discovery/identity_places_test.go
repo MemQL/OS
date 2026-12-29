@@ -25,9 +25,9 @@ func TestAnEntryIsForExactlyThePlacesThatMayDoAllItNames(t *testing.T) {
 	t.Cleanup(func() { auth.UnregisterPermissions("interface"); auth.UnregisterPermissions("people") })
 
 	own := strings.Fields("sessions passkeys badges personalTokens activity avatar privacy")
-	manages := append(slices.Clone(own), strings.Fields("admission invitations enrolmentLinks directory revocation configuration machines signInClients")...)
+	manages := append(slices.Clone(own), strings.Fields("admission invitations enrolmentLinks directory signIns revocation configuration authoredAutomations machines signInClients")...)
 	for role, want := range map[auth.Role][]string{
-		auth.RoleOwner:   append(slices.Clone(manages), "audit", "authoredAutomations"),
+		auth.RoleOwner:   append(slices.Clone(manages), "audit"),
 		auth.RoleManager: manages,
 		auth.RoleMember:  own,
 	} {
@@ -37,7 +37,7 @@ func TestAnEntryIsForExactlyThePlacesThatMayDoAllItNames(t *testing.T) {
 		} else {
 			rows = append(rows, discoverytest.OnTheTeam(discoverytest.Person, auth.Place(role))...)
 		}
-		e := discoverytest.Instance(t, role, false, "", rows...)
+		e := discoverytest.Instance(t, role, false, `{"Revision":"r1"}`, rows...)
 		if err := e.RegisterIntegration(identityplugin.NewIdentityIntegrationWithEngine(e, nil, e.Logger)); err != nil {
 			t.Fatal(err)
 		}

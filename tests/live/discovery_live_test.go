@@ -521,7 +521,7 @@ func TestIdentityStepsLive(t *testing.T) {
 	}
 
 	const (
-		everything = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory audit revocation groups accounts configuration authoredAutomations machines signInClients"
+		everything = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory audit signIns revocation groups accounts configuration authoredAutomations machines signInClients"
 		theirOwn   = "sessions passkeys badges personalTokens activity avatar privacy accounts"
 		instance   = "sessions passkeys badges personalTokens activity avatar privacy admission invitations enrolmentLinks directory revocation groups accounts configuration machines signInClients"
 	)
@@ -641,7 +641,7 @@ func TestIdentityStepsLive(t *testing.T) {
 				{"audit", "query auditEventsByActor", fm{"userId": owner.id}},
 				{"audit", "query auditEventsByTarget", fm{"targetId": guest}},
 				{"audit", "query recentAuditEvents", nil},
-				{"audit", "query recentAuthActivity", nil},
+				{"signIns", "query recentAuthActivity", nil},
 				{"revocation", "query sessionsForSubjectAdmin", fm{"subject": guest}},
 				{"revocation", "builtin revokeUserSession", fm{"sessionId": connectionClaims(t, g.token).ID}},
 				{"revocation", "query badgeIdentitiesForUser", fm{"userId": guest}},

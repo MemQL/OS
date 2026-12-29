@@ -32,13 +32,14 @@ func init() {
 		// The write that makes a person goes by the role alone. A grant opens the
 		// call and not the write.
 		{ID: "directory", Title: "Manage people", Operations: "createUser searchUsers setUserDisplayName userById userCount userDisplayById", Check: instanceGate(auth.AtLeastAdmin)},
-		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity", Check: instanceGate(auth.IsOwner)},
+		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents", Check: instanceGate(auth.IsOwner)},
+		{ID: "signIns", Title: "Review everybody's sign-ins", Operations: "recentAuthActivity", Check: runsTheInstance("recentAuthActivity")},
 		// All of these ask for the right to change people, so one stands for them.
 		{ID: "revocation", Title: "Review sessions, tokens and badges, or call off an account deletion", Operations: "badgeIdentitiesForUser cancelUserDeletion patIdentitiesForUser patIdentityById revokeUserSession sessionsForSubjectAdmin", Check: instanceCall("revokeUserSession")},
 		{ID: "groups", Title: "Review group membership", Operations: "groupsAll groupsBrowse groupById groupsForUser groupsForAccount membersOfGroup", Check: groupsShown},
 		{ID: "accounts", Title: "Manage my customer accounts", Operations: "accountById accounts archiveAccount createAccount updateAccount", Check: ownAccounts},
 		{ID: "configuration", Title: "Review instance configuration", Operations: "clusterSettingsCurrent", Check: instanceCall("clusterSettingsCurrent")},
-		{ID: "authoredAutomations", Title: "Halt or resume authored automations", Operations: "setAuthoredAutomationsEnabled", Check: instanceGate(auth.IsOwner)},
+		{ID: "authoredAutomations", Title: "Halt or resume authored automations", Operations: "setAuthoredAutomationsEnabled", Check: runsTheInstance("setAuthoredAutomationsEnabled")},
 		{ID: "machines", Title: "Review machine credentials", Operations: "nodeTokenIdentitiesAdmin", Check: instanceCall("nodeTokenIdentitiesAdmin")},
 		// A grant opens the list as well. The message that sets the origins of a
 		// client goes by the role alone.
@@ -300,6 +301,14 @@ func instanceCall(operation string) Check {
 	return func(ctx context.Context, r Request) bool {
 		_, ok := r.Engine.DiscoverableFunction(ctx, operation)
 		return ok && r.Session.Account.Primary && personal(ctx, r)
+	}
+}
+
+// runsTheInstance is for whoever looks after how the instance runs: its owner, and where places
+// decide whoever the Engine lets call the operation, who is the Owner or a Manager.
+func runsTheInstance(operation string) Check {
+	return func(ctx context.Context, r Request) bool {
+		return ByPlace(func() bool { return instanceGate(auth.IsOwner)(ctx, r) }, func() bool { return instanceCall(operation)(ctx, r) })
 	}
 }
 
