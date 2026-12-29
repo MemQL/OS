@@ -106,6 +106,22 @@ func TestReviewsListsAState(t *testing.T) {
 	}
 }
 
+// Where places decide, whoever may only decide on reviews is shown no website. The page is asked for
+// in the one organization there is.
+func TestReviewsAreReadByWhoeverIsShownNoWebsite(t *testing.T) {
+	var seen []recorded
+	shows := reviewInstance(&seen, map[string]any{"id": "s1", "section": "reviews"})
+	call := func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		if op == "query siteById" {
+			return nil, nil
+		}
+		return shows(ctx, op, args)
+	}
+	if _, err := Reviews(context.Background(), call, "s1", "all", "", ""); err != nil || len(seen) != 1 || seen[0].args["accountId"] != "self" || seen[0].args["siteId"] != "s1" {
+		t.Fatalf("called %v, %v", seen, err)
+	}
+}
+
 // One review shows its words as they were written, its history with the newest
 // decision first, the decisions open to this person and the revision a decision
 // has to bring back.

@@ -58,14 +58,20 @@ type reviewSite struct {
 	site    string
 }
 
+// openReviews names the site's organization. Where places decide, whoever may decide on reviews
+// need not be shown the site, and there is one organization: its page is asked for in that then,
+// and the instance refuses a site it does not have.
 func openReviews(ctx context.Context, c Call, siteID string) (reviewSite, error) {
 	id := bareIn(siteType, siteID)
 	if id == "" {
 		return reviewSite{}, errors.New("expected a site ID")
 	}
-	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": siteType + id})
+	site, err := first(ctx, c, "query siteById", map[string]any{"siteId": siteType + id})
 	if err != nil {
 		return reviewSite{}, err
+	}
+	if site == nil {
+		return reviewSite{c, primaryAccount, id}, nil
 	}
 	account := bareIn(accountType, col(site, "accountId"))
 	if bareIn(siteType, col(site, "id")) != id || account == "" {
