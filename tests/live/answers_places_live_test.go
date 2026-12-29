@@ -75,6 +75,9 @@ func permission(name string) auth.Permission {
 // overlapping are two permissions that open some of the same records.
 var overlapping = []string{"deployables/build", "pipelines/connect"}
 
+// ofTheProgram are the roles that come with it. Both of them open the websites.
+var ofTheProgram = []string{"Developer", "Marketing"}
+
 // losing is what somebody has who loses it: some to see, some to change, and the money.
 var losing = []string{"campaigns/people", "campaigns/send", "commerce/sales", "deployables/build", "fleet/lend", "wholesale/decide"}
 
@@ -111,6 +114,11 @@ func askersByPlace() []asker {
 	}
 	return append(out,
 		asker{name: "a member with " + strings.Join(overlapping, " and "), like: aMemberIs, comes: member(overlapping...)},
+		asker{name: "a member with the roles " + strings.Join(ofTheProgram, " and "), like: aMemberIs, comes: func(t *testing.T, w *answering) *livePerson {
+			p := w.comesIn(t)
+			givesRoles(t, w.ctx, w.owner, p.id, ofTheProgram...)
+			return w.hasAPasskey(t, p)
+		}},
 		asker{name: "a member with older titles", like: aMemberIs, comes: func(t *testing.T, w *answering) *livePerson { return w.hasOlderTitles(t) }},
 		asker{name: "a removed member", outside: true, stray: true, comes: func(t *testing.T, w *answering) *livePerson {
 			p := w.asksWithTicks(t)
@@ -421,7 +429,7 @@ func (w *answering) invites(t *testing.T) string {
 	w.words++
 	address := fmt.Sprintf("member%d@example.test", w.words)
 	says := w.tells(w.owner, &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
-		Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: "self", AccountRole: "member"}}})
+		Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: "self", AccountRole: "member", RoleIds: aNewcomersRoles(t, w.ctx, w.owner)}}})
 	link, err := url.Parse(says.GetInvitationUrl())
 	if err != nil || !says.GetOk() || link.Query().Get("code") == "" {
 		t.Fatalf("inviting %s: %s %v", address, says.GetErrorMessage(), err)

@@ -144,7 +144,7 @@ func invitationLink(t *testing.T, ctx context.Context, owner *livePerson, accoun
 	if auth.PlacesDecide() {
 		reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
 			RequestId: "invite", Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
-				Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: account, AccountRole: "member"}}}}})
+				Email: address, Role: "viewer", TtlSeconds: 3600, AccountId: account, AccountRole: "member", RoleIds: aNewcomersRoles(t, ctx, owner)}}}}})
 		if err != nil || !reply.GetIdentityAdminResult().GetOk() {
 			t.Fatalf("inviting is refused: %v %s", err, reply.GetIdentityAdminResult().GetErrorMessage())
 		}

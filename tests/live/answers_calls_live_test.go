@@ -26,6 +26,7 @@ type ask struct {
 	args  fm
 	about []string              // whose it is asked about, where that is not everybody whose it can be
 	page  string                // the call that says the revision which this one names
+	reads fm                    // what that call is asked beside the arguments of this one
 	by    func(who string) bool // who asks it, where that is not everybody
 }
 
@@ -243,15 +244,15 @@ var asked = map[string][]ask{
 	"accessRequestById":             {{args: fm{"requestId": "{v1:identity:accessRequest}"}}},
 	"configureSelfAccount":          {{args: fm{"name": "{word}", "ownerUserId": "{person}"}}},
 	"createPATIdentity":             {{args: fm{"identityId": "{word}", "userId": "{person}", "label": "{word}", "keyHash": "{word}"}}},
-	"createUser":                    {{args: fm{"userId": "{word}", "displayName": "{word}", "primaryEmail": "{word}@example.test"}}, {what: "a developer", args: fm{"userId": "{word}", "displayName": "{word}", "primaryEmail": "{word}@example.test", "role": "developer"}}},
+	"createUser":                    {{args: fm{"userId": "{word}", "displayName": "{word}", "primaryEmail": "{word}@example.test", "roleIds": aRole}}, {what: "a developer", args: fm{"userId": "{word}", "displayName": "{word}", "primaryEmail": "{word}@example.test", "role": "developer", "roleIds": aRole}}},
 	"groupCreate":                   {{args: fm{"name": "{word}", "accountId": "{account}"}}},
 	"groupMemberAdd":                {{args: fm{"groupId": "{v1:identity:group}", "userId": "{member}"}}},
 	"groupMemberRemove":             {{args: fm{"groupId": "{v1:identity:group}", "userId": "{somebodyInIt}"}}},
 	"groupUpdate":                   {{args: fm{"groupId": "{v1:identity:group}", "name": "{word}"}}},
 	"groupEnsureOperatorMembership": {{args: fm{"userId": "{person}"}}},
 	"patIdentityById":               {{args: fm{"identityId": "{v1:identity:identity}"}}},
-	"personInvite":                  {{args: fm{"email": "{word}@example.test", "role": "member", "accountId": "{account}"}}},
-	"personInviteCheck":             {{args: fm{"email": "{word}@example.test", "role": "member", "accountId": "{account}"}}},
+	"personInvite":                  {{args: fm{"email": "{word}@example.test", "role": "member", "accountId": "{account}", "roleIds": aRole}}},
+	"personInviteCheck":             {{args: fm{"email": "{word}@example.test", "role": "member", "accountId": "{account}", "roleIds": aRole}}},
 	"transferRowOwnership":          {{args: fm{"fromUserId": "{person}", "toUserId": "{another}", "concept": audienceKind, "rowId": "{v1:campaigns:audience}"}}},
 	"setMyAvatar":                   {{args: fm{"avatar": "data:image/png;base64,iVBORw0KGgo="}}},
 	"cancelUserDeletion":            {{args: fm{"userId": "leaver"}}},
@@ -306,6 +307,12 @@ var asked = map[string][]ask{
 	"capabilitiesForResourceType":  {{args: fm{"resourceType": "app:campaigns"}}},
 	"capabilitiesForRole":          {{args: fm{"roleSlug": "viewer"}}},
 	"capabilityGrant":              {{args: fm{"roleSlug": "developer", "verb": "read", "resourceType": "app:campaigns"}}},
+	"personRolesCheck":             {{args: fm{"userId": "{person}", "roleIds": aRole}}},
+	"personRolesSet":               {{args: fm{"userId": "{person}", "roleIds": aRole}, page: "personRolesCheck"}},
+	"roleCheck":                    {{args: with(aNewRole, fm{"change": "save"})}},
+	"roleSave":                     {{what: "a new one", args: aNewRole}, {what: "one that comes with the program", args: with(aNewRole, fm{"roleId": "shipped-marketing"}), page: "roleCheck", reads: fm{"change": "save"}}},
+	"roleReset":                    {{args: fm{"roleId": "shipped-marketing"}, page: "roleCheck", reads: fm{"change": "reset"}}},
+	"roleDelete":                   {{args: fm{"roleId": "{v1:rbac:permissionSet}"}, page: "roleCheck", reads: fm{"change": "delete"}}},
 	"roleBySlug":                   {{args: fm{"slug": "viewer"}}},
 	"effectiveAccessForSubject":    {{args: fm{"subjectKind": "user", "subjectId": "{person}"}, about: themAndThree}},
 	"grantById":                    {{args: fm{"grantId": "{v1:rbac:grant}"}}},
@@ -421,6 +428,12 @@ var partsOfAPage = []part{
 	{section: "accessFailed"},
 	{section: "wholesale", does: []does{{"close", nil}, {"enableFollowUp", nil}, {"publishTerms", aTerm}, {"publishMapPolicy", aTerm}, {"publishPriceSheet", aTerm}}},
 }
+
+// aRole is what somebody is to have who is given a role, and aNewRole one that nobody has yet.
+var (
+	aRole    = []any{"shipped-marketing"}
+	aNewRole = fm{"name": "{word}", "permissions": []any{"campaigns/see"}}
+)
 
 var (
 	aSetting = fm{"field": "greeting", "entry": "hello"}
