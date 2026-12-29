@@ -163,6 +163,30 @@ func testNobodyIsAddedForTheAddressOfAnother(t *testing.T) {
 	}
 }
 
+// Where places decide, nobody is added without a role that there is. Who may add somebody else is asked
+// above, and gives a role as well.
+func TestSomebodyIsAddedWithARole(t *testing.T) {
+	e := discoverytest.Instance(t, auth.RoleAdmin, false, "", aRole)
+	for what, c := range map[string]struct {
+		roles any
+		code  string
+	}{"none": {nil, "role_missing"}, "an empty list": {[]any{}, "role_missing"}, "one that is not there": {[]any{"nobodys"}, "role_unknown"}} {
+		args := map[string]any{"userId": "new", "displayName": "Somebody", "primaryEmail": "new@example.test"}
+		if c.roles != nil {
+			args["roleIds"] = c.roles
+		}
+		text, err := parser.RenderCall("mutation createUser", args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.Execute(discoverytest.CallIn(auth.RoleAdmin, "self", nil), text)
+		refusal := &memql.BuiltinRefusal{}
+		if errors.As(err, &refusal); refusal.Code != c.code {
+			t.Errorf("%s: %v, want %q", what, err, c.code)
+		}
+	}
+}
+
 // notKept is how the Engine ends a save of its own where places decide: it reads back what it has
 // written, and the database of these tests keeps nothing. Whoever comes so far is let in.
 const notKept = "what is stored is not what was to be saved"
