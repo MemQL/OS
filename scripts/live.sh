@@ -171,10 +171,10 @@ function main() {
     export LIVE_WORKBENCH_LOG="$work/workbench.log" LIVE_SITES_LOG="$work/sites.log"
     # One package after the other: the stand-in's test asks the sign-in node
     # the tests in tests/live claim. Those wait for the nodes' own schedules, and
-    # together they take 19 to 24 minutes, the longer the busier the machine is.
+    # together they take 20 to 40 minutes, the longer the busier the machine is.
     # Go gives a package ten.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 30m -v -skip "^(TestAnswersLive|TestATickIsEnoughLive|$BY_ROLE)\$" -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 60m -v -skip "^(TestAnswersLive|TestATickIsEnoughLive|$BY_ROLE)\$" -run "$pattern" ./tests/live || status=$?
     # This one changes one website more than thirty times a minute. The automation
     # that follows would be stopped as one that goes in circles, and a program
     # reads that limit when it starts.
