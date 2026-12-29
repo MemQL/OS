@@ -29,6 +29,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // moveActivated is when the move world's automations were turned on, an hour
@@ -290,6 +291,7 @@ func (e *sendEngine) allRows(concept string) map[string]map[string]any {
 // holds the set-up part, an owner with no user, a synthetic owner and the
 // instance itself are refused before anything is read.
 func TestMovingNeedsASignedInInstanceOwner(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	instance, err := memql.ContextAsInstance(context.Background(), "system:campaigns:move")
 	if err != nil {
 		t.Fatal(err)

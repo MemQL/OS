@@ -16,6 +16,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -91,6 +92,7 @@ func asTheInstance(t *testing.T, call engineCall) {
 }
 
 func TestRetryEnrollmentsRefusesAnotherOrganizationsJourney(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	sw := newSaveWorld(t)
 	sw.engine.setRow(storedJourneyRow("j1", "client-b", "active", map[string]any{"lastError": runFailed}))
 	sw.engine.setRow(recipientRow("r1", "client-b"))

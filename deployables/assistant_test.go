@@ -264,6 +264,10 @@ var everyInput = map[string]any{"accountId": "self", "siteId": "web", "storeId":
 // session. Every other handler the provider has refuses it before the database
 // is asked anything, whether or not the catalogue names what runs it.
 func TestDeployablesAdmitsAnAssistantForItsOfferedReadsOnly(t *testing.T) {
+	discoverytest.BothWays(t, testDeployablesAdmitsAnAssistantForItsOfferedReadsOnly)
+}
+
+func testDeployablesAdmitsAnAssistantForItsOfferedReadsOnly(t *testing.T) {
 	p, asked := withOneWebsite(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	for method, args := range offeredCalls {
@@ -306,6 +310,10 @@ func TestDeployablesAdmitsAnAssistantForItsOfferedReadsOnly(t *testing.T) {
 // on to the source's lock, which this database cannot give, and a publication
 // to the claim of the site's address, the first thing it writes.
 func TestDeployingAndPublishingRefuseAnAssistantAndNobodyElse(t *testing.T) {
+	discoverytest.BothWays(t, testDeployingAndPublishingRefuseAnAssistantAndNobodyElse)
+}
+
+func testDeployingAndPublishingRefuseAnAssistantAndNobodyElse(t *testing.T) {
 	p, asked := withOneWebsite(t)
 	for method, end := range map[string]error{"deploy": memql.ErrWriteGatePoolMissing, "publishSiteVersion": sql.ErrNoRows} {
 		handlers := p.Capabilities()
@@ -330,6 +338,10 @@ func TestDeployingAndPublishingRefuseAnAssistantAndNobodyElse(t *testing.T) {
 // Every call that no assistant brought is let in or refused as
 // auth.RequirePersonSession decides, whatever the method.
 func TestAPersonIsAdmittedAsBefore(t *testing.T) {
+	discoverytest.BothWays(t, testAPersonIsAdmittedAsBefore)
+}
+
+func testAPersonIsAdmittedAsBefore(t *testing.T) {
 	p, asked := withOneWebsite(t)
 	for what, ctx := range map[string]context.Context{
 		"a signed-in person":      ownersCall(nil),
@@ -363,6 +375,10 @@ func TestAPersonIsAdmittedAsBefore(t *testing.T) {
 // field and both ends of a page. Where a website is built from, its sections
 // and its versions stay out.
 func TestDeployablesOfferWhatTheyAnswer(t *testing.T) {
+	discoverytest.BothWays(t, testDeployablesOfferWhatTheyAnswer)
+}
+
+func testDeployablesOfferWhatTheyAnswer(t *testing.T) {
 	marks := map[string]discovery.Mark{}
 	for _, m := range discovery.Marks() {
 		if m.App == "deployables" {
@@ -478,6 +494,7 @@ func TestAWebsiteIsWhatAnAssistantIsTold(t *testing.T) {
 // The domains of a website are read by the instance's owner alone. For anybody
 // else the value is empty, also when a domain works, and an assistant is told so.
 func TestTheInstancesOwnerAloneIsShownTheDomains(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const client = discoverytest.Client
 	offeredtest.Says(t, "deployableDetails.read", "domains", "only the instance's owner is shown them")
 	for _, person := range []struct {
@@ -570,6 +587,10 @@ func TestDeployablesRecordReadsHaveTheirOwnWords(t *testing.T) {
 // its sandbox there is nothing to tell. A person is told as before, when the
 // call is their own session.
 func TestAnAssistantIsToldOfTheSandboxItsPersonHas(t *testing.T) {
+	discoverytest.BothWays(t, testAnAssistantIsToldOfTheSandboxItsPersonHas)
+}
+
+func testAnAssistantIsToldOfTheSandboxItsPersonHas(t *testing.T) {
 	p, _ := withOneWebsite(t)
 	engine := p.engine.(*memql.MemQLEngine)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
@@ -613,6 +634,10 @@ func TestAnAssistantDoesNotOpenTheSandbox(t *testing.T) {
 // Its tests read them from files, so each file has to hold what the publisher
 // answers.
 func TestTheFilesTheDoorsTestsReadAreThePublishersAnswers(t *testing.T) {
+	discoverytest.BothWays(t, testTheFilesTheDoorsTestsReadAreThePublishersAnswers)
+}
+
+func testTheFilesTheDoorsTestsReadAreThePublishersAnswers(t *testing.T) {
 	p, _ := withOneWebsite(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	for operation, method := range map[string]string{"deployableInventory": "inventory", "deployableDetails": "details", "deployableHealth": "health"} {

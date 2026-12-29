@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestReviewPendingAnalysis(t *testing.T) {
@@ -50,6 +51,7 @@ func TestReviewPendingAnalysis(t *testing.T) {
 }
 
 func TestReviewManualAnalysis(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const pkg = packageConcept + ":demo"
 	const account = accountConcept + ":self"
 	const user = "v1:identity:user:operator"
@@ -134,6 +136,7 @@ func TestReviewManualAnalysis(t *testing.T) {
 }
 
 func TestConnectionRecoveryOnlyPassesAParkedAnalysisByHand(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const pkg = packageConcept + ":sample"
 	const account = accountConcept + ":self"
 	const user = "v1:identity:user:operator"

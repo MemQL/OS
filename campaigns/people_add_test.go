@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // addingWorld is peopleWorld whose list asks people to confirm, through the
@@ -147,6 +148,7 @@ func TestWhoIsNotAddedByHand(t *testing.T) {
 }
 
 func TestAddingByHandNeedsTheRightsAndTheLocks(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, missing := range []error{errNoSendAuthority, errNoPart(writePart)} {
 		sw := addingWorld(t)
 		sw.w.capable = withoutRight(missing)

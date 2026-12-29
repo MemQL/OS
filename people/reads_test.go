@@ -20,6 +20,7 @@ var all = []string{"setRole", "add", "takeOut"}
 // An owner sees everybody with their role, and may change whoever ranks below
 // them. Nobody may change themselves. Somebody who is suspended is not listed.
 func TestAManagerSeesThePeopleOfTheCompany(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	p, _ := company(t, s)
 	got := read(t, s, p, "list").People
@@ -42,6 +43,10 @@ func TestAManagerSeesThePeopleOfTheCompany(t *testing.T) {
 // Somebody without a name, or with one that shows as nothing, is listed by their
 // address.
 func TestSomebodyWithoutANameIsListedByTheirAddress(t *testing.T) {
+	discoverytest.BothWays(t, testSomebodyWithoutANameIsListedByTheirAddress)
+}
+
+func testSomebodyWithoutANameIsListedByTheirAddress(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	for _, name := range []string{"", "  ", "\u200b\u2060"} {
 		p, _ := company(t, s, somebody("mo", name, "user"))
@@ -55,6 +60,7 @@ func TestSomebodyWithoutANameIsListedByTheirAddress(t *testing.T) {
 // everybody and nothing may be done with it here. Whoever is suspended is still in
 // their group, and is no name that the list of people has.
 func TestAManagerSeesTheGroupsOfTheCompany(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleDeveloper)
 	p, _ := company(t, s)
 	got := read(t, s, p, "groups").Groups
@@ -76,6 +82,7 @@ func TestAManagerSeesTheGroupsOfTheCompany(t *testing.T) {
 // Who manages nobody is shown nobody, by an empty list and never by a refusal, and
 // changes nothing. What they may not do is refused before the Engine is asked.
 func TestWhoeverMayNotSeeTheDirectoryIsShownNobody(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, s := range []setting{inCompany(auth.RoleWriter), inCompany(discoverytest.Viewer), inClient("member"), inClient("viewer"), apart("member"), apart("viewer")} {
 		p, asked := company(t, s, invited("self", "ivy", "member", "user"), invited(client, "ike", "member", "viewer", "acct-"+client))
 		for method, name := range map[string]string{"list": "people", "groups": "groups", "invitations": "invitations", "roles": "roles"} {
@@ -116,6 +123,7 @@ func sample(account string) map[string]map[string]any {
 
 // The roles are those that whoever asks may give, each in a sentence.
 func TestTheRolesAreThoseThatTheViewerMayGive(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		setting
 		want []string
@@ -145,6 +153,7 @@ func TestTheRolesAreThoseThatTheViewerMayGive(t *testing.T) {
 // role it gives, and no other account's. It can be called off, and says where its link
 // is, as far as the Engine knows.
 func TestTheOpenInvitationsAreListedWithoutTheirLinks(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	late := invited("self", "late", "member", "user")
 	late.Fields["expiresAt"] = "2020-01-01T00:00:00Z"
@@ -172,6 +181,7 @@ func TestTheOpenInvitationsAreListedWithoutTheirLinks(t *testing.T) {
 // A client's managers see the invitations into their account and no other. One
 // that hands the account to a new owner is no business of this app.
 func TestAClientsManagerSeesTheInvitationsIntoTheirAccount(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inClient("admin")
 	p, _ := company(t, s, invited("self", "ann", "developer", "developer"), given("page", invited(client, "ike", "member", "viewer", "acct-"+client)),
 		invited(client, "new-owner", "owner", "viewer", "acct-"+client))
@@ -192,6 +202,7 @@ func TestAClientsManagerSeesTheInvitationsIntoTheirAccount(t *testing.T) {
 // the client another owner. In a place that manages nobody they are shown them here
 // too, and can change nothing. A developer with such a place is shown nobody.
 func TestTheOwnerOfTheInstanceSeesAClientsPeopleAndChangesNothing(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		role auth.Role
 		sees int
@@ -240,6 +251,7 @@ func TestTheOwnerOfTheInstanceSeesAClientsPeopleAndChangesNothing(t *testing.T) 
 // Whoever manages the people is shown them, or is told that something could not be
 // read. An empty list and a refusal would both be wrong then.
 func TestAReadThatFailedIsNoEmptyList(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	p, _ := company(t, s)
 	unread := errors.New("not read")
@@ -269,6 +281,7 @@ func crowd(n int) (rows []discoverytest.Row) {
 // is asked for in parts. Whoever is left out of an answer would lose what may be done
 // about them, and the one who asks everything, without a word. So that is a failure.
 func TestNobodyOfALargeCompanyIsLeftOut(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, asked := company(t, s, crowd(520)...)
 	for _, id := range []string{"a00000", "mo"} {
@@ -299,7 +312,9 @@ func TestNobodyOfALargeCompanyIsLeftOut(t *testing.T) {
 
 // The open invitations of all accounts come in one list. When the Engine cannot
 // give the whole of it, the answer is a failure and never the first part.
-func TestNoInvitationIsLeftOut(t *testing.T) {
+func TestNoInvitationIsLeftOut(t *testing.T) { discoverytest.BothWays(t, testNoInvitationIsLeftOut) }
+
+func testNoInvitationIsLeftOut(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	// They manage the client's people as well, and may see its invitations.
 	rows := []discoverytest.Row{placed(client, "acct-"+client, me, "admin")}

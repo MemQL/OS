@@ -11,6 +11,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 const thePerson, somebodyElse = "v1:identity:user:u1", "v1:identity:user:u2"
@@ -119,6 +120,7 @@ func machinesApp() App {
 // Whoever owns the instance has a say in what its own organization decides for itself, and in no
 // other account.
 func TestWhoHelpsRunTheInstance(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for account, own := range map[string]bool{"v1:accounts:account:self": true, "self": true, "v1:accounts:account:client": false, "client": false, "": false} {
 		for role, want := range map[auth.Role]bool{auth.RoleDeveloper: true, auth.RoleAdmin: true, auth.RoleOwner: !own, auth.RoleWriter: false, "viewer": false, "": false} {
 			if got := HelpsRunInstance(role, account); got != want {
@@ -129,7 +131,9 @@ func TestWhoHelpsRunTheInstance(t *testing.T) {
 }
 
 // Only whoever owns the instance is it, in their own call and in the instance's own organization.
-func TestInstanceOwnerIn(t *testing.T) {
+func TestInstanceOwnerIn(t *testing.T) { discoverytest.BothWays(t, testInstanceOwnerIn) }
+
+func testInstanceOwnerIn(t *testing.T) {
 	as := func(access *auth.AccessContext) context.Context { return auth.ContextWithAccess(t.Context(), access) }
 	owner := as(&auth.AccessContext{UserId: thePerson, Role: auth.RoleOwner})
 	for _, c := range []struct {

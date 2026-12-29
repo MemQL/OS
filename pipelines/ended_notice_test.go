@@ -11,6 +11,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -150,7 +151,7 @@ func endedSources(t *testing.T) (*technicalPeople, *Sources, *post, context.Cont
 	p := &post{taken: map[string]email.Message{}, from: map[string]email.SendAs{}}
 	s := &Sources{engine: e, mailer: p, capable: func(ctx context.Context, _, verb, part string) bool {
 		ac, _ := auth.AccessFromContext(ctx)
-		return ac != nil && !ac.Synthetic && (ac.Role == auth.RoleOwner || ac.Role == auth.RoleDeveloper && verb+" "+part != e.denied) &&
+		return ac != nil && !ac.Synthetic && (ac.Role == auth.RoleOwner || technical(ac.Role) && verb+" "+part != e.denied) &&
 			slices.Contains([]string{"execute app:pipelines/repositories", "execute app:deployables/deploy", "read app:deployables", "read data"}, verb+" "+part)
 	}}
 	instance, err := memql.ContextAsInstance(t.Context(), pollActor)
@@ -158,6 +159,29 @@ func endedSources(t *testing.T) (*technicalPeople, *Sources, *post, context.Cont
 		t.Fatal(err)
 	}
 	return e, s, p, instance
+}
+
+// StandingOf and HoldersOf are asked where places decide.
+func (e *technicalPeople) StandingOf(ctx context.Context, id string) (auth.Standing, error) {
+	if err := e.placeUnread(ctx); err != nil {
+		return auth.Standing{}, err
+	}
+	for _, person := range e.people {
+		if same(value(person, "id"), id) {
+			return auth.Standing{Place: placeFor(person)}, nil
+		}
+	}
+	return auth.Standing{}, nil
+}
+
+func (e *technicalPeople) HoldersOf(_ context.Context, app, permission string) ([]string, error) {
+	var holders []string
+	for _, person := range e.people {
+		if (auth.Standing{Place: placeFor(person)}).HoldsPermission(app, permission) {
+			holders = append(holders, memql.BareShortId(value(person, "id")))
+		}
+	}
+	return holders, nil
 }
 
 func (e *technicalPeople) told(id string) bool {
@@ -169,6 +193,7 @@ func (e *technicalPeople) told(id string) bool {
 // and Developers, each in one letter about everything that the same check found. The letter says what
 // it is about, why, that the websites stay as they are, and what to do. It names nobody.
 func TestTheTechnicalSideIsToldOnceOfEndedConnections(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	e, s, p, instance := endedSources(t)
 	if err := s.tellOfEnded(instance); err != nil {
 		t.Fatal(err)
@@ -216,6 +241,7 @@ func TestTheTechnicalSideIsToldOnceOfEndedConnections(t *testing.T) {
 // sources say that everybody was told only once that is so. What cannot be read is no reason to leave
 // anybody out.
 func TestALetterAboutAnEndedConnectionIsTriedUntilItIsTaken(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	busy, refused := &email.SendError{Throttled: true, NotAccepted: true, RetryAfter: time.Minute}, &email.SendError{Permanent: true, NotAccepted: true, StatusCode: 400}
 	unconfigured := &email.SendError{Permanent: true, NotAccepted: true, Cause: email.ErrNotConfigured}
 	for what, c := range map[string]struct {
@@ -310,6 +336,10 @@ func (e *severalSources) Execute(ctx context.Context, call string) (*memql.Execu
 // What one check finds ended has ended at one moment, and is one letter to each reader. A letter that
 // did not go out goes with a later check, which finds nothing new.
 func TestACheckWritesOneLetterAboutAllThatItFound(t *testing.T) {
+	discoverytest.BothWays(t, testACheckWritesOneLetterAboutAllThatItFound)
+}
+
+func testACheckWritesOneLetterAboutAllThatItFound(t *testing.T) {
 	people, letters, p, instance := endedSources(t)
 	first, s, _ := sourceOf(t)
 	second, _, _ := sourceOf(t)
@@ -355,6 +385,7 @@ func TestACheckWritesOneLetterAboutAllThatItFound(t *testing.T) {
 // What somebody can connect may be known of one source and not of another at that moment. They get no
 // letter about the first alone: it would be their only one, because none is sent a second time.
 func TestALetterIsNotAboutHalfOfWhatEnded(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, away := range []string{"shop", "blog"} {
 		e, s, p, instance := endedSources(t)
 		e.away = packageConcept + ":" + away
@@ -375,6 +406,10 @@ func TestALetterIsNotAboutHalfOfWhatEnded(t *testing.T) {
 // While it is not known whether a letter went out, nobody is said to have been told, and none goes out
 // again.
 func TestALetterInDoubtIsNotSentAgain(t *testing.T) {
+	discoverytest.BothWays(t, testALetterInDoubtIsNotSentAgain)
+}
+
+func testALetterInDoubtIsNotSentAgain(t *testing.T) {
 	e, s, p, instance := endedSources(t)
 	p.fails = func(string) error { return nil }
 	if err := s.tellOfEnded(instance); err != nil {
@@ -390,6 +425,7 @@ func TestALetterInDoubtIsNotSentAgain(t *testing.T) {
 // side, not suspended, with an address. Where nobody can, that is said, and the source goes on saying
 // that nobody was told.
 func TestNobodyElseIsToldOfAnEndedConnection(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for what, c := range map[string]struct {
 		happens func(e *technicalPeople)
 		to      []string
@@ -414,6 +450,7 @@ func TestNobodyElseIsToldOfAnEndedConnection(t *testing.T) {
 // A letter is about what its reader is shown: a Developer is not shown what another one added, so they
 // are not told of it, and could not connect it. Whoever added it is told, and so is the Instance Owner.
 func TestALetterIsAboutWhatItsReaderIsShown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	e, s, p, instance := endedSources(t)
 	e.people = append(e.people, map[string]any{"id": userConcept + ":adder", "role": "developer", "active": true, "primaryEmail": "adder@example.test"})
 	e.sources[0]["hiddenFrom"] = "dev"
@@ -437,6 +474,7 @@ func TestALetterIsAboutWhatItsReaderIsShown(t *testing.T) {
 // they cannot connect, and are not shown. Of that one the letter says how many there are, in which
 // organization, and that somebody there has to do it. It does not name the repository.
 func TestTheInstanceOwnerIsToldOfWhatTheyCannotConnect(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const client, how = "v1:accounts:account:client", "a GitHub connection of your own"
 	for what, c := range map[string]struct {
 		theirs       int // so many of the two sources are the client's
@@ -512,6 +550,10 @@ func TestNobodyIsToldOfTheSourcesOfAClosedOrganization(t *testing.T) {
 // The letters come from the address of the sign-in letters where the node knows it, and are no less
 // the instance's own.
 func TestTheLettersComeFromTheInstancesOwnAddress(t *testing.T) {
+	discoverytest.BothWays(t, testTheLettersComeFromTheInstancesOwnAddress)
+}
+
+func testTheLettersComeFromTheInstancesOwnAddress(t *testing.T) {
 	_, s, p, instance := endedSources(t)
 	t.Setenv("MEMQL_IDENTITY_BROWSER_FROM", "login@example.test")
 	if err := s.tellOfEnded(instance); err != nil || len(p.from) != 2 {

@@ -13,6 +13,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/domains"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // edgeResolver answers as DNS would for an instance at memql.example.net.
@@ -100,6 +101,7 @@ func resultOf(t *testing.T, nodes []memorynodes.MemoryNode) map[string]any {
 }
 
 func TestCustomDomainAddMintsTheTokenAndWritesAsTheCaller(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_DOMAIN", "memql.example.net")
 	f := &pluginFake{site: map[string]any{"id": "v1:deployables:site:s1"}}
 	c := newTestDomains(f)
@@ -144,6 +146,7 @@ func TestCustomDomainAddMintsTheTokenAndWritesAsTheCaller(t *testing.T) {
 }
 
 func TestCustomDomainAddRefusesBeforeWriting(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_DOMAIN", "memql.example.net")
 	live := func(host string) map[string]any { return map[string]any{"hostname": host, "status": "live"} }
 	for _, tc := range []struct {
@@ -177,6 +180,7 @@ func TestCustomDomainAddRefusesBeforeWriting(t *testing.T) {
 }
 
 func TestCustomDomainGuidanceReadsAsTheCaller(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	f := &pluginFake{domains: []map[string]any{{
 		"id": CustomDomainConcept + ":d1", "hostname": "example.com", "token": "tok", "status": "verifying",
 		"failureReason": "dns_token_missing", "failureDetail": "no TXT record",

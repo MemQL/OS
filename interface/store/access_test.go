@@ -56,6 +56,10 @@ func TestListRefusals(t *testing.T) {
 // them. Owning the organization takes from nobody what their cluster role
 // opens, and opens nothing by itself.
 func TestAnOwnersClusterRoleSaysWhoMayChangeScreens(t *testing.T) {
+	discoverytest.BothWays(t, testAnOwnersClusterRoleSaysWhoMayChangeScreens)
+}
+
+func testAnOwnersClusterRoleSaysWhoMayChangeScreens(t *testing.T) {
 	for _, tc := range []struct {
 		label   string
 		cluster auth.Role
@@ -146,6 +150,10 @@ func TestWriteGuard(t *testing.T) {
 // A read the engine cut short is noted, not answered: the store neither
 // answers from it nor writes, and does not call it a refusal.
 func TestAReadCutShortIsNotAnswered(t *testing.T) {
+	discoverytest.BothWays(t, testAReadCutShortIsNotAnswered)
+}
+
+func testAReadCutShortIsNotAnswered(t *testing.T) {
 	blink := errors.New("a membership read failed")
 	for _, moment := range []string{"membership", "rows"} {
 		for _, op := range []string{opList, opGenerate} {
@@ -193,6 +201,7 @@ func TestAReadCutShortIsNotAnsweredForTheLookAndTheView(t *testing.T) {
 // Whoever may use an account's screens is let in, or is told that something could
 // not be read. They are not told that the screens are not theirs.
 func TestNoScreenIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
 		s := &service{people: discoverytest.Instance(t, role, false, "")}
 		for _, account := range []string{"self", discoverytest.Client} {

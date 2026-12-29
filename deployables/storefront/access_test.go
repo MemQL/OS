@@ -16,6 +16,7 @@ import (
 // asked. The writes run at internal origin, where the Engine asks for no role and only the
 // guard is left to refuse.
 func TestNoWriteByABadgeOrAProgramChangesAStoresToken(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	store := func(id, token string) discoverytest.Row {
 		return discoverytest.Row{Kind: "v1:deployables:store", ID: id, Fields: map[string]any{
 			"accountId": "v1:accounts:account:self", "domain": id + ".myshopify.com", "storefrontTokenRef": token}}

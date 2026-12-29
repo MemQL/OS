@@ -25,6 +25,7 @@ import (
 // fails there, or the time runs out, nothing is written. They are not told that it
 // was not theirs to do, or that something has changed.
 func TestNoSourceIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const source, site = "v1:deployables:package:shop", "v1:deployables:site:shop"
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper} {
@@ -70,6 +71,10 @@ func actingForADeveloper() map[string]context.Context {
 // and no program that runs for them takes it back. The server notes each use of it all the
 // same, whomever it works for.
 func TestNoWriteByABadgeOrAProgramTakesACredentialBack(t *testing.T) {
+	discoverytest.BothWays(t, testNoWriteByABadgeOrAProgramTakesACredentialBack)
+}
+
+func testNoWriteByABadgeOrAProgramTakesACredentialBack(t *testing.T) {
 	const kind, person = "v1:pipelines:sourceCredential", "v1:identity:user:" + discoverytest.Person
 	e := discoverytest.Instance(t, auth.RoleDeveloper, false, "", discoverytest.Row{Kind: kind, ID: "token", Fields: map[string]any{
 		"ownerUserId": person, "host": "github.com", "label": "sample", "encryptedValue": "sealed", "fingerprint": "...mple", "status": "active"}})
@@ -102,6 +107,7 @@ func TestNoWriteByABadgeOrAProgramTakesACredentialBack(t *testing.T) {
 // change a source that has neither. The person does all of it, and the server's own writes are
 // not asked.
 func TestASourceThatWorksWhenNobodyIsThereIsSetUpByAPerson(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const kind, credential, person = "v1:deployables:package", "v1:pipelines:sourceCredential", "v1:identity:user:" + discoverytest.Person
 	const client = "v1:accounts:account:" + discoverytest.Client
 	var used []string // the tokens that were read, and what GitHub was asked
@@ -190,6 +196,7 @@ func TestASourceThatWorksWhenNobodyIsThereIsSetUpByAPerson(t *testing.T) {
 // They do not check that connection as if it were theirs, and nobody has any use for a review that
 // was made for somebody else.
 func TestWhoeverOwnsTheInstanceLooksAfterARepositoryOfSomebodyElse(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, theirs = "v1:identity:user:adder", "v1:pipelines:sourceCredential:theirs"
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	for _, c := range []struct {
@@ -247,6 +254,7 @@ func TestWhoeverOwnsTheInstanceLooksAfterARepositoryOfSomebodyElse(t *testing.T)
 // connection or keeps it for another repository, and GitHub is never asked with it. No client writes
 // who connected a source, or that its connection has ended.
 func TestASourceIsConnectedWithAConnectionOfOnesOwn(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const kind, credential = "v1:deployables:package", "v1:pipelines:sourceCredential"
 	const adder, person = "v1:identity:user:adder", "v1:identity:user:" + discoverytest.Person
 	const mine, elsewhere = `"credentialId": "` + credential + `:mine"`, `"repoRef": "other"`
@@ -335,6 +343,7 @@ func TestASourceIsConnectedWithAConnectionOfOnesOwn(t *testing.T) {
 // The page's own action asks the same: the Instance Owner connects a source of somebody else with a
 // connection of their own at any time, and a Developer once its connection has ended.
 func TestThePageConnectsASourceWithAConnectionOfOnesOwn(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, person = "v1:identity:user:adder", "v1:identity:user:" + discoverytest.Person
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	for _, c := range []struct {

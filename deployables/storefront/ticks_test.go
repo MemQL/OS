@@ -232,6 +232,7 @@ func TestSettingsPerStoreByAProgramOrABadge(t *testing.T) {
 // permission for stores in its account, and the instance writes them. Where places don't decide
 // it is the caller's own change.
 func TestAStoresDetailsTakeThePermissionForStores(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	asks := func(may holds, account string, claims, args map[string]any) (reply map[string]any, wrote []map[string]any, instance bool, err error) {
 		s := &tokenSetter{asker: may, call: func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 			ac, _ := auth.AccessFromContext(ctx)

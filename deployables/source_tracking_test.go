@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedRepositoryTracking(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg = "v1:deployables:package:demo"
 	const acct = "v1:accounts:account:self"
@@ -155,6 +157,7 @@ func TestGeneratedRepositoryTracking(t *testing.T) {
 // analyze it or to change its builds. Once its connection has ended everybody who may add
 // repositories connects it again, and until then nobody is offered to analyze it.
 func TestWhoLooksAfterARepository(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const pkg, at, adder, boss = "v1:deployables:package:demo", "2026-12-08T09:00:00Z", "v1:identity:user:adder", "v1:identity:user:boss"
 	for _, c := range []struct {
@@ -283,6 +286,7 @@ func TestWhoLooksAfterARepository(t *testing.T) {
 // Once a repository can no longer be read with its connection, its page says so to everybody who
 // reads it: why, since when, and that the websites stay as they are. It names nobody.
 func TestTheSourcePageSaysThatItsConnectionHasEnded(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const pkg, acct, at = "v1:deployables:package:demo", "v1:accounts:account:self", "2026-12-08T09:00:00Z"
 	site := map[string]any{"id": "v1:deployables:site:web", "kind": "static", "status": "live", "hostname": "web.example", "packageId": pkg, "accountId": acct, "createdAt": at}
 	source := map[string]any{"id": pkg, "sourceKind": "repo", "status": "active", "ownerUserId": "v1:identity:user:somebody", "accountId": acct, "createdAt": at, "autoDeploy": true, "credentialId": "one"}

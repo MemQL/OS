@@ -20,6 +20,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // template_test.go -- campaignSaveTemplate: an organization's email templates,
@@ -1036,6 +1037,7 @@ func TestAGateThatCannotBeTakenIsASentence(t *testing.T) {
 // Archive and restore have no look before the lock at all, so the look under
 // it is the only one they get.
 func TestTheOrganizationAndPermissionAreCheckedAgainUnderTheLocks(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	requireNoWrite := func(t *testing.T, sw *saveWorld, before int) {
 		t.Helper()
 		if got := len(sw.engine.writes()); got != before {
@@ -1236,6 +1238,7 @@ func TestSaveTemplateRefusalsComeInOrder(t *testing.T) {
 // the permission are looked at before it as well (see
 // TestSomeoneWhoMayNotSaveCostsNoRenderAndNoLock).
 func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Run("an inactive or unreadable organization", func(t *testing.T) {
 		for name, status := range map[string]string{"unknown": "", "archived": "archived"} {
 			sw := newSaveWorld(t)
@@ -2036,6 +2039,7 @@ func TestTheirPartIsAskedBeforeEveryLock(t *testing.T) {
 // the writer cannot see. A series that is not on asks nothing: starting it asks
 // for that right.
 func TestATemplateThatARunningSeriesSendsIsItsSendersToChange(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	at := templateStored.Format(time.RFC3339Nano)
 	sends := func(id, account, status string, more map[string]any) map[string]any {
 		return storedJourneyRow(id, account, status, maps.Collect(func(yield func(string, any) bool) {

@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedPackagePlacements(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
 	const account = "v1:accounts:account:self"
@@ -122,6 +124,7 @@ func TestGeneratedPackagePlacements(t *testing.T) {
 }
 
 func TestGeneratedStageDoesNotChangeStores(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
 	const acct = "v1:accounts:account:self"

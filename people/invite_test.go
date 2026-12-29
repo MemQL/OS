@@ -35,6 +35,7 @@ func anas(role string, more ...string) map[string]any {
 // the address in them. It is asked once, for the account of the session, and what is
 // answered is the invitation and where its link went.
 func TestSomebodyIsInvited(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	type done struct {
 		OK           bool
 		ID, Delivery string
@@ -72,6 +73,7 @@ func TestSomebodyIsInvited(t *testing.T) {
 // says, asks for or refuses has it in it or the code that it ends in, and nothing is on a
 // log or on the audit trail, however the invitation went.
 func TestTheLinkOfAnInvitationIsNowhere(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	for name, kept := range map[string]*approvals{"by email": {mail: true}, "on the page": {}, "to nobody": {lost: true}, "by email, which is away": {mail: true, away: true}} {
 		var logged bytes.Buffer
@@ -128,6 +130,7 @@ func TestTheLinkOfAnInvitationIsNowhere(t *testing.T) {
 // An address that nobody could be invited by, or whom it would be of no use to, is refused
 // before anybody approves anything, and the person is told why.
 func TestAnAddressIsRefusedBeforeItIsApproved(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, asked := company(t, s, invited("self", "vic", "viewer", "viewer", "design"))
 	long := func(n int) string { return strings.Repeat("a", n-len("@example.test")) + "@example.test" }
@@ -175,6 +178,7 @@ func TestAnAddressIsRefusedBeforeItIsApproved(t *testing.T) {
 // anything. They hear it in the words, and the change says the same. The question is the
 // one that the change asks, and leaves nothing behind.
 func TestTheEngineIsAskedBeforeAnybodyApproves(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	to := func(address string) map[string]any {
 		return map[string]any{"email": address, "role": "viewer", "group": "design"}
 	}
@@ -221,6 +225,7 @@ func TestTheEngineIsAskedBeforeAnybodyApproves(t *testing.T) {
 // nothing is different about such an address. After it the person hears that it cannot be,
 // and it is the same whether somebody is active or suspended.
 func TestAClientsManagerIsNotToldWhoElseIsHere(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, s := range []setting{inClient("developer"), inClient("admin")} {
 		for _, address := range []string{"mo@example.test", "sam@example.test"} {
 			kept := &approvals{}
@@ -244,6 +249,7 @@ func TestAClientsManagerIsNotToldWhoElseIsHere(t *testing.T) {
 // The Engine invites nobody unless the role stands in the approved words as well, as a word
 // of its own. It does for every role, and an approval for another one is of no use.
 func TestTheRoleIsInTheWords(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inClient("owner")
 	for _, role := range givable {
 		kept := &approvals{}
@@ -263,6 +269,7 @@ func TestTheRoleIsInTheWords(t *testing.T) {
 // Nobody is invited to a role or into a group that whoever asks could not give, nor with
 // an input that is none.
 func TestWhatNobodyIsInvitedTo(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	// Whoever looks after the instance itself is not let in by a link, and the person is
 	// told how they get there.
 	for _, s := range []setting{inCompany(auth.RoleOwner), managers[7]} {
@@ -313,6 +320,7 @@ func TestWhatNobodyIsInvitedTo(t *testing.T) {
 // something about it, and as what they may not where it is that. Everything else is a
 // failure, without the Engine's text: it was written with the link at hand.
 func TestWhyTheEngineInvitedNobody(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s)
 	ask := p.ask
@@ -358,8 +366,8 @@ func TestWhyTheEngineInvitedNobody(t *testing.T) {
 		}
 	}
 	for said, want := range map[error]string{
-		memql.ErrCapabilityNotHeld: "not allowed",
-		errors.New(text):           "failed: people: the Engine did not say whether somebody is invited",
+		memql.ErrCapabilityNotHeld:                           "not allowed",
+		errors.New(text):                                     "failed: people: the Engine did not say whether somebody is invited",
 		fmt.Errorf("%s: %w", text, context.DeadlineExceeded): "failed: " + context.DeadlineExceeded.Error(),
 	} {
 		for method, operation := range map[string]string{"invite": "personInvite", "inviteSays": "personInviteCheck"} {
@@ -374,6 +382,7 @@ func TestWhyTheEngineInvitedNobody(t *testing.T) {
 // The Engine names the roles that somebody can be invited to. The catalogue has these and
 // no other, in their order, and never one that this app has no words for.
 func TestTheRolesToInviteToAreTheEngines(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inClient("owner")
 	p, _ := company(t, s, account(client, "Client", me, false))
 	ask := p.ask
@@ -415,6 +424,7 @@ func TestTheRolesToInviteToAreTheEngines(t *testing.T) {
 // that page is missing. Then nobody is offered to invite, and nobody is invited. Calling
 // off goes on.
 func TestNobodyIsInvitedWithoutThePageToAcceptOn(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, asked := companyWith(t, s, &approvals{closed: true}, invited("self", "vic", "viewer", "viewer", "design"))
 	for _, target := range []map[string]any{{"app": "people"}, {"app": "people", "recordId": "vic", "recordType": "invitation"}} {
@@ -441,6 +451,7 @@ func TestNobodyIsInvitedWithoutThePageToAcceptOn(t *testing.T) {
 // with another group and without. Where the role counts for the whole instance they say so,
 // and that the companies of its clients are no part of that.
 func TestTheWordsOfAnInvitation(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	listed := func(apps ...string) discoverytest.Row {
 		crew := group(client, "crew", "Crew")
 		crew.Fields["allowedApps"] = apps
@@ -485,6 +496,7 @@ func TestTheWordsOfAnInvitation(t *testing.T) {
 // invited, the words have it whole. The Engine invites nobody whose address is not in
 // them.
 func TestTheWholeAddressIsInTheWords(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inClient("owner")
 	address := strings.Repeat("a", longestInvited-len("@example.test")) + "@example.test"
 	name := strings.Repeat("Night shift ", 9)[:discovery.LongestGroup]

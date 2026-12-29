@@ -48,6 +48,7 @@ func TestABrandingReadThatFailedIsRecorded(t *testing.T) {
 // Whoever may see an account's kits is let in, or is told that something could not
 // be read. They are not told that the kits are not theirs.
 func TestNoBrandKitIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper} {
 		s := &service{engine: discoverytest.Instance(t, role, false, "", discoverytest.Row{Kind: "v1:accounts:account", ID: "self", Fields: map[string]any{
 			"name": "self", "status": "active", "configuredAt": "2026-01-01T00:00:00Z", "ownerUserId": "v1:identity:user:" + discoverytest.Person}})}

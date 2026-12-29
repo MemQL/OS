@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // sender_test.go -- campaignSaveSender: one of an organization's sending
@@ -253,6 +254,7 @@ func TestSaveSenderIsInertWhenNothingChanged(t *testing.T) {
 }
 
 func TestSaveSenderNeedsSendAuthority(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	sw := newSaveWorld(t)
 	sw.capable = func(string, string, string) bool { return false }
 	if _, err := sw.saveSender(saveSenderArgs()); err == nil || err.Error() != noSendAuthority {

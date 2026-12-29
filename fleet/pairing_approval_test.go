@@ -20,6 +20,7 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/machine"
 	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/machine/host"
@@ -174,7 +175,7 @@ func (a *touches) TakeAnyone(_ context.Context, id, digest string) (app.Approval
 }
 func (a *touches) touch(id, person string) { a.state[id], a.by[id] = app.ApprovalApproved, person }
 
-// withAYard is Fleet over that storage, in which u1 may have machines in a1 and
+// withAYard is Fleet over that storage, in which u1 may have machines in self and
 // a2, and u3 nowhere. There is no Cockpit to hand out, until handsOut says so.
 func withAYard(t *testing.T) (*provider, *yard, *touches) {
 	t.Helper()
@@ -193,7 +194,7 @@ func withAYard(t *testing.T) (*provider, *yard, *touches) {
 	p.noPage, p.command = func(context.Context) bool { return false }, theCommand
 	p.noProgram = func(context.Context) bool { return true }
 	p.names = func(_ context.Context, account, _ string) (string, string) {
-		return map[string]string{"a1": "Example Bakery", "a2": "Example Garden"}[account], "Jo Baker"
+		return map[string]string{"self": "Example Bakery", "a2": "Example Garden"}[account], "Jo Baker"
 	}
 	p.log = slog.New(slog.DiscardHandler)
 	return p, y, page
@@ -272,9 +273,13 @@ func pressNamed(t *testing.T, p *provider, person, account, name string) {
 
 // A person presses, a Mac asks, the person touches, and the Mac is theirs.
 func TestAMachineIsAddedAfterOneTouch(t *testing.T) {
+	discoverytest.BothWays(t, testAMachineIsAddedAfterOneTouch)
+}
+
+func testAMachineIsAddedAfterOneTouch(t *testing.T) {
 	p, y, page := withAYard(t)
 	mac := studio()
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	answer := mac.begin(t, p)
 	ask := page.asked[mac.request]
 	if ask.Says != `Add "Studio Mac" to your fleet` {
@@ -303,7 +308,7 @@ func TestAMachineIsAddedAfterOneTouch(t *testing.T) {
 	if code != 200 || got["state"] != "added" || len(key) != 47 || got["id"] == "" || got["owner"] != "Jo Baker" || got["company"] != "Example Bakery" {
 		t.Fatal("after the touch", code, got)
 	}
-	if !slices.Equal(y.kept.added, []string{"a1 Studio Mac u1"}) || !strings.HasPrefix(y.kept.keys[digest(key)], `a1 {"chip":"Apple M4 Max","memory":64`) || len(y.kept.windows) != 0 {
+	if !slices.Equal(y.kept.added, []string{"self Studio Mac u1"}) || !strings.HasPrefix(y.kept.keys[digest(key)], `self {"chip":"Apple M4 Max","memory":64`) || len(y.kept.windows) != 0 {
 		t.Errorf("the storage has %+v", y.kept)
 	}
 	// The key is given out once, whoever asks again.
@@ -315,6 +320,7 @@ func TestAMachineIsAddedAfterOneTouch(t *testing.T) {
 // Nothing is added but for the person who touched, in the account and within
 // the half hour of their press, once.
 func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for what, c := range map[string]struct {
 		press func(*testing.T, *provider, *yard)
 		by    string
@@ -322,36 +328,36 @@ func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
 		added []string
 	}{
 		"nobody pressed":        {func(*testing.T, *provider, *yard) {}, "u1", "not_expected", nil},
-		"somebody else pressed": {func(t *testing.T, p *provider, _ *yard) { press(t, p, "u2", "a1") }, "u1", "not_expected", nil},
+		"somebody else pressed": {func(t *testing.T, p *provider, _ *yard) { press(t, p, "u2", "self") }, "u1", "not_expected", nil},
 		"they pressed too long ago": {func(t *testing.T, p *provider, _ *yard) {
 			p.now = func() time.Time { return readAt.Add(-30 * time.Minute) }
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 			p.now = func() time.Time { return readAt }
 		}, "u1", "not_expected", nil},
 		"they pressed just in time": {func(t *testing.T, p *provider, _ *yard) {
 			p.now = func() time.Time { return readAt.Add(-30*time.Minute + time.Second) }
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 			p.now = func() time.Time { return readAt }
-		}, "u1", "added", []string{"a1 Studio Mac u1"}},
+		}, "u1", "added", []string{"self Studio Mac u1"}},
 		"they pressed in another account": {func(t *testing.T, p *provider, _ *yard) { press(t, p, "u1", "a2") }, "u1", "added", []string{"a2 Studio Mac u1"}},
 		"they pressed in one account and then in another": {func(t *testing.T, p *provider, _ *yard) {
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 			press(t, p, "u1", "a2")
 		}, "u1", "added", []string{"a2 Studio Mac u1"}},
 		"they press elsewhere while the machine is added": {func(t *testing.T, p *provider, y *yard) {
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 			y.meanwhile = func() { y.kept.windows["u1"] = window{"a2", readAt, readAt.Add(time.Minute), ""} }
 		}, "u1", "not_expected", nil},
 		"another machine used the press up just now": {func(t *testing.T, p *provider, y *yard) {
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 			y.meanwhile = func() { delete(y.kept.windows, "u1") }
 		}, "u1", "not_expected", nil},
 		"another machine used it up, and they pressed again": {func(t *testing.T, p *provider, y *yard) {
-			press(t, p, "u1", "a1")
-			y.meanwhile = func() { y.kept.windows["u1"] = window{"a1", readAt.Add(time.Second), readAt.Add(time.Minute), ""} }
+			press(t, p, "u1", "self")
+			y.meanwhile = func() { y.kept.windows["u1"] = window{"self", readAt.Add(time.Second), readAt.Add(time.Minute), ""} }
 		}, "u1", "not_expected", nil},
 		"their role lost machines after the press": {func(_ *testing.T, _ *provider, y *yard) {
-			y.kept.windows["u3"] = window{"a1", readAt, readAt.Add(time.Minute), ""}
+			y.kept.windows["u3"] = window{"self", readAt, readAt.Add(time.Minute), ""}
 		}, "u3", "not_allowed", nil},
 	} {
 		p, y, page := withAYard(t)
@@ -374,6 +380,7 @@ func TestAMachineIsAddedOnlyForWhoeverPressed(t *testing.T) {
 // person ever pressed stays without effect when they do, however long the
 // stranger's machine waits before it asks what became of it.
 func TestAPressHasToComeFirst(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	minute := func(p *provider, n int) {
 		p.now = func() time.Time { return readAt.Add(time.Duration(n) * time.Minute) }
 	}
@@ -382,14 +389,14 @@ func TestAPressHasToComeFirst(t *testing.T) {
 		state         string
 	}{
 		"the first press": {func(*testing.T, *provider) {},
-			func(t *testing.T, p *provider) { minute(p, 6); pressNamed(t, p, "u1", "a1", "Front desk") }, "not_expected"},
-		"the press of before is over": {func(t *testing.T, p *provider) { minute(p, -29); press(t, p, "u1", "a1") },
-			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "a1") }, "not_expected"},
+			func(t *testing.T, p *provider) { minute(p, 6); pressNamed(t, p, "u1", "self", "Front desk") }, "not_expected"},
+		"the press of before is over": {func(t *testing.T, p *provider) { minute(p, -29); press(t, p, "u1", "self") },
+			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "self") }, "not_expected"},
 		"the press of before was elsewhere": {func(t *testing.T, p *provider) { minute(p, -1); press(t, p, "u1", "a2") },
-			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "a1") }, "not_expected"},
+			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "self") }, "not_expected"},
 		// Whoever presses once more while their Mac asks has not to begin again.
-		"a second press beside the first": {func(t *testing.T, p *provider) { minute(p, -1); press(t, p, "u1", "a1") },
-			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "a1") }, "added"},
+		"a second press beside the first": {func(t *testing.T, p *provider) { minute(p, -1); press(t, p, "u1", "self") },
+			func(t *testing.T, p *provider) { minute(p, 1); press(t, p, "u1", "self") }, "added"},
 	} {
 		p, y, page := withAYard(t)
 		c.before(t, p)
@@ -421,7 +428,7 @@ func TestAPressHasToComeFirst(t *testing.T) {
 // One press adds one machine, however many are approved.
 func TestOnePressAddsOneMachine(t *testing.T) {
 	p, y, page := withAYard(t)
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	first, second := studio(), studio()
 	second.Name, second.secret = "Loft Mac", strings.Repeat("t", 43)
 	first.begin(t, p)
@@ -440,7 +447,7 @@ func TestOnePressAddsOneMachine(t *testing.T) {
 // person read. Whoever else asks learns nothing and uses nothing up.
 func TestAKeyIsForTheMachineThatBegan(t *testing.T) {
 	p, y, page := withAYard(t)
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	mac := studio()
 	mac.begin(t, p)
 	page.touch(mac.request, "u1")
@@ -473,7 +480,7 @@ func TestAKeyIsForTheMachineThatBegan(t *testing.T) {
 
 func TestADeclinedMachineIsNotAdded(t *testing.T) {
 	p, y, page := withAYard(t)
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	mac := studio()
 	mac.begin(t, p)
 	page.state[mac.request] = app.ApprovalDeclined
@@ -487,7 +494,7 @@ func TestADeclinedMachineIsNotAdded(t *testing.T) {
 func TestAFailureAddsNothing(t *testing.T) {
 	for _, fails := range []string{"SELECT account,began,expires,name FROM fleet_expected", "INSERT INTO fleet_device(", "DELETE FROM fleet_expected"} {
 		p, y, page := withAYard(t)
-		press(t, p, "u1", "a1")
+		press(t, p, "u1", "self")
 		mac := studio()
 		mac.begin(t, p)
 		page.touch(mac.request, "u1")
@@ -618,7 +625,7 @@ func TestAStrangerFillsOnlyTheirOwnLimit(t *testing.T) {
 		}
 	}
 	// So it is with asking what became of a request, once a person has touched.
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	mac := from("198.51.100.5")
 	if code := asks(mac); code != 200 {
 		t.Fatal(code)
@@ -653,6 +660,7 @@ func TestAStrangerFillsOnlyTheirOwnLimit(t *testing.T) {
 // A machine joins the company of the press, and names that one. An instance has
 // several, and the sentence of the page is written before anybody knows which.
 func TestAMachineIsToldItsOwnCompany(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	p, y, page := withAYard(t)
 	press(t, p, "u1", "a2")
 	mac := studio()
@@ -669,6 +677,7 @@ func TestAMachineIsToldItsOwnCompany(t *testing.T) {
 // After a wrong touch somebody has to find the machine that it added. One line
 // says which that was and for whom, and nothing that opens anything.
 func TestAnAddedMachineIsOnTheLog(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	p, _, page := withAYard(t)
 	var log bytes.Buffer
 	p.log = slog.New(slog.NewJSONHandler(&log, nil))
@@ -696,6 +705,10 @@ func TestAnAddedMachineIsOnTheLog(t *testing.T) {
 // MemQL Cockpit's own requests and Fleet's answers are one language. Each has
 // its tests with a stand-in for the other, and this is the two of them.
 func TestCockpitAndFleetUnderstandEachOther(t *testing.T) {
+	discoverytest.BothWays(t, testCockpitAndFleetUnderstandEachOther)
+}
+
+func testCockpitAndFleetUnderstandEachOther(t *testing.T) {
 	p, y, page := withAYard(t)
 	server := httptest.NewTLSServer(p)
 	defer server.Close()
@@ -706,7 +719,7 @@ func TestCockpitAndFleetUnderstandEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mac.Close()
-	pressNamed(t, p, "u1", "a1", "Front desk")
+	pressNamed(t, p, "u1", "self", "Front desk")
 	request, err := mac.Ask(t.Context(), "Studio Mac")
 	if err != nil {
 		t.Fatal(err)
@@ -741,26 +754,30 @@ func TestCockpitAndFleetUnderstandEachOther(t *testing.T) {
 // A machine gets the name that the person chose when they pressed, in the write
 // that adds it. It is told, so that the person reads on it what the page has.
 func TestAMachineGetsTheNameThatWasChosen(t *testing.T) {
+	discoverytest.BothWays(t, testAMachineGetsTheNameThatWasChosen)
+}
+
+func testAMachineGetsTheNameThatWasChosen(t *testing.T) {
 	p, y, page := withAYard(t)
-	pressNamed(t, p, "u1", "a1", "Front desk")
+	pressNamed(t, p, "u1", "self", "Front desk")
 	mac := studio()
 	mac.begin(t, p)
 	page.touch(mac.request, "u1")
 	if code, got := mac.claim(p); code != 200 || got["state"] != "added" || got["name"] != "Front desk" {
 		t.Fatal(code, got)
 	}
-	if !slices.Equal(y.kept.added, []string{"a1 Front desk u1"}) {
+	if !slices.Equal(y.kept.added, []string{"self Front desk u1"}) {
 		t.Error("the fleet has", y.kept.added)
 	}
 	if n := len(slices.DeleteFunc(slices.Clone(y.told), func(s string) bool { return !strings.Contains(s, "INTO fleet_machine(") })); n != 1 {
 		t.Error("the machine was written", n, "times")
 	}
 	// The name went with the press. The next machine names itself.
-	press(t, p, "u1", "a1")
+	press(t, p, "u1", "self")
 	next := studio()
 	next.begin(t, p)
 	page.touch(next.request, "u1")
-	if _, got := next.claim(p); got["state"] != "added" || got["name"] != "Studio Mac" || y.kept.added[1] != "a1 Studio Mac u1" {
+	if _, got := next.claim(p); got["state"] != "added" || got["name"] != "Studio Mac" || y.kept.added[1] != "self Studio Mac u1" {
 		t.Error(got, y.kept.added)
 	}
 }
@@ -768,18 +785,22 @@ func TestAMachineGetsTheNameThatWasChosen(t *testing.T) {
 // A machine that is asking already belongs to no press: the one that stands
 // when it fetches its key counts, with that one's name.
 func TestTheLastPressNamesTheMachine(t *testing.T) {
+	discoverytest.BothWays(t, testTheLastPressNamesTheMachine)
+}
+
+func testTheLastPressNamesTheMachine(t *testing.T) {
 	for what, c := range map[string]struct {
 		press func(t *testing.T, p *provider, y *yard)
 		want  string
 	}{
-		"another name": {func(t *testing.T, p *provider, _ *yard) { pressNamed(t, p, "u1", "a1", "Back office") }, "a1 Back office u1"},
-		"no name":      {func(t *testing.T, p *provider, _ *yard) { press(t, p, "u1", "a1") }, "a1 Studio Mac u1"},
+		"another name": {func(t *testing.T, p *provider, _ *yard) { pressNamed(t, p, "u1", "self", "Back office") }, "self Back office u1"},
+		"no name":      {func(t *testing.T, p *provider, _ *yard) { press(t, p, "u1", "self") }, "self Studio Mac u1"},
 		"another name while it is added": {func(_ *testing.T, _ *provider, y *yard) {
-			y.meanwhile = func() { y.kept.windows["u1"] = window{"a1", readAt, readAt.Add(time.Minute), "Back office"} }
-		}, "a1 Back office u1"},
+			y.meanwhile = func() { y.kept.windows["u1"] = window{"self", readAt, readAt.Add(time.Minute), "Back office"} }
+		}, "self Back office u1"},
 	} {
 		p, y, page := withAYard(t)
-		pressNamed(t, p, "u1", "a1", "Front desk")
+		pressNamed(t, p, "u1", "self", "Front desk")
 		mac := studio()
 		mac.begin(t, p)
 		page.touch(mac.request, "u1")
@@ -804,7 +825,7 @@ func TestAStrangerLearnsNothingOfAPress(t *testing.T) {
 	watch := func(pressed bool) seen {
 		p, y, page := withAYard(t)
 		if pressed {
-			pressNamed(t, p, "u1", "a1", "Front desk")
+			pressNamed(t, p, "u1", "self", "Front desk")
 			pressNamed(t, p, "u2", "a2", "Back office")
 		}
 		y.told = nil
@@ -852,7 +873,7 @@ func TestAMachineDoesNotLearnOfAPressThatDoesNotCount(t *testing.T) {
 		on := func(d time.Duration) { p.now = func() time.Time { return readAt.Add(d) } }
 		if at < 0 {
 			on(at)
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 		}
 		on(0)
 		mac := studio()
@@ -860,7 +881,7 @@ func TestAMachineDoesNotLearnOfAPressThatDoesNotCount(t *testing.T) {
 		page.touch(mac.request, "u1")
 		if at > 0 {
 			on(at)
-			press(t, p, "u1", "a1")
+			press(t, p, "u1", "self")
 		}
 		on(2 * time.Minute)
 		y.told = nil

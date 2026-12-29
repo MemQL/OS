@@ -24,6 +24,10 @@ import (
 // None of it is about ownership, a sign-in, a token or a passkey. What gives
 // somebody access or cannot be taken back is approved.
 func TestWhatIsOfferedToAnAssistant(t *testing.T) {
+	discoverytest.BothWays(t, testWhatIsOfferedToAnAssistant)
+}
+
+func testWhatIsOfferedToAnAssistant(t *testing.T) {
 	want := map[string]string{
 		"peopleList.list": "read", "peopleGroups.list": "read", "peopleInvitations.list": "read", "peopleRoles.list": "read",
 		"peopleInvite.invite": ", touch peopleInviteSays", "peopleCallOff.callOff": "invitation", "peopleSetRole.setRole": "person, touch peopleSetRoleSays", "peopleGroupAdd.add": "group, touch peopleGroupAddSays",
@@ -126,6 +130,7 @@ func TestWhatIsRefusedHereSaysWhy(t *testing.T) {
 // The catalogue offers a task about a record exactly when its row says so, with the
 // roles that can be given. Somebody who manages nobody has the lists alone.
 func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	tasks := func(p *provider, s setting, kind, id string) map[string][]any {
 		t.Helper()
 		args := map[string]any{"app": "people"}
@@ -206,6 +211,7 @@ func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
 // A company whose people could not be read has no tasks that are missing for it:
 // the question fails.
 func TestTheCatalogueSaysWhenTheCompanyCouldNotBeRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	e := discoverytest.Instance(t, s.role, false, "", everybody(s)...)
 	if err := e.RegisterIntegration(newProvider(e)); err != nil {
@@ -230,6 +236,7 @@ func TestTheCatalogueSaysWhenTheCompanyCouldNotBeRead(t *testing.T) {
 // of one. When a read fails there, nothing was changed: they are told to try again, and
 // not that they may not, or that it failed perhaps halfway.
 func TestWhoeverCouldNotBeReadIsToldToTryAgain(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	p, _ := company(t, s)
 	for method, args := range map[string]map[string]any{"list": nil, "groups": nil, "invitations": nil, "roles": nil,
@@ -246,6 +253,10 @@ func TestWhoeverCouldNotBeReadIsToldToTryAgain(t *testing.T) {
 
 // The words of the marks that this app's tests show to be so.
 func TestWhatTheFieldsAreSaidToBe(t *testing.T) {
+	discoverytest.BothWays(t, testWhatTheFieldsAreSaidToBe)
+}
+
+func testWhatTheFieldsAreSaidToBe(t *testing.T) {
 	offeredtest.Says(t, "peopleList.list", "name", "their address", "an empty list")
 	offeredtest.Says(t, "peopleList.list", "may", all...)
 	offeredtest.Says(t, "peopleList.list", "role", "owner", "developer", "admin", "member", "viewer")
@@ -259,6 +270,7 @@ func TestWhatTheFieldsAreSaidToBe(t *testing.T) {
 // The door for assistants cuts these answers down to the fields of each mark. Its
 // tests read them from files, so each file has to hold what this app answers.
 func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	p, _ := company(t, s, given("page", invited("self", "vic", "viewer", "viewer", "design")))
 	for operation, method := range map[string]string{"peopleList": "list", "peopleGroups": "groups", "peopleInvitations": "invitations", "peopleRoles": "roles"} {

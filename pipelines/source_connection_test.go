@@ -14,6 +14,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // connected gives the source a GitHub connection of the person who registered it.
@@ -38,6 +39,10 @@ func (s *Sources) answers(status int, body string, header http.Header) {
 // A source is read with the connection of whoever connected it, and of whoever registered it as long
 // as nobody else has. It is read and its use is noted by the instance, in nobody's name.
 func TestASourceIsReadWithTheConnectionItWasGiven(t *testing.T) {
+	discoverytest.BothWays(t, testASourceIsReadWithTheConnectionItWasGiven)
+}
+
+func testASourceIsReadWithTheConnectionItWasGiven(t *testing.T) {
 	const registered, other = "v1:identity:user:u1", "v1:identity:user:u2"
 	for connectedBy, want := range map[string]string{"": registered, registered: registered, other: other} {
 		e, s, asked := sourceOf(t)
@@ -74,6 +79,10 @@ func TestASourceIsReadWithTheConnectionItWasGiven(t *testing.T) {
 // knows of it, and changes nothing until the source can be read again. What GitHub or the database
 // did not answer is no ending, and neither is a branch that is gone or a repository that moved.
 func TestAConnectionEndsOnceAndIsBackOnceItWorks(t *testing.T) {
+	discoverytest.BothWays(t, testAConnectionEndsOnceAndIsBackOnceItWorks)
+}
+
+func testAConnectionEndsOnceAndIsBackOnceItWorks(t *testing.T) {
 	for what, c := range map[string]struct {
 		public  bool // the source is read without a connection
 		happens func(e *trackedSource, s *Sources)
@@ -145,6 +154,10 @@ func TestAConnectionEndsOnceAndIsBackOnceItWorks(t *testing.T) {
 // again wherever the connection is used after it: before the websites are written from a repository of
 // the platform, and for each file of a release. Without that right GitHub is not asked at all.
 func TestTheRightOfAConnectionsPersonIsAskedAgainAfterABuild(t *testing.T) {
+	discoverytest.BothWays(t, testTheRightOfAConnectionsPersonIsAskedAgainAfterABuild)
+}
+
+func testTheRightOfAConnectionsPersonIsAskedAgainAfterABuild(t *testing.T) {
 	instance, err := memql.ContextAsInstance(context.Background(), pollActor)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +197,7 @@ func TestTheRightOfAConnectionsPersonIsAskedAgainAfterABuild(t *testing.T) {
 // What somebody may do is asked as they would ask it themself, by the role that they have now and with
 // no more trust than their own call gets. Somebody who is gone may do nothing, and is not asked about.
 func TestWhatSomebodyMayDoIsAskedAsTheyAreNow(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	instance, err := memql.ContextAsInstance(t.Context(), pollActor)
 	if err != nil {
 		t.Fatal(err)
@@ -263,6 +277,10 @@ func TestTheMarkOfAnEndingIsTakenBackWithoutANewVersion(t *testing.T) {
 // Whoever builds a source by hand builds it with the connection that it has, whosever that is. Once
 // that has ended nothing is built with it, for whoever has it either, and GitHub is not asked.
 func TestNobodyBuildsWithAConnectionThatHasEnded(t *testing.T) {
+	discoverytest.BothWays(t, testNobodyBuildsWithAConnectionThatHasEnded)
+}
+
+func testNobodyBuildsWithAConnectionThatHasEnded(t *testing.T) {
 	for _, who := range []string{"v1:identity:user:u1", "v1:identity:user:u2"} {
 		for role, builds := range map[string]bool{"developer": true, "viewer": false} {
 			e, s, asked := sourceOf(t)
@@ -323,6 +341,10 @@ func TestAPlatformRepositoryGoesByWhoeverConnectedIt(t *testing.T) {
 // A build in nobody's name does its one thing. What it writes is listed, and nothing else is written
 // in its name, whoever asks.
 func TestABuildInNobodysNameWritesNothingElse(t *testing.T) {
+	discoverytest.BothWays(t, testABuildInNobodysNameWritesNothingElse)
+}
+
+func testABuildInNobodysNameWritesNothingElse(t *testing.T) {
 	person := auth.ContextWithAccess(t.Context(), &auth.AccessContext{UserId: "u1", Role: auth.RoleDeveloper})
 	for _, actor := range []string{pollActor, runActor} {
 		instance, err := memql.ContextAsInstance(t.Context(), actor)

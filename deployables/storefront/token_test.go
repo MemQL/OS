@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 type roundtrip func(*http.Request) (*http.Response, error)
@@ -42,6 +43,10 @@ func TestTokenProbeChecksTheStoreWithoutFollowingRedirects(t *testing.T) {
 }
 
 func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
+	discoverytest.BothWays(t, testTokenSetterAuthorizationAndSealedWrites)
+}
+
+func testTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 	const raw = "test-public-token"
 	t.Setenv(secret.EnvMasterKey, strings.Repeat("ab", 32))
 	for _, tc := range []struct {
@@ -58,14 +63,14 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 		{"draft clear", "owner", "", false, false, false, "ok", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "person-fixture", Role: auth.Role(tc.role)})
+			ctx := auth.ContextWithClaims(auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "person-fixture", Role: auth.Role(tc.role)}), map[string]any{"sub": "person-fixture"})
 			var writes []map[string]any
 			calls := 0
-			ops := tokenSetter{gate: testTokenGate(), call: func(_ context.Context, fn string, args map[string]any) ([]map[string]any, error) {
+			ops := tokenSetter{asker: ownersStores, gate: testTokenGate(), call: func(_ context.Context, fn string, args map[string]any) ([]map[string]any, error) {
 				calls++
 				switch fn {
 				case "query siteById":
-					return []map[string]any{{"id": "site", "kind": "shopify_storefront", "packageId": "pkg", "packageDeployableName": "web"}}, nil
+					return []map[string]any{{"id": "site", "accountId": "self", "kind": "shopify_storefront", "packageId": "pkg", "packageDeployableName": "web"}}, nil
 				case "query packageDeployments":
 					return []map[string]any{{"deployables": []any{map[string]any{"siteId": "v1:deployables:site:site"}}, "report": map[string]any{"deployables": []any{map[string]any{"name": "web", "binding": map[string]any{"store": "demo.myshopify.com"}}}}}}, nil
 				case "query storeById":
@@ -73,7 +78,7 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 					if tc.token == "" {
 						existingRef = tokenName("demo")
 					}
-					return []map[string]any{{"id": "v1:deployables:store:demo", "domain": "demo.myshopify.com", "apiVersion": "2026-07", "storefrontTokenRef": existingRef}}, nil
+					return []map[string]any{{"id": "v1:deployables:store:demo", "accountId": "self", "domain": "demo.myshopify.com", "apiVersion": "2026-07", "storefrontTokenRef": existingRef}}, nil
 				case "query sitesBoundToStore":
 					if tc.live {
 						return []map[string]any{{"status": "live", "binding": map[string]any{"storeId": "v1:deployables:store:demo"}}}, nil
@@ -98,7 +103,8 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 			}}
 			reply, err := ops.set(ctx, "site", tc.token)
 			if tc.want == "denied" {
-				if err == nil || calls != 0 {
+				// Where places decide the site is read first, for whose it is.
+				if err == nil || len(writes) != 0 || calls != 0 && !auth.PlacesDecide() {
 					t.Fatal("unexpected access")
 				}
 				return
@@ -136,6 +142,10 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 // terminal leaves the person. Both are told that the person does it signed in as
 // themselves, before anything is looked up.
 func TestTokenSetterRefusesABadgeAndAProgram(t *testing.T) {
+	discoverytest.BothWays(t, testTokenSetterRefusesABadgeAndAProgram)
+}
+
+func testTokenSetterRefusesABadgeAndAProgram(t *testing.T) {
 	looked := 0
 	ops := &tokenSetter{call: func(context.Context, string, map[string]any) ([]map[string]any, error) {
 		looked++
@@ -165,3 +175,9 @@ func TestTokenSetterRefusesABadgeAndAProgram(t *testing.T) {
 		}
 	}
 }
+
+// ownersStores is the permission for stores where the Owner alone has it.
+var ownersStores = holds(func(ctx context.Context, account, resource string) bool {
+	ac, _ := auth.AccessFromContext(ctx)
+	return ac.IsClusterOwner() && holding("store")(ctx, account, resource)
+})

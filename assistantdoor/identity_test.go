@@ -43,6 +43,7 @@ func (c catalogueOf) Run(_ *http.Request, operation string, args map[string]any,
 // An assistant is told about Identity, and by title what of it the person does
 // for themselves.
 func TestAnAssistantIsToldWhatIsThePersonsToDoInIdentity(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for name, c := range map[string]struct {
 		role    auth.Role
 		account string

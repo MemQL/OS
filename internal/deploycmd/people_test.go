@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // fakePeople answers as an instance does for one signed-in person: the primary
@@ -180,6 +181,10 @@ func anOrganization() *fakePeople {
 }
 
 func TestPeopleListsWhoIsInAndWhoIsNot(t *testing.T) {
+	discoverytest.BothWays(t, testPeopleListsWhoIsInAndWhoIsNot)
+}
+
+func testPeopleListsWhoIsInAndWhoIsNot(t *testing.T) {
 	out, err := People(context.Background(), anOrganization().call, "")
 	want := map[string]any{"accountId": "self", "organization": "Example Organization", "yourRole": "owner", "people": []map[string]any{
 		{"id": "boss", "name": "Boss", "email": "boss@example.test", "role": "owner"},
@@ -195,6 +200,10 @@ func TestPeopleListsWhoIsInAndWhoIsNot(t *testing.T) {
 }
 
 func TestPersonRoleReplacesWhatThePersonHad(t *testing.T) {
+	discoverytest.BothWays(t, testPersonRoleReplacesWhatThePersonHad)
+}
+
+func testPersonRoleReplacesWhatThePersonHad(t *testing.T) {
 	for _, tc := range []struct {
 		who, role, was string
 		changes        []string
@@ -238,6 +247,10 @@ func TestPersonRoleReplacesWhatThePersonHad(t *testing.T) {
 }
 
 func TestPersonRoleRefusesInPlainWordsAndChangesNothing(t *testing.T) {
+	discoverytest.BothWays(t, testPersonRoleRefusesInPlainWordsAndChangesNothing)
+}
+
+func testPersonRoleRefusesInPlainWordsAndChangesNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		who, role, says string
 		set             func(*fakePeople)
@@ -285,7 +298,9 @@ func TestPersonRemoveTakesEverythingAway(t *testing.T) {
 	}
 }
 
-func TestPersonInvite(t *testing.T) {
+func TestPersonInvite(t *testing.T) { discoverytest.BothWays(t, testPersonInvite) }
+
+func testPersonInvite(t *testing.T) {
 	const link = "https://os.example.test/identity/enroll#code=c"
 	invite := func(f *fakePeople, email, role string) (map[string]any, error) {
 		return PersonInvite(context.Background(), f.call, "", " "+email, "Eve Example", role)
@@ -464,6 +479,7 @@ func TestOwnerAccess(t *testing.T) {
 }
 
 func TestMyAccessSaysWhatIsOpen(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	entry := func(pair, account, effect string) map[string]any {
 		verb, resource, _ := strings.Cut(pair, " ")
 		return map[string]any{"verb": verb, "resource": resource, "accountId": account, "effect": effect}

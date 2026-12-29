@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/discovery/offeredtest"
 	"github.com/MemQL/OS/fleet/queue"
 )
@@ -52,7 +53,9 @@ func wait(t *testing.T, p *provider, ctx context.Context, from string) (mark str
 
 // Somebody who has the list as it is waits until it changes, and 25 seconds at
 // most. Meanwhile they hold no connection to the database, and so no lock.
-func TestWaitingForAChange(t *testing.T) {
+func TestWaitingForAChange(t *testing.T) { discoverytest.BothWays(t, testWaitingForAChange) }
+
+func testWaitingForAChange(t *testing.T) {
 	p, store := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		mark, took, err := wait(t, p, ownersCall(nil), "")
@@ -91,6 +94,10 @@ func TestWaitingForAChange(t *testing.T) {
 // When the time is up the list is read once more, because a right that was lost,
 // or the time itself, leaves nothing in Fleet's storage.
 func TestWaitingEndsWithTheListAsItIs(t *testing.T) {
+	discoverytest.BothWays(t, testWaitingEndsWithTheListAsItIs)
+}
+
+func testWaitingEndsWithTheListAsItIs(t *testing.T) {
 	p, _ := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		mark, _, err := wait(t, p, ownersCall(nil), "")
@@ -110,6 +117,10 @@ func TestWaitingEndsWithTheListAsItIs(t *testing.T) {
 // Whoever leaves ends their waiting at once. Whoever may not see the fleet, or
 // loses that right while they wait, is refused.
 func TestWaitingIsForWhoeverIsThere(t *testing.T) {
+	discoverytest.BothWays(t, testWaitingIsForWhoeverIsThere)
+}
+
+func testWaitingIsForWhoeverIsThere(t *testing.T) {
 	p, store := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		mark, _, err := wait(t, p, ownersCall(nil), "")
@@ -141,7 +152,9 @@ func TestWaitingIsForWhoeverIsThere(t *testing.T) {
 
 // A mark is new with everything in the list but the time of the last contact,
 // and tells nothing of what it stands for.
-func TestWhatIsInAMark(t *testing.T) {
+func TestWhatIsInAMark(t *testing.T) { discoverytest.BothWays(t, testWhatIsInAMark) }
+
+func testWhatIsInAMark(t *testing.T) {
 	p, store := withOneMachine(t)
 	of := func(ctx context.Context) string {
 		t.Helper()
@@ -186,6 +199,10 @@ func TestWhatIsInAMark(t *testing.T) {
 // more is answered at once with the list as it is, which tells a page that asked
 // with this very mark to read the list now and then instead.
 func TestAPersonWaitsSoManyTimesAtOnce(t *testing.T) {
+	discoverytest.BothWays(t, testAPersonWaitsSoManyTimesAtOnce)
+}
+
+func testAPersonWaitsSoManyTimesAtOnce(t *testing.T) {
 	p, store := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		ana, ben := ownersCall(nil), callOf("v1:identity:user:u3", nil)
@@ -237,6 +254,10 @@ func TestAPersonWaitsSoManyTimesAtOnce(t *testing.T) {
 // A person can make far more calls at once than wait. Those over the limit read
 // nothing, so that they hold up nobody's list.
 func TestAWaitTooManyReadsNothing(t *testing.T) {
+	discoverytest.BothWays(t, testAWaitTooManyReadsNothing)
+}
+
+func testAWaitTooManyReadsNothing(t *testing.T) {
 	p, store := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		mark, _, err := wait(t, p, ownersCall(nil), "")
@@ -274,13 +295,15 @@ func TestAWaitTooManyReadsNothing(t *testing.T) {
 
 // The lists of an account are read one at a time on a node. Whoever leaves gives
 // up their turn, and has touched nothing.
-func TestAListIsReadInTurn(t *testing.T) {
+func TestAListIsReadInTurn(t *testing.T) { discoverytest.BothWays(t, testAListIsReadInTurn) }
+
+func testAListIsReadInTurn(t *testing.T) {
 	p, store := withOneMachine(t)
 	synctest.Test(t, func(t *testing.T) {
 		p.lists = newTurns()
 		for _, method := range []string{"changes", "machines"} {
 			store.opened = 0
-			theirs, err := p.lists.take(t.Context(), "a1") // somebody else's
+			theirs, err := p.lists.take(t.Context(), "self") // somebody else's
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -317,14 +340,14 @@ func TestAnAccountHoldsUpItsOwnListsAlone(t *testing.T) {
 			}
 			return leave, took
 		}
-		slow, took := take("a1", time.Second)
+		slow, took := take("self", time.Second)
 		if slow == nil || took != 0 {
 			t.Fatal("the first list waited", took)
 		}
 		var line sync.WaitGroup
 		for range 3 {
 			line.Go(func() {
-				if leave, _ := take("a1", time.Minute); leave != nil {
+				if leave, _ := take("self", time.Minute); leave != nil {
 					t.Error("two lists of an account at once")
 					leave()
 				}

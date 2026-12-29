@@ -17,6 +17,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
@@ -75,6 +76,10 @@ func TestViewOfAFreshScreen(t *testing.T) {
 }
 
 func TestViewFollowsTheChoiceAndTheLook(t *testing.T) {
+	discoverytest.BothWays(t, testViewFollowsTheChoiceAndTheLook)
+}
+
+func testViewFollowsTheChoiceAndTheLook(t *testing.T) {
 	f := newFixture(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[9]
 	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
@@ -96,6 +101,10 @@ func TestViewFollowsTheChoiceAndTheLook(t *testing.T) {
 }
 
 func TestViewCarriesTheAccountsRoom(t *testing.T) {
+	discoverytest.BothWays(t, testViewCarriesTheAccountsRoom)
+}
+
+func testViewCarriesTheAccountsRoom(t *testing.T) {
 	f := newFixture(t)
 	if v := f.viewOf(nil); v.Density != "normal" {
 		t.Errorf("a fresh account's view has room %q", v.Density)
@@ -222,6 +231,10 @@ func beforeThePieces(t *testing.T) []savedRow {
 // line and mean what they meant then: each person sees what they saw, the
 // list holds what it held, and a dislike still keeps a version away.
 func TestWhatWasSavedBeforeThePiecesMeansTheSame(t *testing.T) {
+	discoverytest.BothWays(t, testWhatWasSavedBeforeThePiecesMeansTheSame)
+}
+
+func testWhatWasSavedBeforeThePiecesMeansTheSame(t *testing.T) {
 	const (
 		madeSplit      = "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6"
 		madeFull       = "854e3224f05efc068338a27fa365d1b5e656a254662136b2144ea1ec4a2116cd"
@@ -327,7 +340,9 @@ func TestWhatWasSavedBeforeThePiecesMeansTheSame(t *testing.T) {
 	}
 }
 
-func TestViewWithAnotherLook(t *testing.T) {
+func TestViewWithAnotherLook(t *testing.T) { discoverytest.BothWays(t, testViewWithAnotherLook) }
+
+func testViewWithAnotherLook(t *testing.T) {
 	f := newFixture(t)
 	v := f.viewOf(map[string]any{"look": "paper"})
 	if v.Look.ID != "paper" {
@@ -415,6 +430,10 @@ func TestPublicViewOnlyBeforeSignIn(t *testing.T) {
 }
 
 func TestPublicViewShowsTheChosenDefault(t *testing.T) {
+	discoverytest.BothWays(t, testPublicViewShowsTheChosenDefault)
+}
+
+func testPublicViewShowsTheChosenDefault(t *testing.T) {
 	f := newFixture(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[10]
 	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
@@ -481,6 +500,10 @@ func TestPublicViewShowsTheChosenDefault(t *testing.T) {
 }
 
 func TestAStoredVersionOfAnotherAccountIsNotShown(t *testing.T) {
+	discoverytest.BothWays(t, testAStoredVersionOfAnotherAccountIsNotShown)
+}
+
+func testAStoredVersionOfAnotherAccountIsNotShown(t *testing.T) {
 	f := newFixture(t)
 	// Account B's version, copied under the primary account's id for it.
 	b := f.must(owner, opGenerate, signIn(map[string]any{"accountId": "client-b"})).Versions[8]
@@ -496,6 +519,10 @@ func TestAStoredVersionOfAnotherAccountIsNotShown(t *testing.T) {
 }
 
 func TestPublicViewIsThePrimaryAccounts(t *testing.T) {
+	discoverytest.BothWays(t, testPublicViewIsThePrimaryAccounts)
+}
+
+func testPublicViewIsThePrimaryAccounts(t *testing.T) {
 	f := newFixture(t)
 	b := map[string]any{"accountId": "client-b"}
 	generated := f.must(owner, opGenerate, signIn(b)).Versions[8]
@@ -534,6 +561,10 @@ func TestPublicViewNeedsNoSession(t *testing.T) {
 }
 
 func TestTheAppearanceAndTheViewAsTheWireSeesThem(t *testing.T) {
+	discoverytest.BothWays(t, testTheAppearanceAndTheViewAsTheWireSeesThem)
+}
+
+func testTheAppearanceAndTheViewAsTheWireSeesThem(t *testing.T) {
 	f := newFixture(t)
 	handlers := map[string]func(context.Context, map[string]any, int) ([]map[string]any, error){}
 	for _, c := range f.s.Capabilities() {
@@ -597,6 +628,10 @@ func (b blinkingReader) Get(ctx context.Context, _, _ string) (app.Row, bool, er
 }
 
 func TestAReadThatFailsWhileTheViewIsBuiltDoesNotReachThePerson(t *testing.T) {
+	discoverytest.BothWays(t, testAReadThatFailsWhileTheViewIsBuiltDoesNotReachThePerson)
+}
+
+func testAReadThatFailsWhileTheViewIsBuiltDoesNotReachThePerson(t *testing.T) {
 	f := newFixture(t)
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[9]
 	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))

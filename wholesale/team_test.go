@@ -63,6 +63,10 @@ func storeTelling(t *testing.T, held map[string]any) *fakeEngine {
 // them. An empty address clears the row and its sender. The write is fenced on
 // what it read, the row or its absence.
 func TestATeamIsNamedInARowOfItsOwn(t *testing.T) {
+	discoverytest.BothWays(t, testATeamIsNamedInARowOfItsOwn)
+}
+
+func testATeamIsNamedInARowOfItsOwn(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		held          map[string]any
@@ -103,6 +107,7 @@ func TestATeamIsNamedInARowOfItsOwn(t *testing.T) {
 // a store they can read that is set up for an organization. Anyone else is
 // refused before anything is read.
 func TestOnlyAnOperatorNamesATeam(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	f := storeTelling(t, nil)
 	if _, err := providerOn(f).setTeam(asAWriter(), named(theTeam, theSender), 0); err == nil || !strings.Contains(err.Error(), "set by the cluster's operators") {
 		t.Errorf("a writer naming a team: %v", err)
@@ -148,6 +153,7 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 // also when they were made a developer meanwhile, until the person has shown that the address is
 // theirs, and over a stream from before that. Nobody else is asked anything new.
 func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	ended := errors.New("the credential has ended")
 	byALink := map[string]any{"letInBy": "an-invitation"}
 	shown := map[string]any{"letInBy": "an-invitation", "addressShownAt": "2026-12-24T10:00:00Z"}
@@ -189,6 +195,10 @@ func TestATeamIsNamedOnceAnAddressIsShown(t *testing.T) {
 // written, and the refusal does not repeat the address. A call that says
 // nothing of an address does not clear it.
 func TestATeamThatCouldNotBeToldIsRefused(t *testing.T) {
+	discoverytest.BothWays(t, testATeamThatCouldNotBeToldIsRefused)
+}
+
+func testATeamThatCouldNotBeToldIsRefused(t *testing.T) {
 	sender := func(change map[string]any) map[string]any {
 		row := aSender()
 		for k, v := range change {
@@ -251,6 +261,10 @@ func TestATeamThatCouldNotBeToldIsRefused(t *testing.T) {
 // Every change of a team leaves one line: the store, who made it and whether
 // the team is told. It is pinned whole, so it holds no address.
 func TestNamingATeamLeavesOneLine(t *testing.T) {
+	discoverytest.BothWays(t, testNamingATeamLeavesOneLine)
+}
+
+func testNamingATeamLeavesOneLine(t *testing.T) {
 	for _, address := range []string{theTeam, ""} {
 		p, log := logged(storeTelling(t, aTeam()))
 		args := named(address, theSender)

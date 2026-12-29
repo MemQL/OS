@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 const self = "v1:accounts:account:self"
@@ -36,6 +37,7 @@ func in(account string, parts ...string) map[string][]string {
 }
 
 func TestCheckSiteWriteSettings(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	start := map[string]any{"apiBase": "https://api.example.test/v1"}
 	many := map[string]any{}
 	for i := range 65 {
@@ -95,6 +97,7 @@ func TestCheckSiteWriteSettings(t *testing.T) {
 // The parts a change to each field of a site asks: a refused write names the
 // part it needed, and a write holding one of the alternatives passes.
 func TestCheckSiteWriteFieldParts(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const other = "v1:accounts:account:other"
 	live := func(changes map[string]any) map[string]any {
 		row := map[string]any{
@@ -226,6 +229,7 @@ func TestTheSiteIsRegisteredOnce(t *testing.T) {
 // guard itself refuses a person's change and passes a write that makes none.
 // The instance's own work is not a person's and is not asked.
 func TestGuardSiteAsksTheEngine(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	changed := func(system bool) *memql.GuardedWrite {
 		w := &memql.GuardedWrite{Prior: map[string]any{"accountId": self, "sandboxSettings": map[string]any{"a": "b"}}}
 		w.Writer.System = system

@@ -24,6 +24,7 @@ import (
 // before. Nothing changes for anybody else, nor for them in the rest of Fleet. Who asks
 // through an assistant, as a page does, is told in one sentence what to do.
 func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	lasts := []string{"expect", "lend", "lendSays", "pair", "share"}
 	ended := errors.New("the credential has ended")
 	seeds, err := tree.ReadFile("seeds.memql")
@@ -42,7 +43,7 @@ func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 	calls := func(person map[string]any, over context.Context, stands error) map[string]outcome {
 		t.Helper()
 		p, store := withOneMachine(t)
-		store.stored = bytes.ReplaceAll(store.stored, []byte(`"a1"`), []byte(`"self"`))
+		store.stored = bytes.ReplaceAll(store.stored, []byte(`"self"`), []byte(`"self"`))
 		row := discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: map[string]any{"role": "owner", "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"}}
 		for name, value := range person {
 			row.Fields[name] = value

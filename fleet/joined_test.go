@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -17,8 +18,9 @@ import (
 // day it was added, so that the words of a later touch tell it from another one,
 // and its owner lends, renames and removes it. Its name came from the press.
 func TestAMachineThatJoinedIsLikeAnyOther(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	yard, y, page := withAYard(t)
-	pressNamed(t, yard, "u1", "a1", "Front desk")
+	pressNamed(t, yard, "u1", "self", "Front desk")
 	mac := studio()
 	mac.begin(t, yard)
 	page.touch(mac.request, "u1")
@@ -65,7 +67,9 @@ func TestAMachineThatJoinedIsLikeAnyOther(t *testing.T) {
 
 // The name that a person chooses when they press "Add machine" and the one that
 // they give a machine later are held to one rule. Only the press can be without.
-func TestANameIsHeldToOneRule(t *testing.T) {
+func TestANameIsHeldToOneRule(t *testing.T) { discoverytest.BothWays(t, testANameIsHeldToOneRule) }
+
+func testANameIsHeldToOneRule(t *testing.T) {
 	p, _ := withOneMachine(t)
 	for _, name := range []string{"Front desk", `<b>"Ana's"</b>`, "ستوديو", " x ", strings.Repeat("n", 120), strings.Repeat("é", 60),
 		" ", "a\nb", "a\x00b", "\xff", strings.Repeat("n", 121), strings.Repeat("é", 61)} {
@@ -80,8 +84,12 @@ func TestANameIsHeldToOneRule(t *testing.T) {
 // What gives access or cannot be undone is done for an assistant only when the
 // person approved it. The words that they read before are there without that.
 func TestNothingWithATouchRunsWithoutIt(t *testing.T) {
+	discoverytest.BothWays(t, testNothingWithATouchRunsWithoutIt)
+}
+
+func testNothingWithATouchRunsWithoutIt(t *testing.T) {
 	p, store := withOneMachine(t)
-	helper := auth.ContextWithAssistantSession(ownersCall(map[string]any{"class": "assistant"}), auth.AssistantCaller{UserID: theOwner, SessionID: "s1", Label: "helper", Account: "a1"})
+	helper := auth.ContextWithAssistantSession(ownersCall(map[string]any{"class": "assistant"}), auth.AssistantCaller{UserID: theOwner, SessionID: "s1", Label: "helper", Account: "self"})
 	for change, words := range map[string]string{"lend": "lendSays", "remove": "removeSays"} {
 		if _, err := p.run(helper, change, asked[change]); !errors.Is(err, memql.ErrCapabilityNotHeld) || store.changed != nil {
 			t.Errorf("%s without an approval: %v, and it wrote %s", change, err, store.changed)

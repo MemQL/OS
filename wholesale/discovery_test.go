@@ -79,6 +79,7 @@ func oneApplication(t *testing.T, role auth.Role, in string) (*Provider, context
 // Whoever owns the instance decides for its own organization. In another account neither they nor
 // whoever helps run the instance do, whatever they were given there.
 func TestWhoDecidesOnApplications(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		role    auth.Role
 		in      string
@@ -101,6 +102,7 @@ func TestWhoDecidesOnApplications(t *testing.T) {
 // When something that a merchant's change goes by could not be read, nothing is changed,
 // and they are told that, and not that the store is not theirs.
 func TestNoMerchantIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	p, call, args := oneApplication(t, auth.RoleWriter, discoverytest.Client)
 	e := p.engine.(*memql.MemQLEngine)
 	discoverytest.NeverRefused(t, "a change of the program", call, func(ctx context.Context) error {

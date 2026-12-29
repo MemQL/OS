@@ -2,10 +2,12 @@ package deployables
 
 import (
 	"context"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"testing"
 )
 
 func TestReviewPrivacyPolicy(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	r := inventoryReader{moderator: "named", can: func(string) bool { return true }, recheckReview: func(context.Context, map[string]any, string, bool) error { return nil }}
 	t.Setenv("MEMQL_REVIEW_EXPORT", "")
 	t.Setenv("MEMQL_REVIEW_ERASE", "")

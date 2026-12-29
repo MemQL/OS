@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -295,6 +296,7 @@ func TestATestEmailDoesNotSayHowItsSendingEnded(t *testing.T) {
 
 // A newsletter goes to the people of its list, and what confirms it fits no guess.
 func TestANewsletterIsSentWithoutSeeingItsPeople(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	sg := newSendingWorld(t)
 	before := sg.ask("")
 	withoutPeople(t, sg.w, "send")

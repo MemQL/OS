@@ -19,6 +19,7 @@ import (
 // theirs, nor over a stream of theirs from before. They read the website as before, and nothing
 // changes for anybody else.
 func TestNoWebsiteIsChangedBeforeAnAddressIsShown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "example.test")
 	ended := errors.New("the credential has ended")

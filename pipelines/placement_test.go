@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestPlacementFenceUnderPackageLock(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const id = "v1:deployables:package:docs"
 	const actor = "v1:identity:user:person"
 	when := time.Now().UTC()
@@ -36,6 +38,7 @@ func TestPlacementFenceUnderPackageLock(t *testing.T) {
 // What a repository holds is placed by whoever looks after it, to whom the page offers it: whoever
 // added it and the Instance Owner, and for one of the platform whoever connected it.
 func TestWhoPlacesWhatARepositoryHolds(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const adder, other = userConcept + ":adder", userConcept + ":other"
 	when := time.Now().UTC()
 	for _, c := range []struct {

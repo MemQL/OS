@@ -10,9 +10,11 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestGeneratedSourceOnboarding(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const user = "v1:identity:user:chosen"
 	const account = "v1:accounts:account:self"
@@ -261,6 +263,7 @@ func TestPublicSourceConfirmation(t *testing.T) {
 }
 
 func TestRegistrationReadback(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const actor = "v1:identity:user:chosen"
 	const account = "v1:accounts:account:self"

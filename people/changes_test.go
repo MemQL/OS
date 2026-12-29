@@ -61,6 +61,7 @@ var managers = []setting{inCompany(auth.RoleOwner), inCompany(auth.RoleDeveloper
 // people, whomever and whichever role it is about. A page then offers nothing that
 // is refused, and hides nothing that is not.
 func TestWhatMayBeDoneIsWhatTheEngineMakes(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, s := range managers {
 		// Whoever asks is in a group as well, which they may leave.
 		p, _ := company(t, s, placed("self", "design", me, ""), placed(client, "crew", me, ""), invited(client, "ike", "member", "viewer", "acct-"+client), invited("self", "vic", "viewer", "viewer", "design"), invited("self", "ann", "member", "user"))
@@ -176,6 +177,7 @@ func TestWhatMayBeDoneIsWhatTheEngineMakes(t *testing.T) {
 // The Engine changes nothing in a company of which it does not know who owns it, so
 // nothing is said to be open there, and no words ask for an approval.
 func TestNothingIsOpenInACompanyWithoutAKnownOwner(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner) // as Olive is, so none of the two is the one
 	nobodys := account("self", "Example", "", false)
 	delete(nobodys.Fields, "ownerUserId")
@@ -214,6 +216,7 @@ func TestNothingIsOpenInACompanyWithoutAKnownOwner(t *testing.T) {
 // who does not rank below them, and the company's own group stays as it is. The words that a person would
 // approve are refused with the change, and the Engine is not asked for it.
 func TestWhatNobodyMayDoIsRefusedWithItsWords(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, s := range []setting{inCompany(auth.RoleOwner), inCompany(auth.RoleAdmin)} {
 		p, asked := company(t, s)
 		for _, c := range []struct {
@@ -278,6 +281,7 @@ func TestWhatNobodyMayDoIsRefusedWithItsWords(t *testing.T) {
 // it there, and is told why. The person's own session can. In a client's account a group
 // with a list of apps holds back every app that is not on it.
 func TestAnAssistantTakesNobodyOutOfAGroupThatHoldsSomethingBack(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, s := range []setting{inCompany(auth.RoleOwner), inClient("admin")} {
 		group, in := "design", "mo"
 		if s.account == client {
@@ -365,6 +369,7 @@ func ofClient(s setting, what string) string {
 // list of apps, when it names none. So nobody is asked to approve something about the
 // group, no assistant takes anybody out of it, and its row says that it is not known.
 func TestAListThatTheEngineDoesNotSpeakOfIsNotKnown(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		setting
 		group, in, out string
@@ -420,6 +425,7 @@ func TestAListThatTheEngineDoesNotSpeakOfIsNotKnown(t *testing.T) {
 // The Engine is asked for exactly the change, in the account of the session, with
 // the revision that it was judged by. Words ask it for none.
 func TestTheEngineIsAskedForExactlyTheChange(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, asked := company(t, s, invited("self", "vic", "viewer", "viewer", "design"))
 	for _, c := range []struct {
@@ -458,6 +464,7 @@ func TestTheEngineIsAskedForExactlyTheChange(t *testing.T) {
 // needs no revision for it. One that is gone by then is refused as any other that is not
 // there.
 func TestAnInvitationIsCalledOff(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, c := range []struct {
 		setting
 		open discoverytest.Row
@@ -510,6 +517,7 @@ func TestAnInvitationIsCalledOff(t *testing.T) {
 // session. When that cannot be read it changes nothing. They are told that, for every
 // change that this app makes, and not that it failed or that nobody knows.
 func TestWhoseSessionCouldNotBeReadIsToldThatNothingWasDone(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
 	kept := &approvals{mail: true}
 	p, _ := companyWith(t, s, kept, invited("self", "vic", "viewer", "viewer"))
@@ -541,6 +549,7 @@ func TestWhoseSessionCouldNotBeReadIsToldThatNothingWasDone(t *testing.T) {
 // looked at again then, and judged again. When that goes on, nothing was changed,
 // and whoever asked is told so.
 func TestAChangeIsJudgedAgainWhenTheCompanyChanged(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, asked := company(t, s)
 	ask := p.ask
@@ -577,6 +586,7 @@ func TestAChangeIsJudgedAgainWhenTheCompanyChanged(t *testing.T) {
 // What the Engine refuses is refused, since it changed nothing then. What it could
 // not do is a failure, and an assistant is not told that it may not.
 func TestWhatTheEngineRefusesIsRefused(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s)
 	ask := p.ask
@@ -621,6 +631,7 @@ func byALink(s setting) discoverytest.Row {
 // told in one sentence what to do about it, before anybody approves anything. It lets them
 // leave a group and call an invitation off, and so does this app.
 func TestWhoeverHasNotShownTheirAddressIsToldWhatToDo(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const says = "Sign in once by email or with your work account first: until then you can't invite people or change what others may do."
 	for _, s := range managers {
 		calls := sample(s.account)
@@ -703,6 +714,7 @@ func TestWhoeverHasNotShownTheirAddressIsToldWhatToDo(t *testing.T) {
 // the same roles to invite to: what it leaves out is refused before this app is asked, and
 // nobody would hear what to do.
 func TestWhoeverHasNotShownTheirAddressIsOfferedWhatSaysWhy(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	// The instance can have made a role itself. One below an administrator's may let people into
 	// it, and one above may not, whoever has it.
 	greeter, planner := apart("admin"), apart("admin")
@@ -807,6 +819,7 @@ func TestWhoeverHasNotShownTheirAddressIsOfferedWhatSaysWhy(t *testing.T) {
 // offered. A badge, the cluster itself and a try of somebody else's role get
 // nothing from any.
 func TestNobodyButAPersonIsAnswered(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleOwner)
 	// Without an approval the link of an invitation goes by email alone.
 	p, asked := companyWith(t, s, &approvals{mail: true})

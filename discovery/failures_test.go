@@ -110,6 +110,7 @@ func TestAFailedReadIsNoRefusalOfTheCall(t *testing.T) {
 // call's time runs out in the middle of it. Whichever read that meets, nobody is
 // told that something is not theirs: the answer is that failure.
 func TestNobodyIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
 		e := discoverytest.Instance(t, role, false, `{"Revision":"r1"}`)
 		for _, account := range []string{"self", discoverytest.Client} {

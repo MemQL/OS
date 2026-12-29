@@ -274,7 +274,21 @@ func open(t *testing.T) *fakeEngine {
 var testNow = time.Date(2026, 12, 15, 9, 30, 0, 123456789, time.UTC)
 
 func providerOn(f *fakeEngine) *Provider {
-	return &Provider{engine: f, hold: (&gates{}).hold, now: func() time.Time { return testNow }}
+	p := &Provider{engine: f, hold: (&gates{}).hold, now: func() time.Time { return testNow }}
+	if auth.PlacesDecide() { // elsewhere the role of the call is enough
+		p.capable = operatorsRights
+	}
+	return p
+}
+
+// operatorsRights gives the operators of these tests a Manager's rights in every account, and
+// everybody else a member's with nothing ticked.
+func operatorsRights(ctx context.Context, _, verb, resource string) bool {
+	place := auth.PlaceMember
+	if ac, _ := auth.AccessFromContext(ctx); ac != nil && slices.Contains([]auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin}, ac.Role) {
+		place = auth.PlaceManager
+	}
+	return auth.Standing{Place: place}.Holds(verb, resource)
 }
 
 // gates is a gate pool: a key is held by one at a time, and the next to ask

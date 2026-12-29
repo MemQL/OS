@@ -272,6 +272,7 @@ func TestGeneratedDiagnostics(t *testing.T) {
 }
 
 func TestStatisticsScope(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const account = "v1:accounts:account:self"
 	grant := false
 	reads := 0
@@ -341,6 +342,10 @@ func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
 // The account's owner reads its archived history. So does the Instance Owner while
 // somebody else owns the organization, and only in the account asked about.
 func TestWhoOwnsAnAccountsWebsites(t *testing.T) {
+	discoverytest.BothWays(t, testWhoOwnsAnAccountsWebsites)
+}
+
+func testWhoOwnsAnAccountsWebsites(t *testing.T) {
 	type is struct{ member, owner bool }
 	for _, tc := range []struct {
 		role string
@@ -371,6 +376,7 @@ func TestWhoOwnsAnAccountsWebsites(t *testing.T) {
 // nobody to name them for the reviews or the sales. In another account they don't by that.
 // Anybody else goes by their rights.
 func TestWhoDecidesForAnOrganization(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, part := range []string{"MEMQL_PRODUCT_REVIEWS", "MEMQL_GENERATED_CHANGES"} {
 		t.Setenv(part, "on")
 	}

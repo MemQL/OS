@@ -194,6 +194,7 @@ func TestAGroupIsLentNothingByPlace(t *testing.T) {
 
 // What an assistant is told of the list goes by the same rule.
 func TestTheWordsForWhomItCanBeLentToGoByPlace(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	says := func() map[string]string {
 		for _, m := range discovery.Marks() {
 			if m.Operation == "fleetRecipients" {

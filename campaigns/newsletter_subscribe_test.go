@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // signupIDsOf is the ids a sign-up of address to aud-1 writes: the sign-up's,
@@ -167,6 +168,7 @@ func TestAVisitorsSignupIsTheAppsOwnWork(t *testing.T) {
 // themself, on their own site and with their own right to send, and on their own
 // record. Nobody else's call is a visitor's post, whatever it says of itself.
 func TestADirectCallOfTheSignupIsNoVisitorsPost(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const owner = "v1:identity:user:owner-1"
 	try := func(ctx context.Context, may bool) (*signupEngine, *fakeGate, error) {
 		g := &fakeGate{}

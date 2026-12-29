@@ -60,6 +60,7 @@ func aShop(t *testing.T) (*memql.MemQLEngine, *provider) {
 // When something that a report goes by could not be read, whoever asked for it is told
 // that, and not that the report is not theirs to see.
 func TestNobodyIsRefusedAReportForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	_, p := aShop(t)
 	report := func(ctx context.Context) error {
 		_, _, err := p.authorizedReport(ctx, discoverytest.Client, "shop", "production")
@@ -86,6 +87,7 @@ func (w *watched) CanReport(ctx context.Context, account, site, placement string
 // The page of a website comes also when whether its sales are theirs to see could not be
 // read. It says so then, and does not pass over the sales as if there were none.
 func TestAWebsiteComesWithoutTheSalesThatWereNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	engine, p := aShop(t)
 	sales := &watched{provider: p}
 	if err := engine.RegisterIntegration(sales); err != nil {

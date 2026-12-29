@@ -57,14 +57,14 @@ func send(p *provider, path string) int {
 func withACall(t *testing.T) (*provider, *oneMachine) {
 	t.Helper()
 	q := queue.New("self", func() time.Time { return readAt }, func(queue.Actor) queue.Access { return queue.Access{Role: "owner"} })
-	owner, machine := queue.Actor{Account: "a1", Person: "u1"}, queue.Agent{Account: "a1", ID: "m1"}
+	owner, machine := queue.Actor{Account: "self", Person: "u1"}, queue.Agent{Account: "self", ID: "m1"}
 	settings := queue.DefaultSettings()
 	settings.Models[queue.Small] = []string{"small-model"}
 	if !q.PairNamed(owner, machine, "studio") || !q.Share(owner, machine, queue.Share{People: []string{"u2"}}) || !q.Configure(owner, settings) ||
 		!q.Offer(machine, "", []queue.Offer{{Name: "small-model", Context: 4096, Tested: true}}) {
 		t.Fatal("no machine")
 	}
-	asker := New(q, func(context.Context) queue.Actor { return queue.Actor{Account: "a1", Person: "u2"} })
+	asker := New(q, func(context.Context) queue.Actor { return queue.Actor{Account: "self", Person: "u2"} })
 	if r := asker.ask(t.Context(), []byte(strings.Replace(example, `"own"`, `"any"`, 1))); r.Ticket != "1" {
 		t.Fatalf("no call: %+v", r)
 	}
@@ -94,8 +94,8 @@ func withACall(t *testing.T) (*provider, *oneMachine) {
 		"SELECT EXISTS(":                                 []driver.Value{true},
 		"INSERT INTO fleet_throttle":                     []driver.Value{int64(1)},
 		"SELECT digest,person FROM fleet_invite":         []driver.Value{digest(pairingCode), "u1"},
-		readDevice:                                       []driver.Value{"a1", "m1", int64(1)},
-		readInvite:                                       []driver.Value{"a1"},
+		readDevice:                                       []driver.Value{"self", "m1", int64(1)},
+		readInvite:                                       []driver.Value{"self"},
 	}
 	return p, store
 }
@@ -104,6 +104,10 @@ func withACall(t *testing.T) (*provider, *oneMachine) {
 // and another app's call each say that Fleet is unavailable, which invites
 // another try, and nothing is changed. So a person is told to try again.
 func TestARightThatCouldNotBeReadIsNoRefusal(t *testing.T) {
+	discoverytest.BothWays(t, testARightThatCouldNotBeReadIsNoRefusal)
+}
+
+func testARightThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 	p, store := withACall(t)
 	asker := callOf("v1:identity:user:u2", nil)
 	p.resolve = func(context.Context, queue.Actor) (queue.Access, error) {
@@ -188,6 +192,10 @@ func TestAMachineIsRefusedOnlyByAnAnswer(t *testing.T) {
 // When the storage does not say that it kept a change, nobody knows whether it did.
 // Whoever asked is not told then that nothing was changed, which "try again" says.
 func TestAChangeThatIsPerhapsKeptIsNotToTryAgain(t *testing.T) {
+	discoverytest.BothWays(t, testAChangeThatIsPerhapsKeptIsNotToTryAgain)
+}
+
+func testAChangeThatIsPerhapsKeptIsNotToTryAgain(t *testing.T) {
 	p, store := withOneMachine(t)
 	store.silent = true
 	if _, err := p.run(ownersCall(nil), "pause", map[string]any{"id": "m1", "paused": true}); !errors.Is(err, unavailable) || discoverytest.TriesAgain(err) {
@@ -198,6 +206,7 @@ func TestAChangeThatIsPerhapsKeptIsNotToTryAgain(t *testing.T) {
 // A person who signed in to no account acts in the one they belong to. When that
 // could not be read, it is no refusal either.
 func TestAnAccountThatCouldNotBeReadIsNoRefusal(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	p, store := withOneMachine(t)
 	db := bun.NewDB(sql.OpenDB(machineTable{errors.New("the database is unreachable")}), pgdialect.New())
 	t.Cleanup(func() { db.Close() })
@@ -237,6 +246,7 @@ func TestAnAccountThatCouldNotBeReadIsNoRefusal(t *testing.T) {
 // transaction has can run out there. Whichever read that meets, the queue hears
 // it. It never takes them for somebody who may do less.
 func TestARightIsReadWholeOrNotAtAll(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin} {
 		p := &provider{engine: discoverytest.Instance(t, role, false, "")}
 		for _, account := range []string{"self", discoverytest.Client} {

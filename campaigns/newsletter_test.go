@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // The sentences of a binding's save, word for word.
@@ -487,6 +488,7 @@ func TestConfigureNewsletterAnUnreadableRevisionIsAFault(t *testing.T) {
 }
 
 func TestConfigureNewsletterRefusals(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const siteLock = "campaign-newsletter:site:s1"
 	deny := func(verb, resource string) func(*newsletterWorld) {
 		return func(nw *newsletterWorld) {

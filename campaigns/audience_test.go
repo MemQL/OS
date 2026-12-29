@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // audience_test.go -- campaignSaveAudience: one of an organization's
@@ -130,6 +131,7 @@ func TestSaveAudienceMovesAlongItsLifecycle(t *testing.T) {
 }
 
 func TestSaveAudienceHoldsItsRules(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, tc := range []struct {
 		name   string
 		ctx    context.Context
@@ -193,6 +195,7 @@ func TestSaveAudienceHoldsItsRules(t *testing.T) {
 // save that would is refused whole. A name, a description, a list that no
 // running series is on and a new list ask for no more than writing.
 func TestWhomARunningSeriesWritesToIsItsSendersToChange(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	with := func(key, value string) func(map[string]any) { return func(a map[string]any) { a[key] = value } }
 	on := func(audience, account, status, kind string) map[string]any {
 		return storedJourneyRow("j1", account, status, map[string]any{"trigger": map[string]any{"kind": kind, "audienceId": audience}})

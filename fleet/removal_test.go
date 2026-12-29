@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -25,7 +26,9 @@ func roles(of map[string]string) func(context.Context, queue.Actor) (queue.Acces
 // A machine's owner removes it, and so does whoever manages the fleet. Nobody
 // else does, also not somebody it is lent to. The words refuse whom the change
 // refuses. Removing it takes its sharing, and the call it works on, with it.
-func TestWhoRemovesAMachine(t *testing.T) {
+func TestWhoRemovesAMachine(t *testing.T) { discoverytest.BothWays(t, testWhoRemovesAMachine) }
+
+func testWhoRemovesAMachine(t *testing.T) {
 	for person, c := range map[string]struct {
 		role    string
 		removes bool
@@ -84,6 +87,10 @@ func TestWhoRemovesAMachine(t *testing.T) {
 // Whose machine it is stands in the words also when that person is gone, and no
 // name makes them too long.
 func TestTheWordsOfRemovingSomebodyElsesMachine(t *testing.T) {
+	discoverytest.BothWays(t, testTheWordsOfRemovingSomebodyElsesMachine)
+}
+
+func testTheWordsOfRemovingSomebodyElsesMachine(t *testing.T) {
 	p, store := withOneMachine(t)
 	manager := callOf("v1:identity:user:u5", nil)
 	for name, says := range map[string]string{
@@ -110,7 +117,9 @@ func TestTheWordsOfRemovingSomebodyElsesMachine(t *testing.T) {
 
 // A machine gets another name at once, from its owner and nobody else. A name
 // that no machine can have is a wrong input.
-func TestRenamingAMachine(t *testing.T) {
+func TestRenamingAMachine(t *testing.T) { discoverytest.BothWays(t, testRenamingAMachine) }
+
+func testRenamingAMachine(t *testing.T) {
 	p, store := withOneMachine(t)
 	helper := through(ownersCall(map[string]any{"class": "assistant"}), theOwner)
 	for _, name := range []string{"attic", "attic", `<b>"Ana's"</b>`, "ستوديو", strings.Repeat("n", 120)} {
@@ -140,6 +149,10 @@ func TestRenamingAMachine(t *testing.T) {
 // Removing needs the right to machines, also for whoever manages the fleet. An
 // assistant is not offered what the operation then refuses.
 func TestRemovingIsOfferedToWhoeverMayDoIt(t *testing.T) {
+	discoverytest.BothWays(t, testRemovingIsOfferedToWhoeverMayDoIt)
+}
+
+func testRemovingIsOfferedToWhoeverMayDoIt(t *testing.T) {
 	p, store := withOneMachine(t)
 	if err := p.engine.RegisterIntegration(p); err != nil {
 		t.Fatal(err)
@@ -155,7 +168,7 @@ func TestRemovingIsOfferedToWhoeverMayDoIt(t *testing.T) {
 		}
 		ctx := callOf("v1:identity:user:"+c.person, nil)
 		facts := inspectMachine(ctx, discovery.Request{Engine: p.engine, Target: discovery.Target{ID: "m1", Kind: "machine"},
-			Session: memql.DiscoverySession{Person: c.person, Account: memql.PersonAccount{AccountID: "a1"}}})
+			Session: memql.DiscoverySession{Person: c.person, Account: memql.PersonAccount{AccountID: "self"}}})
 		_, err := p.run(ctx, "removeSays", map[string]any{"id": "m1"})
 		if got := mayRemove(ctx, discovery.Request{Facts: facts}); got != c.want || (err == nil) != c.want {
 			t.Errorf("%s, with the right to machines %v and to manage %v: offered %v, asking for the words %v, want %v", c.person, c.machines, c.manage, got, err, c.want)

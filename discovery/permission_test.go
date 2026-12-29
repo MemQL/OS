@@ -257,6 +257,10 @@ func TestTheReportOfGapsIsTheOwnersAndTheManagers(t *testing.T) {
 
 // What the instance writes for somebody has its rights and their name.
 func TestTheInstanceWritesInSomebodysName(t *testing.T) {
+	discoverytest.BothWays(t, testTheInstanceWritesInSomebodysName)
+}
+
+func testTheInstanceWritesInSomebodysName(t *testing.T) {
 	asked := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), map[string]any{"sub": "member-1", "email": "member@example.test", "role": "viewer"}), &auth.AccessContext{UserId: "member-1", Role: auth.RoleMember})
 	for what, c := range map[string]struct {
 		ctx context.Context

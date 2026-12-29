@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // people_test.go -- campaignPeople: an audience's people and where each
@@ -149,6 +150,10 @@ func TestPeopleComeAPageAtATime(t *testing.T) {
 }
 
 func TestPeopleAreForWhoeverMayReadThem(t *testing.T) {
+	discoverytest.BothWays(t, testPeopleAreForWhoeverMayReadThem)
+}
+
+func testPeopleAreForWhoeverMayReadThem(t *testing.T) {
 	sw := peopleWorld(t)
 	stranger := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "stranger", Role: "viewer"})
 	nodes, err := sw.w.handlePeople(stranger, map[string]any{"audienceId": "letters"}, 0)

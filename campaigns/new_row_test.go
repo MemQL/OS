@@ -13,6 +13,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 const (
@@ -42,6 +43,7 @@ var makes = map[string]struct {
 }
 
 func TestARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	lost := errors.New("the database is unreachable")
 	noRead := func(_, verb, resource string) bool { return verb != auth.VerbRead || resource != appResource }
 	for what, m := range makes {
@@ -103,6 +105,7 @@ func TestARecordIsOnlyMadeWhereNoneIsStored(t *testing.T) {
 // The same holds for what the app makes under an id of its own: the binding of a
 // site, a newsletter, and a person added by hand.
 func TestWhatTheAppNamesItselfIsOnlyMadeWhereNoneIsStored(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const other = "v1:identity:user:somebody-else"
 	t.Run("a binding", func(t *testing.T) {
 		nw := newNewsletterWorld(t)

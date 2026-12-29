@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -178,6 +179,7 @@ func TestATestEmailSaysWhyItIsNotSent(t *testing.T) {
 }
 
 func TestATestEmailNeedsTheRightsToSend(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, denied := range []error{errNoSendAuthority, errNoPart(sendPart)} {
 		sw := newSendWorld(t)
 		sw.w.capable = withoutRight(denied)

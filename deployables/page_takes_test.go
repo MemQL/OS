@@ -444,6 +444,7 @@ func TestThePageOffersWholesaleByItsPermissions(t *testing.T) {
 
 // Whose a website's domains are to see is told by the rule that holds here.
 func TestTheWordsForItsDomainsGoByPlace(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	says := func() string {
 		for _, m := range discovery.Marks() {
 			if m.Operation == "deployableDetails" {

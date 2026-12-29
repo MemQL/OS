@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -19,7 +20,7 @@ func choosing(t *testing.T, store *oneMachine, models map[queue.Size][]string) {
 	settings := queue.DefaultSettings()
 	settings.PerPerson = 7
 	settings.Models = models
-	kept, err := json.Marshal(map[string]queue.Settings{"a1": settings})
+	kept, err := json.Marshal(map[string]queue.Settings{"self": settings})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,15 +36,17 @@ func chosen(t *testing.T, store *oneMachine) map[queue.Size][]string {
 		return nil
 	}
 	var kept map[string]queue.Settings
-	if err := json.Unmarshal([]byte(store.settings), &kept); err != nil || kept["a1"].PerPerson != 7 {
+	if err := json.Unmarshal([]byte(store.settings), &kept); err != nil || kept["self"].PerPerson != 7 {
 		t.Fatalf("the settings are %s (%v)", store.settings, err)
 	}
-	return kept["a1"].Models
+	return kept["self"].Models
 }
 
 // Every size has a row, with what is chosen for it, in order, and what else the
 // machines have.
-func TestTheModelsOfEachSize(t *testing.T) {
+func TestTheModelsOfEachSize(t *testing.T) { discoverytest.BothWays(t, testTheModelsOfEachSize) }
+
+func testTheModelsOfEachSize(t *testing.T) {
 	p, store := withOneMachine(t)
 	choosing(t, store, map[queue.Size][]string{queue.Medium: {"small-model", "gone:9b"}})
 	var got map[string][]modelsRow
@@ -57,7 +60,9 @@ func TestTheModelsOfEachSize(t *testing.T) {
 // A model that a machine has can be chosen for a size. It has one size, so it
 // leaves the one it had. One that no machine has can only be let go. A second
 // time changes nothing.
-func TestChoosingAModel(t *testing.T) {
+func TestChoosingAModel(t *testing.T) { discoverytest.BothWays(t, testChoosingAModel) }
+
+func testChoosingAModel(t *testing.T) {
 	const has, gone = "small-model", "gone:9b"
 	type sizes = map[queue.Size][]string
 	hundred := []string{}
@@ -103,6 +108,10 @@ func TestChoosingAModel(t *testing.T) {
 // The choices are the whole account's, and so are those of whoever manages the
 // fleet.
 func TestOnlyAManagerChoosesModels(t *testing.T) {
+	discoverytest.BothWays(t, testOnlyAManagerChoosesModels)
+}
+
+func testOnlyAManagerChoosesModels(t *testing.T) {
 	for _, role := range []string{"developer", "admin", "user", "viewer"} {
 		p, store := withOneMachine(t)
 		choosing(t, store, nil)

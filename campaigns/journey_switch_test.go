@@ -19,6 +19,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/email"
 )
 
@@ -124,6 +125,7 @@ func waitsFor(g *fakeGate, key string, asked int, done <-chan struct{}) bool {
 // it is turned on. A save that is on its way is waited for, and the series is
 // judged by what it left; a save that comes later waits, and is refused.
 func TestASeriesIsSwitchedOnOverWhatWasChecked(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for kind := range seriesSwitches(nil) {
 		for what, change := range switchedSaves("letters") {
 			t.Run(kind+", "+what+" on its way", func(t *testing.T) {
@@ -286,6 +288,7 @@ func TestASeriesThatChangedWhileItWaitedIsNotTurnedOn(t *testing.T) {
 // A sender that a series that is on sends from is changed, and turned off or on,
 // only by somebody who may send.
 func TestASenderThatARunningSeriesUsesIsItsSendersToChange(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	with := func(key, value string) map[string]any {
 		return saveSenderArgs(func(a map[string]any) { a[key] = value })
 	}

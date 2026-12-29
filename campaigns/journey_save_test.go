@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // journey_save_test.go -- campaignSaveJourney and campaignSetJourneyState: an
@@ -722,6 +723,7 @@ func TestJourneyStateMovesOnlyAlongItsLifecycle(t *testing.T) {
 // An organization that is not active holds its automations' sends, and an
 // owner's change to one is refused with the same sentence.
 func TestAJourneyChangeNeedsTheRightToSendInAnActiveOrganization(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	stored := templateStored.Format(time.RFC3339Nano)
 	changes := []struct {
 		name string

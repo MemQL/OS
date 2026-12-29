@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 func TestHostedReviewBinding(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const pkg = packageConcept + ":sample"
 	const account = accountConcept + ":self"
 	const person = "v1:identity:user:author"

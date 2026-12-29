@@ -140,6 +140,7 @@ func TestNoticesThatCouldNotBeReadAreRecorded(t *testing.T) {
 // for. When one of its reads fails, or the time of its call runs out there, it is
 // told so. It is not told that the websites are not its person's.
 func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
 		for _, account := range []string{"self", discoverytest.Client} {
 			e := discoverytest.Instance(t, role, false, "", discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
@@ -173,6 +174,7 @@ func TestNoWebsiteIsRefusedForWhatWasNotRead(t *testing.T) {
 // more, and their website too. When a read fails there, or the time runs out, the
 // change is not made, and they are not told that it was not theirs to make.
 func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
 	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
@@ -240,6 +242,7 @@ func TestNoReviewIsRefusedForWhatWasNotRead(t *testing.T) {
 // it ended with, whether or not something was kept. They never hear that the website is not
 // theirs.
 func TestNoAccessIsRefusedForWhatWasNotRead(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const account = "v1:accounts:account:" + discoverytest.Client
 	bound, err := json.Marshal([]siteaccess.Binding{{Account: account, Site: "v1:deployables:site:web", Package: "v1:deployables:package:desk", Deployable: "desk", Domain: "gatefixture"}})
@@ -409,6 +412,7 @@ func (d *reviewDB) Next(row []driver.Value) error {
 // Each change that a page of reviews offers answers as the last check before it
 // did. What could not be read there is no refusal.
 func TestAChangeToReviewsSaysWhatItsLastCheckSaid(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_REVIEW_EXPORT", "on")
 	t.Setenv("MEMQL_REVIEW_ERASE", "on")

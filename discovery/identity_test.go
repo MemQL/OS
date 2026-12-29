@@ -38,6 +38,7 @@ type who struct {
 // keep. For a role that every instance starts with, the entry's own check says
 // the same.
 func TestAnEntryIsForExactlyTheRolesThatMayDoAllItNames(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	var people []who
 	for _, role := range auth.ValidRoles() {
 		if role != auth.RoleOwner {
@@ -115,6 +116,7 @@ func TestAnEntryIsForExactlyTheRolesThatMayDoAllItNames(t *testing.T) {
 // about who may do what. The entries name such steps, so the catalogue answers a
 // session of the person's own and neither of the two.
 func TestTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
 	for class, want := range map[string]error{"user": nil, "badge": memql.ErrCapabilityNotHeld, "app_session": memql.ErrCapabilityNotHeld} {
 		ctx := discoverytest.CallIn(auth.RoleOwner, "self", map[string]any{"class": class})
@@ -128,6 +130,7 @@ func TestTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
 // add people adds nobody for the address of somebody who has an account, or who is
 // suspended and can come back.
 func TestNobodyIsAddedForTheAddressOfAnother(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	people := []discoverytest.Row{user("other", "writer"), user("suspended", "writer"), user("deleted", "writer")}
 	people[1].Fields["active"], people[1].Fields["suspendedAt"] = false, "2026-01-01T00:00:00Z"
 	people[2].Fields["active"] = false
@@ -348,6 +351,7 @@ func (oneRequest) ReadAccessRequest(_ context.Context, id string) (*identity.Acc
 // be read, the question about the app fails. An entry that is left out would say
 // that they do not.
 func TestAnAccountThatCannotBeReadIsNoAnswerAboutIt(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	unreadable := discoverytest.Row{Kind: "v1:identity:invitation", ID: "unreadable", Fields: map[string]any{"status": make(chan int)}}
 	e := discoverytest.Instance(t, auth.RoleOwner, false, "", unreadable)
 	if answer, err := Read(discoverytest.AssistantIn(auth.RoleOwner, "self"), e, "appForMe", identityApp); err == nil {
@@ -358,6 +362,7 @@ func TestAnAccountThatCannotBeReadIsNoAnswerAboutIt(t *testing.T) {
 // Two entries go by what the person's accounts say, and the first that needs it
 // asks for both.
 func TestAnAnswerAsksTheAccountsOnce(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	read := 0
 	pending := discoverytest.Row{Kind: "v1:identity:invitation", ID: "one", Fields: map[string]any{"status": discoverytest.WhenRead(func() { read++ })}}
 	e := discoverytest.Instance(t, auth.RoleAdmin, false, "", pending)
@@ -403,6 +408,7 @@ func TestACeremonyRunsOnlyWhatIsTheServersAlone(t *testing.T) {
 // In a client's account a person finds what is their own, and nothing of the
 // instance.
 func TestAClientsAccountShowsOnlyWhatIsThePersonsOwn(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
 	answer, err := Read(discoverytest.CallIn(auth.RoleOwner, discoverytest.Client, nil), e, "appForMe", identityApp)
 	if err != nil {

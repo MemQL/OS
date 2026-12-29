@@ -11,6 +11,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -31,11 +32,15 @@ func (machineTable) Next([]driver.Value) error                      { return io.
 // Fleet's checks and its inspection record the person's access or the machine
 // that could not be read. A machine that is not there is an answer.
 func TestAFleetReadThatFailedIsRecorded(t *testing.T) {
+	discoverytest.BothWays(t, testAFleetReadThatFailedIsRecorded)
+}
+
+func testAFleetReadThatFailedIsRecorded(t *testing.T) {
 	broken := errors.New("the database is unreachable")
 	const user = "v1:identity:user:u1"
 	person := auth.ContextWithClaims(context.Background(), map[string]any{"sub": user})
 	person = auth.ContextWithAccess(person, &auth.AccessContext{UserId: user, Role: auth.RoleOwner})
-	person = auth.ContextWithCallAccount(person, "a1")
+	person = auth.ContextWithCallAccount(person, "self")
 	request := discovery.Target{ID: "m1", Kind: "machine"}
 	area := func(ctx context.Context, r discovery.Request) { fleetArea(queue.Read)(ctx, r) }
 	inspect := func(ctx context.Context, r discovery.Request) { inspectMachine(ctx, r) }
@@ -64,7 +69,7 @@ func TestAFleetReadThatFailedIsRecorded(t *testing.T) {
 		ctx, failures := auth.ContextWithReadFailures(person)
 		ctx = discovery.Asking(ctx)
 		c.ask(ctx, discovery.Request{Engine: engine, Target: request,
-			Session: memql.DiscoverySession{Person: "u1", Account: memql.PersonAccount{AccountID: "a1"}}})
+			Session: memql.DiscoverySession{Person: "u1", Account: memql.PersonAccount{AccountID: "self"}}})
 		if got := failures.Err(); !errors.Is(got, c.want) || (got == nil) != (c.want == nil) {
 			t.Errorf("%s left %v", c.name, got)
 		}

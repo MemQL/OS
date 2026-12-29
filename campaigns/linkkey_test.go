@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 // linkkey_test.go -- campaignLinkKey: the instance's link key, made inside the
@@ -212,6 +213,7 @@ func openedKey(t *testing.T, sealed any) string {
 // instance; the answer is its fingerprint and never the key. A second key is
 // refused while one is held, and a lock somebody else holds is a sentence.
 func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	instance, err := memql.ContextAsInstance(context.Background(), "system:campaigns:link-key")
 	if err != nil {
 		t.Fatal(err)
@@ -311,6 +313,10 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 // it for an owner, whatever role the terminal leaves them. Both are told that the owner
 // does it signed in as themselves, before any lock is taken or anything read.
 func TestNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
+	discoverytest.BothWays(t, testNeitherABadgeNorAProgramMakesALinkKey)
+}
+
+func testNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
 	for who, claims := range map[string]map[string]any{
 		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
 		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
@@ -341,6 +347,7 @@ func TestNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
 // between its two writes leaves both names on one key, and the next one
 // finishes it, dropping no key: the key it keeps is the one both names held.
 func TestRotationKeepsThePreviousKey(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	k0, k1 := strings.Repeat("a", 39)+"Key0", strings.Repeat("b", 39)+"Key1"
 	noKeyRead := func(_ context.Context, name string) (string, error) {
 		t.Errorf("the rotation read the secret %s", name)

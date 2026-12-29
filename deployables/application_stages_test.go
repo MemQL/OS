@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 func TestApplicationStages(t *testing.T) {
+	discoverytest.RolesDecide(t)
 	const account = "v1:accounts:account:self"
 	const when = "2026-12-01T00:00:00Z"
 	const owner = "v1:identity:user:owner"
