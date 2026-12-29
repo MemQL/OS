@@ -312,7 +312,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				switch siteText(was[0], "archivedFrom") {
 				case "live":
 					if !can("publish") {
-						note = "Bring this website back. It was live, and it comes back off. Somebody who may put websites live turns it on."
+						note = "Bring this website back. It was live, and it comes back off. " + whoTurnsItOn
 					}
 				case "": // archived before that was kept
 					note = "Bring this website back. It comes back off, since nobody knows whether it was live."

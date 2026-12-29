@@ -15,7 +15,10 @@ import (
 )
 
 // siteStaysOff is told to whoever brings a website back that was live, and may put none live.
-const siteStaysOff = "It is off. Somebody who may put websites live turns it on."
+const (
+	siteStaysOff = "It is off. " + whoTurnsItOn
+	whoTurnsItOn = `Somebody with the permission "Put live" turns it on.`
+)
 
 // archive is siteArchive, and restore siteRestore. Each asks for the permission to archive in
 // the website's account and writes as the caller, whom the guard of a website asks as well.

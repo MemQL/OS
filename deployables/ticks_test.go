@@ -972,3 +972,10 @@ func TestSettingsPerStoreAreOfferedWithThePermissionForStores(t *testing.T) {
 		}
 	}
 }
+
+// Whoever brings a website back is told of the permission by the name that the Owner ticks.
+func TestWhoTurnsAWebsiteOnIsSaidByThePermission(t *testing.T) {
+	if !strings.HasSuffix(discovery.NotPermitted("deployables/publish").Error(), `"Put live"`) || !strings.Contains(siteStaysOff, `"Put live"`) {
+		t.Errorf("%q names no permission", siteStaysOff)
+	}
+}
