@@ -1,7 +1,10 @@
 package deploycmd
 
 import (
+	"context"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +41,29 @@ func TestSomebodyWhoSeesNoPeopleIsToldNumbers(t *testing.T) {
 	if got, err := EmailTest(t.Context(), instance.call, "t1", "snd1", "me@example.test"); err != nil || got["note"] != "It may get nothing." {
 		t.Errorf("a test printed %v, %v", got, err)
 	}
+	if got, _ := EmailTest(t.Context(), instance.call, "t1", "snd1", "me@example.test"); got["status"] != "handed over" {
+		t.Errorf("a test printed %v", got)
+	}
+
+	// An instance that does not know the call is older, and is not told to have nobody.
+	delete(instance.answers, "builtin campaignCount")
+	older := WithCounts(func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		if op == "builtin campaignCount" {
+			return nil, emailRefused
+		}
+		return instance.call(ctx, op, args)
+	})
+	if _, _, err := counted(t.Context(), older, "query audienceRosterSize", args); !errors.Is(err, emailRefused) || !strings.Contains(err.Error(), "older than this os-deploy") {
+		t.Errorf("an older instance: %v", err)
+	}
+
+	// Why emails failed is told of the runs, which they are not shown.
+	hidden := countingInstance(t, "active", map[string]int{"n1 failed": 2})
+	hidden.answers["query journeyEnrollmentsByStatus"] = func(map[string]any) []map[string]any { return nil }
+	if got, err := NewsletterStatus(t.Context(), hidden.call, "n1"); err != nil || !reflect.DeepEqual(got["failures"], []string{failuresNeed}) {
+		t.Errorf("newsletter-status printed %v, %v", got["failures"], err)
+	}
+
 	n := map[string]int{}
 	if err := countMove(n, map[string]any{"outcome": "taken"}); err != nil || n["taken"] != 1 {
 		t.Errorf("moving counted %v, %v", n, err)

@@ -27,6 +27,11 @@ func asked(ctx context.Context, c Call, op string, args map[string]any) (map[str
 	if err != nil {
 		return nil, err
 	}
+	return accepted(row)
+}
+
+// accepted is the answer of such a command, or its refusal as the error.
+func accepted(row map[string]any) (map[string]any, error) {
 	if reason := col(row, "reason"); reason != "ok" {
 		if message := col(row, "message"); message != "" {
 			return nil, errors.New(message)
@@ -61,7 +66,7 @@ func EmailTest(ctx context.Context, c Call, templateID, senderID, to string) (ma
 	out := picked(row, "templateId", "revision", "templateStatus", "subject", "sender", "unfilled")
 	out["status"] = "sent"
 	if note := col(row, "note"); note != "" {
-		out["note"] = note
+		out["status"], out["note"] = "handed over", note
 	}
 	return out, nil
 }
@@ -248,6 +253,9 @@ func reports(ctx context.Context, c Call, which map[string]any, sent int, atLeas
 // addressPattern finds an address in a provider's error.
 var addressPattern = regexp.MustCompile(`[^\s<>"'` + "`" + `,;:()]+@[^\s<>"'` + "`" + `,;:()]+`)
 
+// failuresNeed stands where the reasons would, for somebody who is not shown them.
+const failuresNeed = "Why they failed is shown with the permission \"See who gets them\"."
+
 // NewsletterStatus reads, and only reads, how a newsletter stands: how many of
 // its people wait, were sent it, failed and why, and were skipped and why, and
 // what the provider reported of the sent, and of one that is tracked how many
@@ -307,6 +315,10 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 		failed, err := c(ctx, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": id, "status": "failed"})
 		if err != nil {
 			return nil, err
+		}
+		// Emails failed and no run that did is shown: that takes the permission.
+		if len(failed) == 0 {
+			failures = append(failures, failuresNeed)
 		}
 		for _, run := range failed {
 			if why := addressPattern.ReplaceAllString(col(run, "lastError"), "[address]"); !slices.Contains(failures, why) {

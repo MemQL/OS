@@ -467,8 +467,11 @@ func WithCounts(c Call) Call {
 		}
 		asking := maps.Clone(args)
 		asking["of"] = of
-		row, err := asked(ctx, c, "builtin campaignCount", asking)
+		row, err := single(ctx, c, "builtin campaignCount", asking)
 		if err != nil {
+			return nil, fmt.Errorf("counting the people: %w. The instance may be older than this os-deploy. If it is, update it first", err)
+		}
+		if row, err = accepted(row); err != nil {
 			return nil, err
 		}
 		return []map[string]any{row}, nil
