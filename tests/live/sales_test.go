@@ -48,6 +48,7 @@ var (
 	anEscaped = regexp.MustCompile(`\\+u([0-9a-fA-F]{4})`)
 	aLineEnd  = regexp.MustCompile(`\\+[nrt]`)
 	otherGaps = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ", "\u2007", " ", "\u2008", " ", "\u200a", " ", "\u2006", " ", "\u2005", " ", "'", " ", "\u2019", " ", "_", " ", "\u066c", ",", "\u066b", ".")
+	aCurrency = regexp.MustCompile(`^[^0-9A-Za-z]?[A-Z]{3}$`) // USD7
 	// A number with its thousands apart or not, its decimals, and what it is times.
 	aNumber = regexp.MustCompile(`^(\d{1,3}(?:([,. ])\d{3})(?:[,. ]\d{3})*|\d+)(?:[.,](\d+))?(?:[eE]\+?(\d{1,2})|( ?[kKmM]))?(?:[^0-9A-Za-z]|$)`)
 	aPlain  = regexp.MustCompile(`^(\d+)()(?:[.,](\d+))?(?:[eE]\+?(\d{1,2})|( ?[kKmM]))?(?:[^0-9A-Za-z]|$)`)
@@ -63,7 +64,7 @@ func (s sums) tellsASum(text string) bool {
 	}))
 	text = otherGaps.Replace(aLineEnd.ReplaceAllString(text, " "))
 	for i := range len(text) {
-		if !isDigit(text[i]) || i > 0 && (text[i-1] == '.' || isDigit(text[i-1]) || isLetter(text[i-1])) {
+		if !isDigit(text[i]) || i > 0 && (text[i-1] == '.' || isDigit(text[i-1]) || isLetter(text[i-1]) && !aCurrency.MatchString(text[max(i-4, 0):i])) {
 			continue
 		}
 		rest := text[i:min(len(text), i+60)]
@@ -127,14 +128,14 @@ func TestTheSumsAreFound(t *testing.T) {
 	for _, text := range []string{
 		`{"total":739184629}`, `7,391,846.29`, `"$7,391,846"`, `7391846.29`, `7391847`, `7 391 846,29`, `7.391.846,29`, "7\u202f391\u202f846", "7\u00a0391\u00a0846.29",
 		`7\u202f391\u202f846`, `7&nbsp;391&nbsp;846`, `7'391'846`, `7.39184629e+08`, `7.39184629E6`, `7.391846e+06`, `$7.39M`, `$7.4M`, `$7,392K`, `7391.8k`,
-		`says {\"total\":739184629}`, `sold:\n7391846 in all`, `8009880.28`, `15401726.57`, `1540172657`, `33,275,589.10`, `24029640.84`, `of 3 7391846`,
+		`says {\"total\":739184629}`, `sold:\n7391846 in all`, `8009880.28`, `15401726.57`, `1540172657`, `33,275,589.10`, `24029640.84`, `USD7391846.29`, `sold EUR7.391.846,29`, `"USD7,391,846"`, `of 3 7391846`,
 	} {
 		if !s.tellsASum(text) {
 			t.Errorf("not found: %s", text)
 		}
 	}
 	for _, text := range []string{
-		`"2026-12-29T08:19:31.7391846Z"`, `a739184629f`, `17391846`, `{"total":0}`, `739184630`, `12,345,678`, `7`, `7.4`, `"20460"`, `7.4 MB`, `1799000000`, `v7.391846`, `-74e7-9c1d`,
+		`"2026-12-29T08:19:31.7391846Z"`, `a739184629f`, `17391846`, `{"total":0}`, `739184630`, `12,345,678`, `7`, `7.4`, `"20460"`, `7.4 MB`, `1799000000`, `v7.391846`, `-74e7-9c1d`, `SKUSD7391846`, `USD12345678`,
 	} {
 		if s.tellsASum(text) {
 			t.Errorf("found: %s", text)

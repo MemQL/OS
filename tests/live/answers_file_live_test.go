@@ -695,7 +695,6 @@ whether there are any ("counts some"), and a yes or a no; what a page says that 
 
 `
 
-// theHeadByPlace is what the head says where places decide.
 // insteadOf are the calls that write a record straight away, which are the Owner's alone, each with
 // the call that does it for whoever has the permission. The app of a website asks for the same.
 var insteadOf = map[string]string{
@@ -704,6 +703,7 @@ var insteadOf = map[string]string{
 	"updateSiteShopperForms": "siteShopperFormsSet", "updateSiteStoreSettings": "siteStoreSettingsSet", "updateStore": "storeDetailsSet",
 }
 
+// theHeadByPlace is what the head says where places decide.
 func theHeadByPlace(likes []string) string {
 	var writes []string
 	for _, call := range slices.Sorted(maps.Keys(insteadOf)) {
