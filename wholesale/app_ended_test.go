@@ -1,10 +1,14 @@
 package wholesale
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/internal/licensetest"
 )
 
@@ -38,5 +42,25 @@ func TestATeamIsToldWhileNothingIsDecided(t *testing.T) {
 	s.pass()
 	if told := s.mail.told(); !slices.Equal(told, []string{"app-1"}) {
 		t.Errorf("told of %v", told)
+	}
+}
+
+// Without the app nobody is told that they lack a right to a store's settings.
+func TestAStoresSettingsSayThatTheAppIsNotThere(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	licensetest.Names(t)
+	for name, ctx := range map[string]context.Context{
+		"a person":        signedIn(theOwner, auth.RoleOwner),
+		"a person's work": auth.ContextWithInternalOrigin(auth.ContextWithUserActor(context.Background(), theDeveloper)),
+	} {
+		f := storeDeclaring(t, sealingDeclaration())
+		p := providerOn(f)
+		p.capable = func(context.Context, string, string, string) bool { return false }
+		args := setUp(theStore, theSite, true)
+		args["fields"] = []any{map[string]any{"name": "taxId", "maxLength": int64(20)}}
+		if _, err := p.setSettings(ctx, args, 0); !errors.Is(err, memql.ErrNotLicensed) {
+			t.Errorf("%s: %v", name, err)
+		}
+		f.noWrite(t, name)
 	}
 }

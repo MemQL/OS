@@ -3,10 +3,15 @@ package deployables
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"github.com/MemQL/OS/discovery/discoverytest"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 func TestReviewManagementSections(t *testing.T) {
@@ -122,5 +127,15 @@ func TestFollowupResolutionIsSeparateFromVisibility(t *testing.T) {
 				t.Fatal("wrong follow-up choices", state, open)
 			}
 		}
+	}
+}
+
+// Without the app nobody is told that they lack a right to its reviews.
+func TestAChangeToReviewsSaysThatTheAppIsNotThere(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	licensetest.Names(t)
+	check := inventoryReader{}.reviewWriteCheck(discoverytest.Instance(t, auth.RoleDeveloper, false, ""), "self", discoverytest.Person)
+	if err := check(discoverytest.CallIn(auth.RoleDeveloper, "self", nil), map[string]any{"id": "shop"}, "store", true); !errors.Is(err, memql.ErrNotLicensed) {
+		t.Error(err)
 	}
 }
