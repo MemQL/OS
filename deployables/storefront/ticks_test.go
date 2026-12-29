@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -203,21 +202,29 @@ func TestSettingsPerStoreTakeThePermissionForStores(t *testing.T) {
 	}
 }
 
-// Neither a badge nor a program that runs for somebody sets them, whether places decide or not.
-func TestSettingsPerStoreAreSetInAPersonsOwnSession(t *testing.T) {
+// A program that runs for the Instance Owner sets them for them, but where places decide that
+// takes a session of their own. A badge sets none either way.
+func TestSettingsPerStoreByAProgramOrABadge(t *testing.T) {
 	settings := map[string]any{"demo": map[string]any{"greeting": "hello"}}
-	for _, places := range []bool{false, true} {
-		t.Run(fmt.Sprintf("places decide %t", places), func(t *testing.T) {
-			t.Cleanup(auth.SetPlacesDecide(places))
-			for _, claims := range []map[string]any{{"class": "badge", "role_ceiling": "owner"}, {"class": "app_session"}} {
-				w := newStoreWorld(t, holding("store", "app:deployables"))
-				claims["sub"], claims["role"] = "person-fixture", "owner"
-				ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(claims))
-				if _, err := w.setter.setSettings(ctx, "s", settings); !auth.IsPersonSessionRequired(err) || w.wrote != 0 {
-					t.Errorf("%v: %v, %d writes", claims, err, w.wrote)
-				}
+	for _, c := range []struct {
+		class          string
+		places, served bool
+	}{{"app_session", false, true}, {"app_session", true, false}, {"badge", false, false}, {"badge", true, false}} {
+		undo := auth.SetPlacesDecide(c.places)
+		w := newStoreWorld(t, holding("store", "app:deployables"))
+		wrote, read := 0, w.setter.call
+		w.setter.call = func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if op == "mutation updateSiteStoreSettings" {
+				wrote++
+				return nil, nil
 			}
-		})
+			return read(ctx, op, args)
+		}
+		ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(map[string]any{"class": c.class, "role_ceiling": "owner", "sub": "person-fixture", "role": "owner"}))
+		if _, err := w.setter.setSettings(ctx, "s", settings); (err == nil) != c.served || (wrote == 1) != c.served || c.places && !auth.IsPersonSessionRequired(err) {
+			t.Errorf("%s, places decide %t: %v, %d writes", c.class, c.places, err, wrote)
+		}
+		undo()
 	}
 }
 

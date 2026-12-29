@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 )
@@ -19,11 +18,8 @@ func (s *tokenSetter) setSettings(ctx context.Context, siteID string, settings m
 	if settings == nil {
 		return nil, fmt.Errorf("%w: storeSettings must be an object", memql.ErrInvalidArgument)
 	}
-	if err := auth.MayChangeAuthority(ctx); err != nil {
-		return nil, err
-	}
 	ctx = memql.ContextWithFreshRead(ctx)
-	by, reason, err := s.writer(ctx, siteID)
+	by, reason, err := s.writer(ctx, siteID) // where places decide, in a session of the person's own
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
 	}
