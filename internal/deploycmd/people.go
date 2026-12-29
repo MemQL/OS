@@ -714,7 +714,9 @@ func MyAccess(ctx context.Context, c Call) (map[string]any, error) {
 	// and what they may do there is all of it. The Owner's is named the same either way, and the
 	// answer of an owner of the organization has entries of it where roles decide.
 	places := on == auth.Role(auth.PlaceManager) || on == auth.Role(auth.PlaceMember) || on == auth.RoleOwner && len(entries) == 0 &&
-		slices.ContainsFunc(organizations, func(o map[string]any) bool { return o["id"] == primaryAccount && o["role"] == string(auth.AccountOwner) })
+		slices.ContainsFunc(organizations, func(o map[string]any) bool {
+			return o["id"] == primaryAccount && o["role"] == string(auth.AccountOwner)
+		})
 	if places {
 		entries, helpsRun = records(held["entries"]), false
 	}
