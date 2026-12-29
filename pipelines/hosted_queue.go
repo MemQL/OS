@@ -260,6 +260,17 @@ func (q HostedQueue) Claim(ctx context.Context, t HostedTarget, expected HostedS
 	return q.transition(ctx, t, expected, "running", expected.Reused, 0)
 }
 
+// CloseQueued cancels every attempt that no worker has claimed. What a worker has begun is its own
+// to end.
+func (q HostedQueue) CloseQueued(ctx context.Context) error {
+	if q.DB == nil {
+		return errQueueChange
+	}
+	_, err := q.DB.ExecContext(ctx, `UPDATE public.hosted_pipeline_attempts
+ SET state='cancelled', version=DEFAULT, updated_at=now() WHERE state='queued'`)
+	return err
+}
+
 // Report requires an explicit stop acknowledgement after cancellation.
 // Only report cancelled after the worker has stopped. Resolve cleanup with
 // failed or cancelled only after an operator verifies the jobs are gone.

@@ -2,8 +2,12 @@ package pipelines
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -104,6 +108,44 @@ func TestNoNoticeOfABuildGoesOutWithoutTheApp(t *testing.T) {
 	license.Change()
 	if n, err := s.DeliverNotifications(instance, 10); n != 0 || err != nil {
 		t.Error("without it", n, err)
+	}
+}
+
+// changedInSQL notes what is changed in the database besides the Engine.
+type changedInSQL struct {
+	freeLocks
+	statements *[]string
+}
+
+func (w changedInSQL) Connect(context.Context) (driver.Conn, error) { return w, nil }
+func (w changedInSQL) ExecContext(_ context.Context, statement string, _ []driver.NamedValue) (driver.Result, error) {
+	*w.statements = append(*w.statements, statement)
+	return driver.RowsAffected(1), nil
+}
+
+// What is queued for the hosted worker is closed when the app is gone, and not before.
+func TestWhatIsQueuedIsClosedWithoutTheApp(t *testing.T) {
+	_, s, _, instance := endedSources(t)
+	s.logger = slog.New(slog.DiscardHandler)
+	t.Setenv(hostedImage, "local.example/worker@sha256:"+strings.Repeat("2", 64))
+	var statements []string
+	db := sql.OpenDB(changedInSQL{statements: &statements})
+	t.Cleanup(func() { db.Close() })
+	s.hostedDB, s.gateDB = func() *sql.DB { return db }, func() *sql.DB { return db }
+	poll := func() error {
+		_, err := s.poll(auth.ContextWithInternalOrigin(instance), nil, 0)
+		return err
+	}
+	license := licensetest.Names(t, "deployables")
+	for _, change := range []func(){func() {}, license.Undecided} {
+		change()
+		if err := poll(); err != nil || len(statements) != 0 {
+			t.Errorf("before it is gone: %v, %q", err, statements)
+		}
+	}
+	license.Change()
+	if err := poll(); err != nil || len(statements) != 1 || !strings.Contains(statements[0], "WHERE state='queued'") {
+		t.Errorf("without it: %v, %q", err, statements)
 	}
 }
 

@@ -96,6 +96,8 @@ Mount just this package's immutable snapshot directory read-only at
 Use one replica with replacement updates and allow time for termination.
 Automatic dispatch processes owner-confirmed queue requests only. It never
 promotes a site. Keep private markers and recovery records across restarts.
+While the instance does not have Deployables, nobody can request an attempt. Its
+schedule cancels those that are queued. The worker ends the one it has claimed.
 
 A worker restart checks the existing record and cleans up acknowledged
 work without replay. Missing or inconsistent records block recovery. For
