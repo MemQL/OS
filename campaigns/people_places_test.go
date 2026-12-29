@@ -5,9 +5,11 @@ package campaigns
 // hold is told to whoever has the permission for it.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -248,6 +250,46 @@ func TestATestEmailDoesNotSayWhoIsBlocked(t *testing.T) {
 	}
 	if got, _ := send("gus@example.test", nil, "send", "people"); !strings.Contains(got, testAddressBlocked) {
 		t.Errorf("with the permission: %s", got)
+	}
+}
+
+// However the sending ends, somebody who may not see who gets the emails is answered alike, and
+// the log says why without the address.
+func TestATestEmailDoesNotSayHowItsSendingEnded(t *testing.T) {
+	for what, c := range map[string]struct {
+		answer mailAnswer
+		logged string
+	}{
+		"taken":            {postAccepted, ""},
+		"refused":          {postRefused(403), "why=key_refused"},
+		"not taken":        {postRefused(400), "why=refused"},
+		"never answered":   {postLost, "why=unconfirmed"},
+		"no connection":    {mailAnswer{before: &email.SendError{Permanent: true, NotAccepted: true, Cause: email.ErrNotConfigured}}, "why=no_connection"},
+		"too much at once": {postThrottled(time.Minute), "why=throttled"},
+	} {
+		send := func(to string, permissions ...string) (string, string) {
+			sg := newSendingWorld(t)
+			sg.m.answer(c.answer)
+			var logged bytes.Buffer
+			sg.w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+			withoutPeople(t, sg.w, permissions...)
+			nodes, err := sg.w.handleTestEmail(aMember(), map[string]any{"templateId": "t1", "senderIdentityId": "snd1", "to": to}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(nodes[0].Payload), logged.String()
+		}
+		free, log := send("me@example.test", "send")
+		blocked, _ := send("gus@example.test", "send")
+		if free != blocked || !strings.Contains(free, testHandedOver) {
+			t.Errorf("%s: %s, and to somebody blocked %s", what, free, blocked)
+		}
+		if !strings.Contains(log, c.logged) || strings.Contains(log, "me@") {
+			t.Errorf("%s: logged %s", what, log)
+		}
+		if got, _ := send("me@example.test", "send", "people"); what != "taken" && !strings.Contains(got, `"reason":"refused"`) {
+			t.Errorf("%s, with the permission: %s", what, got)
+		}
 	}
 }
 
