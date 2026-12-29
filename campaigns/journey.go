@@ -464,6 +464,10 @@ var errScanRepeated = errors.New("automation scan repeated a cursor")
 // failed.
 type sweepCounts struct{ Retiring, Active, Failed int }
 
+// journeySweepEvery is how often the schedule starts a pass of the drain
+// (sweepEmailJourneys in automations.memql).
+const journeySweepEvery = 30 * time.Second
+
 // journeyPassLimit is how long one pass of the drain may run. A scheduled run
 // has no deadline of its own, and while a pass runs, @mode(single) skips the
 // schedule's next firings on its node, which keeps the lease while it lives: a

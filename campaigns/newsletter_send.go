@@ -317,7 +317,7 @@ func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, sen
 	if err != nil {
 		return nil, err
 	}
-	perHour := w.newsletterPace.perHour()
+	perHour := w.newsletterPace.inPasses(journeySweepEvery)
 	return map[string]any{
 		"journeyId": id, "status": "not started", "people": len(plan.people), "leftOut": plan.leftOut,
 		"audienceId": plan.audience.ID, "audience": plan.audience.Name,

@@ -85,6 +85,37 @@ func newHourlyLimiter(perHour int, now func() time.Time) *rateLimiter {
 // perHour is the rate, in sends an hour.
 func (l *rateLimiter) perHour() int { return max(1, int(l.perSec*3600+0.5)) }
 
+// inPasses is how many an hour really go when sends are tried only in passes,
+// one every every: fewer than perHour, because the bucket refills no further
+// than it holds while the next pass is awaited.
+//
+// At 60 an hour the bucket holds one, and is full again 60 s after a send, just
+// as the second pass after it comes. A pass comes to its send a moment earlier
+// or later each time, so about half of the emails go with that pass, after
+// 60 s, and half miss it by a moment and go with the third, after 90 s. That is
+// 75 s an email: 3600 / 75 = 48 an hour. From 120 an hour on every pass finds
+// an email to send, and nothing is lost.
+//
+// It is counted on buckets like this one, over an hour of passes that each come
+// a hair early and one of passes that each come a hair late, and the time an
+// email takes is the mean of the two.
+func (l *rateLimiter) inPasses(every time.Duration) int {
+	hour := func(off time.Duration) float64 {
+		var now time.Time
+		trial, gone := newHourlyLimiter(l.perHour(), func() time.Time { return now }), 0
+		trial.tokens = 0
+		for range time.Hour / every {
+			now = now.Add(every + off)
+			for trial.Allow() {
+				gone++
+			}
+		}
+		return float64(gone) + trial.tokens
+	}
+	early, late := hour(-time.Millisecond), hour(time.Millisecond)
+	return max(1, int(2*early*late/(early+late)+0.5))
+}
+
 // rest empties the bucket so that the next send goes no sooner than after: the
 // wait a provider asked for.
 func (l *rateLimiter) rest(after time.Duration) {

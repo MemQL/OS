@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -560,6 +561,58 @@ func TestTheHourlyPace(t *testing.T) {
 	clock.later(time.Minute + time.Second)
 	if !l.Allow() {
 		t.Error("it did not go after the provider's wait")
+	}
+}
+
+// TestTheRateOfASendingInPasses: what is shown is within a twentieth of what
+// the bucket lets go when a pass comes to it some moment after each half minute.
+func TestTheRateOfASendingInPasses(t *testing.T) {
+	for limit, want := range map[int]int{10: 10, 30: 27, 50: 40, 60: 48, 72: 60, 100: 98, 120: 120, 600: 600, 3600: 3600} {
+		clock := &stepClock{now: stepStart}
+		l, moment := newHourlyLimiter(limit, clock.read), rand.New(rand.NewPCG(1, 2))
+		if got := l.inPasses(journeySweepEvery); got != want {
+			t.Errorf("at %d an hour %d are shown, want %d", limit, got, want)
+		}
+		const hours = 200
+		gone := 0
+		for pass := range hours * int(time.Hour/journeySweepEvery) {
+			clock.to(stepStart.Add(time.Duration(pass)*journeySweepEvery + time.Duration(moment.Int64N(int64(time.Second)))))
+			for l.Allow() {
+				gone++
+			}
+		}
+		if went := float64(gone) / hours; went < 0.95*float64(want) || went > 1.05*float64(want) {
+			t.Errorf("at %d an hour %.1f go, and %d are shown", limit, went, want)
+		}
+	}
+}
+
+// TestTheTimeShownIsWhatTheSendingTakes: an email goes only in a pass of the
+// drain, so what goes is below the limit, and the hours shown before anybody
+// confirms are of what goes: enough for everybody, and no hour too many.
+func TestTheTimeShownIsWhatTheSendingTakes(t *testing.T) {
+	const total = 100
+	sg := newSendingWorld(t)
+	delete(sg.e.rows, "recipient")
+	for i := range total {
+		row := sendRecipientRow(fmt.Sprintf("p%03d", i), "self", fmt.Sprintf("p%03d@example.test", i), "subscribed")
+		row["joinedAt"], row["confirmedAt"] = stepJoined.Format(time.RFC3339Nano), stepJoined.Format(time.RFC3339Nano)
+		sg.e.setRow("recipient", row)
+	}
+	sg.w.newsletterPace = newHourlyLimiter(defaultNewsletterRate, sg.clock.read)
+	hours := sg.ask("")["hours"].(float64)
+	sg.started()
+	// Each pass comes to its email some moment after it starts.
+	began, moment := sg.clock.read(), rand.New(rand.NewPCG(1, 2))
+	for pass := 0; sg.m.postCount() < total; pass++ {
+		if pass > 100*total {
+			t.Fatalf("%d of %d went", sg.m.postCount(), total)
+		}
+		sg.clock.to(began.Add(time.Duration(pass)*journeySweepEvery + time.Duration(moment.Int64N(int64(time.Second)))))
+		sg.passed()
+	}
+	if took := sg.clock.read().Sub(began).Hours(); took > hours || took < hours-1 {
+		t.Errorf("%d emails took %.2f hours, and %v were shown", total, took, hours)
 	}
 }
 

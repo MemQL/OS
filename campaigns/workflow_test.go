@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/automations/workflowhost"
 	"github.com/MemQL/Engine/component/memql"
@@ -141,6 +142,9 @@ func TestAppTemplateWorkflowRuns(t *testing.T) {
 	sweep, err := workflowhost.Load("sweepEmailJourneys")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("*/%d * * * * *", journeySweepEvery/time.Second); sweep.Schedule != want {
+		t.Errorf("sweepEmailJourneys is scheduled %q, and journeySweepEvery says %q", sweep.Schedule, want)
 	}
 	if sweep.Schedule != "*/30 * * * * *" || sweep.ScheduleNode != "workbench" || sweep.ScheduleLease != "email-journeys" || sweep.Mode == nil || sweep.Mode.Kind != "single" {
 		t.Errorf("sweepEmailJourneys is scheduled %q on %q under the lease %q in the mode %+v; want */30 * * * * * on workbench under email-journeys, single",
