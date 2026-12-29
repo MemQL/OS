@@ -81,6 +81,29 @@ func TestSettingAStoreUpGoesByItsPermission(t *testing.T) {
 	}
 }
 
+// Naming a team lasts longer than its answer. One that was let through finishes and writes the
+// team alone. The next is refused.
+func TestNamingATeamFinishesAndNoneBeginsOnceThePermissionIsGone(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	f, may, gone := storeTelling(t, nil), ticked("wholesale/see", "wholesale/set-up"), false
+	p := providerOn(f)
+	p.capable = func(ctx context.Context, account, verb, resource string) bool {
+		held := !gone && may(ctx, account, verb, resource)
+		gone = true
+		return held
+	}
+	if _, err := p.setTeam(aMember(), named(theTeam, theSender), 0); err != nil {
+		t.Errorf("a change that was let through: %v", err)
+	}
+	wrote := f.writes(t)
+	if len(wrote) != 1 || wrote[0].mutation != "setWholesaleTeamRow" {
+		t.Errorf("it wrote %v", wrote)
+	}
+	if _, err := p.setTeam(aMember(), named("other@example.test", theSender), 0); !errors.Is(err, memql.ErrCapabilityNotHeld) || len(f.writes(t)) != len(wrote) {
+		t.Errorf("the next change: %v, after %d writes", err, len(f.writes(t)))
+	}
+}
+
 // Which fields a store asks for takes the permission for sealed ones too, and says so.
 func TestTheFieldsOfAStoreTakeAnotherPermission(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))

@@ -146,6 +146,21 @@ var readers = []string{"brandKitList", "brandKitResolve", "brandAssetRead", "bra
 	"deployableInventory", "deployableSource", "deployableDetails", "deployableHealth", "deployableSection", "deployablePlacement",
 	"fleetMachines", "fleetChanges", "fleetExpected", "fleetRecipients", "fleetModels", "fleetRemoveSays", "fleetLendSays", "fleetAnswer", "customDomainDNSGuidance", "listPlatformRepositories", "automationGraph"}
 
+// goesOn are the calls that go on after their answer, and how the kinds of record and the tables
+// of their app begin, which are all that they write. The page of a website has a section for the
+// applications of its store and one for how that sells wholesale, and these are Wholesale's.
+var goesOn = map[string][]string{
+	"deployableChange":               {"v1:deployables:", "deployables_", "instance_hostnames"},
+	"deployableChange, applications": {"v1:wholesale:"},
+	"deployableChange, wholesale":    {"v1:wholesale:"},
+	"wholesaleSetTeam":               {"v1:wholesale:"},
+	"fleetPairCode":                  {"fleet_"},
+	"fleetExpect":                    {"fleet_"},
+	"fleetLend":                      {"fleet_"},
+	"fleetLendSays":                  {"fleet_"},
+	"fleetShare":                     {"fleet_"},
+}
+
 // writesNothing are the uses of other calls that write nothing even for the Owner, and why.
 var writesNothing = map[string]string{
 	"campaignSendNewsletter":          "it says what would be sent, and what confirms it",

@@ -379,7 +379,7 @@ func (p *sitePreview) admit(ctx context.Context, t sandboxTarget, challenge, sec
 	if err != nil {
 		return time.Time{}, err
 	}
-	result, err := p.engine.Execute(memql.ContextWithFreshRead(instance), fmt.Sprintf("concept==%s && tokenHash==%q", sandboxGrant, digest))
+	result, err := p.engine.Execute(memql.ContextWithFreshRead(instance), "concept=="+sandboxGrant+" && tokenHash=="+parser.QuoteString(digest))
 	if err != nil {
 		return time.Time{}, err
 	}

@@ -747,6 +747,7 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 	}
 	is := got{facts: w.comesTo(t, answer, slices.DeleteFunc(slices.Clone(changes), func(c change) bool { return c.what == "session_account" })), all: map[string]bool{}}
 	w.saysWho(t, one, at)
+	staysInItsApp(t, one, changes)
 	w.putBack(t, at, changes)
 	for i, f := range is.facts {
 		if other := w.people[f.Whose]; f.Whose == p.id || other == p && one.whose == theirs {
@@ -785,6 +786,25 @@ func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 		is.no += ", and it was written"
 	}
 	return is
+}
+
+// staysInItsApp looks at what is written by the calls that go on after their answer: nothing but
+// what goesOn names.
+func staysInItsApp(t *testing.T, one use, changes []change) {
+	t.Helper()
+	call, what, _ := strings.Cut(one.text, ", ")
+	section, _, _ := strings.Cut(what, ", ")
+	section, _, _ = strings.Cut(section, ":")
+	own := slices.Concat(goesOn[call], goesOn[call+", "+section])
+	if len(own) == 0 {
+		return
+	}
+	for _, c := range changes {
+		// A node clears that table of what is over, whoever asks what meanwhile.
+		if c.what != "fleet_throttle" && !slices.ContainsFunc(own, func(begins string) bool { return strings.HasPrefix(c.what, begins) }) {
+			t.Errorf("%s writes a %s, which is not of its app", one.text, c.what)
+		}
+	}
 }
 
 // saysWho looks at who is on record for a website, its addresses, a store, a secret and a look: whoever

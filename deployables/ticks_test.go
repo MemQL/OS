@@ -766,6 +766,47 @@ func TestARunLeavesArchivedWebsitesOut(t *testing.T) {
 	}
 }
 
+// losesIt is an engine that takes the permission away with the write that it is given.
+type losesIt struct {
+	writtenDown
+	gone bool
+}
+
+func (w *losesIt) Execute(ctx context.Context, call string) (*memql.ExecuteResult, error) {
+	w.gone = true
+	return w.writtenDown.Execute(ctx, call)
+}
+
+// A build goes on after the page has its answer. A write that has begun is finished, and once the
+// permission is gone the run stages nothing more.
+func TestARunStagesNothingMoreOnceThePermissionIsGone(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	stage := func(name string) siteStage {
+		return siteStage{siteID: "v1:deployables:site:" + name, ref: "blob://sites/" + name + "/v1/", account: self, reviewed: true,
+			prior: map[string]any{"id": "v1:deployables:site:" + name}, plan: packages.DeployableReport{Name: name, Kind: packages.KindStatic}}
+	}
+	for _, during := range []bool{true, false} { // it is gone when the builds are done, or after the first write
+		w := &losesIt{gone: during}
+		may := ticked("build")
+		p := &publisher{engine: w, capable: func(ctx context.Context, account, verb, resource string) bool {
+			return !w.gone && may(ctx, account, verb, resource)
+		}}
+		out, err := p.stageAll(member(nil), pipelines.Run{PackageID: "v1:deployables:package:p1", AccountID: self}, []siteStage{stage("docs"), stage("web")})
+		staged := map[bool]int{true: 0, false: 1}[during]
+		if !errors.Is(err, memql.ErrCapabilityNotHeld) || len(w.calls) != staged {
+			t.Fatalf("gone during the builds %v: %v, after %q", during, err, w.calls)
+		}
+		for _, call := range w.calls {
+			if !strings.HasPrefix(call, "mutation setSiteCandidate(") || !strings.Contains(call, "site:docs") {
+				t.Errorf("the run wrote %s", call)
+			}
+		}
+		if !during && (len(out) != 2 || out[0]["candidateRef"] == nil || out[1]["candidateRef"] != nil) {
+			t.Errorf("the run says %v", out)
+		}
+	}
+}
+
 // archivedMeanwhile refuses to stage a website that was archived during the build, as its row's
 // guard does, and shows it as archived from then on.
 type archivedMeanwhile struct {
