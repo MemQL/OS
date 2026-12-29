@@ -328,6 +328,24 @@ func (r inventoryReader) site(ctx context.Context, account, id string) (map[stri
 	return rows[0], nil
 }
 
+// storeSections are the parts of a website's page about its reviews and its wholesale
+// applications, as far as they are for whoever reads. They need not see websites besides.
+func (r inventoryReader) storeSections(ctx context.Context, account string, s map[string]any) (sections []string) {
+	if _, ok := reviewStore(s); ok && r.reviews != nil {
+		if r.moderator != "" && r.recheckReview != nil {
+			sections = append(sections, "reviewWork")
+		}
+		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
+	}
+	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
+		sections = append(sections, "wholesale", "applications")
+		if r.merchant(ctx, account, s) {
+			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
+		}
+	}
+	return sections
+}
+
 // pageSite is the website of a page. Where places decide the page has asked for its own
 // permission, which need not be the one to see websites. So the instance reads it, by its id
 // and in the account that was asked about.
@@ -405,18 +423,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	if (os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil) && discovery.ByPlace(func() bool { return true }, func() bool { return r.can != nil && r.can(partPrefix+"access") }) {
 		sections = append(sections, "siteAccess")
 	}
-	if _, ok := reviewStore(s); ok && r.reviews != nil {
-		if r.moderator != "" && r.recheckReview != nil {
-			sections = append(sections, "reviewWork")
-		}
-		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
-	}
-	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
-		sections = append(sections, "wholesale", "applications")
-		if r.merchant(ctx, account, s) {
-			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
-		}
-	}
+	sections = append(sections, r.storeSections(ctx, account, s)...)
 	if r.can != nil && r.can(partPrefix+"store") {
 		sections = append(sections, "stores")
 	}

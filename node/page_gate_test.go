@@ -5,6 +5,7 @@ package main
 // all (clientCalls), so the calls gate doesn't see it when one is new.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -16,6 +17,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -98,6 +100,107 @@ func TestEachPartOfAPageTakesItsPermission(t *testing.T) {
 	for _, call := range []string{"deployableSection", "deployableChange"} {
 		if !calls[call] || clientCalls["deployables "+call] == "" {
 			t.Errorf("%s is not among the calls", call)
+		}
+	}
+	// These are the calls that everybody with a place may make, whatever right they state. Each
+	// has to ask for a permission itself.
+	if open := slices.Sorted(maps.Keys(memql.OpenByPlace())); !slices.Equal(open, []string{"deployables.deployableChange", "deployables.deployableSection"}) {
+		t.Errorf("open by place are %v", open)
+	}
+}
+
+// Somebody with one permission for a part of a page gets that part from the Engine and from the
+// catalogue, and nothing else of the website. Their agent provider gets no part of a page.
+func TestAPartOfAPageTakesNothingElse(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	const reads = "deployableSection"
+	rows := slices.Concat(
+		discoverytest.OnTheTeam("reviews", auth.PlaceMember, "reviews/decide"),
+		discoverytest.OnTheTeam("wholesale", auth.PlaceMember, "wholesale/see"),
+		discoverytest.OnTheTeam("nothing", auth.PlaceMember),
+		[]discoverytest.Row{{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{"accountId": "v1:accounts:account:self", "hostname": "web.example.test", "status": "live",
+			"kind": "shopify_storefront", "binding": map[string]any{"storeId": "store"}}}})
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", rows...)
+	discoverytest.Plugin(t, engine, "packages")
+	section := func(ctx context.Context, name string) error {
+		_, err := discoverytest.Builtin(ctx, engine, reads, map[string]any{"accountId": "self", "siteId": "web", "section": name})
+		return err
+	}
+	change := func(ctx context.Context, name, does string) error {
+		_, err := discoverytest.Builtin(ctx, engine, "deployableChange", map[string]any{"accountId": "self", "siteId": "web", "section": name, "operation": does, "revision": "r"})
+		return err
+	}
+	as := func(who string) context.Context { return discoverytest.CallOf(who, auth.RoleMember, "self", nil) }
+	// The permission is the handler's to miss, and the right to see websites the Engine's.
+	byHandler := func(err error) bool { return err != nil && strings.Contains(err.Error(), "this takes the permission") }
+	byEngine := func(err error) bool { return err != nil && strings.Contains(err.Error(), "read on app:deployables") }
+	if err := section(as("reviews"), "release"); !byEngine(err) {
+		t.Errorf("with the switch off: %v", err)
+	}
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for _, c := range []struct{ who, part, does, other string }{{"reviews", "reviewSettings", "hideReviews", "wholesale"}, {"wholesale", "wholesale", "", "reviewSettings"}, {"nothing", "", "", "reviewSettings"}} {
+		if c.part != "" {
+			if err := section(as(c.who), c.part); byEngine(err) || byHandler(err) {
+				t.Errorf("%s asks for %s: %v", c.who, c.part, err)
+			}
+		}
+		if c.does != "" {
+			if err := change(as(c.who), c.part, c.does); byEngine(err) || byHandler(err) {
+				t.Errorf("%s asks for %s: %v", c.who, c.does, err)
+			}
+		}
+		for _, part := range []string{c.other, "release"} {
+			if err := section(as(c.who), part); !byHandler(err) {
+				t.Errorf("%s asks for %s: %v", c.who, part, err)
+			}
+		}
+		if err := change(as(c.who), "release", "pause"); !byHandler(err) {
+			t.Errorf("%s turns the website off: %v", c.who, err)
+		}
+		if _, err := discoverytest.Builtin(as(c.who), engine, "deployableDetails", map[string]any{"accountId": "self", "siteId": "web"}); !byEngine(err) {
+			t.Errorf("%s asks for the website: %v", c.who, err)
+		}
+
+		apps, err := discovery.Read(as(c.who), engine, "myApps", nil)
+		if err != nil || slices.ContainsFunc(apps.Apps, func(a discovery.Summary) bool { return a.ID == "deployables" }) != (c.part != "") {
+			t.Errorf("%s is offered %+v, %v", c.who, apps.Apps, err)
+		}
+		if c.part == "" {
+			continue
+		}
+		app, err := discovery.Read(as(c.who), engine, "appForMe", map[string]any{"app": "deployables", "recordId": "web"})
+		if err != nil {
+			t.Fatalf("%s: %v", c.who, err)
+		}
+		var parts []any
+		for _, task := range app.App.Tasks {
+			if task.Operation != reads {
+				t.Errorf("%s is offered %s", c.who, task.ID)
+			}
+			for _, in := range task.Inputs {
+				if in.Name == "section" {
+					parts = append(parts, in.Choices...)
+				}
+			}
+		}
+		// The engine of this test has no store of reviews. TestReviewsTakeTheirPermissionAlone has.
+		if len(app.App.Workflows) > 0 || slices.Contains(parts, any(c.part)) != (c.who == "wholesale") {
+			t.Errorf("%s is offered the parts %v and %v", c.who, parts, app.App.Workflows)
+		}
+		for _, part := range parts {
+			if takes := pageTakes[part.(string)]; len(takes) == 0 || takes[0] != map[string]string{"reviews": "reviews/decide", "wholesale": "wholesale/see"}[c.who] {
+				t.Errorf("%s is offered %v", c.who, part)
+			}
+		}
+
+		through := auth.ContextWithAssistantSession(discoverytest.CallOf(c.who, auth.RoleMember, "self", map[string]any{"class": "assistant"}),
+			auth.AssistantCaller{UserID: c.who, SessionID: "s1", Label: "helper", Account: "self"})
+		if err := section(through, c.part); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("the agent provider of %s asks for %s: %v", c.who, c.part, err)
+		}
+		if err := change(through, c.part, cmp.Or(c.does, "close")); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("the agent provider of %s changes %s: %v", c.who, c.part, err)
 		}
 	}
 }

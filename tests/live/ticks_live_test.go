@@ -157,6 +157,11 @@ func TestATickIsEnoughLive(t *testing.T) {
 		}
 		t.Logf("%s: %d calls in %v", name, len(enough[name]), time.Since(began).Round(time.Millisecond))
 	}
+	for name, part := range map[string][2]string{"reviews/decide": {"waitingReviews", "hideReviews"}, "wholesale/see": {"applications", "approve"}} {
+		if some.MatchString(name) {
+			w.leavesThePageToThem(t, name, members[name], part[0], part[1])
+		}
+	}
 	if asked == 0 {
 		t.Errorf("no permission here is called %q", some)
 	}
@@ -168,6 +173,43 @@ func TestATickIsEnoughLive(t *testing.T) {
 		}
 	}
 	t.Logf("%d calls. Refused by: %q", asked, inOrder(reasons))
+}
+
+// leavesThePageToThem asks as the agent provider of somebody who has only a part of a website's
+// page. The part is theirs alone, and the rest of the website is no more their agent
+// provider's than it is theirs.
+func (w *ticking) leavesThePageToThem(t *testing.T, name string, p *livePerson, part, change string) {
+	t.Helper()
+	// One is connected with a passkey, and they came in by a letter.
+	p.passkey = newPasskey(t, w.owner.passkey.origin)
+	if status, _ := p.register(t, w.signIn, "Bearer "+p.token); status != http.StatusOK {
+		t.Fatalf("%s: adding a passkey is answered %d", name, status)
+	}
+	door := openDoor(t, w.ctx, w.hasAnAssistant(t, p).token)
+	var apps toldApps
+	door.tell(t, w.ctx, "list_apps", nil, &apps)
+	if listed, _ := apps.has("deployables"); !listed {
+		t.Errorf("%s: their agent provider is told of the apps %v", name, apps.names())
+	}
+	of := fm{"app": "deployables", "record": w.fills("{v1:deployables:site}", &held{whose: aDevelopers})}
+	var app toldApp
+	door.tell(t, w.ctx, "describe_app", of, &app)
+	if len(app.Reads)+len(app.Actions) > 0 {
+		t.Errorf("%s: their agent provider is offered %v and %v of the website", name, app.Reads, app.Actions)
+	}
+	for _, one := range []struct {
+		tool  string
+		more  fm
+		codes []string
+	}{
+		{"read_data", fm{"task": "deployableSection.read", "inputs": fm{"section": part}}, []string{"not_offered"}},
+		{"run_action", fm{"task": "deployableChange." + change, "request": "Do it.", "surface": "chat"}, []string{"not_offered", "needs_confirmation"}},
+		{"read_data", fm{"task": "deployableDetails.read"}, []string{"not_allowed"}},
+	} {
+		if code := door.ask(t, w.ctx, one.tool, with(of, one.more), nil); !slices.Contains(one.codes, code) {
+			t.Errorf("%s: their agent provider asks for %v: %q", name, one.more, code)
+		}
+	}
 }
 
 // waitsFor is why this call does not yet work for the member or the Manager who has the

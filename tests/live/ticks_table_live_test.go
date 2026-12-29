@@ -197,6 +197,7 @@ const (
 	byDecide = "a decision takes wholesale/decide"
 	byPages  = "each of these pages goes by the permission for what is on it"
 	byAction = "each action goes by the permission for it"
+	bySetUp  = "opening and closing a store takes wholesale/set-up"
 )
 
 var allowed = []allowance{
@@ -230,6 +231,7 @@ var allowed = []allowance{
 	aMemberMay("deployableSection, applications", byDecide, "shows site another Developer's: stage", tellsIn+"stage all"),
 	aMemberMay("deployableSection, applications, one", byDecide, append(doing("approve", "reject"), "offers approve", "offers reject")...),
 	aMemberMay("deployableSection, applications, one approved", byDecide, append(doing("a text", "revoke"), "offers revoke", "offers grantVerified", "offers prepareGrant", "offers grantFailed")...),
+	aMemberMay("deployableSection, wholesale", bySetUp, "offers close", "shows site another Developer's: records", tellsIn+"records[].id close", tellsIn+"records[].label a text", tellsIn+"records[].note a text"),
 	aMemberMay("deployableSection, wholesale", byDecide, "offers enableFollowUp", "offers publishMapPolicy", "offers publishPriceSheet", "offers publishTerms", tellsIn+"records[].id a text"),
 
 	aMemberMay("fleetMachines", "somebody else's computer takes fleet/manage, unless it is lent to them", "names machine a Member's", "names machine another Developer's",
@@ -328,55 +330,17 @@ var notYet = map[string][]waits{
 			later: "the Engine shows who is on the team to the Owner and the Manager alone. Everybody with a place is to see that, by name and place"},
 	},
 	"pipelines/connect": {
-		{member: "capability_not_held (read app:deployables)", manager: "less than the Owner: offers setConnection",
+		{member: "capability_not_held", manager: "less than the Owner: offers setConnection",
 			calls: []string{"deployableSection, sourceConnection"}},
-		{member: "capability_not_held (read app:deployables)", manager: "organization_forbidden (you cannot change data in the existing organization)",
+		{member: "capability_not_held", manager: "organization_forbidden (you cannot change data in the existing organization)",
 			calls: []string{"deployableChange, sourceConnection: checkConnection"}},
 		{member: "organization_forbidden (this app is not available to you in this organization)", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
 			calls: []string{"createPackage", "packageRegisterSource"}},
-		{member: "capability_not_held (read app:deployables)", manager: "capability_not_held",
+		{both: "capability_not_held",
 			calls: []string{"deployableSection, tracking", "deployableChange, source: automation", "deployableChange, tracking: checkSource",
 				"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection", "deployableChange, tracking: restoreSource"}},
 		{member: "it is not theirs to write", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
 			calls: []string{"setPackageAutoDeploy", "packageSetAutoDeploy"}},
-	},
-	"reviews/decide": {
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, reviews", "deployableSection, waitingReviews", "deployableSection, publishedReviews", "deployableSection, declinedReviews",
-				"deployableSection, removedReviews", "deployableSection, reviewFollowup", "deployableSection, reviewLog"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, reviewWork", "deployableSection, reviewWork, one", "deployableChange, reviews, one: removeReview",
-				"deployableChange, reviews, one: escalate", "deployableChange, reviewWork, one: publishReview", "deployableChange, reviewWork, one: declineReview",
-				"deployableChange, reviewWork, one: askToFix", "deployableChange, reviewWork, one: escalate", "deployableChange, reviewFollowup, one: resolveFollowup",
-				"deployableChange, reviewSettings: hideReviews"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, reviewSettings"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, reviews, one"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, reviewFollowup, one"}},
-	},
-	"wholesale/decide": {
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, wholesaleWork", "deployableSection, accessPending", "deployableSection, accessFailed",
-				"deployableChange, applications, one: approve", "deployableChange, applications, one: reject", "deployableChange, applications, one approved: revoke",
-				"deployableChange, applications, one approved: grantVerified", "deployableChange, applications, one approved: prepareGrant",
-				"deployableChange, wholesale: enableFollowUp", "deployableChange, wholesale: publishTerms", "deployableChange, wholesale: publishMapPolicy",
-				"deployableChange, wholesale: publishPriceSheet"}},
-	},
-	"wholesale/see": {
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, applications"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, applications, one"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, applications, one approved"}},
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableSection, wholesale"}},
-	},
-	"wholesale/set-up": {
-		{member: "capability_not_held (read app:deployables)",
-			calls: []string{"deployableChange, wholesale: close"}},
 	},
 }
 

@@ -9,8 +9,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 )
+
+// Both calls state the right to see websites, which isn't what every part takes. So where
+// places decide the Engine lets everybody with a place call them, and pageOpens asks.
+func init() {
+	for _, call := range []string{"deployableSection", "deployableChange"} {
+		memql.RegisterOpenByPlace("deployables."+call, "its handler asks for the permission of the part of the page, or of the change, before it reads anything")
+	}
+}
 
 type pagePart struct {
 	takes   string
@@ -93,6 +102,14 @@ func PageTakes() map[string][]string {
 		}
 	}
 	return out
+}
+
+// opensTheApp says who is offered Deployables where places decide: whoever sees websites, and
+// whoever has a part of their pages without that.
+func opensTheApp(ctx context.Context, r discovery.Request) bool {
+	return slices.ContainsFunc([]string{"deployables/see", "reviews/decide", "wholesale/see"}, func(permission string) bool {
+		return discovery.Permitted(ctx, r.Engine, r.Session.Account.AccountID, permission)
+	})
 }
 
 // pageOpens says whether whoever calls may have this part of a page, or make this change in

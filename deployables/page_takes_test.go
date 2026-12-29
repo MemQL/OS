@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -181,6 +182,27 @@ func TestReviewsTakeTheirPermissionAlone(t *testing.T) {
 		if err := r.recheckReview(ctx, row, "another", false); !errors.Is(err, inventoryDenied) {
 			t.Errorf("%s, of another store: %v", c.who, err)
 		}
+	}
+	if err := engine.RegisterIntegration(p); err != nil {
+		t.Fatal(err)
+	}
+	app, err := discovery.Read(discoverytest.CallOf("decides", auth.RoleMember, "self", nil), engine, "appForMe", map[string]any{"app": "deployables", "recordId": "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []any
+	for _, task := range app.App.Tasks {
+		if task.Operation != "deployableSection" {
+			t.Errorf("whoever has reviews alone is offered %s", task.ID)
+		}
+		for _, in := range task.Inputs {
+			if in.Name == "section" {
+				parts = append(parts, in.Choices...)
+			}
+		}
+	}
+	if !slices.Contains(parts, any("waitingReviews")) || slices.ContainsFunc(parts, func(part any) bool { return pageParts[part.(string)].takes != "reviews/decide" }) || len(app.App.Workflows) > 0 {
+		t.Errorf("whoever has reviews alone is offered the parts %v and %v", parts, app.App.Workflows)
 	}
 	badge := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), map[string]any{"sub": "manages", "class": "badge"}), auth.FallbackFromClaims(map[string]any{"sub": "manages", "class": "badge"}))
 	if p.inventoryFor(badge, self, "manages", nil).leads {

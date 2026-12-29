@@ -32,7 +32,7 @@ func init() {
 
 		RecordType: "website",
 		ID:         "deployables", Domain: "deployables", Provider: "packages",
-		Resource: "app:deployables",
+		Resource: "app:deployables", Opens: opensTheApp,
 		Sections: true, Inspect: inspectWebsite, Name: "Deployables",
 		Purpose: "Browse websites and their available sections.",
 		Tasks: []discovery.Binding{
@@ -110,17 +110,38 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	if !ok {
 		return nil
 	}
-	if _, ok = req.Engine.DiscoverableFunction(ctx, "deployableDetails"); !ok {
-		return nil
-	}
 	a := req.Session.Account
 	full := "v1:accounts:account:" + a.AccountID
-	reader := p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
-	data, err := reader.one(ctx, full, req.Target.ID, "")
+	var reader inventoryReader
+	var data map[string]any
+	var sections []string
+	var err error
+	if _, ok = req.Engine.DiscoverableFunction(ctx, "deployableDetails"); ok {
+		reader = p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
+		data, err = reader.one(ctx, full, req.Target.ID, "")
+		sections, _ = data["sections"].([]string)
+	} else if !discovery.NeedsDataRight() && opensTheApp(ctx, req) {
+		// Whoever sees no websites is told of the parts that are theirs, and of nothing else.
+		reader = p.inventoryFor(ctx, full, req.Session.Person, []memql.PersonAccount{a})
+		site, unread := reader.pageSite(ctx, full, req.Target.ID)
+		if discovery.NoteReadFailure(ctx, unread); unread != nil {
+			return nil
+		}
+		for _, section := range reader.storeSections(ctx, full, site) {
+			if p.pageOpens(ctx, full, section, "") == nil {
+				sections = append(sections, section)
+			}
+		}
+		if len(sections) == 0 {
+			return nil
+		}
+		data = map[string]any{"status": site["status"]}
+	} else {
+		return nil
+	}
 	if err != nil {
 		return nil
 	}
-	sections, _ := data["sections"].([]string)
 	facts := websiteFacts{sections: sections, operator: data["healthAllowed"] == true, owner: data["historyAllowed"] == true}
 	facts.storefront = data["status"] != "archived" && data["kind"] == "shopify_storefront"
 	facts.sandbox = reader.preview && sites.SandboxHost(siteText(data, "hostname")) != "" && (data["status"] == "draft" || data["status"] == "live") && data["sandbox"] != "Unavailable" && data["sandbox"] != "" && data["sandbox"] != nil
