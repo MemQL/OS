@@ -208,6 +208,39 @@ func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
 	}
 }
 
+// Where places decide a role and a group give nobody anything, and the Engine changes neither.
+// So the app offers its lists and no change, to the Owner and a Manager as well. An agent provider
+// that names no record isn't told either that there is one to make.
+func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleMember} {
+		s := inCompany(role)
+		rows := []discoverytest.Row{invited("self", "ann", "member", "user")}
+		if role != auth.RoleOwner {
+			rows = append(rows, discoverytest.OnTheTeam(discoverytest.Person, auth.Place(role))...)
+		}
+		p, _ := company(t, s, rows...)
+		for _, record := range [][2]string{{}, {"person", "mo"}, {"group", "design"}, {"invitation", "ann"}} {
+			args := map[string]any{"app": "people"}
+			if record[1] != "" {
+				args["recordType"], args["recordId"] = record[0], record[1]
+			}
+			found, err := discovery.Read(s.assistant(), p.engine, "appForMe", args)
+			if err != nil {
+				t.Fatal(role, record, err)
+			}
+			for _, task := range found.App.Tasks {
+				if task.Intent != "list" {
+					t.Errorf("the %s is offered %s for %q", role, task.ID, record)
+				}
+			}
+			if len(found.App.WithRecord) != 0 {
+				t.Errorf("the %s is told that they may ask for %q with a record", role, found.App.WithRecord)
+			}
+		}
+	}
+}
+
 // A company whose people could not be read has no tasks that are missing for it:
 // the question fails.
 func TestTheCatalogueSaysWhenTheCompanyCouldNotBeRead(t *testing.T) {

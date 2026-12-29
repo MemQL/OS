@@ -39,7 +39,7 @@ func changing(refusals ...discovery.OfferedRefusal) *discovery.Offered {
 // method and its intent have one name.
 func onRecord(operation, kind, intent, effect string, affects []string, more ...string) discovery.Binding {
 	b := discovery.Binding{Channel: "builtin", Operation: operation, Endpoint: manages(intent), Subject: kind, RecordType: kind, Intent: intent, Effect: effect, Shape: "one",
-		RequiresRecord: true, Check: open(intent), Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: affects,
+		ByRole: true, RequiresRecord: true, Check: open(intent), Inputs: map[string]string{"id": discovery.Record}, Outputs: []string{"ok"}, Affects: affects,
 		Offered: changing()}
 	for _, input := range more {
 		b.Inputs[input] = discovery.Person
@@ -88,7 +88,7 @@ func init() {
 				field("name", "A role that your person may give, as peopleSetRole.setRole takes it."),
 				field("says", "What the role allows.")),
 			setsRole,
-			{Channel: "builtin", Operation: "peopleInvite", Endpoint: manages("invite"), Subject: "invitation", Intent: "invite", Shape: "one", Confirm: true,
+			{Channel: "builtin", Operation: "peopleInvite", Endpoint: manages("invite"), Subject: "invitation", Intent: "invite", Shape: "one", Confirm: true, ByRole: true,
 				Inputs: map[string]string{"email": discovery.Person, "role": discovery.Person, "group": discovery.Person}, Outputs: []string{"ok", "id", "delivery"},
 				Affects: []string{"peopleInvitations"}, Variants: rolesToInviteTo,
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "peopleInvite" + says, Refusals: []discovery.OfferedRefusal{
@@ -98,7 +98,7 @@ func init() {
 			takesOut,
 			onRecord("peopleGroupRename", "group", "rename", "Give a group another name. Who is in it and what is shared with it stay the same.", []string{"peopleGroups"}, "name"),
 			onRecord("peopleGroupArchive", "group", "archive", "Archive a group. Everybody in it leaves it and loses what is shared with it. They stay in the company.", append(everything, "peopleInvitations")),
-			{Channel: "builtin", Operation: "peopleGroupCreate", Endpoint: manages("create"), Subject: "group", Intent: "create", Shape: "one",
+			{Channel: "builtin", Operation: "peopleGroupCreate", Endpoint: manages("create"), Subject: "group", Intent: "create", Shape: "one", ByRole: true,
 				Inputs: map[string]string{"name": discovery.Person}, Outputs: []string{"ok", "id"}, Affects: everything, Check: managesPeople,
 				Offered: changing()},
 		}})

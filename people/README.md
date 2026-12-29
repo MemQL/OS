@@ -11,6 +11,9 @@ who calls, in the account of their session, with `accountAccess` and
 `accountAccessUpdate`, invites with `personInvite` and calls an invitation off with
 `personInvitationCallOff`. It stores nothing and grants nothing.
 
+Where places decide, roles and groups give nobody anything, and the Engine changes neither.
+The lists are answered then as ever, `may` is empty everywhere, and no change is offered.
+
 ## Reading
 
 | Operation | What it answers |
