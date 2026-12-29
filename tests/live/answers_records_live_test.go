@@ -127,7 +127,7 @@ var says = map[string]fm{
 	"v1:campaigns:consentEvent":      {"emailDigest": "{digest}"},
 	"v1:campaigns:delivery":          {"email": anAddress, "journeyId": "{v1:campaigns:journey}", "status": "sent", "skipReason": nil, "lastError": nil, "templateRevision": nil},
 	"v1:campaigns:emailLinks":        {"hostname": "{v1:deployables:site.hostname}"},
-	"v1:campaigns:journey":           {"trigger": fm{"kind": "joined", "audienceId": "{v1:campaigns:audience}"}, "steps": aJourney, "activatedAt": nil, "retiredAt": nil, "lastError": nil},
+	"v1:campaigns:journey":           {"trigger": fm{"kind": "joined", "audienceId": "{v1:campaigns:audience}"}, "steps": aJourney, "activatedAt": nil, "closedAt": nil, "retiredAt": nil, "lastError": nil},
 	"v1:campaigns:journeyEnrollment": {"emailDigest": "{digest}", "status": "failed", "stepId": "rest", "stepIndex": 1, "completedAt": nil, "exitReason": nil, "nextAt": nil},
 	"v1:campaigns:newsletterBinding": {"storeId": "{v1:deployables:store}", "testingAudienceId": ""},
 	"v1:campaigns:newsletterSignup":  {"email": anAddress, "emailDigest": "{digest}", "siteId": "{v1:deployables:site}", "storeId": "{v1:deployables:store}"},

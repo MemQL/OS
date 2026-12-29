@@ -279,7 +279,7 @@ func (it *emailItem) apply(ctx context.Context, c Call) (string, []any, error) {
 // archives it, at the revision it reads first. A journey with a wait under one
 // hour is turned on only with shortWaits: such a wait is for a trial. It
 // answers the journey's status and revision and its waits, in minutes.
-func EmailJourney(ctx context.Context, c Call, id, state string, shortWaits bool) (map[string]any, error) {
+func EmailJourney(ctx context.Context, c Call, id, state, goesTo string, shortWaits bool) (map[string]any, error) {
 	id = bareIn(journeyType, id)
 	if id == "" {
 		return nil, errors.New("expected a journey ID")
@@ -310,9 +310,17 @@ func EmailJourney(ctx context.Context, c Call, id, state string, shortWaits bool
 			return nil, fmt.Errorf("journey %s waits %d minutes at step %s; a wait under one hour needs --short-waits", id, wait["minutes"], wait["step"])
 		}
 	}
-	receipt, err := single(ctx, c, "builtin campaignSetJourneyState", map[string]any{"journeyId": id, "action": action, "expectedRevision": col(rows[0], "createdAt")})
+	args := map[string]any{"journeyId": id, "action": action, "expectedRevision": col(rows[0], "createdAt")}
+	if goesTo != "" {
+		args["goesTo"] = goesTo
+	}
+	receipt, err := single(ctx, c, "builtin campaignSetJourneyState", args)
 	if err != nil {
 		return nil, err
+	}
+	if n := col(receipt, "goesTo"); n != "" {
+		return map[string]any{"journeyId": id, "status": col(receipt, "status"), "goesTo": n,
+			"next": "This newsletter still goes to " + n + " of its people, and nothing was changed. Run the command again with --goes-to " + n + " to go on."}, nil
 	}
 	return map[string]any{"journeyId": id, "status": col(receipt, "status"), "revision": col(receipt, "revision"), "waits": waits}, nil
 }

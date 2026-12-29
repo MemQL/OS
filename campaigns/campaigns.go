@@ -36,6 +36,7 @@ var tree embed.FS
 // emails. The three parts are what a change asks there: to write the emails,
 // lists and series, to send them, and to set up who they come from and where.
 const (
+	appName        = "campaigns"
 	appResource    = "app:campaigns"
 	peopleResource = "app:campaigns/people"
 

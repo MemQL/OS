@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -61,7 +62,7 @@ func init() {
 			{Operation: "senderIdentityById", Channel: "query", Subject: "sender", Intent: "read", Effect: "Inspect the selected sender.", Shape: "one", RecordType: "sender", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"senderIdentityId": discovery.Record}, Outputs: []string{"id", "address", "fromName", "replyTo", "status"}},
 			{Operation: "journeyById", Channel: "query", Subject: "journey", Intent: "read", Effect: "Inspect the selected journey and its revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record}, Outputs: []string{"id", "name", "description", "status", "createdAt"}},
 			{Operation: "campaignSetJourneyState", Channel: "builtin", Subject: "journey", Intent: "change", Effect: "Change this journey at its current revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Confirm: true,
-				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
+				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed, "goesTo": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
 			{
 				Channel: "query", Operation: "journeys",
 				Subject: "journey", Intent: "list",
@@ -270,8 +271,17 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 				continue
 			}
 		}
+		fixed, omit := map[string]any{"action": action, "expectedRevision": j.Revision.UTC().Format(time.RFC3339Nano)}, []string{"goesTo"}
 		effect := map[string]string{"activate": "Start this journey for eligible subscribers.", "pause": "Pause this active journey.", "archive": "Archive this journey permanently and end it for everyone still in it."}[action]
-		choices = append(choices, discovery.Variant{Intent: action, Effect: effect, Fixed: map[string]any{"action": action, "expectedRevision": j.Revision.UTC().Format(time.RFC3339Nano)}})
+		if action == "activate" && j.newsletter() && !j.ClosedAt.IsZero() {
+			n, err := w.stillGoesTo(ctx, j.ID)
+			if err != nil {
+				discovery.NoteReadFailure(ctx, err)
+				continue
+			}
+			effect, fixed["goesTo"], omit = fmt.Sprintf("Go on with this newsletter. It still goes to %s of its people.", n), n, nil
+		}
+		choices = append(choices, discovery.Variant{Intent: action, Effect: effect, Fixed: fixed, Omit: omit})
 	}
 	return choices
 }

@@ -645,6 +645,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 		{"email-journey", "--id", "j", "--state", "live"},
 		{"email-journey", "--id", "j", "--state", "ON"},
 		{"email-journey", "--id", "j"},
+		{"email-journey", "--id", "j", "--state", "paused", "--goes-to", "3"},
 		{"email-journey", "--state", "on"},
 		{"email-status", "--account", "self", "--short-waits"},
 		{"email-apply", "--account", "self", "--dir", "email", "--short-waits"},
@@ -658,6 +659,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
+		{"email-journey", "--id", "j", "--state", "on", "--goes-to", "3"},
 		{"email-apply", "--account", "self", "--dir", "email"},
 		{"email-retry", "--journey", "j"},
 		{"email-retry", "--journey", "j", "--enrollment", "e1"},
@@ -669,7 +671,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 	}
 	for _, line := range []string{
 		"email-apply --account ID --dir DIR",
-		"email-journey --id ID --state on|paused|archived [--short-waits]",
+		"email-journey --id ID --state on|paused|archived [--short-waits] [--goes-to N]",
 		"email-retry --journey ID [--enrollment ID]",
 		"email-status --account ID",
 	} {

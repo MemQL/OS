@@ -265,6 +265,8 @@ A newsletter is one published email, sent once to the people of one audience who
 | Send it again to those it failed for | `os-deploy email-retry --journey ID` |
 | See what became of every email | `os-deploy email-report --account ID` |
 
+When the instance does not have Campaigns any more, newsletters and automations stop. Nothing of them is deleted. Once Campaigns is back, somebody has to turn each on again. For a newsletter the command first says to how many people it still goes, and changes nothing. Run it again with `--goes-to` and that number. The waits of an automation go on where they were. Whoever joined its list in the meantime does not get it.
+
 An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
 
 The instance counts no further than 5000. When a report reaches that, it says `atLeast`, its numbers are the least there can be, and it leaves out `noReport`, which it cannot tell.
