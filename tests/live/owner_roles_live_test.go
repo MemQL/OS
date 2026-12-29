@@ -398,10 +398,16 @@ func (p *livePerson) confirms(t *testing.T, ctx context.Context, hosted string, 
 // decide the instance goes with it. letter waits for the invitation; "" is none.
 func handOver(t *testing.T, ctx context.Context, hosted string, from, to *livePerson, email, name string, letter func() string) {
 	t.Helper()
-	scope, become := "organization", "Organization Owner"
 	if auth.PlacesDecide() {
-		scope, become = "instance", "the Owner"
+		handOn(t, ctx, hosted, "instance", "the Owner", from, to, email, name, letter)
+		return
 	}
+	handOn(t, ctx, hosted, "organization", "Organization Owner", from, to, email, name, letter)
+}
+
+// handOn is handOver of one of the two, which makes to what the letter calls it.
+func handOn(t *testing.T, ctx context.Context, hosted, scope, become string, from, to *livePerson, email, name string, letter func() string) {
+	t.Helper()
 	from.confirms(t, ctx, hosted, map[string]any{"action": "invite", "scope": scope, "email": email})
 	text := letter()
 	if text == "" {
