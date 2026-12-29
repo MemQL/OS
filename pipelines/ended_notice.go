@@ -22,6 +22,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/email"
 )
 
@@ -88,11 +89,13 @@ func (s *Sources) tellOf(ctx context.Context, at string, sources []map[string]an
 	told, waits := map[string]bool{}, map[string]bool{}
 	for _, person := range people {
 		var theirs, others []map[string]any
+		opens := true // the websites of all of theirs
 		var unread error
 		for _, source := range sources {
 			can, err := s.asPerson(ctx, value(person, "id"), func(ctx context.Context) (bool, error) {
 				account := value(source, "accountId")
 				if byPlace() { // the letter alone tells them of the repository
+					opens = opens && discovery.Permitted(ctx, discovery.Asks(s.capable), account, "deployables/see")
 					return s.mayConnect(ctx, account) == nil, nil
 				}
 				shown, err := s.query(ctx, "packageById", map[string]any{"packageId": value(source, "id")})
@@ -115,7 +118,7 @@ func (s *Sources) tellOf(ctx context.Context, at string, sources []map[string]an
 		if len(about) == 0 {
 			continue
 		}
-		again, err := s.writeOfEnded(ctx, at, endedLetter(theirs, others, names), person, from)
+		again, err := s.writeOfEnded(ctx, at, endedLetter(theirs, others, names, opens), person, from)
 		failures = errors.Join(failures, err)
 		for _, source := range about {
 			told[value(source, "id")] = told[value(source, "id")] || err == nil
@@ -166,8 +169,9 @@ func (s *Sources) writeOfEnded(ctx context.Context, at string, msg email.Message
 }
 
 // endedLetter names the sources that its reader can connect. Of the others it says how many there are
-// in which organization, and no more: its reader is not shown them.
-func endedLetter(theirs, others []map[string]any, names map[string]string) email.Message {
+// in which organization, and no more: its reader is not shown them. It leads to the websites only
+// whoever opens them.
+func endedLetter(theirs, others []map[string]any, names map[string]string, opens bool) email.Message {
 	var list strings.Builder
 	for _, source := range theirs {
 		fmt.Fprintf(&list, "- %s: %s.\n", repositoryName(source), EndedReason(source))
@@ -190,7 +194,11 @@ func endedLetter(theirs, others []map[string]any, names map[string]string) email
 	msg := email.Message{Subject: fmt.Sprintf("%d repositories need another GitHub connection", len(theirs)+len(others)), TextBody: "MemQL can no longer read these repositories:\n\n" + list.String() + `
 The websites that are built from them stay as they are. Changes to them are not built until somebody connects the repository again.
 `}
-	if len(theirs) != 0 {
+	if len(theirs) != 0 && !opens {
+		msg.TextBody += `
+You can do that with a GitHub connection of your own. In MemQL, open Deployables and choose Repositories. You find every repository named here in Package placements.
+`
+	} else if len(theirs) != 0 {
 		msg.TextBody += `
 You can do that with a GitHub connection of your own. In MemQL, open Deployables, choose the website, and go to Repository connection. You also find every repository named here under Repositories, in Package placements.
 `

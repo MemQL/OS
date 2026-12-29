@@ -115,6 +115,7 @@ export function generatedFlow(
     return rows;
   };
   const breakdown = () => filter==="source-visitors" || filter==="countries";
+  let onlyParts = false;
   const inventoryRows = (): Item[] => {
     if (breakdown()) {
       // Rank indices and site IDs occupy separate namespaces, even if
@@ -122,7 +123,8 @@ export function generatedFlow(
       return ranked(filter).map(r=>({...r,off:[...r.off??[],"inspect","traffic"]}));
     }
     const sites=overview==="list" ? records : overviewRows(records,rankings,period,overview,filter);
-    return sites.map(r=>({...r,off:["drill"]}));
+    // Whoever gets only a list of parts opens no website.
+    return sites.map(r=>({...r,off:onlyParts ? ["drill","inspect","traffic"] : ["drill"]}));
   };
   let category = "",
     selection = "",
@@ -537,7 +539,7 @@ export function generatedFlow(
             const recent = reply.recent ?? [];
             if (!Array.isArray(recent) || recent.length > 5 || recent.some(r => !valid(r?.id) || typeof r.automatic !== "boolean"))
               return fail("refused");
-            core.show({ off: reply.canPlace === true ? [] : ["place"], options: { connection }, facts: { account: accountId },
+            core.show({ off: reply.canPlace === true || reply.canConnect === true ? [] : ["place"], options: { connection }, facts: { account: accountId },
               items: recent.map(r => ({id: r.id, label: r.id, note: r.automatic ? "Automatic builds on" : "Automatic builds off"})) });
             return core.go("repository", undefined, { package: fields?.packageId ?? "", url: fields?.repoUrl ?? "",
               branch: fields?.repoRef ?? "", connection: fields?.connection ?? "" });
@@ -676,6 +678,7 @@ export function generatedFlow(
           }
           next = valid(row.next) ? row.next : "";
           records=items;
+          onlyParts=row.onlyParts===true;
           const facts=reportFacts(rankings,period,source === "history");
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
           core.show({facts, items:inventoryRows(),

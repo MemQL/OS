@@ -603,6 +603,8 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 			"testing": fm{"binding": fm{"store": newTestStore}}}}}})
 	tried, shelf, code, analysis := w.waitsWithAStore(t)
 	own, sources = append(own, tried, shelf, analysis), append(sources, code)
+	code, analysis = w.waitsForAWebsite(t)
+	own, sources = append(own, analysis), append(sources, code)
 	// Two websites in the archive, one of which was live.
 	for name, was := range map[string]string{putAway: "disabled", putAwayLive: "live"} {
 		shelved := w.holds(aDevelopers, siteKind, name)
@@ -650,6 +652,25 @@ func (w *ticking) waitsWithAStore(t *testing.T) (site, shelved, source, run *hel
 	w.filled(run)
 	files := map[string]string{"web/dist/index.html": "To try", "docs/dist/index.html": "Not built", "memql-package.yaml": fmt.Sprintf("formatVersion: 1\nname: sample\ndeployables: [{name: docs, path: docs, kind: static}, {name: shop, path: web, kind: shopify_storefront, testing: {binding: {store: %v}}}]",
 		w.filled(w.of("store for trying", aDevelopers)).fields["domain"])}
+	maps.Copy(site.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "shop"})
+	maps.Copy(shelved.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "docs", "kind": "static", "status": "archived"})
+	w.waitsWith(t, source, run, files)
+	return site, shelved, source, run
+}
+
+// waitsForAWebsite is a source with one app that has no website yet, and an analysis of it which
+// waits to be confirmed.
+func (w *ticking) waitsForAWebsite(t *testing.T) (source, run *held) {
+	t.Helper()
+	source, run = w.holds(aDevelopers, packageKind, notPlaced), w.holds(aDevelopers, deploymentKind, "analysis of the "+notPlaced)
+	w.filled(run)
+	w.waitsWith(t, source, run, map[string]string{"dist/index.html": "New", "memql-package.yaml": "formatVersion: 1\nname: sample\ndeployables: [{name: fresh, path: ., kind: static}]"})
+	return source, run
+}
+
+// waitsWith has the run wait to be confirmed, with these files of its source.
+func (w *ticking) waitsWith(t *testing.T, source, run *held, files map[string]string) {
+	t.Helper()
 	from, tree := &sourceUpstream{commits: map[string][]byte{}}, fstest.MapFS{}
 	from.advance(t, aCommit, files)
 	for name, content := range files {
@@ -666,10 +687,7 @@ func (w *ticking) waitsWithAStore(t *testing.T) (site, shelved, source, run *hel
 	if err := os.WriteFile(filepath.Join(w.files, snapshot), from.commits[aCommit], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	maps.Copy(site.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "shop"})
-	maps.Copy(shelved.fields, fm{"packageId": packageKind + ":" + source.id, "packageDeployableName": "docs", "kind": "static", "status": "archived"})
 	maps.Copy(run.fields, fm{"packageId": packageKind + ":" + source.id, "status": "awaiting_confirm", "finishedAt": nil, "deployables": []any{}, "snapshotArtifactId": "blob://" + snapshot, "report": report})
-	return site, shelved, source, run
 }
 
 // got is what somebody gets who asks: what the answer comes to, all that it tells, and whether
@@ -790,7 +808,7 @@ func (w *ticking) waitsForVersions(t *testing.T, one use, noted int, changes []c
 	t.Helper()
 	of := 0
 	for _, c := range changes {
-		if source, _ := c.is["packageId"].(string); c.what == siteKind && source != "" {
+		if source, _ := c.is["packageId"].(string); c.what == siteKind && source != "" && w.all[siteKind+":"+memql.BareShortId(c.id)] != nil { // it hears of no new one
 			of++
 		}
 	}
@@ -885,7 +903,7 @@ func (w *ticking) answers(t *testing.T, p *livePerson, one use) answered {
 	fn := w.callNamed(name)
 	if own, here := askedHere[one.text]; here {
 		args := maps.Clone(own.args)
-		if args["confirm"] != nil { // what the newsletter would be says what confirms it
+		if args["confirm"] == "what it is" { // what the newsletter would be says what confirms it
 			delete(args, "confirm")
 			var plan struct {
 				Data []map[string]struct{ Payload struct{ Confirm string } }

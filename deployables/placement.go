@@ -48,8 +48,10 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 	if err != nil {
 		return nil, inventoryDenied
 	}
-	if err := r.placing(); err != nil {
-		return nil, err
+	// Where places decide, whoever may only connect a repository has the half about its connection.
+	placing := r.placing()
+	if placing != nil && (discovery.NeedsDataRight() || !r.canRegister()) {
+		return nil, placing
 	}
 	for k, x := range args {
 		switch k {
@@ -61,11 +63,14 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			return nil, memql.ErrInvalidArgument
 		}
 	}
+	if name, _, _ := strings.Cut(siteText(args, "operation"), "."); placing != nil && name != "" && pageParts["sourceConnection"].changes[name] == nil {
+		return nil, placing
+	}
 	key := siteText(args, "selection")
 	v := &operationPage{ID: "placements", Section: "placements", Host: "Package placements", changes: map[string]operation{}, Facts: []inventoryRecord{}, Records: []inventoryRecord{}, Links: []inventoryRecord{}}
 	rev := []any{actor, account, key}
 	if key == "" {
-		rows, err := r.read(auth.ContextWithInternalOrigin(ctx), "placementSources", map[string]any{"accountId": account})
+		rows, err := r.ofRepository(auth.ContextWithInternalOrigin(ctx), "placementSources", map[string]any{"accountId": account})
 		if err != nil {
 			return nil, err
 		}
@@ -86,7 +91,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			switch {
 			case connects && ended:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Connect this repository again"})
-			case theirs && manual:
+			case theirs && manual && placing == nil:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review private sandbox placements"})
 			case connects:
 				v.Records = append(v.Records, inventoryRecord{id, id, "Review its connection"})
@@ -103,7 +108,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 			return nil, inventoryDenied
 		}
 		pkg := "v1:deployables:package:" + key
-		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": pkg})
+		rows, err := r.ofRepository(ctx, "packageById", map[string]any{"packageId": pkg})
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +117,7 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		}
 		source := rows[0]
 		tracking, places := pipelines.ReviewSourceTracking(ctx, source, actor)
-		places = places && source["autoDeploy"] == false // what builds by itself is not placed by hand
+		places = places && placing == nil && source["autoDeploy"] == false // what builds by itself is not placed by hand
 		_, connects := r.connectionReview(ctx, nil, source)
 		if !places && !connects {
 			return nil, inventoryDenied

@@ -95,6 +95,9 @@ func (p *publisher) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: shopper.AnswersVisitors(p.reviewLink(false))}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: shopper.AnswersVisitors(p.publishedReviews)}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Outlasts: true, Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "archive", Handler: p.archive}, {Name: "restore", Handler: p.restore}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if err := p.mayConfirm(ctx, args); err != nil {
+		return nil, err
+	}
 	out, err := p.sources.Deploy(ctx, args, p.publish)
 	if err != nil {
 		return nil, err
@@ -254,6 +257,9 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if s.skip {
 			continue
 		}
+		if err := p.mayPlace(ctx, run, *s); err != nil {
+			return nil, err
+		}
 		holder, busy, err := p.names.Holder(ctx, s.hostname)
 		if err != nil {
 			return nil, err
@@ -312,6 +318,54 @@ func (p *publisher) mayStage(ctx context.Context, run pipelines.Run, account, pa
 	return nil
 }
 
+// mayPlace refuses to make a new website of a repository for whoever may not connect one, where
+// places decide. That takes both permissions, and mayStage asks for the other. A run that began by
+// itself is nobody's, and does only what somebody has confirmed before.
+func (p *publisher) mayPlace(ctx context.Context, run pipelines.Run, s siteStage) error {
+	if discovery.NeedsDataRight() || run.Automatic || s.prior != nil {
+		return nil
+	}
+	for _, account := range []string{run.AccountID, s.account} {
+		if !discovery.Permitted(ctx, asks(p.capable), account, "pipelines/connect") {
+			return discovery.NotPermitted("pipelines/connect")
+		}
+	}
+	return nil
+}
+
+// mayConfirm asks mayPlace of an analysis that waits before the run takes it up, so that a refusal
+// leaves it waiting.
+func (p *publisher) mayConfirm(ctx context.Context, args map[string]any) error {
+	id := siteText(args, "deploymentId")
+	if discovery.NeedsDataRight() || id == "" {
+		return nil
+	}
+	runs, err := p.rows(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + memql.BareShortId(id)})
+	if err != nil || len(runs) != 1 {
+		return err
+	}
+	existing, err := p.rows(ctx, "sitesForPackage", map[string]any{"packageId": runs[0]["packageId"]})
+	if err != nil {
+		return err
+	}
+	report, _ := runs[0]["report"].(map[string]any)
+	apps, _ := report["deployables"].([]any)
+	placements, _ := args["placements"].(map[string]any)
+	account := siteText(runs[0], "accountId")
+	for _, app := range apps {
+		app, _ := app.(map[string]any)
+		name := siteText(app, "name")
+		placement, _ := placements[name].(map[string]any)
+		if placement["skip"] == true || slices.ContainsFunc(existing, func(s map[string]any) bool { return siteText(s, "packageDeployableName") == name }) {
+			continue
+		}
+		if err := p.mayPlace(ctx, pipelines.Run{AccountID: account}, siteStage{account: cmp.Or(siteText(placement, "accountId"), account)}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stageAll stages what was built. Whether the run may is asked again, since the builds took a while.
 func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []siteStage) ([]map[string]any, error) {
 	if err := p.mayStage(ctx, run, run.AccountID, "deploy"); err != nil {
@@ -329,7 +383,7 @@ func (p *publisher) stageAll(ctx context.Context, run pipelines.Run, stages []si
 			out = append(out, result)
 			continue
 		}
-		if err := cmp.Or(p.mayStage(ctx, run, s.account, "deploy"), p.mayStage(ctx, run, s.account, "preview")); err != nil {
+		if err := cmp.Or(p.mayStage(ctx, run, s.account, "deploy"), p.mayStage(ctx, run, s.account, "preview"), p.mayPlace(ctx, run, s)); err != nil {
 			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("site authority changed during deployment: %w", err)
 		}
 		if err := p.stage(ctx, run, s); err != nil {

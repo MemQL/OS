@@ -60,3 +60,31 @@ for (const width of [375,1120]) test("private placement from an empty inventory 
     ok(!api.calls.some(q=>q.includes("siteId")),"no dummy website or direct mutation");
   } finally {drawing.destroy();flow.dispose?.();unstage()}
 });
+
+test("whoever only connects repositories reaches those without a website, and no page of a website",async()=>{
+  const clock=fakePorts().clock;
+  const api=fakeApi({
+    myAccounts:()=>rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+    deployableInventory:()=>rows({records:[{id:"web",label:"web.example.test",note:"",sections:["sourceConnection"]}],onlyParts:true,canRegister:true}),
+    deployableSource:()=>rows({connections:[],canConnect:true}),
+    deployablePlacement:()=>rows({id:"placements",section:"placements",hostname:"Package",revision:"r1",records:[{id:"alone",label:"alone",note:"Connect this repository again"}]})
+  });
+  const flow=generatedFlow(generatedRuntime,apps[0]!,api,{openHome(){},signOut(){}},{clock});
+  await settled();
+  const host=stage(1120);
+  const drawing=show(plain,host,viewOf("deployables/sites",0,"quiet","neutral"),flow);
+  const click=async(action:string)=>{
+    clock.advance(PAUSE_MS);
+    const button=host.querySelector<HTMLButtonElement>('[data-action="'+action+'"]');
+    ok(button,"missing action "+action);
+    button.click();
+    await settled();
+  };
+  try {
+    ok(host.querySelector('[data-item="web"]'),"the website is listed");
+    ok(!host.querySelector('[data-item-action="inspect"]') && !host.querySelector('[data-item-action="traffic"]'),"a page that refuses them");
+    await click("register");
+    await click("place");
+    ok(host.querySelector('[data-item="alone"] [data-item-action="choose"]'),"the repository without a website");
+  } finally {drawing.destroy();flow.dispose?.();unstage()}
+});

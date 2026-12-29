@@ -194,13 +194,26 @@ func TestARepositoryIsAddedByThePermission(t *testing.T) {
 		{"connects", "new", "theirs", false}, {"connects", "shop", "mine", false}, {"former", "new", "formers", false}, {"former", "left", "", false},
 	} {
 		var asked []string
-		e, _ := ofTheTeam(t, "active", false, &asked)
+		e, sources := ofTheTeam(t, "active", false, &asked)
+		var written []string
+		sources.Hears(func(statement string) {
+			if strings.HasPrefix(statement, "mutation ") {
+				written = append(written, statement)
+			}
+		})
 		call := `builtin packageRegisterSource(packageId="` + c.id + `", accountId="self", repoUrl="https://github.com/example/shop", repoRef="main", credentialId="` + c.with + `")`
 		_, err := e.Execute(discoverytest.CallOf(c.who, auth.RoleMember, "self", nil), call)
 		// This database keeps nothing. So a repository that was written is not found after that, and
 		// every other refusal comes before GitHub answered.
 		if c.written != (errors.Is(err, memql.ErrInvalidArgument) && asked != nil) || !c.written && (err == nil || asked != nil) {
 			t.Errorf("%s adds %s with %q: %v, after %q", c.who, c.id, c.with, err, asked)
+		}
+		if c.written != (len(written) == 1) {
+			t.Fatalf("%s adds %s with %q, and what is written is %q", c.who, c.id, c.with, written)
+		}
+		if c.written && (!strings.HasPrefix(written[0], "mutation registerPackage(") || !strings.Contains(written[0], `ownerUserId: "v1:identity:user:`+c.who+`"`) ||
+			strings.Contains(written[0], `credentialId: "`+aCredential+`:`+c.with+`"`) != (c.with != "") || strings.Contains(written[0], "credentialId") != (c.with != "")) {
+			t.Errorf("%s adds %s with %q as %s", c.who, c.id, c.with, written[0])
 		}
 		for _, what := range asked {
 			if c.with != "" && !strings.HasPrefix(what, "Bearer "+c.with+" ") {

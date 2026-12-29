@@ -106,7 +106,7 @@ func TestEachPartOfAPageTakesItsPermission(t *testing.T) {
 	}
 	// These are the calls that everybody with a place may make, whatever right they state. Each
 	// has to ask for a permission itself.
-	if open := slices.Sorted(maps.Keys(memql.OpenByPlace())); !slices.Equal(open, []string{"deployables.deployableChange", "deployables.deployableInventory", "deployables.deployableSection"}) {
+	if open := slices.Sorted(maps.Keys(memql.OpenByPlace())); !slices.Equal(open, []string{"deployables.deployableChange", "deployables.deployableInventory", "deployables.deployablePlacement", "deployables.deployableSection", "deployables.deployableSource"}) {
 		t.Errorf("open by place are %v", open)
 	}
 }
@@ -315,7 +315,7 @@ func TestWhoeverHasAPartGetsAListToStartFrom(t *testing.T) {
 	} {
 		got, err := list(as(who), nil)
 		records, _ := got["records"].([]any)
-		if err != nil || !reflect.DeepEqual(records, want) || got["next"] != nil || got["canRegister"] != nil || got["summary"] != nil {
+		if err != nil || !reflect.DeepEqual(records, want) || got["next"] != nil || (got["canRegister"] == true) != (who == "connects") || got["summary"] != nil {
 			t.Errorf("%s gets %v, %v", who, got, err)
 		}
 		if _, err := list(as(who), map[string]any{"metric": "visits"}); !errors.Is(err, memql.ErrCapabilityNotHeld) {
@@ -413,5 +413,46 @@ func TestTheListOfPartsLooksAtSoManyWebsitesAtATime(t *testing.T) {
 	records, pages, next = list(230, func(i int) bool { return i == 220 }, false)
 	if len(records) != 1 || pages != 2 || next != "s199" {
 		t.Errorf("of 230 websites they get %v on %d pages, and the first goes on after %v", records, pages, next)
+	}
+}
+
+// The form to add a repository, and the page of those without a website, are for whoever may
+// connect one. The Engine lets them through, and the handler refuses everybody else.
+func TestRepositoriesAreForWhoeverConnectsThem(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", slices.Concat(
+		discoverytest.OnTheTeam("connects", auth.PlaceMember, "pipelines/see", "pipelines/connect"),
+		discoverytest.OnTheTeam("builds", auth.PlaceMember, "pipelines/see", "deployables/see", "deployables/build"),
+		discoverytest.OnTheTeam("nothing", auth.PlaceMember))...)
+	discoverytest.Plugin(t, engine, "packages")
+	discoverytest.Plugin(t, engine, "pipelines")
+	for _, call := range []string{"deployableSource", "deployablePlacement"} {
+		ask := func(who string) error {
+			_, err := discoverytest.Builtin(discoverytest.CallOf(who, auth.RoleMember, "self", nil), engine, call, map[string]any{"accountId": "self"})
+			return err
+		}
+		if err := ask("connects"); err == nil || !strings.Contains(err.Error(), "read on app:deployables") {
+			t.Errorf("%s with the switch off: %v", call, err)
+		}
+		undo := auth.SetPlacesDecide(true)
+		if err := ask("connects"); err != nil {
+			t.Errorf("%s: %v", call, err)
+		}
+		for _, who := range []string{"builds", "nothing"} {
+			if err := ask(who); !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), "Connect a repository") {
+				t.Errorf("%s for %s: %v", call, who, err)
+			}
+		}
+		discoverytest.NeverRefused(t, call, discoverytest.CallOf("connects", auth.RoleMember, "self", nil), func(ctx context.Context) error {
+			return discoverytest.Told(ctx, func(ctx context.Context) error {
+				handlers := engine.IntegrationByName("packages").Capabilities()
+				at := slices.IndexFunc(handlers, func(c memql.IntegrationCapability) bool {
+					return c.Name == map[string]string{"deployableSource": "source", "deployablePlacement": "placement"}[call]
+				})
+				_, err := handlers[at].Handler(ctx, map[string]any{"accountId": "self"}, 0)
+				return err
+			})
+		})
+		undo()
 	}
 }

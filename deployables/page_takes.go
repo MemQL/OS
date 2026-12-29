@@ -6,6 +6,7 @@ package deployables
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -17,10 +18,13 @@ import (
 
 // These calls state the right to see websites, which isn't what every part takes. So where
 // places decide the Engine lets everybody with a place make them, and the handler asks: pageOpens
-// for a part or a change, and hasAPart for the list.
+// for a part or a change, hasAPart for the list, and inventoryCall for the two about repositories.
 func init() {
 	for _, call := range []string{"deployableSection", "deployableChange"} {
 		memql.RegisterOpenByPlace("deployables."+call, "its handler asks for the permission of the part of the page, or of the change, before it reads anything")
+	}
+	for _, call := range []string{"deployableSource", "deployablePlacement"} {
+		memql.RegisterOpenByPlace("deployables."+call, "its handler asks for the permission to connect a repository before it reads anything")
 	}
 	memql.RegisterOpenByPlace("deployables.deployableInventory", "its handler asks to see websites or for a permission of a part of their pages, and then lists those with that part")
 }
@@ -176,6 +180,9 @@ type partsPage struct {
 	Records   []partsRecord `json:"records"`
 	Next      string        `json:"next,omitempty"`
 	OnlyParts bool          `json:"onlyParts"`
+	// CanRegister is for whoever may connect repositories: they add one, and connect those that
+	// have no website.
+	CanRegister bool `json:"canRegister,omitempty"`
 }
 
 // askedOnce keeps the answers of ask for as long as one list is made.
@@ -196,7 +203,7 @@ const partsLookedAt = 200
 // them, at most partsLookedAt of them at a time. The next page goes on after the last website that was
 // looked at, which can be one without a part for them. So the marker is its id, and never its name.
 func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, after string) (partsPage, error) {
-	out := partsPage{Records: []partsRecord{}, OnlyParts: true}
+	out := partsPage{Records: []partsRecord{}, OnlyParts: true, CanRegister: r.canRegister()}
 	if !hasAPart(ctx, asks(p.capable), account) {
 		return out, discovery.NotPermitted("deployables/see")
 	}
@@ -206,11 +213,13 @@ func (p *publisher) listParts(ctx context.Context, r inventoryReader, account, a
 	}
 	host := "!" // before every other
 	if after != "" {
+		// Where that website is gone the list begins again.
 		site, err := r.site(reading, account, after)
-		if err != nil {
+		if err == nil {
+			host = siteText(site, "hostname")
+		} else if !errors.Is(err, inventoryDenied) {
 			return out, err
 		}
-		host = siteText(site, "hostname")
 	}
 	reading = auth.ContextWithInternalOrigin(reading)
 	// What they may do is asked once, and not again for each website.

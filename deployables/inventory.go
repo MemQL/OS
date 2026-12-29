@@ -133,7 +133,12 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		// Where places decide each part of a page, and each change, asks its own permission.
 		ofPage := !discovery.NeedsDataRight() && (op == "section" || op == "change")
 		ofParts := false
-		if !ofPage && !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
+		// Adding a repository, and connecting one, take no website and so no permission to see them.
+		ofRepositories := !discovery.NeedsDataRight() && (op == "source" || op == "placement")
+		if ofRepositories && !discovery.Permitted(ctx, asks(p.capable), account, "pipelines/connect") {
+			return nil, discovery.NotPermitted("pipelines/connect")
+		}
+		if !ofPage && !ofRepositories && !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
 			// Whoever sees no websites gets a list of those that have a part for them.
 			if ofParts = !discovery.NeedsDataRight() && op == "inventory"; !ofParts {
 				return nil, inventoryDenied

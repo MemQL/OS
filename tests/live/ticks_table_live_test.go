@@ -15,6 +15,7 @@ const (
 	deploymentKind = "v1:deployables:packageDeployment"
 	waiting        = "source with an analysis that waits"
 	triedInAStore  = "website that is tried in a store"
+	notPlaced      = "source with an app that has no website"
 	storeless      = "website whose stores are not connected"
 	newStore       = "notconnected.myshopify.com"
 	newTestStore   = "notconnected-trying.myshopify.com"
@@ -70,13 +71,11 @@ var enough = map[string][]use{
 		about(aDevelopers, "deployableSection, stores", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
 	"deployables/archive": about(aDevelopers, "siteArchive", "siteRestore", "siteRestore, one that was live", "deployableChange, release: archive", "deployableChange, release in the archive: bringBack"),
 
-	// Both are on a page of Deployables that takes seeing websites.
-	"deployables/see + pipelines/connect": append(about(theOrgs, "deployableSource"), about(aDevelopers, "deployableChange, source: automation")...),
-	// What is there to place, and placing it.
-	"deployables/build + pipelines/connect": slices.Concat(about(theOrgs, "deployablePlacement, all"),
-		about(theirs, "deployablePlacement, one", "deployablePlacement, one: checkConnection", "deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis"),
-		about(aDevelopers, "deployablePlacement, one: analyze", "deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended",
-			"deployablePlacement, one whose connection has ended: setConnection")),
+	// It is on a page of Deployables that takes seeing websites.
+	"deployables/see + pipelines/connect": about(aDevelopers, "deployableChange, source: automation"),
+	// Placing a repository, on its page and by the call for every build.
+	"deployables/build + pipelines/connect": append(about(theirs, "deployablePlacement, one: checkSource", "deployablePlacement, one: cancelAnalysis"),
+		about(aDevelopers, "deployablePlacement, one: analyze", "packageDeploy, an app without a website")...),
 	// Each of the two has a half of this page.
 	"deployables/build + deployables/publish": about(aDevelopers, "deployableSection, settings", "deployableSection, settings when it is off"),
 
@@ -106,8 +105,10 @@ var enough = map[string][]use{
 	"fleet/manage": append(about("", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
 
 	"pipelines/see": about("", "listPlatformRepositories"),
-	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "createPackage", "packageRegisterSource"),
+	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "createPackage", "packageRegisterSource", "deployableSource", "deployablePlacement, all"),
+		about(theirs, "deployablePlacement, one", "deployablePlacement, one: checkConnection"),
 		about(aDevelopers, "deployableSection, tracking", "setPackageAutoDeploy", "packageSetAutoDeploy", "deployableChange, tracking: automation", "deployableChange, tracking: checkSource",
+			"deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended", "deployablePlacement, one whose connection has ended: setConnection",
 			"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection"),
 		about(theInstOwners, "deployableChange, tracking: restoreSource")),
 
@@ -131,9 +132,11 @@ var askedHere = map[string]ask{
 	"deployableChange, release in the archive: bringBack":        {args: fm{"accountId": "{account}", "siteId": "{" + putAway + "}", "section": "release", "operation": "bringBack", "revision": "{revision}"}, page: "deployableSection"},
 	"deployableChange, history, one with a testing store: build": {args: fm{"accountId": "{account}", "siteId": "{" + triedInAStore + "}", "section": "history", "selection": "{analysis of the " + triedInAStore + "}", "operation": "build", "revision": "{revision}"}, page: "deployableSection"},
 	"deployableChange, tracking: automation":                     {args: fm{"accountId": "{account}", "siteId": "{v1:deployables:site}", "section": "tracking", "operation": "automation", "revision": "{revision}"}, page: "deployableSection"},
-	"fleetSettings, changing them":                               {args: fm{"limits": fm{"perPerson": 7}}},
-	"deployablePlacement, one: checkSource":                      {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
-	"deployablePlacement, one: cancelAnalysis":                   {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"packageDeploy, an app without a website": {args: fm{"packageId": "{" + notPlaced + "}", "deploymentId": "{analysis of the " + notPlaced + "}", "confirm": true,
+		"placements": fm{"fresh": fm{"hostname": "fresh.example.test", "accountId": accountKind + ":self", "target": "candidate", "reviewedSite": "absent"}}}},
+	"fleetSettings, changing them":             {args: fm{"limits": fm{"perPerson": 7}}},
+	"deployablePlacement, one: checkSource":    {args: with(placement("checkSource"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
+	"deployablePlacement, one: cancelAnalysis": {args: with(placement("cancelAnalysis"), fm{"selection": "{" + waiting + "}"}), page: "deployablePlacement"},
 }
 
 // readers are the builtins that only read. What is done on a page of theirs changes something.
@@ -215,6 +218,7 @@ var allowed = []allowance{
 		tellsIn+"sections[] settings", tellsIn+"sections[] domains", tellsIn+"sections[] stores", tellsIn+"sections[] tracking", tellsIn+"sections[] reviews", tellsIn+"sections[] applications", tellsIn+"sections[] wholesale", tellsIn+"sections[] a text"),
 	aMemberMay("deployableSource", "placing a repository takes deployables/build besides", "they canPlace", tellsIn+"canPlace true"),
 	{call: "deployableSource", why: whoseToken, parts: []string{anOwnersToken, anOwnersToken + ": id", anOwnersToken + ": label"}},
+	aMemberMay("deployablePlacement, one", "placing a repository takes deployables/build besides", "offers analyze", tellsIn+"records[].id analyze", tellsIn+"facts[].note succeeded"),
 	{call: "deployablePlacement, one whose connection has ended", why: whoseToken, parts: []string{anOwnersToken}},
 	aMemberMay("deployableInventory", "a repository is connected with pipelines/connect", "they canRegister", tellsIn+"canRegister true"),
 

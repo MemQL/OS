@@ -827,7 +827,11 @@ func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationP
 		return nil
 	}
 	if !review.Current() {
-		v.fact("Cancellation", "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt.")
+		how := "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt."
+		if !discovery.NeedsDataRight() && !r.asksOfSources(site) {
+			how = "To cancel this analysis, ask somebody who may connect repositories to use Check upstream revision in Pipelines and repository tracking, then reopen this attempt."
+		}
+		v.fact("Cancellation", how)
 		return nil
 	}
 	msg := "Cancel the pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."

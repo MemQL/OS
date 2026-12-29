@@ -255,6 +255,23 @@ query package recentSourceRegistrations {
   shape     registeredSource
 }
 
+/// The same for a person whom the caller names. The page asks it as the instance, for whoever may
+/// connect repositories and need not see websites.
+@actor
+@serverOnly
+@cache(0)
+query package sourceRegistrationsOf {
+  args {
+    accountId    string!
+    ownerUserId  string!
+  }
+  filter    row => row.ownerUserId == args.ownerUserId && row.accountId == args.accountId
+                && row.sourceKind == "repo" && statusIsActive(row)
+  sort      "row.createdAt", "desc"
+  paginate  5
+  shape     registeredSource
+}
+
 /// The active manual sources of an account, for the page that starts private placement, and those
 /// with automatic builds that have to be connected again. The page leaves out those that this
 /// person neither looks after nor may connect.
