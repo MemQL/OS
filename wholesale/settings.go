@@ -209,6 +209,8 @@ func isClusterOperator(ctx context.Context) bool {
 	return ok && ac != nil && auth.IsClusterOperator(ac.Role)
 }
 
+var errNoSite = errors.New("wholesale: siteId is required: the act is judged against the organization of the store's site")
+
 // storeSite is siteServingStore for whoever has this permission of Wholesale, by its id.
 // Where places decide they need not be shown websites: the instance reads this one, by its
 // id, and the permission is asked for in its account. One in an account where they don't
@@ -216,6 +218,9 @@ func isClusterOperator(ctx context.Context) bool {
 func (p *Provider) storeSite(ctx context.Context, siteID, storeID, permission string) (site map[string]any, err error) {
 	if discovery.NeedsDataRight() || auth.OriginFromContext(ctx).IsInternal() {
 		return p.siteServingStore(ctx, siteID, storeID)
+	}
+	if strings.TrimSpace(siteID) == "" {
+		return nil, errNoSite
 	}
 	err = discovery.Reads(ctx, func(ctx context.Context) error {
 		reading, err := discovery.InstanceFor(ctx, "system:wholesale:site")
@@ -248,7 +253,7 @@ func (p *Provider) permitted(ctx context.Context, account, permission string) bo
 func (p *Provider) siteServingStore(ctx context.Context, siteID, storeID string) (map[string]any, error) {
 	siteID = strings.TrimSpace(siteID)
 	if siteID == "" {
-		return nil, errors.New("wholesale: siteId is required: the act is judged against the organization of the store's site")
+		return nil, errNoSite
 	}
 	site, err := p.one(ctx, "siteById", map[string]any{"siteId": bareID(siteID)})
 	if err != nil {

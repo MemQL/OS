@@ -140,7 +140,10 @@ func testOnlyAnOperatorOrInternalOriginSetsUpAStore(t *testing.T) {
 // A new store's settings are its site's: the site's owner and account, in
 // canonical form, and the site's id. A site that cannot own them is refused.
 func TestANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testANewStoresSettingsAreOwnedByItsSitesOwner)
+}
+
+func testANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		site    map[string]any
@@ -158,6 +161,9 @@ func TestANewStoresSettingsAreOwnedByItsSitesOwner(t *testing.T) {
 		f := newEngine()
 		if c.site != nil {
 			f.answer(t, "siteById", siteArgs(theSite), c.site)
+		}
+		if auth.PlacesDecide() && c.name == "a site of no account" {
+			c.refusal = "is not readable by this caller" // nobody has a permission there
 		}
 		_, err := providerOn(f).setSettings(asAnOperator(), c.args, 0)
 		if c.refusal != "" {
@@ -391,11 +397,14 @@ func declarationOfWrite(t *testing.T, w ranWrite) []map[string]any {
 // declaration is for whoever holds the reveal part, which the operator here
 // holds.
 func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testTheSettingsKeepTheirFieldsUnlessGiven)
+}
+
+func testTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
 	revealing := func(f *fakeEngine) *Provider {
 		p := providerOn(f)
 		p.capable = (&partsHeld{held: map[string][]string{
-			"v1:identity:user:operator-1": {"read data", "read app:wholesale", "execute app:wholesale/reveal"},
+			"v1:identity:user:operator-1": {"read data", "read app:wholesale", "execute app:wholesale/manage", "execute app:wholesale/reveal"},
 		}}).capable
 		return p
 	}
