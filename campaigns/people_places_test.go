@@ -28,6 +28,7 @@ var aboutPeople = map[string]bool{
 	"audienceRosterSize": true, "audienceSubscriberCount": true, "recipientById": true, "recipientInAudienceByDigest": true, "audienceRosterForSend": true,
 	"consentEventsBySubscriber": true, "consentStatus": true, "newsletterConsentById": true, "newsletterSignupById": true,
 	"journeyEnrollmentCounts": true, "journeyEnrollmentsByStatus": true, "journeyEnrollmentById": true, "deliveryCounts": true,
+	"campaignSingleSendById": true,
 }
 
 // hidesPeople is an engine as it reads for somebody who may not see who gets the emails: their
@@ -345,6 +346,45 @@ func TestSomebodysOwnPostFindsWhoIsThere(t *testing.T) {
 	_, args := storefrontPost(address)
 	if _, err := mw.w.handleSubscribe(aMember(), args, 0); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Errorf("without the permission to write: %v", err)
+	}
+}
+
+// Every kind of the app says which permission shows it. A receipt of a send names whom it was
+// for by a digest, so it is about them.
+func TestEveryKindSaysWhoIsShownIt(t *testing.T) {
+	for concept := range rowClasses {
+		if shownBy[concept] == "" {
+			t.Errorf("%s is shown by no permission", concept)
+		}
+	}
+	if got := shownBy["v1:campaigns:singleSendReceipt"]; got != "campaigns/people" {
+		t.Errorf("a receipt is shown by %q", got)
+	}
+}
+
+// The app reads the receipts itself: somebody who is shown none sends once, and does not start
+// a run again whose email may have gone.
+func TestTheReceiptsStayTheApps(t *testing.T) {
+	st := newStepWorld(t)
+	withoutPeople(t, st.w, "see", "write", "send")
+	st.stepped()
+	if got := st.receipt("welcome"); got["status"] != receiptComplete || len(st.m.callsTo("Send")) != 1 {
+		t.Errorf("the receipt of a step is %v", got)
+	}
+
+	sw := sendRetryWorld(t)
+	sw.m.answer(postLost)
+	if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+		t.Fatal("the step's send reported success")
+	}
+	sw.m.move("resource-b")
+	withoutPeople(t, sw.w, "see", "write", "send")
+	nodes, err := sw.w.handleRetryEnrollments(aMember(), map[string]any{"journeyId": "j1"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := commandAnswer(t, nodes); got["retried"] != 0.0 || got["unconfirmed"] != 1.0 {
+		t.Errorf("the retry answered %v", got)
 	}
 }
 

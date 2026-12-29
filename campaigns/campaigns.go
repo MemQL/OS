@@ -82,8 +82,8 @@ var rowClasses = map[string]rowClass{
 }
 
 // organizationOwned is the concepts whose rows belong to an organization, read
-// and written there with the app's read. A send receipt is not among them: only
-// its owner is shown it. The suppression list is the instance's.
+// and written there with the app's read. A send receipt is not among them: it is
+// on the record of its owner alone. The suppression list is the instance's.
 var organizationOwned = []string{
 	"v1:campaigns:audience",
 	"v1:campaigns:recipient",
@@ -100,7 +100,8 @@ var organizationOwned = []string{
 }
 
 // shownBy is the permission that shows the rows of each concept where places
-// decide. A send receipt is the sending's own, and nobody is shown one.
+// decide. A send receipt names whom the email was for by a digest of their address, so it
+// is about them, whoever's record it is on. The sending reads it as the app.
 var shownBy = map[string]string{
 	"v1:campaigns:audience":          "campaigns/see",
 	"v1:campaigns:template":          "campaigns/see",
@@ -115,6 +116,7 @@ var shownBy = map[string]string{
 	"v1:campaigns:newsletterSignup":  "campaigns/people",
 	"v1:campaigns:journeyEnrollment": "campaigns/people",
 	"v1:campaigns:suppression":       "campaigns/people",
+	"v1:campaigns:singleSendReceipt": "campaigns/people",
 }
 
 // gateHold is an open write gate: the transaction holding a change's locks. The

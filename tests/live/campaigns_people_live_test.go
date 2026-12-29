@@ -13,19 +13,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/campaigns"
 )
 
 // ofPeople are the kinds of record that are about the people of a list.
 var ofPeople = []string{"v1:campaigns:recipient", "v1:campaigns:consentEvent", "v1:campaigns:delivery", "v1:campaigns:newsletterSignup",
-	"v1:campaigns:journeyEnrollment", "v1:campaigns:suppression"}
+	"v1:campaigns:journeyEnrollment", "v1:campaigns:suppression", receiptKind}
+
+const receiptKind = "v1:campaigns:singleSendReceipt"
 
 func TestWhoGetsThemLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
@@ -47,6 +51,32 @@ func TestWhoGetsThemLive(t *testing.T) {
 		t.Fatalf("the instance has only %v", words)
 	}
 	first := func(kind string) *held { return w.records[kind][inOrder(w.records[kind])[0]] }
+	// Somebody is on a list as the app adds them: their id is made of their address. A receipt
+	// that is on the record of the one without the permission names them by it, and another is
+	// of the run that failed, whose sending nobody knows the end of.
+	run := w.filled(w.records["v1:campaigns:journeyEnrollment"][aDevelopers])
+	added := w.does(t, w.owner, "builtin campaignAddPerson", fm{"audienceId": w.fills("{v1:campaigns:audience}", run), "email": w.newWord() + "@example.test"})[0]
+	hashed := fmt.Sprint(added["recipientId"])
+	if len(hashed) != 64 {
+		t.Fatalf("adding somebody answers %v", added)
+	}
+	words[hashed] = "the id of somebody on a list"
+	own, ofTheRun := w.records[receiptKind][aMembers], w.records[receiptKind][aDevelopers]
+	if own == nil || ofTheRun == nil {
+		t.Fatalf("the receipts are %v", w.records[receiptKind])
+	}
+	result, _ := json.Marshal(fm{"result": fm{"sent": true, "recipientId": hashed}, "ownerUserId": userKind + ":" + without.id})
+	w.runs(t, `UPDATE "`+theRecords+`" SET payload = payload || $1::jsonb, "createdBy" = $2 WHERE id = $3`,
+		string(result), userKind+":"+without.id, receiptKind+":"+own.id)
+	own.fields = nil
+	owner := memql.BareShortId(fmt.Sprint(run.fields["ownerUserId"]))
+	receiptID := digestOf("campaign-single-send\x00" + owner + "\x00journey-" + run.id + "-" + fmt.Sprint(run.fields["stepId"]))
+	words[receiptID] = "the receipt of a run"
+	attempt, _ := json.Marshal(fm{"status": "attempting", "result": fm{}, "ownerUserId": userKind + ":" + owner})
+	w.runs(t, `INSERT INTO "`+theRecords+`" (id, "createdAt", "createdBy", concept, type, schema, payload, provenance)
+		SELECT $1, "createdAt", $2, concept, type, schema, payload || $3::jsonb, provenance FROM "`+theRecords+`" WHERE id = $4`,
+		receiptKind+":"+receiptID, userKind+":"+owner, string(attempt), receiptKind+":"+ofTheRun.id)
+
 	names := func(body string) (out []string) {
 		for word, what := range words {
 			if strings.Contains(body, word) {
@@ -91,9 +121,15 @@ func TestWhoGetsThemLive(t *testing.T) {
 	// The records themselves: whole, by an address, in the order of one, and counted.
 	for _, kind := range ofPeople {
 		one := w.filled(first(kind))
+		if kind == receiptKind {
+			one = w.filled(own)
+		}
 		field, value := "emailDigest", fmt.Sprint(one.fields["emailDigest"])
 		if one.fields["emailDigest"] == nil {
 			field, value = "email", fmt.Sprint(one.fields["email"])
+		}
+		if kind == receiptKind {
+			field, value = "fingerprint", fmt.Sprint(one.fields["fingerprint"])
 		}
 		of := "concept==" + parser.QuoteString(kind)
 		for _, asks := range []string{of, of + " && " + field + "==" + parser.QuoteString(value), fmt.Sprintf(`sort(paginate(%s, 500), %q, "asc")`, of, field),
@@ -101,13 +137,22 @@ func TestWhoGetsThemLive(t *testing.T) {
 			got, sees := w.asks(without, "read", asks), w.asks(with, "read", asks)
 			saysNobody(asks, got)
 			if strings.HasPrefix(asks, "count(") {
-				if sees.refused == "" && got.refused == "" && got.body == sees.body {
-					t.Errorf("%s: %s, with the permission or without", asks, got.body)
+				if sees.refused != "" || sees.body == "" || tookMs.ReplaceAllString(got.body, "") == tookMs.ReplaceAllString(sees.body, "") {
+					t.Errorf("%s, with the permission: %s %s, and without: %s %s", asks, sees.refused, sees.body, got.refused, got.body)
 				}
 			} else if len(names(sees.body)) == 0 {
 				t.Errorf("%s, with the permission: %s %s", asks, sees.refused, sees.body)
 			}
 		}
+	}
+
+	// The app reads the receipts itself, whoever asks: a run whose email may have gone is not
+	// started again by somebody who is shown none of them.
+	again := says(without, func() answered {
+		return w.asks(without, "campaignRetryEnrollments", call(t, "builtin campaignRetryEnrollments", fm{"journeyId": memql.BareShortId(fmt.Sprint(run.fields["journeyId"]))}))
+	})
+	if !strings.Contains(again.body, `"retried":0`) || !strings.Contains(again.body, `"unconfirmed":1`) {
+		t.Errorf("a run whose email may have gone, started again: %s %s", again.refused, again.body)
 	}
 
 	// What is done with an address says the same whoever it is of.
@@ -204,6 +249,9 @@ func TestWhoGetsThemLive(t *testing.T) {
 		}
 	}
 }
+
+// tookMs is how long an answer says it took.
+var tookMs = regexp.MustCompile(`"tookMs":"\d+"`)
 
 // payloadsOf is what an answer says, without when it was.
 func payloadsOf(t *testing.T, got answered) string {
