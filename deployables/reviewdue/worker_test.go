@@ -47,6 +47,17 @@ func TestInvitationNeedsCurrentPaidLineAndSuppressionCheck(t *testing.T) {
 			t.Fatal("invalid buyer or line")
 		}
 	}
+	// A buyer is held to what they bought, once or as a subscription.
+	c.Subscriber = Digest{5}
+	if validBuyer(c, b, buyer, now) {
+		t.Fatal("another buyer's order")
+	}
+	buyer.Order.Subscriber = Digest{5}
+	for _, subscription := range []bool{false, true} {
+		if buyer.Order.Lines[0].Subscription = subscription; !validBuyer(c, b, buyer, now) {
+			t.Fatalf("their own line, subscription %v", subscription)
+		}
+	}
 	buyer.Permission = "suppressed"
 	if !validBuyer(c, b, buyer, now) {
 		t.Fatal("suppression should be recorded")

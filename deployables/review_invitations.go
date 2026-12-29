@@ -238,8 +238,8 @@ func (s *reviewInvitations) Orders(ctx context.Context, scope reviewdue.Scope, f
 }
 
 // reviewOrder is an order without its buyer: digests of the order, the address
-// and the products. The address stands for a subscription's customer too, whose
-// ID Shopify would only give for one more permission.
+// and the products. The address stands for the buyer in all their orders too, as
+// Shopify would only give a customer's ID for one more permission.
 func reviewOrder(scope reviewdue.Scope, o commerce.PaidOrder) reviewdue.Order {
 	out := reviewdue.Order{Scope: scope, Key: sha256.Sum256([]byte(o.ID)), Processed: o.Processed, Financial: o.Financial, Total: o.Total, Test: o.Test, Cancelled: o.Cancelled}
 	if address := strings.ToLower(strings.TrimSpace(o.Email)); address != "" {

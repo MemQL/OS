@@ -90,7 +90,7 @@ func deliver(ctx context.Context, db *sql.DB, svc Service, b Binding, target tar
 
 // Commit the intent before delivery. An in-flight or uncertain request
 // permits only a receipt lookup, never another send. The product lock also
-// serializes two deliveries for the same subscription on different orders.
+// serializes two orders of the same buyer.
 func prepare(ctx context.Context, db *sql.DB, b Binding, c Candidate, a Buyer, now time.Time) (claim, string, error) {
 	var empty claim
 	tx, err := db.BeginTx(ctx, nil)

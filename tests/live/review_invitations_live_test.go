@@ -154,6 +154,7 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	// Off is where it starts: an order that is due sends nothing.
 	const buyer = "buyer@example.test"
 	shop.sell(1, buyer, "Sample item", "sample-item", 21)
+	shop.sell(6, buyer, "Sample item", "sample-item", 22)
 	shop.sell(2, "early@example.test", "Sample item", "sample-item", 20)
 	t.Setenv("MEMQL_REVIEW_INVITATIONS", "on")
 	pass()
@@ -171,7 +172,7 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	mailed("with the instance's switch off", buyer, 0)
 	t.Setenv("MEMQL_REVIEW_INVITATIONS", "on")
 
-	// The buyer whose order is due gets one email, and only one.
+	// The buyer whose two orders of an item are due gets one email, and only one.
 	pass()
 	pass()
 	mail := mailed("due", buyer, 1)[0]
@@ -182,6 +183,14 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	opened, err := url.Parse(regexp.MustCompile(`https://\S+/reviews/write\S+`).FindString(mail.Text))
 	if err != nil || opened.Query().Get("product") != "sample-item" {
 		t.Fatalf("the email says %q", mail.Text)
+	}
+
+	// One more order of it, which the pass comes to first, brings nothing, and another item its own.
+	shop.sell(7, buyer, "Sample item", "sample-item", 23)
+	shop.sell(8, buyer, "Third item", "third-item", 21)
+	pass()
+	if next := mailed("one more order, and another item", buyer, 2)[1]; next.Subject != "How is your Third item?" {
+		t.Fatalf("sent %+v", next)
 	}
 
 	// While they are on, their email is changed only by somebody who may send.
@@ -237,11 +246,11 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	shop.sell(3, buyer, "Other item", "other-item", 21)
 	shop.sell(4, "second@example.test", "Other item", "other-item", 22)
 	pass()
-	mailed("opted out", buyer, 1)
+	mailed("opted out", buyer, 2)
 	mailed("another buyer", "second@example.test", 1)
 
 	// Stopped, a due order brings nothing.
-	if held := run(head, "", "review-settings", "--site", site, "--invite", "off"); !strings.Contains(fmt.Sprint(held["policy"]), "2 sent · 1 opted out") {
+	if held := run(head, "", "review-settings", "--site", site, "--invite", "off"); !strings.Contains(fmt.Sprint(held["policy"]), "3 sent · 1 opted out") {
 		t.Fatalf("the settings show %v", held["policy"])
 	}
 	shop.sell(5, "third@example.test", "Sample item", "sample-item", 21)
