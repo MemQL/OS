@@ -14,6 +14,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/wholesale/fields"
 )
@@ -674,7 +675,10 @@ func TestADeveloperOpensAndClosesAStoreAndKeepsItsFields(t *testing.T) {
 // person's work at internal origin, and a call there with no actor, are asked
 // like any other and refused without the part.
 func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testWhoMayRevealChangesTheDeclaredFields)
+}
+
+func testWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 	run := func(ctx context.Context) (*fakeEngine, *partsHeld, error) {
 		f := storeDeclaring(t, sealingDeclaration())
 		p := providerOn(f)
@@ -694,8 +698,11 @@ func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 		t.Fatalf("the owner wrote the fields %v, want %v", got, want)
 	}
 	// The question is the guard's: the data and the app read, and the part.
-	if want := []string{theOwner + " " + theAccount + " read data", theOwner + " " + theAccount + " read app:wholesale",
-		askedToReveal(theOwner)}; !slices.Equal(h.asked, want) {
+	want := []string{theOwner + " " + theAccount + " read data", theOwner + " " + theAccount + " read app:wholesale", askedToReveal(theOwner)}
+	if !discovery.NeedsDataRight() { // the permission to set up comes first, as with every change
+		want = slices.Insert(want, 0, theOwner+" "+theAccount+" execute app:wholesale/manage")
+	}
+	if !slices.Equal(h.asked, want) {
 		t.Fatalf("the owner was asked %v, want %v", h.asked, want)
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -138,7 +139,10 @@ func TestStaleAnalysisRecovery(t *testing.T) {
 }
 
 func TestCancelOwnManualAnalysis(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCancelOwnManualAnalysis)
+}
+
+func testCancelOwnManualAnalysis(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
 	const account = "v1:accounts:account:self"
@@ -232,7 +236,7 @@ func TestCancelOwnManualAnalysis(t *testing.T) {
 		key   string
 		value any
 	}{
-		{source, "ownerUserId", "other"}, {source, "autoDeploy", true}, {source, "autoDeploy", nil}, {source, "status", "archived"}, {source, "latestKnownVersion", ""}, {source, "latestKnownVersion", strings.Repeat("b", 40)},
+		{source, "autoDeploy", true}, {source, "autoDeploy", nil}, {source, "status", "archived"}, {source, "latestKnownVersion", ""}, {source, "latestKnownVersion", strings.Repeat("b", 40)},
 		{site, "status", "archived"}, {site, "status", "unknown"},
 		{run, "automatic", true}, {run, "automatic", nil}, {run, "status", "building"}, {run, "status", "cancelled"}, {run, "snapshotArtifactId", ""}, {run, "report", nil},
 	} {
@@ -243,9 +247,17 @@ func TestCancelOwnManualAnalysis(t *testing.T) {
 		}
 		change.row[change.key] = old
 	}
-	for _, key := range []string{partPrefix + "deploy", "app:pipelines/repositories"} {
+	// Where places decide, whoever may build ends what was begun by hand, whoever added the
+	// repository.
+	byRole := discovery.NeedsDataRight()
+	source["ownerUserId"] = "other"
+	if available(page(ctx)) == byRole {
+		t.Error("somebody else's repository")
+	}
+	source["ownerUserId"] = user
+	for key, asked := range map[string]bool{partPrefix + "deploy": true, "app:pipelines/repositories": byRole} {
 		grants[key] = false
-		if available(page(ctx)) {
+		if available(page(ctx)) == asked {
 			t.Error("missing permission", key)
 		}
 		grants[key] = true
@@ -254,7 +266,7 @@ func TestCancelOwnManualAnalysis(t *testing.T) {
 		t.Fatal("no person session")
 	}
 	r.pipelineReader = false
-	if available(page(ctx)) {
+	if available(page(ctx)) == byRole {
 		t.Fatal("missing Pipelines read")
 	}
 	r.pipelineReader = true

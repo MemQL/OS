@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -124,7 +125,10 @@ func TestGeneratedPackagePlacements(t *testing.T) {
 }
 
 func TestGeneratedStageDoesNotChangeStores(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testGeneratedStageDoesNotChangeStores)
+}
+
+func testGeneratedStageDoesNotChangeStores(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
 	const acct = "v1:accounts:account:self"
@@ -150,7 +154,7 @@ func TestGeneratedStageDoesNotChangeStores(t *testing.T) {
 		case "sitesForPackage":
 			return []map[string]any{site, docs}, nil
 		case "storeById":
-			if !granted || args["storeId"] != "current" {
+			if !granted && discovery.NeedsDataRight() || args["storeId"] != "current" {
 				t.Fatal("unexpected store lookup")
 			}
 			return []map[string]any{store}, nil
@@ -186,7 +190,7 @@ func TestGeneratedStageDoesNotChangeStores(t *testing.T) {
 		check(false)
 		store["accountId"] = acct
 		granted = false
-		check(false)
+		check(!discovery.NeedsDataRight()) // the store stays, which takes no permission where places decide
 		granted = true
 		delete(site, "previewBinding")
 		check(false)

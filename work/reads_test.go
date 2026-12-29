@@ -292,20 +292,34 @@ func listed(t *testing.T, page map[string]any, field string) []string {
 // their session is in, newest first, and nothing else. So does an assistant of
 // theirs, in the account it is connected to.
 func TestWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testWorkMineIsThePersonsOwnInThisAccount)
+}
+
+func testWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
 	r, store, _, now := readers(t)
 	opened := *now
-	want := map[[2]string][]string{{"u2", "self"}: {}}
-	for i, whose := range [][2]string{{"u1", "a1"}, {"u1", "a1"}, {"u2", "a1"}, {"u1", "a2"}, {"u2", "a1"}, {"u1", "a1"}} {
+	want, began, in := map[[2]string][]string{{"u2", "self"}: {}}, [][2]string{{"u1", "a1"}, {"u1", "a1"}, {"u2", "a1"}, {"u1", "a2"}, {"u2", "a1"}, {"u1", "a1"}}, "a1"
+	if !discovery.NeedsDataRight() {
+		// Where places decide, everybody is in the organization, and what was done elsewhere is there for nobody.
+		want, in = map[[2]string][]string{{"founder", "self"}: {}}, "self"
+		for i := range began {
+			if began[i][1] == "a1" {
+				began[i][1] = in
+			}
+		}
+	}
+	for i, whose := range began {
 		// The first falls on a whole second and the next on its half, which as
 		// text are in order only with every digit there.
 		*now = opened.Add(time.Duration(i) * 500 * time.Millisecond)
 		ticket := begin(t, r, Origin{Person: whose[0], Account: whose[1], Client: "helper", Surface: "chat", Statement: fmt.Sprint("request ", i)}, pause)
-		want[whose] = slices.Insert(want[whose], 0, ticket.Goal)
+		if discovery.NeedsDataRight() || whose[1] == in {
+			want[whose] = slices.Insert(want[whose], 0, ticket.Goal)
+		}
 	}
 	// The engine stores an id in full where the row was written with a short one.
-	store.rows[want[[2]string{"u1", "a1"}][0]]["ownerUserId"] = "v1:identity:user:u1"
-	store.rows[want[[2]string{"u1", "a1"}][1]]["accountId"] = "v1:accounts:account:a1"
+	store.rows[want[[2]string{"u1", in}][0]]["ownerUserId"] = "v1:identity:user:u1"
+	store.rows[want[[2]string{"u1", in}][1]]["accountId"] = "v1:accounts:account:" + in
 	for _, careless := range []bool{false, true} {
 		// What the query let through is looked at again.
 		store.careless = careless
@@ -326,12 +340,12 @@ func TestWorkMineIsThePersonsOwnInThisAccount(t *testing.T) {
 	// One record, whole. Text that would mean something elsewhere comes back
 	// as it was written.
 	o := chat
-	o.Account, o.Surface, o.Statement = "a1", "page", "<script>alert(\"1\")</script> && \u202e; DROP\x00 `it`\n"
+	o.Account, o.Surface, o.Statement = in, "page", "<script>alert(\"1\")</script> && \u202e; DROP\x00 `it`\n"
 	*now = opened.Add(time.Minute)
 	pressed := begin(t, r, o, pause)
 	*now = now.Add(2 * time.Second)
 	end(t, r, pressed, "done", "", "")
-	first := answer(t, session("u1", "a1", nil), r, "mine", nil)["records"].([]any)[0]
+	first := answer(t, session("u1", in, nil), r, "mine", nil)["records"].([]any)[0]
 	if want := (map[string]any{"id": pressed.Goal, "statement": o.Statement, "client": "helper", "surface": "page", "state": "ended", "steps": 1.0,
 		"startedAt": stored(opened.Add(time.Minute)), "lastActivityAt": stored(*now)}); !reflect.DeepEqual(first, want) {
 		t.Errorf("a record is\n%#v, want\n%#v", first, want)
@@ -697,10 +711,17 @@ func TestWorkIsReadWhereThePersonIs(t *testing.T) {
 // A right counts as it is when the call is made, and not as it was at the call
 // before: a session can outlive its person's place in the account.
 func TestARightThatChangesBetweenTwoCalls(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testARightThatChangesBetweenTwoCalls)
+}
+
+func testARightThatChangesBetweenTwoCalls(t *testing.T) {
 	r, store, at, _ := readers(t)
-	o := chat
-	o.Account = "a1"
+	places := !discovery.NeedsDataRight()
+	o, in := chat, "a1"
+	if places {
+		in = "self"
+	}
+	o.Account = in
 	calls := map[string]map[string]any{"mine": nil, "one": {"id": begin(t, r, o, pause).Goal}, "account": nil}
 	may := func(who string, ctx context.Context, want bool, methods ...string) {
 		t.Helper()
@@ -713,12 +734,23 @@ func TestARightThatChangesBetweenTwoCalls(t *testing.T) {
 		}
 	}
 
-	member, helper := session("u1", "a1", nil), through("u1", "a1")
+	member, helper := session("u1", in, nil), through("u1", in)
 	may("a member", member, true, "mine", "one")
 	may("their assistant", helper, true, "mine", "one")
-	at.change("v1:identity:groupMembership", "acct-a1-u1", map[string]any{"status": "removed"})
+	at.change("v1:identity:groupMembership", "acct-"+in+"-u1", map[string]any{"status": "removed"})
 	may("a person who left", member, false, "mine", "one")
 	may("the assistant of a person who left", helper, false, "mine", "one")
+
+	if places {
+		// What everybody did is for a Manager, whose call loses it with their membership.
+		member := session("u2", in, nil)
+		manager := auth.ContextWithAccess(member, &auth.AccessContext{UserId: "v1:identity:user:u2", Role: auth.RoleManager})
+		may("a member", member, false, "account")
+		may("a Manager", manager, true, "account", "mine")
+		at.change("v1:identity:groupMembership", "acct-self-u2", map[string]any{"status": "removed"})
+		may("a Manager who left", manager, false, "account", "mine")
+		return
+	}
 
 	// The account's row says who owns it. As the engine does when that changes,
 	// both people are also given a developer's place there.

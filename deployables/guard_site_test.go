@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
@@ -37,7 +38,10 @@ func in(account string, parts ...string) map[string][]string {
 }
 
 func TestCheckSiteWriteSettings(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCheckSiteWriteSettings)
+}
+
+func testCheckSiteWriteSettings(t *testing.T) {
 	start := map[string]any{"apiBase": "https://api.example.test/v1"}
 	many := map[string]any{}
 	for i := range 65 {
@@ -76,6 +80,11 @@ func TestCheckSiteWriteSettings(t *testing.T) {
 			if tc.holds {
 				h.held = in(self, "preview")
 			}
+			var want []string
+			if tc.prior == nil && !discovery.NeedsDataRight() {
+				// Where places decide, whoever makes a website may build.
+				h.held, want = in(self, append(h.held[self], "deploy")...), []string{self + " app:deployables/deploy"}
+			}
 			err := checkSiteWrite(tc.prior, tc.row, h.holds)
 			if (err == nil) != (tc.refusal == "") || (err != nil && !strings.Contains(err.Error(), tc.refusal)) {
 				t.Errorf("got %v, want a refusal naming %q", err, tc.refusal)
@@ -83,9 +92,8 @@ func TestCheckSiteWriteSettings(t *testing.T) {
 			if errors.Is(err, memql.ErrCapabilityNotHeld) != tc.notHeld {
 				t.Errorf("%v is the capability's refusal: %v, want %v", err, !tc.notHeld, tc.notHeld)
 			}
-			want := []string(nil)
 			if tc.asked {
-				want = []string{self + " app:deployables/preview"}
+				want = append(want, self+" app:deployables/preview")
 			}
 			if fmt.Sprint(h.asked) != fmt.Sprint(want) {
 				t.Errorf("asked %v, want %v", h.asked, want)
@@ -97,7 +105,10 @@ func TestCheckSiteWriteSettings(t *testing.T) {
 // The parts a change to each field of a site asks: a refused write names the
 // part it needed, and a write holding one of the alternatives passes.
 func TestCheckSiteWriteFieldParts(t *testing.T) {
-	discoverytest.RolesDecide(t)
+	discoverytest.BothWays(t, testCheckSiteWriteFieldParts)
+}
+
+func testCheckSiteWriteFieldParts(t *testing.T) {
 	const other = "v1:accounts:account:other"
 	live := func(changes map[string]any) map[string]any {
 		row := map[string]any{
@@ -126,6 +137,14 @@ func TestCheckSiteWriteFieldParts(t *testing.T) {
 		return row
 	}
 	all := in(self, "deploy", "publish", "preview", "store")
+	// Where places decide, what visitors get is the publisher's alone, and what a store is given
+	// here goes with its connection. Whoever makes a website may build.
+	serves, deployer, stores, storeParts := "app:deployables/deploy or app:deployables/publish", "", "app:deployables/publish", in(self, "deploy", "preview", "store")
+	var creates map[string][]string
+	if !discovery.NeedsDataRight() {
+		serves, deployer, stores, storeParts = "requires execute on app:deployables/publish", "app:deployables/publish", "app:deployables/store", in(self, "deploy", "preview", "publish")
+		creates = in(self, "deploy")
+	}
 	for _, tc := range []struct {
 		name    string
 		prior   map[string]any
@@ -133,16 +152,16 @@ func TestCheckSiteWriteFieldParts(t *testing.T) {
 		held    map[string][]string
 		refusal string // "" for accepted; else the parts the refusal names
 	}{
-		{"an empty draft is ordinary data", nil, draft(nil), nil, ""},
-		{"a draft created serving a bundle", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
-		{"a draft created serving a bundle by a deployer", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, "deploy"), ""},
+		{"an empty draft is ordinary data", nil, draft(nil), creates, ""},
+		{"a draft created serving a bundle", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, append([]string{"preview", "store"}, creates[self]...)...), serves},
+		{"a draft created serving a bundle by a deployer", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, "deploy"), deployer},
 		{"a site created live", nil, draft(map[string]any{"status": "live"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
 		{"a site created with a candidate", nil, draft(map[string]any{"candidateRef": "blob://sites/s1/v2/"}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
 		{"a site created bound to a store", nil, draft(map[string]any{"binding": map[string]any{"storeId": "st1"}}), in(self, "deploy", "publish", "preview"), "app:deployables/store"},
 		{"a write that changes nothing", live(nil), live(nil), nil, ""},
-		{"the served bundle changed", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v3/"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
+		{"the served bundle changed", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v3/"}), in(self, "preview", "store"), serves},
 		{"the served bundle changed by a publisher", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v3/"}), in(self, "publish"), ""},
-		{"the served bundle cleared", live(nil), live(map[string]any{"bundleRef": ""}), in(self, "preview"), "app:deployables/deploy or app:deployables/publish"},
+		{"the served bundle cleared", live(nil), live(map[string]any{"bundleRef": ""}), in(self, "preview"), serves},
 		{"going live", draft(nil), draft(map[string]any{"status": "live"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
 		{"going live by a publisher", draft(nil), draft(map[string]any{"status": "live"}), in(self, "publish"), ""},
 		{"paused", live(nil), live(map[string]any{"status": "disabled"}), in(self, "deploy"), "app:deployables/publish"},
@@ -151,7 +170,7 @@ func TestCheckSiteWriteFieldParts(t *testing.T) {
 		{"deleted", live(nil), live(map[string]any{"deleted": true}), all, "app:deployables/retire"},
 		{"production settings", live(nil), live(map[string]any{"settings": map[string]any{"apiBase": "x"}}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
 		{"production settings by a publisher", live(nil), live(map[string]any{"settings": map[string]any{"apiBase": "x"}}), in(self, "publish"), ""},
-		{"store settings", live(nil), live(map[string]any{"storeSettings": map[string]any{}}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"store settings", live(nil), live(map[string]any{"storeSettings": map[string]any{}}), storeParts, stores},
 		{"the store binding", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st2"}}), in(self, "deploy", "publish", "preview"), "app:deployables/store"},
 		{"the store binding by a store holder", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st2"}}), in(self, "store"), ""},
 		{"the same store written bare", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st1"}}), nil, ""},
@@ -159,7 +178,7 @@ func TestCheckSiteWriteFieldParts(t *testing.T) {
 		{"sandbox settings", live(nil), live(map[string]any{"sandboxSettings": map[string]any{"apiBase": "x"}}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
 		{"a candidate selected", live(nil), live(map[string]any{"candidateRef": "blob://sites/s1/v3/"}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
 		{"the candidate promoted by a publisher", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v2/", "candidateRef": ""}), in(self, "publish"), ""},
-		{"the candidate promoted by a previewer", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v2/", "candidateRef": ""}), in(self, "preview"), "app:deployables/deploy or app:deployables/publish"},
+		{"the candidate promoted by a previewer", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v2/", "candidateRef": ""}), in(self, "preview"), serves},
 		{"the candidate's artifact", live(nil), live(map[string]any{"candidateArtifactId": "a3"}), in(self, "publish", "store"), "app:deployables/deploy or app:deployables/preview"},
 		{"the hostname", live(nil), live(map[string]any{"hostname": "other.example.test"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
 		{"the kind", live(nil), live(map[string]any{"kind": "static"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
