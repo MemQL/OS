@@ -34,6 +34,7 @@ func init() {
 	dsl.RegisterTree("branding", tree)
 	for _, concept := range []string{kitConcept, defaultConcept, versionConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:branding")
+		memql.RegisterShownBy(concept, "branding/see")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
 	memql.RegisterPlugin("branding", func(p memql.PluginContext) (memql.IntegrationProvider, error) {

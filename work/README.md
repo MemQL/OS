@@ -21,7 +21,8 @@ of the primary account, where they are the account's owner, and none of a client
 account's. No one else reads one by a query, whatever their role. The account
 says where the work was done and grants nothing. For everything else there are
 the three operations below, which check who is asking and then read as the
-instance.
+instance. Where places decide a row is its person's alone, and the Owner reads
+none of somebody else's by a query either.
 
 ## Reading it
 

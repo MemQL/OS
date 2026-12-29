@@ -3,7 +3,7 @@
 package live
 
 // ticks_table_live_test.go -- what ticks_live_test.go asks, by hand: which calls each permission
-// is enough for, which of them wait, and what is left out, each with its reason.
+// is enough for, and what is left out, each with its reason.
 
 import (
 	"regexp"
@@ -53,11 +53,11 @@ var enough = map[string][]use{
 	"commerce/sales":                   about(aDevelopers, "commerceStatistics"),
 	"commerce/sales + deployables/see": about(aDevelopers, "deployableDetails"),
 
-	"deployables/see": append(about(theOrgs, "deployableInventory", "sitesInAccount"),
+	"deployables/see": append(about(theOrgs, "deployableInventory", "sitesInAccount", "customDomainsForSite", "customDomainById", "storeById", "storeByDomain", "storeChoices"),
 		about(aDevelopers, "deployableDetails", "deployableHealth, requests", "deployableHealth, visitors", "deployableHealth, history-visitors",
 			"deployableSection, release", "deployableSection, release when it is off", "deployableSection, source", "deployableSection, history", "deployableSection, history, one",
 			"packageById", "packageDeployments", "packageDeploymentById", "packagesTrackingRepos", "siteById", "siteByHostname", "sitesForPackage", "sitesBoundToStore")...),
-	"deployables/build": slices.Concat(about(theOrgs, "createSite"), about(aDevelopers, "deployableSection, buildSettings", "packageDeploy", "sitePreviewOpen", "siteSandboxAuthorizeBrowser", "setSiteCandidate", "updateSiteSandboxSettings", "revokeSitePreviewGrant",
+	"deployables/build": slices.Concat(about(theirs, "revokeSitePreviewGrant"), about(aDevelopers, "deployableSection, buildSettings", "packageDeploy", "sitePreviewOpen", "siteSandboxAuthorizeBrowser", "setSiteCandidate", "updateSiteSandboxSettings",
 		"deployableChange, release: recoverSandbox", "deployableChange, settings: configureTest", "deployableChange, source: analyze",
 		"deployableChange, history, one with a testing store: build"),
 		about(aMembers, "deployableChange, history, one: recoverBuild"), about(theOrgOwners, "deployableChange, history, one: cancelAnalysis")),
@@ -66,11 +66,10 @@ var enough = map[string][]use{
 		"deployableChange, settings: configure", "deployableChange, settings: close", "deployableChange, settings when it is off: open"),
 		about(aMembers, "deployableChange, history, one: restore")...),
 	"deployables/domains": append(about(aDevelopers, "customDomainAdd", "deployableChange, domains: addDomain"),
-		about(theOrgs, "deployableSection, domains", "customDomainDNSGuidance", "removeCustomDomain", "customDomainsForSite", "customDomainById", "deployableChange, domains: remove")...),
+		about(theOrgs, "deployableSection, domains", "customDomainDNSGuidance", "deployableChange, domains: remove")...),
 	"deployables/access": append(about(aDevelopers, "deployableSection, siteAccess"), about("", "deployableSection, siteAccess, where it has a closed part", "deployableSection, siteAccess, one closed part", "deployableSection, siteAccess, one pass", "deployableChange, siteAccess: issueAccess",
 		"deployableChange, siteAccess: issueGuest", "deployableChange, siteAccess: accessExpiry", "deployableChange, siteAccess: rotateAccess", "deployableChange, siteAccess: revokeAccess")...),
-	"deployables/store": append(about(theOrgs, "storeById", "storeByDomain", "storeChoices", "shopifyStorefrontTokenSet",
-		"createStore", "updateStore", "bindSiteStoreIfUnbound", "bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest"),
+	"deployables/store": append(about(theOrgs, "shopifyStorefrontTokenSet", "bindSiteStoreIfUnbound", "bindSitePreviewStoreIfUnbound", "deployableChange, stores: bind", "deployableChange, stores: bindTest"),
 		about(aDevelopers, "deployableSection, stores", "shopifyStorefrontStoreEnsure", "shopifySandboxStoreEnsure", "shopifySandboxTokenSet", "siteStoreSettingsSet", "updateSiteStoreBinding", "updateSitePreviewBinding")...),
 	"deployables/archive": about(aDevelopers, "siteArchive", "siteRestore", "siteRestore, one that was live", "deployableChange, release: archive", "deployableChange, release in the archive: bringBack"),
 
@@ -109,9 +108,9 @@ var enough = map[string][]use{
 	"fleet/manage": append(about("", "fleetMachines, everybody's", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
 
 	"pipelines/see": about("", "listPlatformRepositories"),
-	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "createPackage", "packageRegisterSource", "deployableSource", "deployablePlacement, all"),
+	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "packageRegisterSource", "deployableSource", "deployablePlacement, all"),
 		about(theirs, "deployablePlacement, one", "deployablePlacement, one: checkConnection"),
-		about(aDevelopers, "deployableSection, tracking", "setPackageAutoDeploy", "packageSetAutoDeploy", "deployableChange, tracking: automation", "deployableChange, tracking: checkSource",
+		about(aDevelopers, "deployableSection, tracking", "packageSetAutoDeploy", "deployableChange, tracking: automation", "deployableChange, tracking: checkSource",
 			"deployablePlacement, one: setConnection", "deployablePlacement, one whose connection has ended", "deployablePlacement, one whose connection has ended: setConnection",
 			"deployableChange, tracking: archiveSource", "deployableChange, sourceConnection: setConnection"),
 		about(theInstOwners, "deployableChange, tracking: restoreSource")),
@@ -300,54 +299,12 @@ var theirOwn = map[string]string{"fleetMachines": "names machine theirs"}
 // gets something is empty for them.
 var refusesThem = regexp.MustCompile(`^(capability_not_held( \(.*\))?|organization_forbidden \(.*\)|their role writes no records|it is not theirs to write|the Instance Owner alone writes it|gets nothing|counts none)$`)
 
-// alsoThem are further reasons with which a call waits, and what about the person each means.
-var alsoThem = map[string]string{
-	"no custom domain … that you can read": "an address of the organization is not shown to them",
-}
-
-// waits are calls that a permission is not yet enough for, and the reason with which the member
-// or the Manager who has it is refused, or both of them. Whoever is not named gets through, but for
-// money, which a Manager has only where the Owner ticks it. later says more where the reason alone doesn't.
-type waits struct {
-	both, member, manager string
-	calls                 []string
-	later                 string
-}
-
-// notYet has them by permission. One that works has to go from here.
-var notYet = map[string][]waits{
-	"deployables/build": {
-		{both: "their role writes no records",
-			calls: []string{"createSite"},
-			later: "it states no right of its own, so it waits until records follow a permission. Placing a repository makes one"},
-		{both: "it is not theirs to write",
-			calls: []string{"revokeSitePreviewGrant"},
-			later: "the record is only for whoever has the pass, so ending somebody else's waits until records follow a permission"},
-	},
-	"deployables/domains": {
-		{both: "the Instance Owner alone writes it",
-			calls: []string{"removeCustomDomain"},
-			later: "it asks for the right, and then the record's own rule refuses, until records follow a permission. Whoever has the permission removes one on the website's page"},
-		{both: "gets nothing",
-			calls: []string{"customDomainsForSite", "customDomainById"},
-			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-	},
-	"deployables/store": {
-		{both: "their role writes no records",
-			calls: []string{"createStore", "updateStore"},
-			later: "it states no right of its own, so it waits until records follow a permission. The calls for a website's store make one and change it"},
-		{member: "gets nothing",
-			calls: []string{"storeById", "storeByDomain", "storeChoices"},
-			later: "a query has no action that could ask the right for them, so it waits until records follow a permission"},
-	},
-	"pipelines/connect": {
-		{member: "organization_forbidden (this app is not available to you in this organization)", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
-			calls: []string{"createPackage"},
-			later: "the record is of Deployables and the action of repositories, so it waits until records follow a permission. packageRegisterSource adds one"},
-		{member: "it is not theirs to write", manager: "organization_forbidden (this change belongs to an action of the app, or to the Owner)",
-			calls: []string{"setPackageAutoDeploy"},
-			later: "the record is of Deployables and the action of repositories, so it waits until records follow a permission. packageSetAutoDeploy does it"},
-	},
+// eitherOf are the calls that this other permission is enough for as well.
+var eitherOf = map[string]string{
+	"packageById":           "pipelines/see",
+	"packageDeployments":    "pipelines/see",
+	"packageDeploymentById": "pipelines/see",
+	"packagesTrackingRepos": "pipelines/see",
 }
 
 // notHere are the calls, and the uses of a call, that are not in the table, by the reason.
@@ -361,6 +318,12 @@ var notHere = map[string][]string{
 		"campaignSubscribe", "publishedProductReviews", "reviewsDraftFromLink", "reviewsSubmitFromLink", "wholesaleSubmitApplication"},
 	"it states no right of its own, and is the Owner's. A call or a page that asks for the permission writes it for others": {
 		"updateSiteBundle", "updateSiteSettings", "updateSiteShopperForms", "updateSiteStoreSettings"},
+	"it writes a record that the Owner alone writes. A page or a call that asks for the permission writes it for others": {
+		"createStore", "updateStore", "removeCustomDomain"},
+	"it states no right of its own, and is the Owner's. Others have a website by placing its repository": {
+		"createSite"},
+	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
+		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
 		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer"},
 	"it takes fleet/add besides, for a machine of one's own": {

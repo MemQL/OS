@@ -81,8 +81,8 @@ func init() {
 		return err
 	})
 	memql.RegisterOwnerStampedAtBirth(credentialConcept, "The credential belongs to its issuer.")
+	memql.RegisterPersonal(credentialConcept)
 	memql.RegisterWriteGuard(credentialConcept, guardCredential)
-
 }
 func (*Sources) IntegrationName() string { return "pipelines" }
 func (s *Sources) Capabilities() []memql.IntegrationCapability {

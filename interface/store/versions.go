@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/screen"
@@ -164,7 +166,13 @@ func (s *service) load(ctx context.Context, c caller, entry catalogue.Entry) (*s
 		st.versions = append(st.versions, version{ID: a.ID(), Arrangement: a, Made: "rules"})
 		st.generated++
 	}
-	votes, err := readAll(ctx, s.rows, votesQuery, map[string]any{"accountId": c.account, "screen": shape.Screen})
+	counts := ctx
+	if !discovery.NeedsDataRight() { // each vote is its person's own, and the instance counts them all
+		if counts, err = memql.ContextAsInstance(ctx, instanceActor); err != nil {
+			return nil, err
+		}
+	}
+	votes, err := readAll(counts, s.rows, votesQuery, map[string]any{"accountId": c.account, "screen": shape.Screen})
 	if err != nil {
 		return nil, err
 	}

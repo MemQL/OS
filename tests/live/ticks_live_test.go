@@ -124,15 +124,23 @@ func TestATickIsEnoughLive(t *testing.T) {
 					refused(name, one.text, "the Manager, and it is money", got)
 					continue
 				}
-				if want := waitsFor(name, one.text, who); got.no != want {
-					t.Errorf("%s: %s, asked by the %s with it: %q, and it waits with %q. They get %v, and the Owner %v", name, one.text, who, got.no, want, got.facts, is.facts)
+				if got.no != "" {
+					t.Errorf("%s: %s, asked by the %s with it: %q. They get %v, and the Owner %v", name, one.text, who, got.no, got.facts, is.facts)
 				}
 			}
 			refused(name, one.text, "a member with nothing", w.gets(t, nothing, one, &is))
 		}
 		for _, without := range permissions {
-			w.ticks(t, everyOther, slices.DeleteFunc(slices.Clone(theTeams), func(p string) bool { return p == without || needs(t, p, without) }))
+			ticked := slices.DeleteFunc(slices.Clone(theTeams), func(p string) bool { return p == without || needs(t, p, without) })
+			w.ticks(t, everyOther, ticked)
 			for _, one := range enough[name] {
+				if other := eitherOf[one.text]; other != "" {
+					w.ticks(t, everyOther, []string{other})
+					if got := w.gets(t, everyOther, one, nil); got.no != "" {
+						t.Errorf("%s: %s, asked by a member with %s: %s %v", name, one.text, other, got.no, got.facts)
+					}
+					w.ticks(t, everyOther, slices.DeleteFunc(slices.Clone(ticked), func(p string) bool { return p == other || needs(t, p, other) }))
+				}
 				is := owners[one.text]
 				part := moneyIn[one.text]
 				w.money = part != "" && without == "commerce/sales" // it is what they lack
@@ -140,6 +148,9 @@ func TestATickIsEnoughLive(t *testing.T) {
 				w.money = false
 				if part != "" && without == "commerce/sales" && got.tells(part) {
 					t.Errorf("%s: %s tells somebody without %s of %s", name, one.text, without, part)
+				}
+				if eitherOf[one.text] != "" {
+					w.ticks(t, everyOther, ticked)
 				}
 				if partly[one.text][without] != "" && strings.HasPrefix(got.no, lessThan) {
 					continue
@@ -240,17 +251,6 @@ func (w *ticking) showsWhatWasDone(t *testing.T, leads map[string]*livePerson, m
 	}
 }
 
-// waitsFor is why this call does not yet work for the member or the Manager who has the
-// permission, or "" where it does.
-func waitsFor(name, text, who string) string {
-	for _, one := range notYet[name] {
-		if slices.Contains(one.calls, text) {
-			return cmp.Or(one.both, map[string]string{"member": one.member, "Manager": one.manager, withMoney: one.manager}[who])
-		}
-	}
-	return ""
-}
-
 // onlyReads says whether a call is one that changes nothing for anybody.
 func (w *ticking) onlyReads(one use) bool {
 	name, _, _ := strings.Cut(one.text, ", ")
@@ -347,21 +347,9 @@ func TestEveryUseHasItsPermission(t *testing.T) {
 	for text := range theirOwn {
 		known("theirOwn", text)
 	}
-	seen := map[string]bool{}
-	for name, later := range notYet {
-		for _, one := range later {
-			for _, reason := range []string{one.both, one.member, one.manager} {
-				if reason != "" && !refusesThem.MatchString(reason) && alsoThem[reason] == "" && !strings.HasPrefix(reason, lessThan) || strings.Contains(reason, "it was written") {
-					t.Errorf("notYet has %q for %q, which is no reason about a person", reason, one.calls)
-				}
-			}
-			for _, text := range one.calls {
-				if seen[name+text] || one.both+one.member+one.manager == "" || !slices.ContainsFunc(enough[name], func(one use) bool { return one.text == text }) {
-					t.Errorf("notYet has %s, %s twice, without a reason or without a question", name, text)
-				}
-				seen[name+text] = true
-			}
-		}
+	for text, permission := range eitherOf {
+		known("eitherOf", text)
+		registered(t, permission)
 	}
 }
 
@@ -638,7 +626,7 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 			continue
 		}
 		w.people[p.id] = p
-		own = append(own, w.holds(p.id, credentialKind, ""))
+		own = append(own, w.holds(p.id, credentialKind, ""), w.filled(w.holds(p.id, grantKind, ""))) // for the organization's website
 		if i >= withSources {
 			w.addsMachine(t, p.id, queue.Actor{Account: "self", Person: p.id})
 			continue
@@ -775,7 +763,7 @@ const lessThan = "less than the Owner: "
 func (w *ticking) gets(t *testing.T, p *livePerson, one use, owners *got) got {
 	t.Helper()
 	w.people[theirs] = p
-	for _, kind := range []string{credentialKind, aMachine, aRequested, siteKind, packageKind, deploymentKind, waiting} {
+	for _, kind := range []string{credentialKind, grantKind, aMachine, aRequested, siteKind, packageKind, deploymentKind, waiting} {
 		if delete(w.records[kind], theirs); w.records[kind][p.id] != nil {
 			w.records[kind][theirs] = w.records[kind][p.id]
 		}

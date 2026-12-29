@@ -14,8 +14,10 @@ import (
 )
 
 func init() {
-	memql.RegisterOrganizationOwned("v1:deployables:package", "app:deployables")
-	memql.RegisterOrganizationOwned("v1:deployables:packageDeployment", "app:deployables")
+	for _, concept := range []string{"v1:deployables:package", "v1:deployables:packageDeployment"} {
+		memql.RegisterOrganizationOwned(concept, "app:deployables")
+		memql.RegisterShownBy(concept, "deployables/see", "pipelines/see")
+	}
 	memql.RegisterWriteGuard("v1:deployables:package", guardPackage)
 	memql.RegisterWriteGuard("v1:deployables:packageDeployment", guardDeployment)
 }

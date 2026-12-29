@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,6 +84,31 @@ func TestTheSharedLookGoesByThePermissionToChangeIt(t *testing.T) {
 			if err := call(); !errors.Is(err, broken) || errors.Is(err, memql.ErrCapabilityNotHeld) || len(f.rows.seen()) != before {
 				t.Errorf("%s %s with the ticks unread: %v", who, what, err)
 			}
+		}
+	}
+}
+
+// ownVotes answers with votes as the Engine does where places decide: each person gets their own.
+type ownVotes struct{ *memoryRows }
+
+func (r ownVotes) read(ctx context.Context, query string, args map[string]any, cursor string) ([]map[string]any, string, error) {
+	rows, next, err := r.memoryRows.read(ctx, query, args, cursor)
+	if by := actorOf(ctx); query == votesQuery && by != instanceActor {
+		rows = slices.DeleteFunc(rows, func(row map[string]any) bool { return text(row, "voterId") != by })
+	}
+	return rows, next, err
+}
+
+func TestTheVotesOfEverybodyAreCounted(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	f := newFixture(t)
+	f.s.rows = ownVotes{f.rows}
+	version := f.must(viewer, opList, signIn(nil)).Versions[1].ID
+	f.must(viewer, opVote, signIn(map[string]any{"versionId": version, "value": "like"}))
+	f.must(plainUser, opVote, signIn(map[string]any{"versionId": version, "value": "dislike"}))
+	for _, v := range f.must(plainUser, opList, signIn(nil)).Versions {
+		if v.ID == version && (v.Likes != 1 || v.Dislikes != 1 || v.Mine != "dislike") {
+			t.Errorf("somebody is told of %d likes and %d dislikes, their own %q", v.Likes, v.Dislikes, v.Mine)
 		}
 	}
 }

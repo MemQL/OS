@@ -26,6 +26,7 @@ const EndpointSecret, AccessKeySecret = "EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_
 
 func init() {
 	dsl.RegisterTree("email", tree)
+	memql.RegisterShownBy("v1:email:sendOperation", "email/connection") // it says what was sent to whom
 	memql.RegisterPlugin("email", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
 		// The receipts take write gates on the gate pool and on nothing else: a
 		// context without it is refused here, not by the first send.
