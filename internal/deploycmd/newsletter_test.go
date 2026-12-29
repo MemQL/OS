@@ -211,7 +211,7 @@ func countingInstance(t *testing.T, status string, counts map[string]int) *answe
 		},
 		"query deliveryCounts":             count("journeyId", "templateId", "status", "providerStatus"),
 		"query newsletterEngagementCounts": count("journeyId", "kind"),
-		"query templates": func(map[string]any) []map[string]any {
+		"pages templatesForAccount": func(map[string]any) []map[string]any {
 			return []map[string]any{
 				{"id": "v1:campaigns:template:t1", "accountId": "v1:accounts:account:self", "name": "News", "subject": "News"},
 				{"id": "v1:campaigns:template:t2", "accountId": "v1:accounts:account:self", "name": "Never sent", "subject": "Never sent"},
@@ -273,7 +273,7 @@ func TestEmailReportCountsByTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"accountId": "self", "more": false, "emails": []map[string]any{{"templateId": "t1", "name": "News", "subject": "News",
+	want := map[string]any{"accountId": "self", "emails": []map[string]any{{"templateId": "t1", "name": "News", "subject": "News",
 		"sent": 9, "failed": 1, "skipped": 2, "reports": map[string]any{"delivered": 8, "noReport": 1}}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("printed %v\nwant    %v", got, want)

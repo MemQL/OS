@@ -349,7 +349,7 @@ func EmailRetry(ctx context.Context, c Call, journeyID, enrollmentID string) (ma
 }
 
 // emailPage is the most rows the audiences and journeys queries answer: a
-// full page may have more after it, which a Call cannot page to.
+// full page may have more after it, which EmailStatus does not read.
 const emailPage = 50
 
 // EmailStatus reads, and only reads, where an organization's email stands:

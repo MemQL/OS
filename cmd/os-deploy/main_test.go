@@ -125,8 +125,8 @@ func TestAFailureWithoutAReasonIsTold(t *testing.T) {
 // webAPI serves the API's web address over TLS with a certificate this
 // computer does not know, and returns the address with the file that names the
 // certificate. It greets a client that carries the token, and answers every
-// query with no rows.
-func webAPI(t *testing.T, refuse http.HandlerFunc) (address, certificate string) {
+// query with no rows, or with the result answer gives for it as JSON.
+func webAPI(t *testing.T, refuse http.HandlerFunc, answer func(query, cursor string) string) (address, certificate string) {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if refuse != nil {
@@ -153,8 +153,12 @@ func webAPI(t *testing.T, refuse http.HandlerFunc) (address, certificate string)
 				t.Errorf("the API was sent %v: %v", &asked, err)
 				return
 			}
-			conn.Write(context.Background(), websocket.MessageText, fmt.Appendf(nil, `{"correlateTo":%q,"queryResult":{"requestId":%q,"done":true}}`,
-				asked.GetMessageId(), asked.GetExecuteQuery().GetRequestId()))
+			result := ""
+			if answer != nil {
+				result = `,"result":` + answer(asked.GetExecuteQuery().GetQuery(), asked.GetExecuteQuery().GetCursor())
+			}
+			conn.Write(context.Background(), websocket.MessageText, fmt.Appendf(nil, `{"correlateTo":%q,"queryResult":{"requestId":%q,"done":true%s}}`,
+				asked.GetMessageId(), asked.GetExecuteQuery().GetRequestId(), result))
 		}
 	}))
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
@@ -170,7 +174,7 @@ func webAPI(t *testing.T, refuse http.HandlerFunc) (address, certificate string)
 func TestACommandRunsAtTheAPIsWebAddress(t *testing.T) {
 	command := func(refuse http.HandlerFunc) (string, error) {
 		t.Helper()
-		address, certificate := webAPI(t, refuse)
+		address, certificate := webAPI(t, refuse, nil)
 		t.Setenv("MEMQL_ENDPOINT", address)
 		t.Setenv("MEMQL_ACCESS_TOKEN", "fixture-operator-token")
 		t.Setenv("MEMQL_CA_FILE", certificate)
@@ -1181,6 +1185,50 @@ func TestEmailPeopleWritesAFileOfItsOwnersAlone(t *testing.T) {
 	}
 }
 
+// TestEmailReportReadsEveryTemplate: an instance answers 50 templates at a time,
+// newest first, and the one that was sent is the oldest of 120.
+func TestEmailReportReadsEveryTemplate(t *testing.T) {
+	const total, page = 120, 50
+	repeats := false // the instance answers the first page again and again
+	address, certificate := webAPI(t, nil, func(query, cursor string) string {
+		switch {
+		case strings.HasPrefix(query, "query templatesForAccount("):
+			from, _ := strconv.Atoi(cursor)
+			if repeats {
+				from = 0
+			}
+			rows, meta := []string{}, ""
+			for i := from; i < min(from+page, total); i++ {
+				rows = append(rows, fmt.Sprintf(`{"id":"v1:campaigns:template:t%d","accountId":"v1:accounts:account:self","name":"N%d","subject":"S%d"}`, i, i, i))
+			}
+			if from+page < total {
+				meta = fmt.Sprintf(`"meta":{"hasMore":true,"cursor":"%d"},`, from+page)
+			}
+			return `{` + meta + `"data":[` + strings.Join(rows, ",") + `]}`
+		case strings.HasPrefix(query, "builtin campaignCount") && strings.Contains(query, fmt.Sprintf(`"t%d"`, total-1)) && strings.Contains(query, `"sent"`) && !strings.Contains(query, "providerStatus"):
+			return `{"data":[{"reason":"ok","count":3,"atLeast":false}]}`
+		case strings.HasPrefix(query, "builtin campaignCount"):
+			return `{"data":[{"reason":"ok","count":0,"atLeast":false}]}`
+		}
+		t.Errorf("the instance was asked %s", query)
+		return `{}`
+	})
+	t.Setenv("MEMQL_ENDPOINT", address)
+	t.Setenv("MEMQL_ACCESS_TOKEN", "fixture-operator-token")
+	t.Setenv("MEMQL_CA_FILE", certificate)
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"email-report", "--account", "self"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`"emails":[{"failed":0,"name":"N%d",`, total-1); !strings.Contains(out.String(), want) {
+		t.Errorf("email-report printed %s, want the email that was sent", out.String())
+	}
+	repeats = true
+	if err := run(t.Context(), []string{"email-report", "--account", "self"}, io.Discard); err == nil {
+		t.Error("a list that never ends was taken for one that did")
+	}
+}
+
 // TestNewsletterCommandsCallWhatTheyName: each command reaches its own
 // operation with the options it was given, and none leaves a required one out.
 func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
@@ -1203,7 +1251,7 @@ func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
 		{[]string{"newsletter-send", "--track", "--template", "t1", "--audience", "a1", "--sender", "s1"}, "builtin campaignSendNewsletter",
 			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "track": true}},
 		{[]string{"newsletter-status", "--id", "n1"}, "query journeyById", map[string]any{"journeyId": "n1"}},
-		{[]string{"email-report", "--account", "self"}, "query templates", nil},
+		{[]string{"email-report", "--account", "self"}, "pages templatesForAccount", map[string]any{"accountId": "self"}},
 		{[]string{"email-report", "--account", "self", "--template", "t1"}, "query templateById", map[string]any{"templateId": "t1"}},
 	} {
 		parsed, err := parseCommand(c.args)

@@ -325,6 +325,13 @@ func TestNewslettersLive(t *testing.T) {
 		fmt.Sprint(out["skipped"]) != "map[unsubscribed:1]" || fmt.Sprint(out["reports"]) != "map[delivered:1 noReport:3]" {
 		t.Errorf("finished, newsletter-status printed %v", out)
 	}
+	// Fifty emails were written since, a whole page of them, and the report still
+	// names the one that went.
+	for i := range 50 {
+		write(fmt.Sprintf("templates/later-%02d.json", i), `{"name": "Later", "subject": "Later news", "status": "draft"}`)
+		write(fmt.Sprintf("templates/later-%02d.txt", i), "Later.\n")
+	}
+	applied()
 	report := deploy("email-report", "--account", "self")
 	if emails, _ := report["emails"].([]any); len(emails) != 1 || emails[0].(map[string]any)["templateId"] != december || fmt.Sprint(emails[0].(map[string]any)["sent"]) != "4" {
 		t.Errorf("email-report printed %v", report)

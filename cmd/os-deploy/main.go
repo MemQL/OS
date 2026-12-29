@@ -725,9 +725,15 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		if kind == "identity" {
 			return passkeyLink(ctx, dispatcher, args)
 		}
+		if kind == "pages" {
+			op = "query " + name
+		}
 		rendered, err := parser.RenderCall(op, args)
 		if err != nil {
 			return nil, errors.New("could not prepare the request")
+		}
+		if kind == "pages" {
+			return everyPage(ctx, queries, rendered)
 		}
 		result, err := queries.ExecuteNamed(ctx, name, rendered)
 		if err != nil {
@@ -744,6 +750,26 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	encoder := json.NewEncoder(stdout)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(result)
+}
+
+// everyPage is the rows of a query's every page, in its order.
+func everyPage(ctx context.Context, queries *client.QueryClient, query string) ([]map[string]any, error) {
+	rows, seen := []map[string]any{}, map[string]bool{"": true}
+	for cursor := ""; ; {
+		page, err := queries.ExecutePaginated(ctx, query, cursor)
+		if err != nil {
+			return nil, publicCallError(err)
+		}
+		rows = append(rows, page.Rows...)
+		cursor = page.NextCursor
+		switch {
+		case cursor == "" && !page.HasMore:
+			return rows, nil
+		case seen[cursor]:
+			return nil, errors.New("the instance answered no next page, or the same one twice")
+		}
+		seen[cursor] = true
+	}
 }
 
 // passkeyLink asks the instance for a link that adds a passkey for a person. Its

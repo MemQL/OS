@@ -365,7 +365,7 @@ func EmailReport(ctx context.Context, c Call, account, templateID string) (map[s
 	if account = bareIn(accountType, account); account == "" {
 		return nil, errors.New("expected an account ID")
 	}
-	op, args := "query templates", map[string]any(nil)
+	op, args := "pages templatesForAccount", map[string]any{"accountId": account}
 	if templateID != "" {
 		if templateID = bareIn(templateType, templateID); templateID == "" {
 			return nil, errors.New("expected a template ID")
@@ -404,5 +404,5 @@ func EmailReport(ctx context.Context, c Call, account, templateID string) (map[s
 	if templateID != "" && len(emails) == 0 {
 		return nil, fmt.Errorf("no template %s of this organization is readable", templateID)
 	}
-	return map[string]any{"accountId": account, "emails": emails, "more": templateID == "" && len(rows) >= emailPage}, nil
+	return map[string]any{"accountId": account, "emails": emails}, nil
 }

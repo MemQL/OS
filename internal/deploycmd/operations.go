@@ -12,7 +12,8 @@ import (
 )
 
 // Call uses a qualified SDK operation such as "query siteById". The transport
-// returns caller-visible rows and public errors only.
+// returns caller-visible rows and public errors only. A query answers its first
+// page; asked as "pages templatesForAccount" it answers every one.
 type Call func(context.Context, string, map[string]any) ([]map[string]any, error)
 
 type Placement struct{ Deployable, Hostname string }
