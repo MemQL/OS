@@ -34,8 +34,8 @@ var enough = map[string][]use{
 
 	"campaigns/see": about(aDevelopers, "audiences", "audienceById", "templates", "templatesForAccount", "templateById", "templateAtRevision",
 		"senderIdentities", "senderIdentityById", "senderIdentitiesForAccount", "newsletterForSite", "journeys", "newsletters", "journeyById",
-		"newsletterEngagementCounts", "campaignSendingReadiness", "campaignPeople, how many",
-		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages"),
+		"campaignSendingReadiness", "campaignPeople, how many",
+		"campaignCount, people", "campaignCount, subscribers", "campaignCount, runs", "campaignCount, messages", "campaignCount, engagement"),
 	"campaigns/people": about(aDevelopers, "campaignPeople", "audienceRosterForSend",
 		"consentEventsBySubscriber", "consentStatus", "journeyEnrollmentsByStatus", "newsletterConsentById", "newsletterSignupById", "recipientById", "recipientInAudienceByDigest"),
 	"campaigns/write": append(about(theOrgs, "campaignSaveTemplate, a new one", "campaignSaveAudience, a new one"),

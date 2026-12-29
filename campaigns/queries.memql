@@ -366,7 +366,7 @@ query delivery deliveryCounts {
 
 /// How many messages of one newsletter were opened, or had a link followed.
 @actor
-@requiresCapability("read", "app:campaigns")
+@serverOnly
 query newsletterEngagement newsletterEngagementCounts {
   args {
     journeyId  string!

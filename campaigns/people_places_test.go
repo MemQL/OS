@@ -154,6 +154,7 @@ func TestTheNumbersStay(t *testing.T) {
 		{map[string]any{"of": "runs", "journeyId": "j1", "status": "failed"}, "journeyEnrollmentCounts", map[string]any{"journeyId": "j1", "status": "failed"}},
 		{map[string]any{"of": "messages", "journeyId": "j1", "status": "sent"}, "deliveryCounts", map[string]any{"journeyId": "j1", "status": "sent"}},
 		{map[string]any{"of": "messages", "templateId": "t1", "providerStatus": "bounced"}, "deliveryCounts", map[string]any{"templateId": "t1", "providerStatus": "bounced"}},
+		{map[string]any{"of": "engagement", "journeyId": "j1", "kind": "opened"}, "newsletterEngagementCounts", map[string]any{"journeyId": "j1", "kind": "opened"}},
 	} {
 		got, err := count(c.args)
 		want, _ := parser.RenderCall("query "+c.runs, c.with)
@@ -168,6 +169,8 @@ func TestTheNumbersStay(t *testing.T) {
 		"a series that is not there": {"of": "runs", "journeyId": "none"},
 		"messages of nothing":        {"of": "messages"},
 		"one of two that is missing": {"of": "messages", "templateId": "t1", "journeyId": "none"},
+		"openings of nothing":        {"of": "engagement", "kind": "opened"},
+		"a newsletter's something":   {"of": "engagement", "journeyId": "j1"},
 		"something else":             {"of": "addresses", "audienceId": "letters"},
 	} {
 		if got, err := count(args); err != nil || got["reason"] != "refused" || len(asked) > 0 {

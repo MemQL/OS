@@ -27,8 +27,13 @@ func TestSomebodyWhoSeesNoPeopleIsToldNumbers(t *testing.T) {
 	if n, past, err := counted(t.Context(), call, "query audienceSubscriberCount", args); n != 2 || !past || err != nil {
 		t.Errorf("subscribers: %d, %v, %v", n, past, err)
 	}
+	opened := map[string]any{"journeyId": "n1", "kind": "opened"}
+	if n, _, err := counted(t.Context(), call, "query newsletterEngagementCounts", opened); n != 3 || err != nil {
+		t.Errorf("opened: %d, %v", n, err)
+	}
 	if want := []recorded{{"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "people"}},
-		{"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "subscribers"}}}; !reflect.DeepEqual(instance.calls, want) {
+		{"builtin campaignCount", map[string]any{"audienceId": "a1", "of": "subscribers"}},
+		{"builtin campaignCount", map[string]any{"journeyId": "n1", "kind": "opened", "of": "engagement"}}}; !reflect.DeepEqual(instance.calls, want) {
 		t.Errorf("asked %v, want %v", instance.calls, want)
 	}
 	instance.answers["builtin campaignCount"] = always(map[string]any{"reason": "refused", "message": "Not this one."})

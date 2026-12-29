@@ -1,7 +1,7 @@
 package campaigns
 
 // count.go -- campaignCount: how many people a list has, runs an automation and
-// messages an email. Where places decide, whoever sees newsletters is told how many
+// messages an email, and how often a newsletter was opened. Where places decide, whoever sees newsletters is told how many
 // there are and not who they are, so the instance counts, of what the caller is
 // shown themself.
 
@@ -21,9 +21,10 @@ var counts = map[string]struct {
 	"subscribers": {"audienceSubscriberCount", []string{"audienceId"}},
 	"runs":        {"journeyEnrollmentCounts", []string{"journeyId", "status", "stepId", "exitReason"}},
 	"messages":    {"deliveryCounts", []string{"templateId", "journeyId", "status", "providerStatus"}},
+	"engagement":  {"newsletterEngagementCounts", []string{"journeyId", "kind"}},
 }
 
-const countNeedsOne = "Count the people or subscribers of an audience, the runs of an automation, or the messages of an email or a newsletter."
+const countNeedsOne = "Count the people or subscribers of an audience, the runs of an automation, the messages of an email or a newsletter, or the opened or clicked of a newsletter."
 
 // handleCount is campaignCount.
 func (w *Worker) handleCount(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -73,7 +74,7 @@ func (w *Worker) counted(ctx context.Context, args map[string]any) (map[string]a
 		}
 		asked[key], named = bare(value), named+1
 	}
-	if named == 0 {
+	if named == 0 || argString(args, "of") == "engagement" && asked["kind"] == nil {
 		return nil, refusal(countNeedsOne)
 	}
 	instance, err := asInstanceByPlace(ctx, "counts")

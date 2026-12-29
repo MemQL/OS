@@ -646,6 +646,9 @@ campaignCount, runs | a client's person's | says refused | Owner, Manager, campa
 campaignCount, messages | theirs, another member's, a member's, a Manager's, the Owner's | is answered | Owner, Manager, campaigns, a badge of a member with campaigns/write
 campaignCount, messages | any | refused: capability_not_held (read app:campaigns) | a member, but not campaigns, a badge of a member with campaigns/write
 campaignCount, messages | a client's person's | says refused | Owner, Manager, campaigns, a badge of a member with campaigns/write
+campaignCount, engagement | theirs, another member's, a member's, a Manager's, the Owner's | is answered | Owner, Manager, campaigns, a badge of a member with campaigns/write
+campaignCount, engagement | any | refused: capability_not_held (read app:campaigns) | a member, but not campaigns, a badge of a member with campaigns/write
+campaignCount, engagement | a client's person's | says refused | Owner, Manager, campaigns, a badge of a member with campaigns/write
 campaignJourneyAdvance |  | refused: the server alone asks this | everybody
 campaignJourneyAwaitConfirmation |  | refused: the server alone asks this | everybody
 campaignJourneyComplete |  | refused: the server alone asks this | everybody
@@ -779,9 +782,6 @@ journeys |  | names audience: theirs, another member's, a member's, a Manager's,
 newsletterConsentById | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns/people
 newsletterConsentById | theirs, another member's, a member's, a Manager's, the Owner's | names recipient: this one; shows consentEvent: this one | Owner, Manager, campaigns/people
 newsletterConsentById | a client's person's | gets nothing | everybody
-newsletterEngagementCounts | theirs, another member's, a member's, a Manager's, the Owner's | counts some | Owner, Manager, campaigns, a badge of a member with campaigns/write
-newsletterEngagementCounts | any | refused: capability_not_held (read app:campaigns) | a member, but not campaigns, a badge of a member with campaigns/write
-newsletterEngagementCounts | a client's person's | counts none | Owner, Manager, campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs, another member's, a member's, a Manager's, the Owner's | gets nothing | a member, but not campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs, another member's, a member's, a Manager's, the Owner's | names audience: this one; names store: the organization's; shows newsletterBinding: this one | Owner, Manager, campaigns, a badge of a member with campaigns/write
 newsletterForSite | theirs in no account, the organization's, nobody's, a client's person's, a client's | gets nothing | everybody

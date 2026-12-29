@@ -47,8 +47,8 @@ var routes = func() map[string]route {
 	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
 	add("campaigns", "newsletter manager", "one email sent once to a list after a look, set by os-deploy", restricted, "campaignSendNewsletter campaignTestEmail")
-	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters newsletterEngagementCounts")
-	add("campaigns", "campaigns reader", "counts that campaignCount asks for whoever reads campaigns", backing, "audienceRosterSize audienceSubscriberCount journeyEnrollmentCounts deliveryCounts")
+	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters")
+	add("campaigns", "campaigns reader", "counts that campaignCount asks for whoever reads campaigns", backing, "audienceRosterSize audienceSubscriberCount journeyEnrollmentCounts deliveryCounts newsletterEngagementCounts")
 	add("campaigns", "campaigns reader", "a list's people and where each stands, shown by os-deploy", restricted, "campaignPeople")
 	add("campaigns", "newsletter manager", "one person added to a list by hand, who still confirms, set by os-deploy", restricted, "campaignAddPerson")
 
@@ -173,7 +173,6 @@ var contextual = map[string]string{
 	"campaigns/campaignTestEmail":               "newsletters.send",
 	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
 	"campaigns/consentStatus":                   "subscriber.consentHistory",
-	"campaigns/newsletterEngagementCounts":      "newsletters.results",
 	"campaigns/newsletters":                     "newsletters.results",
 	"campaigns/newsletterConsentById":           "subscriber.consentRecord",
 	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",

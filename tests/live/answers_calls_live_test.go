@@ -114,7 +114,8 @@ var asked = map[string][]ask{
 	// Campaigns.
 	"campaignConfigureNewsletter": {{args: fm{"siteId": "{v1:deployables:site}", "audienceId": "{v1:campaigns:audience}", "consentText": "Yes, write to me about {word}.", "enabled": true, "expectedRevision": "{v1:campaigns:newsletterBinding.at}"}}},
 	"campaignCount": {{what: "people", args: fm{"of": "people", "audienceId": "{v1:campaigns:audience}"}}, {what: "subscribers", args: fm{"of": "subscribers", "audienceId": "{v1:campaigns:audience}"}},
-		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}}},
+		{what: "runs", args: fm{"of": "runs", "journeyId": "{v1:campaigns:journey}"}}, {what: "messages", args: fm{"of": "messages", "journeyId": "{v1:campaigns:journey}"}},
+		{what: "engagement", args: fm{"of": "engagement", "journeyId": "{v1:campaigns:journey}", "kind": "opened"}}},
 	"campaignPeople":     {{args: fm{"audienceId": "{v1:campaigns:audience}"}}, {what: "how many", args: fm{"audienceId": "{v1:campaigns:audience}", "countOnly": true}}},
 	"campaignLinkKey":    {{}, {what: "a new one", args: fm{"rotate": true}}},
 	"campaignMovePerson": {{args: fm{"siteId": "{v1:deployables:site}", "person": fm{"email": "{word}@example.test", "status": "subscribed", "joinedAt": earlier}}, about: ofSomebody}},
@@ -141,7 +142,6 @@ var asked = map[string][]ask{
 	"consentEventsBySubscriber":   {{args: fm{"emailDigest": "{v1:campaigns:consentEvent.emailDigest}"}}},
 	"consentStatus":               {{args: fm{"emailDigest": "{v1:campaigns:consentEvent.emailDigest}"}}},
 	"journeyEnrollmentsByStatus":  {{args: fm{"journeyId": "{v1:campaigns:journey}", "status": "failed"}}},
-	"newsletterEngagementCounts":  {{args: fm{"journeyId": "{v1:campaigns:journey}", "kind": "opened"}}},
 	"recipientInAudienceByDigest": {{args: fm{"audienceId": "{v1:campaigns:audience}", "emailDigest": "{v1:campaigns:recipient.emailDigest}"}}},
 	"templateAtRevision":          {{args: fm{"templateId": "{v1:campaigns:template}", "revision": "{v1:campaigns:template.at}"}}},
 

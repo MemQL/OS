@@ -97,7 +97,7 @@ func numbers(of, subject, effect string) discovery.Binding {
 		inputs["status"], inputs["stepId"], inputs["exitReason"] = discovery.Person, discovery.Person, discovery.Person
 	}
 	var unused []string
-	for _, input := range []string{"audienceId", "templateId", "journeyId", "status", "stepId", "exitReason", "providerStatus"} {
+	for _, input := range []string{"audienceId", "templateId", "journeyId", "status", "stepId", "exitReason", "providerStatus", "kind"} {
 		if inputs[input] == "" {
 			inputs[input], unused = discovery.Person, append(unused, input)
 		}

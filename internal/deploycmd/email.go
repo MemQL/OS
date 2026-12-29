@@ -450,7 +450,7 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 
 // countOf is what campaignCount calls each count.
 var countOf = map[string]string{"query audienceRosterSize": "people", "query audienceSubscriberCount": "subscribers",
-	"query journeyEnrollmentCounts": "runs", "query deliveryCounts": "messages"}
+	"query journeyEnrollmentCounts": "runs", "query deliveryCounts": "messages", "query newsletterEngagementCounts": "engagement"}
 
 // WithCounts is c for a command that counts people: campaignCount answers the counts, which name
 // nobody.
