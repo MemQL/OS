@@ -362,7 +362,8 @@ var notHere = map[string][]string{
 	"it is about rights themselves, which no permission of an app gives": {
 		"activeCapabilities", "activeRoles", "capabilitiesForResourceType", "capabilitiesForRole", "capabilityGrant", "effectiveAccessForSubject",
 		"effectiveCapabilitiesForActor", "governanceCanCreatePrincipal", "governanceCanManagePrincipal", "grantById", "grantRevoke", "grantSet", "grantsForResource",
-		"grantsForSubject", "myPermissions", "permissionsOffered", "personPermissions", "personPermissionsSet", "rbacCanCreatePrincipal", "rbacGovernPrincipal",
+		"grantsForSubject", "myPermissions", "permissionsOffered", "personPermissions", "personPermissionsSet", "personRolesCheck", "personRolesSet",
+		"roleCheck", "roleDelete", "roleReset", "roleSave", "rolesList", "rbacCanCreatePrincipal", "rbacGovernPrincipal",
 		"roleBySlug", "roleCreate", "roleDeactivate", "roleUpdate"},
 	"it is about the instance and its nodes, and no permission of an app opens it": {
 		"bootstrapCluster", "clusterInfraRefresh", "clusterNodeTypes", "clusterNodes", "clusterSpawnEvents", "createDatabase", "createIdentityProvider", "createNode",

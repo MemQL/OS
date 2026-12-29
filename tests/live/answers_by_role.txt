@@ -720,6 +720,14 @@ read v1:rbac:grant |  | shows grant.grantedBy: the organization's | a Developer 
 read v1:rbac:grant |  | shows grant: the organization's | Owner, Developer, Admin
 make or change v1:rbac:grant | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
 make or change v1:rbac:grant | the organization's | refused: their role writes no records | Viewer, Client, Closed client
+read v1:rbac:permissionSet |  | gets nothing | Member, Viewer, Client, Closed client
+read v1:rbac:permissionSet |  | shows permissionSet: the organization's | Owner, Developer, Admin
+make or change v1:rbac:permissionSet | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:rbac:permissionSet | the organization's | refused: their role writes no records | Viewer, Client, Closed client
+read v1:rbac:personSet |  | gets nothing | Member, Viewer, Client, Closed client
+read v1:rbac:personSet |  | shows personSet: the organization's | Owner, Developer, Admin
+make or change v1:rbac:personSet | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
+make or change v1:rbac:personSet | the organization's | refused: their role writes no records | Viewer, Client, Closed client
 read v1:rbac:role |  | shows role: nobody's | everybody
 make or change v1:rbac:role | the organization's | refused: the server alone writes it | Owner, Developer, Admin, Member
 make or change v1:rbac:role | the organization's | refused: their role writes no records | Viewer, Client, Closed client
@@ -3976,8 +3984,24 @@ personPermissionsSet | the Organization Owner's | refused: permissions_not_used 
 personPermissionsSet | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
 personPermissionsSet | the Instance Owner's | refused: permissions_not_used | Developer, Admin
 personPermissionsSet | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
+personRolesCheck | theirs, another Developer's, a Member's | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+personRolesCheck | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personRolesCheck | the Organization Owner's | refused: capability_not_held (read principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personRolesCheck | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personRolesCheck | the Instance Owner's | refused: capability_not_held (read principal) | everybody but Developer, Admin
+personRolesCheck | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personRolesCheck | a client's person's, a closed client's person's | refused: capability_not_held (read principal) | everybody but Owner, Developer, Admin
+personRolesSet | theirs, another Developer's, a Member's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+personRolesSet | theirs, another Developer's, a Member's, a client's person's, a closed client's person's | refused: permissions_not_used | Owner, Developer, Admin
+personRolesSet | the Organization Owner's | refused: capability_not_held (update principal) | Member[DAMV-], Viewer[DAMV-], Client, Closed client
+personRolesSet | the Organization Owner's | refused: permissions_not_used | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-]
+personRolesSet | the Instance Owner's | refused: capability_not_held (update principal) | everybody but Developer, Admin
+personRolesSet | the Instance Owner's | refused: permissions_not_used | Developer, Admin
+personRolesSet | a client's person's, a closed client's person's | refused: capability_not_held (update principal) | everybody but Owner, Developer, Admin
 rbacCanCreatePrincipal |  | says yes | everybody
 rbacGovernPrincipal | any | says yes | everybody
+roleCheck |  | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+roleCheck |  | refused: permissions_not_used | Owner, Developer, Admin
 roleCreate |  | makes capability: the organization's; makes role: nobody's | Owner, Developer, Admin
 roleCreate |  | refused: person_session_required | a badge of the Owner
 roleCreate |  | says role_not_authorized | everybody but Owner, Developer, Admin, a badge of the Owner
@@ -3988,6 +4012,14 @@ roleDeactivate, one above an Admin |  | changes role: nobody's | Owner, Develope
 roleDeactivate, one above an Admin |  | refused: person_session_required | a badge of the Owner
 roleDeactivate, one above an Admin |  | says role_not_authorized | everybody but Owner, Developer, Admin, a badge of the Owner
 roleDeactivate, one above an Admin |  | says role_rank_not_below_caller | Admin
+roleDelete | the organization's | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+roleDelete | the organization's | refused: permissions_not_used | Owner, Developer, Admin
+roleReset |  | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+roleReset |  | refused: permissions_not_used | Owner, Developer, Admin
+roleSave, a new one |  | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+roleSave, a new one |  | refused: permissions_not_used | Owner, Developer, Admin
+roleSave, one that comes with the program |  | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+roleSave, one that comes with the program |  | refused: permissions_not_used | Owner, Developer, Admin
 roleUpdate, one below a Viewer |  | changes capability: the organization's; changes role: nobody's | Owner, Developer, Admin
 roleUpdate, one below a Viewer |  | refused: person_session_required | a badge of the Owner
 roleUpdate, one below a Viewer |  | says role_not_authorized | everybody but Owner, Developer, Admin, a badge of the Owner
@@ -3995,6 +4027,8 @@ roleUpdate, one above an Admin |  | changes capability: the organization's; chan
 roleUpdate, one above an Admin |  | refused: person_session_required | a badge of the Owner
 roleUpdate, one above an Admin |  | says role_not_authorized | everybody but Owner, Developer, Admin, a badge of the Owner
 roleUpdate, one above an Admin |  | says role_rank_not_below_caller | Admin
+rolesList |  | refused: capability_not_held (read principal) | Member, Viewer, Client, Closed client
+rolesList |  | refused: permissions_not_used | Owner, Developer, Admin
 governanceCanCreatePrincipal |  | refused: rbacCanCreatePrincipal() requires 'actorRank' field in argument | Member[O]
 governanceCanCreatePrincipal |  | refused: their role writes no records | Viewer, Client, Closed client
 governanceCanCreatePrincipal |  | says no | Developer, Admin, Member[DAMV-]

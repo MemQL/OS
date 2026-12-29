@@ -410,6 +410,7 @@ func isAnother(t *testing.T, was, is []string) {
 const (
 	theServerAsks       = "the server alone asks this, at its own times"
 	permissionsNotGiven = "permissions are given to people by themselves only where places decide (MEMQL_PLACES)"
+	nobodysRoles        = "the Owner and a Manager have no roles"
 	placesNotDeciding   = "who is on the team is told only where places decide (MEMQL_PLACES)"
 	notByALink          = "whoever looks after the instance does not come in by a link"
 	buyersAlone         = "a website's visitor is answered this, and nobody by a call"
@@ -525,22 +526,30 @@ func nobodyIsAnswered() map[string]string {
 
 // nobodyIsAnsweredByRole are those that there are only where roles decide.
 var nobodyIsAnsweredByRole = map[string]string{
-	"personPermissionsSet":                                  permissionsNotGiven,
-	"campaignSubscribe | another Developer's":               onItsWebsite,
-	"campaignSubscribe | a Member's":                        onItsWebsite,
-	"grantSet, a right denied | the Instance Owner's":       theOwnersRight,
-	"grantSet, a right given | the Instance Owner's":        theOwnersRight,
-	"myPermissions":                                         permissionsNotGiven,
-	"permissionsOffered":                                    permissionsNotGiven,
-	"personPermissions":                                     permissionsNotGiven,
-	"packageDeploy | the Instance Owner's":                  "the source is put away",
-	"teamPeople":                                            placesNotDeciding,
-	"ownerFirstLook":                                        placesNotDeciding,
-	"wholesaleSubmitApplication | another Developer's":      onItsWebsite,
-	"wholesaleSubmitApplication | a Member's":               onItsWebsite,
-	"asks for a person kept out | the Organization Owner's": "nobody switches an owner off",
-	"asks for a token for an account | another Developer's": itsOwnAlone,
-	"asks for a token for an account | a Member's":          itsOwnAlone,
+	"personPermissionsSet": permissionsNotGiven,
+	"personRolesCheck":     permissionsNotGiven,
+	"personRolesSet":       permissionsNotGiven,
+	"roleCheck":            permissionsNotGiven,
+	"roleSave, a new one":  permissionsNotGiven,
+	"roleSave, one that comes with the program": permissionsNotGiven,
+	"roleReset":  permissionsNotGiven,
+	"roleDelete": permissionsNotGiven,
+	"rolesList":  permissionsNotGiven,
+	"campaignSubscribe | another Developer's":         onItsWebsite,
+	"campaignSubscribe | a Member's":                  onItsWebsite,
+	"grantSet, a right denied | the Instance Owner's": theOwnersRight,
+	"grantSet, a right given | the Instance Owner's":  theOwnersRight,
+	"myPermissions":                        permissionsNotGiven,
+	"permissionsOffered":                   permissionsNotGiven,
+	"personPermissions":                    permissionsNotGiven,
+	"packageDeploy | the Instance Owner's": "the source is put away",
+	"teamPeople":                           placesNotDeciding,
+	"ownerFirstLook":                       placesNotDeciding,
+	"wholesaleSubmitApplication | another Developer's":                                     onItsWebsite,
+	"wholesaleSubmitApplication | a Member's":                                              onItsWebsite,
+	"asks for a person kept out | the Organization Owner's":                                "nobody switches an owner off",
+	"asks for a token for an account | another Developer's":                                itsOwnAlone,
+	"asks for a token for an account | a Member's":                                         itsOwnAlone,
 	"asks for an invitation: a Viewer who is a Member of the account | the organization's": oneRole,
 	"asks for the end of a session | another Developer's":                                  itsOwnAlone,
 	"asks for the end of a session | a Member's":                                           itsOwnAlone,
@@ -556,6 +565,12 @@ var nobodyIsAnsweredByRole = map[string]string{
 var nobodyIsAnsweredByPlace = map[string]string{
 	"personPermissionsSet | the Owner's":                            "the Owner has all of them",
 	"personPermissionsSet | theirs":                                 "nobody changes their own",
+	"personRolesCheck | the Owner's":                                nobodysRoles,
+	"personRolesCheck | a Manager's":                                nobodysRoles,
+	"personRolesSet | the Owner's":                                  nobodysRoles,
+	"personRolesSet | a Manager's":                                  nobodysRoles,
+	"personRolesCheck | theirs":                                     "nobody changes their own",
+	"personRolesSet | theirs":                                       "nobody changes their own",
 	"at the owners' page: the organization, to somebody else":       "whoever owns the instance hands on both at once",
 	"a member's website: a call with the browser's cookies":         noWayIn,
 	"a member's website: a passkey touched there":                   noWayIn,
@@ -733,8 +748,9 @@ of a company that is kept from the time in which roles decided. "any" is all tha
 about.
 
 ` + whatTheyGet + `Who gets it: the Owner has everything. A Manager has every permission of the team but for money, and
-Manager with the money has that too. A member has nothing ticked. Who is named by a
-permission is a member for whom that one is ticked, with what it needs, and nothing else;
+Manager with the money has that too. A member has a role that opens nothing, and
+nothing ticked. Who is named by a permission is such a member for whom that one is ticked, with what
+it needs, and nothing else; a member with the roles of the program has these by their roles alone.
 campaigns/see+write are two of them, and campaigns alone is one for each permission of that app:
 
     ` + strings.Join(ticks, "\n    ") + `

@@ -74,7 +74,7 @@ var (
 		invites("a Viewer who is a Member of the account", "reader", "member"),
 		invites("a Viewer who is to own the account", "reader", "owner"),
 		administers("the end of an invitation", "revokeUserInvitation", fm{"invitationId": "{v1:identity:invitation}"}, []string{aClosedClients}),
-		administers("yes to a request to join", "reviewAccessRequest", fm{"requestId": "{v1:identity:accessRequest}", "decision": "approve", "role": "reader", "accountId": "self", "accountRole": "viewer"}, nil),
+		administers("yes to a request to join", "reviewAccessRequest", fm{"requestId": "{v1:identity:accessRequest}", "decision": "approve", "role": "reader", "accountId": "self", "accountRole": "viewer", "roleIds": aRole}, nil),
 		administers("the settings of the sign-in", "updateClusterSettings", fm{"brandName": "{word}", "registrationMode": "waitlist", "internalDefaultRole": "reader"}, []string{""}),
 		administers("the websites that a program signs in from", "setOauthClientCorsOrigins", fm{"clientId": "{v1:identity:oauthClient}", "origins": []any{"https://program.example"}}, nil),
 		{what: "the end of a session", args: fm{"revokeSession": fm{"sessionId": "{v1:identity:authSession}"}}},
@@ -94,7 +94,7 @@ func administers(what, request string, args fm, about []string) ask {
 
 // invites is an invitation with a role on the instance and one in the account.
 func invites(what, role, place string) ask {
-	return administers("an invitation: "+what, "issueUserInvitation", fm{"email": "{word}@example.test", "role": role, "ttlSeconds": 86400, "accountId": "{account}", "accountRole": place}, theAccounts)
+	return administers("an invitation: "+what, "issueUserInvitation", fm{"email": "{word}@example.test", "role": role, "ttlSeconds": 86400, "accountId": "{account}", "accountRole": place, "roleIds": aRole}, theAccounts)
 }
 
 // ofRequests are the questions that are not a statement.

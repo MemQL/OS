@@ -318,7 +318,7 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 }
 
 // createsUser has the owner write down somebody new. Where places decide nobody has a title: a
-// Developer and an Admin are Managers there, and everybody else is a member with nothing ticked. No
+// Developer and an Admin are Managers there, and everybody else is a member whose role opens nothing. No
 // call names a Manager yet, so that is written into their record.
 func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name, address, role string) {
 	t.Helper()
@@ -326,7 +326,11 @@ func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name,
 	if auth.PlacesDecide() {
 		role = "viewer"
 	}
-	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}))
+	person := map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}
+	if roles := aNewcomersRoles(t, ctx, owner); roles != nil {
+		person["roleIds"] = roles
+	}
+	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", person))
 	if manager {
 		standsAs(t, id, "manager")
 	}
