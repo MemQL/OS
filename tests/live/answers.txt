@@ -1685,17 +1685,23 @@ appForMe, identity |  | offers accounts.list, authSessionsForSelf.read, authSess
 appForMe, identity |  | offers accounts.rename, identity.admission, identity.authoredAutomations, identity.configuration, identity.directory, identity.enrolmentLinks, identity.invitations, identity.machines, identity.revocation, identity.signInClients, identity.signIns | Owner, Manager
 appForMe, identity |  | offers identity.audit, ownership.instance.transfer | Owner
 appForMe, identity |  | refused: capability_not_held | a badge of the Owner
-appForMe, people |  | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
+appForMe, people |  | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
+appForMe, people |  | offers peopleInvitations.list, peopleList.list | everybody but a badge of the Owner
 appForMe, people |  | refused: capability_not_held | a badge of the Owner
-appForMe, people, for one person | theirs, another member's, a member's, a Manager's, a client's person's | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
+appForMe, people, for one person | theirs, another member's, a member's, a Manager's | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamPerson.look, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
+appForMe, people, for one person | theirs, another member's, a member's, a Manager's, a client's person's | offers peopleInvitations.list, peopleList.list | everybody but a badge of the Owner
 appForMe, people, for one person | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | a badge of the Owner
-appForMe, people, for one person | the Owner's | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | Manager, a member
+appForMe, people, for one person | the Owner's | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamPerson.look, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Manager
+appForMe, people, for one person | the Owner's | offers peopleInvitations.list, peopleList.list | Manager, a member
 appForMe, people, for one person | the Owner's | refused: capability_not_held | everybody but Manager, a member
-appForMe, people, for one group | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
+appForMe, people, for one person | a client's person's | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
+appForMe, people, for one group | any | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
+appForMe, people, for one group | any | offers peopleInvitations.list, peopleList.list | everybody but a badge of the Owner
 appForMe, people, for one group | any | refused: capability_not_held | a badge of the Owner
-appForMe, people, for one invitation | the organization's | offers peopleCallOff.callOff | Owner, Manager
-appForMe, people, for one invitation | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody but a badge of the Owner
+appForMe, people, for one invitation | the organization's | offers people.personsRoles, people.teamRoles, peopleCallOff.callOff, teamInvite.invite, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
+appForMe, people, for one invitation | any | offers peopleInvitations.list, peopleList.list | everybody but a badge of the Owner
 appForMe, people, for one invitation | any | refused: capability_not_held | a badge of the Owner
+appForMe, people, for one invitation | nobody's, a client's | offers people.personsRoles, people.teamRoles, teamInvite.invite, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | Owner, Manager
 appForMe, pipelines |  | offers listPlatformRepositories.list | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, pipelines |  | offers pipelines.credentials, pipelines.registration | Owner, Manager, pipelines/connect, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, pipelines |  | refused: capability_not_held | a member, but not pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
@@ -2165,6 +2171,77 @@ peopleSetRoleSays | the Owner's | refused: capability_not_held | Manager
 peopleSetRoleSays | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
 peopleSetRoleSays, a developer |  | refused: capability_not_held | Owner, Manager
 peopleSetRoleSays, a developer |  | refused: capability_not_held (execute app:people/manage) | a member
+teamInvite |  | makes approvalLink: the organization's; makes invitation: the organization's | Owner, Manager
+teamInvite |  | refused: capability_not_held (execute app:people/manage) | a member
+teamInviteSays |  | is answered | Owner, Manager
+teamInviteSays |  | refused: capability_not_held (execute app:people/manage) | a member
+teamPermissions |  | refused: capability_not_held (execute app:people/manage) | a member
+teamPermissions |  | they mayChange; they mayGive | Owner, Manager
+teamPerson | theirs, another member's, a member's, a Manager's, a client's person's | names: the Owner | Manager
+teamPerson | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPerson | theirs, a Manager's, a client's person's | shows user: this one | Owner, Manager
+teamPerson | another member's, a member's | shows user: this one; they mayChange; they mayGive | Owner, Manager
+teamPerson | a Manager's | they mayChange; they mayGive | Owner
+teamPerson | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPerson | the Owner's | shows user: this one | Manager
+teamPersonPermissionsCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonPermissionsCheck | theirs | says permissions_own | Owner, Manager
+teamPersonPermissionsCheck | another member's, a member's | shows user: this one | Owner, Manager
+teamPersonPermissionsCheck | a Manager's | says permission_not_given | Owner
+teamPersonPermissionsCheck | a Manager's, the Owner's | says permissions_not_a_member | Manager
+teamPersonPermissionsCheck | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonPermissionsCheck | a client's person's | says permissions_person_closed | Owner, Manager
+teamPersonPermissionsCheck, money | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonPermissionsCheck, money | theirs | says permissions_own | Owner, Manager
+teamPersonPermissionsCheck, money | another member's, a member's | says permission_owner_only | Manager
+teamPersonPermissionsCheck, money | another member's, a member's, a Manager's | shows user: this one | Owner
+teamPersonPermissionsCheck, money | a Manager's, the Owner's | says permissions_not_a_member | Manager
+teamPersonPermissionsCheck, money | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonPermissionsCheck, money | a client's person's | says permissions_person_closed | Owner, Manager
+teamPersonPermissionsSet | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonPermissionsSet | theirs | says permissions_own | Owner, Manager
+teamPersonPermissionsSet | another member's, a member's | changes tick: the organization's; makes tick: the organization's; shows user: this one; they mayChange; they mayGive | Owner, Manager
+teamPersonPermissionsSet | another member's, a member's | names: the Owner | Manager
+teamPersonPermissionsSet | a Manager's, the Owner's | says permissions_not_a_member | Manager
+teamPersonPermissionsSet | a Manager's | says roles_look_again | Owner
+teamPersonPermissionsSet | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonPermissionsSet | a client's person's | says permissions_person_closed | Owner, Manager
+teamPersonPermissionsSet, money | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonPermissionsSet, money | theirs | says permissions_own | Owner, Manager
+teamPersonPermissionsSet, money | another member's, a member's | changes tick: the organization's; makes tick: the organization's; shows user: this one; they mayChange; they mayGive | Owner
+teamPersonPermissionsSet, money | another member's, a member's | says permission_owner_only | Manager
+teamPersonPermissionsSet, money | a Manager's | makes tick: the organization's; shows user: this one; they mayChange; they mayGive | Owner
+teamPersonPermissionsSet, money | a Manager's, the Owner's | says permissions_not_a_member | Manager
+teamPersonPermissionsSet, money | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonPermissionsSet, money | a client's person's | says permissions_person_closed | Owner, Manager
+teamPersonRolesCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonRolesCheck | theirs | says roles_own | Owner, Manager
+teamPersonRolesCheck | another member's, a member's | shows user: this one | Owner, Manager
+teamPersonRolesCheck | a Manager's | says roles_not_a_member | Owner, Manager
+teamPersonRolesCheck | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonRolesCheck | the Owner's | says roles_not_a_member | Manager
+teamPersonRolesCheck | a client's person's | says roles_person_closed | Owner, Manager
+teamPersonRolesSet | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (execute app:people/manage) | a member
+teamPersonRolesSet | theirs | says roles_own | Owner, Manager
+teamPersonRolesSet | another member's, a member's | changes personSet: the organization's; makes personSet: the organization's; shows user: this one | Owner, Manager
+teamPersonRolesSet | a Manager's | says roles_not_a_member | Owner, Manager
+teamPersonRolesSet | the Owner's | refused: capability_not_held (execute app:people/manage) | everybody but Manager
+teamPersonRolesSet | the Owner's | says roles_not_a_member | Manager
+teamPersonRolesSet | a client's person's | says roles_person_closed | Owner, Manager
+teamRoleCheck |  | is answered | Owner, Manager
+teamRoleCheck |  | refused: capability_not_held (execute app:people/manage) | a member
+teamRoleDelete | the organization's | changes permissionSet: this one; shows permissionSet: this one | Owner, Manager
+teamRoleDelete | the organization's | refused: capability_not_held (execute app:people/manage) | a member
+teamRoleReset |  | is answered | Owner, Manager
+teamRoleReset |  | refused: capability_not_held (execute app:people/manage) | a member
+teamRoleSave, a new one |  | makes permissionSet: the organization's | Owner, Manager
+teamRoleSave, a new one |  | refused: capability_not_held (execute app:people/manage) | a member
+teamRoleSave, one that comes with the program |  | makes permissionSet: the organization's | Owner, Manager
+teamRoleSave, one that comes with the program |  | refused: capability_not_held (execute app:people/manage) | a member
+teamRoles |  | names: somebody's who is kept out, somebody's who wants to be deleted; shows permissionSet: the organization's; shows user: another member's, a member's, somebody's; they mayChange | Owner, Manager
+teamRoles |  | refused: capability_not_held (execute app:people/manage) | a member
+teamSuspended |  | names: somebody's who is kept out; shows user: somebody's | Owner, Manager
+teamSuspended |  | refused: capability_not_held (execute app:people/manage) | a member
 listPlatformRepositories |  | is answered | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 listPlatformRepositories |  | refused: capability_not_held (read app:pipelines) | a member, but not pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 packagePollUpstream |  | refused: capability_not_held (source polling requires the schedule) | everybody
@@ -2297,6 +2374,20 @@ personPermissions | another member's, a member's | they mayChange; they mayGive 
 personPermissions | a Manager's | they mayChange; they mayGive | Owner
 personPermissions | the Owner's | is answered | Manager
 personPermissions | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
+personPermissionsCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
+personPermissionsCheck | theirs | says permissions_own | Owner, Manager
+personPermissionsCheck | another member's, a member's | is answered | Owner, Manager
+personPermissionsCheck | a Manager's | says permission_not_given | Owner
+personPermissionsCheck | a Manager's, the Owner's | says permissions_not_a_member | Manager
+personPermissionsCheck | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
+personPermissionsCheck | a client's person's | says permissions_person_closed | Owner, Manager
+personPermissionsCheck, money | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
+personPermissionsCheck, money | theirs | says permissions_own | Owner, Manager
+personPermissionsCheck, money | another member's, a member's, a Manager's | is answered | Owner
+personPermissionsCheck, money | another member's, a member's | says permission_owner_only | Manager
+personPermissionsCheck, money | a Manager's, the Owner's | says permissions_not_a_member | Manager
+personPermissionsCheck, money | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
+personPermissionsCheck, money | a client's person's | says permissions_person_closed | Owner, Manager
 personPermissionsSet | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
 personPermissionsSet | theirs | says permissions_own | Owner, Manager
 personPermissionsSet | another member's, a member's | changes tick: the organization's; makes tick: the organization's; they mayChange; they mayGive | Owner, Manager
@@ -2305,6 +2396,14 @@ personPermissionsSet | a Manager's, the Owner's | says permissions_not_a_member 
 personPermissionsSet | a Manager's | says roles_look_again | Owner
 personPermissionsSet | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
 personPermissionsSet | a client's person's | says permissions_person_closed | Owner, Manager
+personPermissionsSet, money | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (update principal) | a member
+personPermissionsSet, money | theirs | says permissions_own | Owner, Manager
+personPermissionsSet, money | another member's, a member's | changes tick: the organization's; makes tick: the organization's; they mayChange; they mayGive | Owner
+personPermissionsSet, money | another member's, a member's | says permission_owner_only | Manager
+personPermissionsSet, money | a Manager's | makes tick: the organization's; they mayChange; they mayGive | Owner
+personPermissionsSet, money | a Manager's, the Owner's | says permissions_not_a_member | Manager
+personPermissionsSet, money | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
+personPermissionsSet, money | a client's person's | says permissions_person_closed | Owner, Manager
 personRolesCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
 personRolesCheck | theirs | says roles_own | Owner, Manager
 personRolesCheck | another member's, a member's | is answered | Owner, Manager
@@ -2755,21 +2854,36 @@ at the assistants' door: fleet runs fleetRemove.remove | theirs, another member'
 at the assistants' door: fleet runs fleetRemove.remove | another member's | makes approvalRequest: theirs; waits for a touch | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: fleet runs fleetRemove.remove | a client's person's | refused: not_allowed | everybody
 at the assistants' door: identity |  | is answered | everybody
-at the assistants' door: people |  | offers peopleCallOff.callOff | an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people |  | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
-at the assistants' door: people, for one person | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
-at the assistants' door: people, for one group | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
-at the assistants' door: people, for one invitation | the organization's | offers peopleCallOff.callOff | an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people, for one invitation | any | offers peopleGroups.list, peopleInvitations.list, peopleList.list, peopleRoles.list | everybody
+at the assistants' door: people |  | offers peopleCallOff.callOff, teamInvite.invite after a touch, teamPerson.look, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people |  | offers peopleInvitations.list, peopleList.list | everybody
+at the assistants' door: people, for one person | any | offers peopleInvitations.list, peopleList.list | everybody
+at the assistants' door: people, for one person | theirs, another member's, a member's, a Manager's | offers teamInvite.invite after a touch, teamPerson.look, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people, for one person | the Owner's | offers teamInvite.invite after a touch, teamPerson.look, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of a Manager
+at the assistants' door: people, for one person | a client's person's | offers teamInvite.invite after a touch, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people, for one group | any | offers peopleInvitations.list, peopleList.list | everybody
+at the assistants' door: people, for one group | any | offers teamInvite.invite after a touch, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people, for one invitation | the organization's | offers peopleCallOff.callOff, teamInvite.invite after a touch, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people, for one invitation | any | offers peopleInvitations.list, peopleList.list | everybody
+at the assistants' door: people, for one invitation | nobody's, a client's | offers teamInvite.invite after a touch, teamRoles.list, teamRoles.withoutRole, teamSuspended.list | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleList.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleList.list |  | names: a Manager, a member, another member, somebody's who wants to be deleted | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleList.list |  | names: the Owner | an agent provider of a Manager
-at the assistants' door: people reads peopleGroups.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people reads peopleGroups.list |  | names group: theirs; names: a member | an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people reads peopleGroups.list |  | names: the Owner | an agent provider of a Manager
 at the assistants' door: people reads peopleInvitations.list |  | is answered | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people reads peopleInvitations.list |  | shows invitation: the organization's | an agent provider of the Owner, an agent provider of a Manager
-at the assistants' door: people reads peopleRoles.list |  | is answered | everybody
+at the assistants' door: people reads teamRoles.list |  | names: somebody's who is kept out, somebody's who wants to be deleted; shows permissionSet: the organization's; shows user: another member's, a member's, somebody's | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamRoles.list |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamRoles.withoutRole |  | is answered | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamRoles.withoutRole |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamSuspended.list |  | names: somebody's who is kept out | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamSuspended.list |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamPerson.look | theirs, another member's, a member's, a Manager's | is answered | an agent provider of the Owner
+at the assistants' door: people reads teamPerson.look | theirs, another member's, a member's, a Manager's | names: the Owner | an agent provider of a Manager
+at the assistants' door: people reads teamPerson.look | theirs, another member's, a member's, a Manager's | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people reads teamPerson.look | the Owner's | is answered | an agent provider of a Manager
+at the assistants' door: people reads teamPerson.look | the Owner's | refused: not_allowed | everybody but an agent provider of a Manager
+at the assistants' door: people reads teamPerson.look | a client's person's | refused: not_allowed | everybody
+at the assistants' door: people runs teamInvite.invite |  | makes approvalRequest: theirs; waits for a touch | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: people runs teamInvite.invite |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people runs peopleCallOff.callOff | the organization's | changes invitation: this one | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people runs peopleCallOff.callOff | the organization's | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: people runs peopleCallOff.callOff | a client's | refused: not_allowed | everybody

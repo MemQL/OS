@@ -398,6 +398,7 @@ var atTheDoor = map[string]fm{
 	"peopleGroupRename.rename":  {"name": "{word}"},
 	"peopleInvite.invite":       {"email": "{word}@example.test", "role": "member"},
 	"peopleSetRole.setRole":     {"role": "viewer"},
+	"teamInvite.invite":         {"email": "{word}@example.test", "roles": "shipped-marketing"},
 }
 
 // inputsOf are what an assistant sends to have such a task done, and about whose records.

@@ -342,7 +342,8 @@ var notHere = map[string][]string{
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",
-		"peopleSetRoleSays", "teamPeople"},
+		"peopleSetRoleSays", "teamInvite", "teamInviteSays", "teamPeople", "teamPermissions", "teamPerson", "teamPersonPermissionsCheck", "teamPersonPermissionsSet", "teamPersonRolesCheck", "teamPersonRolesSet",
+		"teamRoleCheck", "teamRoleDelete", "teamRoleReset", "teamRoleSave", "teamRoles", "teamSuspended"},
 	"it is about accounts and who is in them, which goes by the place somebody has there": {
 		"accountAccess", "accountAccessUpdate", "accountAssignmentStatus", "accountConflictLeaveOut", "accountInventory", "accountMoves", "accountNoticesSend",
 		"accountOwnerChangePreview", "accountRows", "accountRowsMove", "accountSwitch", "accountUnplaced", "accountlessPeople", "accountlessPlace", "archiveClientAccount",
@@ -362,7 +363,7 @@ var notHere = map[string][]string{
 	"it is about rights themselves, which no permission of an app gives": {
 		"activeCapabilities", "activeRoles", "capabilitiesForResourceType", "capabilitiesForRole", "capabilityGrant", "effectiveAccessForSubject",
 		"effectiveCapabilitiesForActor", "governanceCanCreatePrincipal", "governanceCanManagePrincipal", "grantById", "grantRevoke", "grantSet", "grantsForResource",
-		"grantsForSubject", "myPermissions", "permissionsOffered", "personPermissions", "personPermissionsSet", "personRolesCheck", "personRolesSet",
+		"grantsForSubject", "myPermissions", "permissionsOffered", "personPermissions", "personPermissionsCheck", "personPermissionsSet", "personRolesCheck", "personRolesSet",
 		"roleCheck", "roleDelete", "roleReset", "roleSave", "rolesList", "rbacCanCreatePrincipal", "rbacGovernPrincipal",
 		"roleBySlug", "roleCreate", "roleDeactivate", "roleUpdate"},
 	"it is about the instance and its nodes, and no permission of an app opens it": {

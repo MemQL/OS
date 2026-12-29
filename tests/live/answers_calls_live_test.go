@@ -287,6 +287,19 @@ var asked = map[string][]ask{
 	"peopleSetRole":          {{args: fm{"id": "{person}", "role": "viewer"}}, {what: "a developer", args: fm{"id": "somemember", "role": "developer"}}},
 	"peopleSetRoleSays":      {{args: fm{"id": "{person}", "role": "viewer"}}, {what: "a developer", args: fm{"id": "somemember", "role": "developer"}}},
 
+	// The roles of the team.
+	"teamInvite":                 {{args: fm{"email": "{word}@example.test", "roles": "shipped-marketing"}}},
+	"teamInviteSays":             {{args: fm{"email": "{word}@example.test", "roles": "shipped-marketing"}}},
+	"teamPerson":                 {{args: fm{"id": "{person}"}}},
+	"teamPersonPermissionsCheck": {{args: fm{"id": "{person}", "permissions": []any{"campaigns/see"}}}, {what: "money", args: fm{"id": "{person}", "permissions": []any{"commerce/sales"}}}},
+	"teamPersonPermissionsSet":   {{args: fm{"id": "{person}", "permissions": []any{"campaigns/see"}}, page: "teamPersonPermissionsCheck"}, {what: "money", args: fm{"id": "{person}", "permissions": []any{"commerce/sales"}}, page: "teamPersonPermissionsCheck"}},
+	"teamPersonRolesCheck":       {{args: fm{"id": "{person}", "roles": aRole}}},
+	"teamPersonRolesSet":         {{args: fm{"id": "{person}", "roles": aRole}, page: "teamPersonRolesCheck"}},
+	"teamRoleCheck":              {{args: with(aNewRole, fm{"change": "save"})}},
+	"teamRoleSave":               {{what: "a new one", args: aNewRole}, {what: "one that comes with the program", args: with(aNewRole, fm{"id": "shipped-marketing"}), page: "teamRoleCheck", reads: fm{"change": "save"}}},
+	"teamRoleReset":              {{args: fm{"id": "shipped-marketing"}, page: "teamRoleCheck", reads: fm{"change": "reset"}}},
+	"teamRoleDelete":             {{args: fm{"id": "{v1:rbac:permissionSet}"}, page: "teamRoleCheck", reads: fm{"change": "delete"}}},
+
 	// Sources, the platform and rights.
 	"sourceCredentialCreate":       {{args: fm{"label": "{word}", "host": "github.com", "token": "test-only-source-token"}}},
 	"closedChunkCompaction":        {{args: fm{"dryRun": true}}},
@@ -307,6 +320,8 @@ var asked = map[string][]ask{
 	"capabilitiesForResourceType":  {{args: fm{"resourceType": "app:campaigns"}}},
 	"capabilitiesForRole":          {{args: fm{"roleSlug": "viewer"}}},
 	"capabilityGrant":              {{args: fm{"roleSlug": "developer", "verb": "read", "resourceType": "app:campaigns"}}},
+	"personPermissionsCheck":       {{args: fm{"userId": "{person}", "permissions": []any{"campaigns/see"}}}, {what: "money", args: fm{"userId": "{person}", "permissions": []any{"commerce/sales"}}}},
+	"personPermissionsSet":         {{args: fm{"userId": "{person}", "permissions": []any{"campaigns/see"}}, page: "personPermissionsCheck"}, {what: "money", args: fm{"userId": "{person}", "permissions": []any{"commerce/sales"}}, page: "personPermissionsCheck"}},
 	"personRolesCheck":             {{args: fm{"userId": "{person}", "roleIds": aRole}}},
 	"personRolesSet":               {{args: fm{"userId": "{person}", "roleIds": aRole}, page: "personRolesCheck"}},
 	"roleCheck":                    {{args: with(aNewRole, fm{"change": "save"})}},

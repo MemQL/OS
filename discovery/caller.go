@@ -112,6 +112,9 @@ func offers(e *memql.MemQLEngine, provider, method string) (offered, touch bool)
 		return strings.HasPrefix(f.Origin, "unified:"+app.Domain+"/"), true
 	}
 	for _, b := range app.Tasks {
+		if b.OnTeam && NeedsDataRight() {
+			continue
+		}
 		if theirs, ok := runs(b.Operation); ok {
 			if b.Offered == nil || !theirs {
 				return false, false

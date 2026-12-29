@@ -475,7 +475,8 @@ func withNeeds(t *testing.T, permissions []string) []string {
 // ticks has the Owner say what somebody may do: these and nothing else.
 func (w *answering) ticks(t *testing.T, p *livePerson, permissions []string) {
 	t.Helper()
-	w.does(t, w.owner, "builtin personPermissionsSet", fm{"userId": p.id, "permissions": permissions})
+	is := w.does(t, w.owner, "builtin personPermissions", fm{"userId": p.id})[0]
+	w.does(t, w.owner, "builtin personPermissionsSet", fm{"userId": p.id, "permissions": permissions, "revision": is["rolesRevision"]})
 }
 
 // letterbox holds what was sent as an email and not read yet, whole as the mail provider got it.

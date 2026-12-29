@@ -1360,6 +1360,7 @@ func TestAPageFindsWhatNeedsATouchByTheseWords(t *testing.T) {
 		"fleetLend.share": "Share machine", "fleetRemove.remove": "Remove machine",
 		"peopleInvite.invite": "Invite invitation", "peopleSetRole.setRole": "SetRole person", "peopleGroupAdd.add": "Add group",
 		"peopleGroupRename.rename": "Rename group", "peopleGroupArchive.archive": "Archive group",
+		"teamInvite.invite": "Invite somebody",
 	}
 	run := &recorded{}
 	d := catalogueDoor(run)
@@ -1389,7 +1390,7 @@ func TestAPageFindsWhatNeedsATouchByTheseWords(t *testing.T) {
 	}
 	for app := range want {
 		for task, title := range titles {
-			if strings.HasPrefix(task, app) {
+			if strings.HasPrefix(task, app) || app == "people" && strings.HasPrefix(task, "team") {
 				want[app] = append(want[app], title)
 			}
 		}

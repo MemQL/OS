@@ -33,6 +33,9 @@ func testWhatIsOfferedToAnAssistant(t *testing.T) {
 		"peopleInvite.invite": ", touch peopleInviteSays", "peopleCallOff.callOff": "invitation", "peopleSetRole.setRole": "person, touch peopleSetRoleSays", "peopleGroupAdd.add": "group, touch peopleGroupAddSays",
 		"peopleGroupRemove.takeOut": "group", "peopleGroupCreate.create": "", "peopleGroupRename.rename": "group, touch peopleGroupRenameSays", "peopleGroupArchive.archive": "group, touch peopleGroupArchiveSays",
 	}
+	if auth.PlacesDecide() {
+		maps.Copy(want, map[string]string{"teamRoles.list": "read", "teamRoles.withoutRole": "read", "teamSuspended.list": "read", "teamPerson.look": "read", "teamInvite.invite": ", touch teamInviteSays"})
+	}
 	got := map[string]string{}
 	for _, m := range discovery.Marks() {
 		if m.App != "people" {
@@ -72,7 +75,7 @@ func testWhatIsOfferedToAnAssistant(t *testing.T) {
 			t.Errorf("the Engine is asked for %q", operation)
 		}
 	}
-	if len(changes) != 8 || len(asked) != 7 {
+	if len(changes) != 9 || len(asked) != 7 { // both ways to invite are one of the Engine's
 		t.Errorf("there are %d changes, of %d kinds", len(changes), len(asked))
 	}
 }
@@ -98,6 +101,10 @@ func TestWhatIsRefusedHereSaysWhy(t *testing.T) {
 			maps.Copy(want, map[string]string{"people_address_malformed": discovery.WrongInput, "people_address_in_company": discovery.WrongInput, "people_address_invited": discovery.WrongInput,
 				"people_role_not_by_link": discovery.WrongInput, "people_address_in_use": discovery.WrongInput, "people_address_suspended": discovery.WrongInput, "people_address_not_possible": discovery.WrongInput, "people_address_not_admitted": discovery.WrongInput, "people_address_too_long": discovery.WrongInput,
 				"people_inviting_no_page": discovery.NotPossible, "people_inviting_no_way": discovery.NotPossible, "people_not_invited": discovery.TryAgain})
+		}
+		if m.Operation == "teamInvite" {
+			delete(want, "people_role_not_by_link")
+			maps.Copy(want, map[string]string{"people_roles_missing": discovery.WrongInput, "people_role_unknown": discovery.WrongInput, "people_role_not_yours_to_give": discovery.WrongInput, "people_roles_too_many": discovery.WrongInput})
 		}
 		got := map[string]string{}
 		for _, own := range m.Offered.Action.Refusals {
@@ -209,8 +216,8 @@ func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
 }
 
 // Where places decide a role and a group give nobody anything, and the Engine changes neither.
-// So the app offers its lists, and to the Owner and a Manager to call off an invitation, and no other
-// change.
+// So the app offers its lists, and to the Owner and a Manager to look at somebody, to invite with
+// roles of the team and to call off an invitation, and no other change.
 func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleManager, auth.RoleMember} {
@@ -233,7 +240,7 @@ func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 			for _, task := range found.App.Tasks {
 				if task.Intent == "callOff" {
 					callsOff = true
-				} else if task.Intent != "list" {
+				} else if sees := role != auth.RoleMember && (task.ID == "teamInvite.invite" || task.ID == "teamPerson.look" || task.ID == "teamRoles.withoutRole"); task.Intent != "list" && !sees {
 					t.Errorf("the %s is offered %s for %q", role, task.ID, record)
 				}
 			}
@@ -321,13 +328,12 @@ func testWhatTheFieldsAreSaidToBe(t *testing.T) {
 }
 
 // The door for assistants cuts these answers down to the fields of each mark. Its
-// tests read them from files, so each file has to hold what this app answers.
+// tests read them from files, so each file has to hold what this app answers. What
+// there is where places decide is from there, and has every field.
 func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
-	discoverytest.RolesDecide(t)
 	s := inCompany(auth.RoleAdmin)
-	p, _ := company(t, s, given("page", invited("self", "vic", "viewer", "viewer", "design")))
-	for operation, method := range map[string]string{"peopleList": "list", "peopleGroups": "groups", "peopleInvitations": "invitations", "peopleRoles": "roles"} {
-		nodes, err := p.run(s.assistant(), method, nil)
+	keeps := func(p *provider, operation, method string, args map[string]any) {
+		nodes, err := p.run(s.assistant(), method, args)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,6 +345,30 @@ func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
 		if err != nil || json.Unmarshal(nodes[0].Payload, &answered) != nil || !reflect.DeepEqual(kept, answered) {
 			t.Errorf("the file of %s does not hold what is answered (%v):\n%s", operation, err, nodes[0].Payload)
 		}
+	}
+	withSales(t)
+	p, _ := aTeam(t, s, &approvals{}, append(hasTeamRoles("sam", "hosts"), given("page", bringing("vic", "guides")))...)
+	keeps(p, "peopleList", "list", nil)
+	keeps(p, "peopleInvitations", "invitations", nil)
+	keeps(p, "teamRoles", "teamRoles", nil)
+	keeps(p, "teamPerson", "teamPerson", map[string]any{"id": "vi"})
+	keeps(p, "teamSuspended", "teamSuspended", nil)
+	discoverytest.RolesDecide(t)
+	p, _ = company(t, s)
+	keeps(p, "peopleGroups", "groups", nil)
+	keeps(p, "peopleRoles", "roles", nil)
+}
+
+// What the app is for has no word of roles that somebody has as a title, or of groups, where places
+// decide.
+func TestWhatPeopleIsFor(t *testing.T) {
+	_, says, _ := discovery.Registered("people")
+	if !strings.Contains(says, "your team") || strings.Contains(says, "group") || strings.Contains(says, "your role") {
+		t.Errorf("People is for this: %s", says)
+	}
+	discoverytest.RolesDecide(t)
+	if _, says, _ := discovery.Registered("people"); !strings.Contains(says, "groups") {
+		t.Errorf("where roles decide People is for this: %s", says)
 	}
 }
 

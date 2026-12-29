@@ -409,7 +409,11 @@ func eachWay(t *testing.T, test func(*testing.T)) {
 // nothing else.
 func mayToo(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {
 	t.Helper()
-	owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", map[string]any{"userId": id, "permissions": withNeeds(t, append([]string{}, permissions...))}))
+	is := owner.mustRows(t, ctx, "personPermissions", call(t, "builtin personPermissions", map[string]any{"userId": id}))[0]
+	args := map[string]any{"userId": id, "permissions": withNeeds(t, append([]string{}, permissions...)), "revision": is["rolesRevision"]}
+	if done := owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", args))[0]; done["ok"] != true {
+		t.Fatalf("%v for %s: %v", permissions, id, done)
+	}
 }
 
 // helps enrols somebody who helps to run the instance and does not decide everything: a Developer,

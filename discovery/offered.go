@@ -29,6 +29,8 @@ type OfferedRead struct {
 	ReadAgainSeconds int            // how soon a page reads again; 0 means 30
 	// ByPlace is what some of the fields say instead where places decide, by their names.
 	ByPlace map[string]string `json:"-"`
+	// OnTeam are the values that there are only where places decide, beside Fields.
+	OnTeam []OfferedField `json:"-"`
 }
 
 // OfferedField is one of those values, by its name in the answer. Says is what
@@ -128,7 +130,7 @@ func unkept(a App, b Binding) string {
 			return "its next page is asked for with " + strconv.Quote(read.After) + ", which is no input that comes from " + strconv.Quote(Cursor)
 		}
 		named := map[string]bool{}
-		for _, field := range read.Fields {
+		for _, field := range slices.Concat(read.Fields, read.OnTeam) {
 			if named[field.Name] {
 				return "its value " + strconv.Quote(field.Name) + " is named twice"
 			}
@@ -239,13 +241,13 @@ type Mark struct {
 
 // Marks is every offered binding of every registered app, in the order the
 // apps registered. Each call answers copies of its own, in the words that hold here
-// (OfferedRead.ByPlace).
+// (OfferedRead.ByPlace), and without what there is only where places decide, if they do not.
 func Marks() []Mark {
 	var marks []Mark
 	for _, id := range order {
 		a := apps[id]
 		for _, b := range a.Tasks {
-			if b.Offered == nil {
+			if b.Offered == nil || b.OnTeam && NeedsDataRight() {
 				continue
 			}
 			m := Mark{
@@ -269,11 +271,14 @@ func Marks() []Mark {
 func (o Offered) clone() Offered {
 	if o.Read != nil {
 		read := *o.Read
-		read.Fields, read.ByPlace = slices.Clone(read.Fields), nil
+		read.Fields, read.ByPlace, read.OnTeam = slices.Clone(read.Fields), nil, nil
 		for i, field := range read.Fields {
 			if says := o.Read.ByPlace[field.Name]; says != "" && !NeedsDataRight() {
 				read.Fields[i].Says = says
 			}
+		}
+		if !NeedsDataRight() {
+			read.Fields = append(read.Fields, o.Read.OnTeam...)
 		}
 		o.Read = &read
 	}
@@ -302,7 +307,7 @@ func Operations() []string {
 // and the purpose it gave.
 func Registered(app string) (name, purpose string, ok bool) {
 	a, ok := apps[app]
-	return a.Name, a.Purpose, ok
+	return a.Name, a.purpose(), ok
 }
 
 // RegisteredTask answers whether that app registered the task, by the name an assistant
