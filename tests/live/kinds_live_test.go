@@ -211,8 +211,8 @@ func TestEachKindIsReadByItsPermissionLive(t *testing.T) {
 				t.Errorf("%s: reading %s by its id shows it: %v, and it has to be %v", who, id, got[id] != "", may[id])
 			}
 		}
-		if count := w.asks(p, "read", "count("+of+")"); count.refused == "" && !strings.Contains(count.body, fmt.Sprintf(`"count":%d`, len(may))) {
-			t.Errorf("%s: %s is counted as %s, and it has to be %d", who, kind, count.body, len(may))
+		if count := w.asks(p, "read", "count("+of+")"); count.refused != "" && len(may) > 0 || count.refused == "" && !strings.Contains(count.body, fmt.Sprintf(`"count":%d`, len(may))) {
+			t.Errorf("%s: %s is counted as %s%s, and it has to be %d", who, kind, count.body, count.refused, len(may))
 		}
 	}
 	// Everybody on the team has what is for everybody, and the Owner and the Manager all but money,

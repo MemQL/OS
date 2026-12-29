@@ -60,7 +60,7 @@ func init() {
 				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "reportUnread", "latest", "source"},
 				Check:   siteAvailable,
 				Offered: &discovery.Offered{Read: &discovery.OfferedRead{ByPlace: map[string]string{
-					"domains": "The account's own domains that lead to it, separated by commas; shown with the permission \"Web addresses\" alone, and one still being set up is left out.",
+					"domains": "The account's own domains that lead to it, separated by commas; whoever sees the website is shown them, and one still being set up is left out.",
 				}, Fields: []discovery.OfferedField{
 					{Name: "hostname", Says: "Its main address, a host name without https://; status says whether visitors can open it."},
 					{Name: "kind", Says: "spa (an app in one page), static (separate pages) or shopify_storefront (a shop whose checkout is Shopify's)."},

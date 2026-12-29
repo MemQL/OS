@@ -10,7 +10,6 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/storefront"
-	"github.com/MemQL/OS/discovery"
 )
 
 // The release page and confirmation use the same fresh projection. Neither
@@ -159,10 +158,6 @@ func (r inventoryReader) publishRoutes(ctx context.Context, site map[string]any)
 		destination += " and all other live domains. Verify the full list in Domains and verification"
 	} else if len(hosts) > 4 {
 		destination += fmt.Sprintf(" and %d other live domains", len(hosts)-4)
-	}
-	// Where places decide, whoever has no permission for domains is shown none here.
-	if !discovery.NeedsDataRight() && !r.can(partPrefix+"domains") {
-		destination += " and every custom domain that it has"
 	}
 	return destination, rev, true
 }

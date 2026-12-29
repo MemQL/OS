@@ -658,6 +658,10 @@ func (w *ticking) furnishesTicks(t *testing.T, askers []*livePerson, withSources
 	own, sources = append(own, tried, shelf, analysis), append(sources, code)
 	code, analysis = w.waitsForAWebsite(t)
 	own, sources = append(own, analysis), append(sources, code)
+	// The website of a developer has an address of its own, which everybody sees who sees the website.
+	address := w.filled(w.holds(theOrgs, "v1:deployables:customDomain", "address of a developer's website"))
+	address.fields["siteId"] = siteKind + ":" + w.records[siteKind][aDevelopers].id
+	own = append(own, address)
 	// Two websites in the archive, one of which was live.
 	for name, was := range map[string]string{putAway: "disabled", putAwayLive: "live"} {
 		shelved := w.holds(aDevelopers, siteKind, name)

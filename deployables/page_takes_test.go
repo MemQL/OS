@@ -457,7 +457,7 @@ func TestTheWordsForItsDomainsGoByPlace(t *testing.T) {
 		t.Errorf("without places: %s", got)
 	}
 	t.Cleanup(auth.SetPlacesDecide(true))
-	if got := says(); strings.Contains(got, "owner") || !strings.Contains(got, `the permission "Web addresses"`) {
+	if got := says(); strings.Contains(got, "owner") || strings.Contains(got, "Web addresses") || !strings.Contains(got, "whoever sees the website") {
 		t.Errorf("with places: %s", got)
 	}
 }

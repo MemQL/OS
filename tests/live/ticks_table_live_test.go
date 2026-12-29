@@ -242,17 +242,17 @@ const (
 
 var allowed = []allowance{
 	{call: "deployableDetails", why: "it is about sales, which take commerce/sales", parts: []string{"shows site another Developer's: reportPlacements", tellsIn + "reportPlacements[] production", tellsIn + "reportPlacements[] sandbox"}},
-	aMemberMay("deployableDetails", byPages, "offers settings", "offers buildSettings", "offers domains", "offers siteAccess", "offers stores", "offers tracking", "offers sourceConnection",
+	aMemberMay("deployableDetails", byPages, "offers settings", "offers buildSettings", "offers siteAccess", "offers stores", "offers tracking", "offers sourceConnection",
 		"offers reviews", "offers reviewWork", "offers reviewFollowup", "offers waitingReviews", "offers publishedReviews", "offers declinedReviews", "offers removedReviews", "offers reviewLog", "offers reviewSettings",
 		"offers applications", "offers wholesale", "offers wholesaleWork", "offers accessPending", "offers accessFailed",
-		tellsIn+"sections[] settings", tellsIn+"sections[] domains", tellsIn+"sections[] stores", tellsIn+"sections[] tracking", tellsIn+"sections[] reviews", tellsIn+"sections[] applications", tellsIn+"sections[] wholesale", tellsIn+"sections[] a text"),
+		tellsIn+"sections[] settings", tellsIn+"sections[] stores", tellsIn+"sections[] tracking", tellsIn+"sections[] reviews", tellsIn+"sections[] applications", tellsIn+"sections[] wholesale", tellsIn+"sections[] a text"),
 	aMemberMay("deployableSource", "placing a repository takes deployables/build besides", "they canPlace", tellsIn+"canPlace true"),
 	{call: "deployableSource", why: whoseToken, parts: []string{anOwnersToken, anOwnersToken + ": id", anOwnersToken + ": label"}},
 	aMemberMay("deployablePlacement, one", "placing a repository takes deployables/build besides", "offers analyze", tellsIn+"records[].id analyze", tellsIn+"facts[].note succeeded"),
 	{call: "deployablePlacement, one whose connection has ended", why: whoseToken, parts: []string{anOwnersToken}},
 	aMemberMay("deployableInventory", "a repository is connected with pipelines/connect", "they canRegister", tellsIn+"canRegister true"),
 
-	aMemberMay(aRelease, byLive, "offers pause", "offers promote"),
+	aMemberMay(aRelease, byLive, "offers pause", "offers promote", "shows customDomain the organization's"), // it is named where the website is put live
 	aMemberMay(aRelease, byBuild, "offers recoverSandbox", tellsIn+"links[].id sandbox"),
 	aMemberMay(aRelease, byStore, aStore),
 	aMemberMay(aRelease, byShelf, "offers archive"),

@@ -556,15 +556,17 @@ func TestThePageOffersTheArchive(t *testing.T) {
 	}
 }
 
-// Whoever puts a version live hears that custom domains get it too, though they are shown none.
-func TestPublishingSaysThatDomainsGetItToo(t *testing.T) {
+// Whoever puts a version live is told each address that gets it, once.
+func TestPublishingNamesEachAddressOnce(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
-	for permission, want := range map[string]bool{"publish": true, "domains": false} {
+	for _, permission := range []string{"publish", "domains"} {
 		r := inventoryReader{can: func(part string) bool {
 			return ticked(permission)(context.Background(), self, auth.VerbExecute, part)
-		}, read: func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, nil }}
+		}, read: func(context.Context, string, map[string]any) ([]map[string]any, error) {
+			return []map[string]any{{"id": "v1:deployables:customDomain:d", "siteId": "v1:deployables:site:web", "accountId": self, "hostname": "www.example.org", "status": "live"}}, nil
+		}}
 		says, _, ok := r.publishRoutes(member(nil), map[string]any{"id": "v1:deployables:site:web", "accountId": self, "hostname": "web.example.test"})
-		if !ok || strings.Contains(says, "every custom domain") != want {
+		if !ok || says != "web.example.test, www.example.org" {
 			t.Errorf("with %s: %q", permission, says)
 		}
 	}
@@ -583,8 +585,8 @@ func accessPublisher(may asks) *publisher {
 	return &publisher{capable: may, reviewDB: func() *sql.DB { return new(sql.DB) }}
 }
 
-// storeRows answers for one website and its store as the records do: a store is shown to the
-// instance alone.
+// storeRows answers for one website and its store. Only the instance is given the store, so a read
+// that a build makes as its person finds none: they may lack the permission that shows it.
 type storeRows struct {
 	memql.IntegrationEngineAccess
 	site, store map[string]any
