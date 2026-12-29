@@ -119,10 +119,12 @@ binding is. The instance checks them every two minutes, then issues a
 certificate and serves the site at the hostname. Domain-remove takes it down.
 Organization-name changes the name an organization goes by: the one the pages
 its emails link to show, and {{accountName}} says. The instance's own
-organization is the account self. The instance owner may run it.
+organization is the account self. The Owner or a Manager may run it. On an
+instance that goes by the older roles the instance owner may.
 Wholesale-settings opens or closes a store's wholesale applications through the
-site its program belongs to, which must serve the store; an owner or developer
-runs it. It prints the store's settings as the instance holds them.
+site its program belongs to, which must serve the store. It needs the permission
+to set up wholesale, or with the older roles an owner or developer. It prints
+the store's settings as the instance holds them.
 With --fields it also declares the fields the store's application takes beyond
 its own, from a file of one JSON array of them, replacing the declared ones;
 without it they are kept. Declaring fields needs the reveal part too, since a
@@ -154,13 +156,15 @@ beside the runs it retried. Email-status reads whether the
 organization can send, its audiences and its journeys, and changes nothing.
 Email-link-key makes the instance's link key inside the instance and prints
 only its fingerprint. --rotate keeps the current key as the previous one, so
-links already sent keep working, and drops the key before it. Only a signed-in
-instance owner may run it.
+links already sent keep working, and drops the key before it. Only somebody
+signed in as themselves may run it, the Owner or a Manager, or with the older
+roles the instance owner.
 Email-links sets the host an organization's email links open on: the site's
 production hostname or one of its live custom domains, never a test-- host.
 Newsletter binds a site's sign-up form to an audience of the site's
 organization, by the id email-apply printed, and turns its sign-ups on or off;
-it needs the instance owner or the role email. FILE holds the consent sentence
+it needs the permission to set up sending, or with the older roles the instance
+owner or the role email. FILE holds the consent sentence
 the form shows, word for word. It prints the revision the form sends as
 consentRevision: the same binding again prints the same one, and any change
 prints a new one. It leaves the site's switch to shopper-forms. --testing-audience names another
