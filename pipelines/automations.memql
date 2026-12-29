@@ -2,7 +2,8 @@
 /// repository for its head. A noted change deploys nothing by itself unless the source's
 /// auto-deploy is armed. Before it asks, it closes a run whose node has given no sign of life for
 /// twenty minutes, because a source takes no other run beside one that is open. Once a repository can no
-/// longer be read, it tells whoever can connect it again.
+/// longer be read, it tells whoever can connect it again. Without this app in the instance it closes
+/// such runs and does nothing else.
 @trigger(schedule="0 */10 * * * *", node="workbench", lease="package-poll")
 automation pollPackageUpstreams {
   poll := builtin packagePollUpstream()

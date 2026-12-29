@@ -79,7 +79,7 @@ func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.
 	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), person)
 	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), person, role))
 	allowed, err := ask(actor)
-	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
+	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrNotLicensed) || errors.Is(err, memql.ErrInvalidArgument) {
 		allowed, err = false, nil
 	}
 	// Both answers can rest on a read that failed on the way.
@@ -113,7 +113,7 @@ func (s *Sources) roleOf(ctx context.Context, person string) (auth.Role, error) 
 // lookAgain reads the source of a run once more, since much can happen while a run fetches or
 // builds. What was noted of the source meanwhile, such as a newer version, is no reason to end the
 // run. Another repository, branch, connection, owner or account is. Nobody waits for an automatic
-// run, so it ends too when automatic builds were turned off. Whether its organization is still active
+// run, so it ends too when automatic builds were turned off or the instance lost this app. Whether its organization is still active
 // is asked right after this, of whatever is written then (deployAccess, and the publisher).
 func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automatic bool) (map[string]any, error) {
 	source, err := s.currentSource(ctx, source)
@@ -122,6 +122,9 @@ func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automati
 	}
 	if automatic && source["autoDeploy"] != true {
 		return nil, errors.New("automatic deployment was disabled")
+	}
+	if automatic && appEnded() {
+		return nil, errors.New("the instance no longer has this app")
 	}
 	return source, nil
 }
@@ -511,6 +514,9 @@ func (s *Sources) pollOne(instance context.Context, id string, began time.Time) 
 	// alive nothing is begun.
 	if busy, err := s.closeAbandoned(instance, id); err != nil || busy {
 		return false, err
+	}
+	if appEnded() {
+		return false, nil
 	}
 	// An organization that was closed is left alone: nothing is asked or noted for it.
 	if err := s.OrganizationActive(instance, value(row, "accountId")); errors.Is(err, errOrganizationClosed) {

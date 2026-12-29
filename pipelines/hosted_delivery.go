@@ -182,7 +182,7 @@ func (s *Sources) noticeAccess(ctx context.Context, e *memql.MemQLEngine, scope 
 // durably claimed before the one submission. A lost reply is never retried.
 func (s *Sources) DeliverNotifications(ctx context.Context, limit int) (int, error) {
 	file := os.Getenv("MEMQL_HOSTED_PIPELINE_ROUTES_FILE")
-	if !deliveryEnabled() || file == "" {
+	if !deliveryEnabled() || file == "" || appEnded() {
 		return 0, nil
 	}
 	ac, ok := auth.AccessFromContext(ctx)
@@ -211,7 +211,7 @@ func (q HostedQueue) deliver(ctx context.Context, limit int, routes, index map[n
 	var failure error
 	var waiting []string // the scopes whose notices wait, each in one word: no id has a blank or a comma
 	for answered := 0; answered < limit; {
-		if !deliveryEnabled() {
+		if !deliveryEnabled() || appEnded() {
 			break
 		}
 		var scope noticeScope

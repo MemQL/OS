@@ -36,6 +36,9 @@ const endedLetterLimit = 30 * time.Second
 // tellOfEnded writes about every source whose connection has ended and that does not say yet that
 // everybody was told. An error means that somebody was not told, and is about them alone.
 func (s *Sources) tellOfEnded(ctx context.Context) error {
+	if appEnded() {
+		return nil
+	}
 	rows, err := s.query(ctx, "packagesTrackingRepos", nil)
 	if err != nil {
 		return err
