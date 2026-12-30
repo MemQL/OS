@@ -560,6 +560,8 @@ var nobodyIsAnsweredByRole = map[string]string{
 	"teamRoleDelete":                      permissionsNotGiven,
 	"teamRoles":                           permissionsNotGiven,
 	"teamSuspended":                       permissionsNotGiven,
+	"teamLog":                             permissionsNotGiven,
+	"teamMine":                            permissionsNotGiven,
 	"teamPersonRolesSetSays":              permissionsNotGiven,
 	"teamRoleResetSays":                   permissionsNotGiven,
 	"teamRoleDeleteSays":                  permissionsNotGiven,

@@ -48,14 +48,15 @@ nothing is open there either.
 Somebody who was suspended is not on these lists, and still in their groups. Where places decide
 `teamSuspended` has them.
 
-`ownerFirstLook` tells the Owner alone, in their own session, who came over from the time when
+`ownerFirstLook` tells the Owner alone who came over from the time when
 roles decided: `members` are on the team with nothing open, and `elsewhere` belong to other
 accounts alone and have no place on the team. Each has an `id`, a `name` and an `email`. A member
 is there until they are given a role, a permission is ticked for them, or they are removed or
 suspended. Nothing can be given to somebody under `elsewhere`, who is there until they are removed
 or suspended. Whoever was let in since is never there, and neither is a former Owner who handed the
 instance on since. Where roles decide nobody is answered. `more` says that there are others besides
-the 200 shown of each.
+the 200 shown of each. `manager` says whether the team has a Manager. The Engine's `myAccounts` says
+in `waysBack` whether a way back for the Owner stands, and whether the Manager asked to become the Owner.
 
 A client's managers have People when the list of apps of their account has
 `app:people`. Without it they are answered `not_allowed`, and no empty list.
@@ -64,7 +65,7 @@ A client's managers have People when the list of apps of their account has
 
 Where places decide, a member has at least one role, and can do what their roles give and what is
 ticked for them alone. The Owner and the Managers see to it, with these calls. Nobody else is
-answered, and where roles decide the old way nobody at all is.
+answered but for `teamMine`, and where roles decide the old way nobody at all is.
 
 | Operation | What it does | Through an agent provider |
 | --- | --- | --- |
@@ -81,6 +82,8 @@ answered, and where roles decide the old way nobody at all is.
 | `teamRemove`, `teamBringBack` | Remove somebody, or bring them back with the roles named. A Manager is removed by the Owner alone, on the page for that. | Yes, approved each time |
 | `teamKeep` | Keeps people who are `leaving`. The Owner alone. | Yes, approved each time |
 | `teamErasingGoOn` | Lets erasing go on after it stopped to wait. The Owner alone. | |
+| `teamMine` | For everybody on the team, about themselves: `place`, `roles` with their `permissions`, `permissions` beside them and the number of `passkeys`. The Owner also reads `offer`, the open invitation to be the Manager, and `recoveryKey`: as the Engine's `myAccounts` has it in their own session, and through a connection only whether one is `missing`. The Owner and the Manager read `waysBack`, and `waits`: what stands still because its person left, until somebody else connects it. | Yes |
+| `teamLog` | What happened with the people, the newest first, in pages of 50 `entries`: `at`, `by` whom, `about` whom, `says` and `details` in words, with the `address`, and the name of a `role` that was made, changed or deleted. `from` is the network address, for the Owner in their own session alone. A Manager reads no address that is or was the Owner's, and nothing of recovery keys or of whom the Owner invites to be the next one. | Yes |
 | `teamInvite` | Invites somebody new with their roles. | Yes, approved each time |
 
 The Engine judges each change, and says why it refuses one: `ok` is false then, and `code` and

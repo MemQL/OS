@@ -102,6 +102,35 @@ func init() {
 			field("roles", "The id and the name of each role that they have again then."),
 		}}, "people", "next")
 	suspended.Inputs["after"] = discovery.Cursor
+	log := onTeam("teamLog", "entry of the log", "list", "Say what happened with the people here, the newest first.", discovery.OfferedRead{
+		Rows: "entries", Key: "id", Next: "next", After: "after", Fields: []discovery.OfferedField{
+			field("at", "When, in UTC."),
+			field("by", "The id and the name of who did it; null for the program."),
+			field("says", "What happened, in words."),
+			field("about", "The id and the name of whom it is about; null when it is about nobody else."),
+			field("details", "More of it, line by line."),
+			field("role", "The role that was made, changed or deleted, else empty."),
+			field("address", "The email address it is about, when your person may read it."),
+		}}, "entries", "next")
+	log.Inputs["after"] = discovery.Cursor
+	oneself := discovery.Binding{Channel: "builtin", Operation: "teamMine", Endpoint: looks(mine), Subject: "your person", Intent: "look", Effect: "See what your person has on this team, and what waits for them.",
+		Shape: "one", OnTeam: true, Inputs: map[string]string{}, Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{
+			field("place", "What they are on this team: owner, manager or member."),
+			field("roles", "Their roles, each with its name and its permissions."),
+			field("permissions", "What they have beside their roles."),
+			field("passkeys", "How many passkeys they can sign in with."),
+			field("offer", "For the Owner, whom they invited to be the Manager and until when, or null."),
+			field("recoveryKey", "Whether the Owner's is missing; null for others."),
+			field("waysBack", "The Owner's ways back that the Manager began, for the two of them."),
+			field("waits", "What stands still because its person left, for the Owner and the Manager."),
+		}}}, Outputs: []string{"place", "roles", "permissions", "passkeys", "offer", "recoveryKey", "waysBack", "waits"}}
+	cameOver := onTeam("ownerFirstLook", "somebody of before", "look", "See who came over from before permissions and has none yet, for the Owner.", discovery.OfferedRead{Fields: []discovery.OfferedField{
+		field("members", "Who is on the team with nothing open: id, name and email of each."),
+		field("elsewhere", "Who belongs to other accounts alone, off the team."),
+		field("more", "Whether there are others besides."),
+		field("manager", "Whether the team has a Manager."),
+	}}, "members", "elsewhere", "more", "manager")
+	cameOver.Shape, cameOver.Endpoint, cameOver.Check = "one", looks(firstLook), ownsTeam
 	onePerson := onTeam("teamPerson", "person", "look", "See the roles of somebody on the team, what they have beside them, and all that they can do.", discovery.OfferedRead{Fields: []discovery.OfferedField{
 		field("place", "What they are on this team: owner, manager or member."),
 		field("roles", "The id and the name of each of their roles."),
@@ -169,6 +198,8 @@ func init() {
 			field("mayKeep", "Whether your person can keep them, which the Owner alone can."),
 		}}, "leaving")
 	leaving.Inputs["after"] = discovery.Cursor // they are the same on every page
+	keep := change("teamKeep", "leaving person", "keep", "Keep people on the team whose Manager is gone, as the Owner.", []string{"teamRemoved", "teamPerson"}, "people")
+	keep.Check = ownsTeam
 	theRoles, thePerson := []string{"teamRoles", "teamPerson", "peopleList"}, []string{"teamPerson", "teamRoles", "peopleList"}
 	discovery.Register(discovery.App{
 		Protected: []discovery.Protected{
@@ -254,8 +285,8 @@ func init() {
 				field("namedIn", "What has an address of theirs in it and stays as it is: kind and id of each."),
 				field("daysToBringBack", "For how many days they can be brought back before their data is erased.")),
 			change("teamRemove", "person", "remove", "Take a member off the team; they can be brought back for thirty days.", []string{"peopleList", "teamRoles", "teamSuspended", "teamRemoved", "peopleInvitations"}, "id", "revision"),
-			removedPeople, leaving,
-			change("teamKeep", "leaving person", "keep", "Keep people on the team whose Manager is gone, as the Owner.", []string{"teamRemoved", "teamPerson"}, "people"),
+			removedPeople, leaving, log, oneself, cameOver,
+			keep,
 			change("teamBringBack", "removed person", "bringBack", "Bring somebody back to the team as a member with these roles.", []string{"teamRemoved", "peopleList", "teamRoles"}, "id", "roles", "revision"),
 			callsItOff,
 			onRecord("peopleGroupAdd", "group", "add", "Put somebody of the company into a group. They get what is shared with it.", everything, "person"),

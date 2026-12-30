@@ -91,7 +91,7 @@ func TestWhatIsReadBeforeAChangeOfTheTeam(t *testing.T) {
 		"other roles": {"teamPersonRolesSet", "teamPersonRolesCheck", "rolesRevision", map[string]any{"id": "mo", "roles": []any{"hosts"}},
 			[]string{"\"Mo\" (mo@example.test)", "Their roles then: \"Hosts\".", "What they can do stays the same."}},
 		"a role for everybody": {"teamRoleSave", "teamRoleCheck", "revision", role,
-			[]string{"Change the role \"Hosts\"", "It gives then: Open the desk (desk).", "1 person has it now: \"Mo\".", "Gained: Open the desk (desk), 1 person"}},
+			[]string{"Change the role \"Hosts\"", "It gives then: Open the desk (desk).", "1 person has it now: \"Mo\".", "Gained: Open the desk (desk). Who: \"Mo\"."}},
 		"a new role":            {"teamRoleSave", "", "", map[string]any{"name": "Desk", "permissions": []any{"desk/open"}}, []string{"Make the role \"Desk\"", "It gives then: Open the desk", "Nobody has it yet."}},
 		"a new role, said so":   {"teamRoleSave", "", "", map[string]any{"id": " ", "name": "Desk", "permissions": []any{"desk/open"}}, []string{"Make the role \"Desk\"", "It gives then: Open the desk", "Nobody has it yet."}},
 		"a role back":           {"teamRoleReset", "teamRoleCheck", "revision", map[string]any{"id": "shipped-marketing"}, []string{"Put the role \"Marketing\" on the team", "back to what it was"}},
@@ -266,6 +266,22 @@ func TestWhoLosesByARoleIsNamed(t *testing.T) {
 	}
 }
 
+// Whoever gains is named too. Without room the lines say how many they are, and that they do.
+func TestWhoGainsByARoleIsNamed(t *testing.T) {
+	withSales(t)
+	see := permissionSaid{Permission: "people/see", App: "people", Says: "See who is on the team"}
+	open := permissionSaid{Permission: "desk/open", App: "desk", Says: "Open the desk"}
+	people := []effect{{Name: "Mo", Gains: []permissionSaid{see, open}, Loses: []permissionSaid{see}}, {Name: "Vi", Gains: []permissionSaid{see}}}
+	got := strings.Join(whoChanges(people, 3), "\n")
+	if !strings.Contains(got, `Gained: See who is on the team (People). Who: "Mo", "Vi".`) || !strings.Contains(got, `Lost: See who is on the team (People). Who: "Mo".`) || strings.Contains(got, "no room") {
+		t.Errorf("they read:\n%s", got)
+	}
+	got = strings.Join(whoChanges(people, 2), "\n")
+	if !strings.Contains(got, "no room for all the names") || !strings.Contains(got, "2 people") || strings.Contains(got, `"`) {
+		t.Errorf("without room they read:\n%s", got)
+	}
+}
+
 // What the Engine refuses has no words, so nobody approves it for nothing, and an agent provider
 // is told in this app's own.
 func TestAChangeOfTheTeamThatIsRefusedHasNoWords(t *testing.T) {
@@ -301,5 +317,17 @@ func TestWhoWentLastIsFirst(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if later, earlier, none := lastFirst(at.Add(time.Second).Format(time.RFC3339)), lastFirst(at.Format(time.RFC3339)), lastFirst(""); later >= earlier || earlier >= none {
 		t.Errorf("the order is %q, %q, %q", later, earlier, none)
+	}
+}
+
+// A setting with an address of theirs is named as people know it.
+func TestASettingIsNamed(t *testing.T) {
+	for want, is := range map[string][2]string{
+		"the organization's own": {"v1:accounts:account", "self"}, "how people sign in": {"v1:identity:clusterSettings", "self"},
+		`"REPORTS_TO"`: {"v1:platform:globalVariable", "REPORTS_TO"}, `"News" (People)`: {"people", "News"},
+	} {
+		if got := settingCalled(is[0], is[1]); got != want {
+			t.Errorf("%v is called %s, want %s", is, got, want)
+		}
 	}
 }

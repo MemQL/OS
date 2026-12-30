@@ -126,7 +126,6 @@ var routes = func() map[string]route {
 
 	add("people", "manager of the team where places decide", "the words of what its person approves: an invitation, a role that is changed, what somebody may do, a removal, and who stays or comes back", backing, "teamInviteSays teamRoleSaveSays teamRoleResetSays teamRoleDeleteSays teamPersonRolesSetSays teamPersonPermissionsSetSays teamRemoveSays teamKeepSays teamBringBackSays")
 	add("people", "instance owner", "erasing goes on after a look at who was removed, in the Owner's own session, since it cannot be undone", protected, "teamErasingGoOn")
-	add("people", "instance owner", "who came over from the time when roles decided and has nothing open; nobody where roles decide", "for the Owner, not for an assistant", "ownerFirstLook")
 
 	add("work", "account owner", "everybody's work in the account, by a direct call; where places decide, for the Owner and the Manager and without the words", "for whoever answers for the account, not for an assistant", "workAccount")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")

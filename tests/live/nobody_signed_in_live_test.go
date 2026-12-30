@@ -350,6 +350,9 @@ func testAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	}
 	notes(early, fm{"stepId": "welcome", "stepIndex": 1, "nextAt": time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)})
 
+	if auth.PlacesDecide() {
+		foretold(t, ctx, owner, makerID, "campaigns automation Welcome")
+	}
 	losesEveryRole(t, ctx, owner, makerID)
 	goesOn()
 	got("without a role", early, "Confirm, Welcome")
@@ -366,6 +369,9 @@ func testAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	suspend(t, ctx, owner, makerID, true)
 	confirms(later)
 	signsUp(last)
+	if auth.PlacesDecide() { // and from here on they are off the team
+		takenOff(t, ctx, owner, makerID, "campaigns automation Welcome")
+	}
 	applies("last@company.example")
 	goesOn()
 	got("once the account is closed", later, "Confirm, Welcome")
@@ -688,6 +694,9 @@ func testARepositoryOutlivesItsPersonLive(t *testing.T) {
 		connected(t, maker, "Unavailable", "maker-one", "b")
 	})
 	t.Run("its person loses every role", func(t *testing.T) {
+		if auth.PlacesDecide() {
+			foretold(t, ctx, owner, "maker-one", "pipelines connection guide")
+		}
 		losesEveryRole(t, ctx, owner, "maker-one")
 		suspend(t, ctx, owner, "maker-one", true)
 		changes("c")
@@ -698,6 +707,10 @@ func testARepositoryOutlivesItsPersonLive(t *testing.T) {
 		ended(t, "person", gone, "b", "owner", "helper-one")
 		helpers = saves(helper)
 		connected(t, helper, somebodyElses, "helper-one", "c")
+		if auth.PlacesDecide() { // somebody else builds it now, so nothing of it is about them
+			takenOff(t, ctx, owner, "maker-one")
+			serves("without its first person", "c")
+		}
 	})
 	t.Run("the next one's token ends too", func(t *testing.T) {
 		tokenEnds("test-only-source-token-three")

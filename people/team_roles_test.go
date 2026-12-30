@@ -307,7 +307,7 @@ func TestWhoSeesToTheTeam(t *testing.T) {
 		"teamPersonRolesCheck": {"id": "vi", "roles": []any{"hosts"}}, "teamPersonRolesSet": {"id": "vi", "roles": []any{"hosts"}, "revision": "r"},
 		"teamPersonPermissionsCheck": {"id": "vi", "permissions": []any{}}, "teamPersonPermissionsSet": {"id": "vi", "permissions": []any{}, "revision": "r"},
 		"teamInvite": {"email": "ana@example.test", "roles": "hosts"}, "teamInviteSays": {"email": "ana@example.test", "roles": "hosts"},
-		"teamRemoved": nil, "teamRemoveCheck": {"id": "vi"}, "teamRemove": {"id": "vi", "revision": "r"}, "teamKeep": {"people": []any{"vi"}},
+		"teamRemoved": nil, "teamLog": nil, "teamRemoveCheck": {"id": "vi"}, "teamRemove": {"id": "vi", "revision": "r"}, "teamKeep": {"people": []any{"vi"}},
 		"teamBringBack": {"id": "gia", "roles": []any{"hosts"}, "revision": "r"}, "teamErasingGoOn": {"since": "2026-01-01T00:00:00Z"},
 	}
 	for method := range teamWords {
@@ -414,7 +414,7 @@ func TestTheTeamsRolesAreOnlyWherePlacesDecide(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	discoverytest.RolesDecide(t)
 	p, _ := aTeam(t, s, &approvals{}, bringing("vic"))
-	for _, method := range []string{"teamRoles", "teamPermissions", "teamSuspended", "teamRoleCheck", "teamInvite"} {
+	for _, method := range []string{"teamRoles", "teamPermissions", "teamSuspended", "teamLog", "teamRoleCheck", "teamInvite"} {
 		args := map[string]map[string]any{"teamRoleCheck": {"change": "save", "name": "New"}, "teamInvite": {"email": "ana@example.test", "roles": "hosts"}}[method]
 		if err := answer(t, own(s), p, method, args, new(any)); !errors.Is(err, memql.ErrNoPermissionsHere) {
 			t.Errorf("%s: %v", method, err)
