@@ -67,18 +67,40 @@ CREATE TABLE IF NOT EXISTS fleet_workstation (
  UNIQUE(account,person,request_id), UNIQUE(account,machine_id),
  FOREIGN KEY(account,machine_id) REFERENCES fleet_device(account,id)
 );
-ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS install_started timestamptz;
-ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS resume_request text NOT NULL DEFAULT '';
-ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS last_good timestamptz;
-ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS progress text NOT NULL DEFAULT '';
-ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS restore_from text NOT NULL DEFAULT '';
+-- An ALTER still takes an exclusive lock when the column already exists.
+-- A second node can start while the first serves workstation reads.
+DO $workstation$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_workstation'::regclass AND attname='install_started' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS install_started timestamptz;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_workstation'::regclass AND attname='resume_request' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS resume_request text NOT NULL DEFAULT '';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_workstation'::regclass AND attname='last_good' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS last_good timestamptz;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_workstation'::regclass AND attname='progress' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS progress text NOT NULL DEFAULT '';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_workstation'::regclass AND attname='restore_from' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS restore_from text NOT NULL DEFAULT '';
+ END IF;
+END;
+$workstation$;
 CREATE INDEX IF NOT EXISTS fleet_ws_person ON fleet_workstation(account,person,created_at);
 CREATE TABLE IF NOT EXISTS fleet_ws_rebuild (
  account text NOT NULL, person text NOT NULL, request_id text NOT NULL,
  workstation text NOT NULL REFERENCES fleet_workstation, generation integer NOT NULL,
  PRIMARY KEY(account,person,request_id)
 );
-ALTER TABLE fleet_ws_rebuild ADD COLUMN IF NOT EXISTS enrollment_only boolean NOT NULL DEFAULT false;
+DO $workstation$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='fleet_ws_rebuild'::regclass AND attname='enrollment_only' AND NOT attisdropped) THEN
+  ALTER TABLE fleet_ws_rebuild ADD COLUMN IF NOT EXISTS enrollment_only boolean NOT NULL DEFAULT false;
+ END IF;
+END;
+$workstation$;
 CREATE TABLE IF NOT EXISTS fleet_ws_download (
  digest text PRIMARY KEY, workstation text NOT NULL REFERENCES fleet_workstation,
  generation integer NOT NULL, expires_at timestamptz NOT NULL,

@@ -83,6 +83,39 @@ func wsCall(t *testing.T, p *provider, a queue.Actor, name string, args map[stri
 
 func TestWorkstationIdentitiesLive(t *testing.T) {
 	p, p2, clock := newWorkstationTest(t)
+	t.Run("upgrade older workstation tables", func(t *testing.T) {
+		// Start with this test's empty schema, before handoff, progress and
+		// enrollment-only support. The other node must add every missing field.
+		ctx := t.Context()
+		if _, err := p.db.ExecContext(ctx, `ALTER TABLE fleet_workstation
+ DROP COLUMN install_started, DROP COLUMN resume_request, DROP COLUMN last_good,
+ DROP COLUMN progress, DROP COLUMN restore_from;
+ ALTER TABLE fleet_ws_rebuild DROP COLUMN enrollment_only`); err != nil {
+			t.Fatal(err)
+		}
+		if err := p2.install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.db.ExecContext(ctx, `SELECT install_started,resume_request,last_good,progress,restore_from FROM fleet_workstation LIMIT 0;
+ SELECT enrollment_only FROM fleet_ws_rebuild LIMIT 0`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("restart during workstation reads", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		reader, err := p.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Rollback()
+		if _, err := reader.ExecContext(ctx, "LOCK TABLE fleet_workstation, fleet_ws_rebuild IN ACCESS SHARE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		if err := p2.install(ctx); err != nil {
+			t.Fatal("installation waited for a workstation reader", err)
+		}
+	})
 	a := queue.Actor{Account: "one", Person: "owner"}
 	b := queue.Actor{Account: "two", Person: "owner"}
 	first := wsCall(t, p, a, "workstationReserve", newReservation(0))
