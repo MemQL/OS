@@ -375,7 +375,7 @@ func (w *answering) statement(t *testing.T, p *livePerson, fn *memql.Function, o
 	of := &held{whose: whose, word: w.newWord()}
 	args := w.fills(maps.Clone(one.args), of).(map[string]any)
 	if one.page != "" {
-		args["revision"] = w.revision(t, p, one.page, args)
+		args["revision"] = w.revision(t, p, one.page, with(args, one.reads))
 	}
 	kind := fn.FunctionKind
 	if kind == "" {
@@ -404,7 +404,11 @@ func (w *answering) revision(t *testing.T, p *livePerson, page string, args fm) 
 		if err != nil || len(result.Rows()) != 1 {
 			return nil
 		}
-		return result.Rows()[0]["revision"]
+		row := result.Rows()[0]
+		if row["rolesRevision"] != nil {
+			return row["rolesRevision"]
+		}
+		return row["revision"]
 	}
 	if is := reads(p); is != nil {
 		return is

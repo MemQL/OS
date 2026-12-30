@@ -63,6 +63,9 @@ func StoreSetupRequired(w http.ResponseWriter, r *http.Request) {
 	notice(w, r, http.StatusOK, "Store setup required", "Assign and connect a Shopify store to make this storefront available.", "")
 }
 
+// unavailable is for a visitor of the website, who knows nobody of the instance.
+const unavailable = "Something went wrong. Tell whoever runs this website, with this reference."
+
 // Unavailable records the failing operation privately, without logging a
 // credential, request URL or error returned by an external service.
 func Unavailable(w http.ResponseWriter, r *http.Request, operation string) {
@@ -80,5 +83,5 @@ func Unavailable(w http.ResponseWriter, r *http.Request, operation string) {
 		}
 		return
 	}
-	notice(w, r, http.StatusServiceUnavailable, "Site unavailable", publicerror.Message, id)
+	notice(w, r, http.StatusServiceUnavailable, "Site unavailable", unavailable, id)
 }

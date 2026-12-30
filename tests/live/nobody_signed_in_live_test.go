@@ -63,6 +63,14 @@ func losesEveryRole(t *testing.T, ctx context.Context, owner *livePerson, id str
 	}
 }
 
+// rolesOnly asks for these roles in place of those that somebody has.
+func rolesOnly(t *testing.T, ctx context.Context, owner *livePerson, id string, roles ...string) fm {
+	t.Helper()
+	ask := fm{"userId": id, "roleIds": roles}
+	ask["revision"] = owner.mustRows(t, ctx, "personRolesCheck", call(t, "builtin personRolesCheck", ask))[0]["rolesRevision"]
+	return ask
+}
+
 // sendsMail connects the instance to the fake that keeps every letter, with a key of its own.
 func sendsMail(t *testing.T) (letters *endToEndACS, connect func(ctx context.Context, api string, owner *livePerson)) {
 	t.Helper()
@@ -350,6 +358,9 @@ func testAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	}
 	notes(early, fm{"stepId": "welcome", "stepIndex": 1, "nextAt": time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)})
 
+	if auth.PlacesDecide() {
+		foretold(t, ctx, owner, makerID, "campaigns automation Welcome", "deployables website "+host)
+	}
 	losesEveryRole(t, ctx, owner, makerID)
 	goesOn()
 	got("without a role", early, "Confirm, Welcome")
@@ -366,6 +377,9 @@ func testAWebsiteWorksWithoutItsPersonLive(t *testing.T) {
 	suspend(t, ctx, owner, makerID, true)
 	confirms(later)
 	signsUp(last)
+	if auth.PlacesDecide() { // and from here on they are off the team
+		takenOff(t, ctx, owner, makerID, "campaigns automation Welcome", "deployables website "+host)
+	}
 	applies("last@company.example")
 	goesOn()
 	got("once the account is closed", later, "Confirm, Welcome")
@@ -687,7 +701,69 @@ func testARepositoryOutlivesItsPersonLive(t *testing.T) {
 		one(maker, "builtin sourceCredentialRevoke", fm{"credentialId": old})
 		connected(t, maker, "Unavailable", "maker-one", "b")
 	})
+	served := "b"
+	// waits are the repositories that the Owner reads of as standing still, each with whose it was.
+	waits := func() string {
+		t.Helper()
+		var all []string
+		things, _ := one(owner, "builtin teamMine", nil)["waits"].([]any)
+		for _, thing := range things {
+			thing := thing.(map[string]any)
+			all = append(all, fmt.Sprint(thing["app"], " ", thing["name"], " ", thing["person"].(map[string]any)["id"]))
+		}
+		return strings.Join(all, ", ")
+	}
+	t.Run("its person leaves and comes back", func(t *testing.T) {
+		if !auth.PlacesDecide() {
+			t.Skip("nobody comes back where roles decide")
+		}
+		const its = "pipelines guide maker-one"
+		back := func(role string) {
+			t.Helper()
+			people, _ := one(owner, "builtin teamRemoved", nil)["people"].([]any)
+			for _, gone := range people {
+				if gone := gone.(map[string]any); gone["id"] == "maker-one" {
+					if done := one(owner, "builtin teamBringBack", fm{"id": "maker-one", "roles": []string{role}, "revision": gone["revision"]}); done["ok"] != true {
+						t.Fatalf("coming back: %v", done)
+					}
+					return
+				}
+			}
+			t.Fatalf("whoever left is not among %v", people)
+		}
+		if got := waits(); got != "" {
+			t.Errorf("while its person is there %q waits", got)
+		}
+		takenOff(t, ctx, owner, "maker-one", "pipelines connection guide")
+		if got := waits(); got != its {
+			t.Errorf("without its person %q waits", got)
+		}
+		changes("f")
+		ended(t, "person", "whoever connected it may no longer connect repositories in its organization", "b", "owner", "helper-one")
+		back("shipped-marketing")
+		looks(nil)
+		if got := waits(); got != its {
+			t.Errorf("with its person back who may not connect it %q waits", got)
+		}
+		serves("while it waits", "b")
+		takenOff(t, ctx, owner, "maker-one", "pipelines connection guide")
+		back("shipped-developer")
+		before := site()["candidateRef"]
+		looks(func() bool { return site()["candidateRef"] != before })
+		if got, row := waits(), source(); got != "" || row["connectionEnded"] != "" && row["connectionEnded"] != nil || site()["candidateRef"] == before {
+			t.Errorf("with its person back who may connect it %q waits, and it reads %v", got, row)
+		}
+		publishes(owner)
+		served = "f"
+		serves("with its person back", served)
+	})
 	t.Run("its person loses every role", func(t *testing.T) {
+		if auth.PlacesDecide() {
+			foretold(t, ctx, owner, "maker-one", "pipelines connection guide")
+		}
+		if auth.PlacesDecide() { // also what a role of theirs gave
+			one(owner, "builtin personRolesSet", rolesOnly(t, ctx, owner, "maker-one", "shipped-marketing"))
+		}
 		losesEveryRole(t, ctx, owner, "maker-one")
 		suspend(t, ctx, owner, "maker-one", true)
 		changes("c")
@@ -695,9 +771,18 @@ func testARepositoryOutlivesItsPersonLive(t *testing.T) {
 		if auth.PlacesDecide() {
 			gone = "whoever connected it may no longer connect repositories in its organization"
 		}
-		ended(t, "person", gone, "b", "owner", "helper-one")
+		ended(t, "person", gone, served, "owner", "helper-one")
+		if auth.PlacesDecide() {
+			if got := waits(); got != "pipelines guide maker-one" {
+				t.Errorf("whose person only lost the permission: %q waits", got)
+			}
+		}
 		helpers = saves(helper)
 		connected(t, helper, somebodyElses, "helper-one", "c")
+		if auth.PlacesDecide() { // somebody else builds it now, so nothing of it is about them
+			takenOff(t, ctx, owner, "maker-one")
+			serves("without its first person", "c")
+		}
 	})
 	t.Run("the next one's token ends too", func(t *testing.T) {
 		tokenEnds("test-only-source-token-three")

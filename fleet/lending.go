@@ -172,7 +172,7 @@ func (p *provider) lendSays(ctx context.Context, a queue.Actor, args map[string]
 	}
 	return words{
 		Says:    "Let " + l.to.called() + " use " + strings.ToLower(l.of.Name) + " on " + discovery.Quoted(l.machine, longestName) + "." + beware,
-		Details: append(l.about, about, noAppYet+" When one does, their requests run here. You can take this back at any time."),
+		Details: discovery.Lines(append(l.about, about, noAppYet+" When one does, their requests run here. You can take this back at any time.")),
 	}, nil
 }
 

@@ -547,8 +547,16 @@ func TestPeopleLive(t *testing.T) {
 		if at < 0 {
 			t.Fatalf("the member's place in the group is not in %v", rows)
 		}
-		if place := rows[at]; place["status"] != "removed" || place["addedBy"] != me || place["removedBy"] != me {
+		if place := rows[at]; place["status"] != "removed" || place["addedBy"] != me || place["removedBy"] != nil {
 			t.Errorf("the member's place in the group is on record as %v", place)
+		}
+		// Who took them out stays on the server.
+		db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+		defer db.Close()
+		var by string
+		if err := db.QueryRowContext(ctx, `SELECT coalesce(payload->>'removedBy', '') FROM "MemoryNodes" WHERE id = $1 ORDER BY "createdAt" DESC LIMIT 1`,
+			"v1:identity:groupMembership:"+group+"-"+member).Scan(&by); err != nil || by != me {
+			t.Errorf("the member was taken out of the group by %q: %v", by, err)
 		}
 	})
 

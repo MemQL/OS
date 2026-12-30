@@ -83,7 +83,7 @@ const MAIN_ORDER: readonly Role[] = [
 
 export interface Notice {
   id: string;
-  tone: "info" | "problem" | "success";
+  tone: "info" | "problem" | "refusal" | "success";
   text: string;
 }
 

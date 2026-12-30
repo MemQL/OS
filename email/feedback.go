@@ -514,11 +514,22 @@ func (s *Service) applyEngagement(ctx context.Context, receiver feedbackReceiver
 // before the receipt is written. A report the receipt already holds, or older
 // than the latest of its status, changes nothing. The receipt's send status is
 // left to the sweep. A report no receipt holds, more than one hold, or its
-// receipt does not match, answers ErrReportUnmatched: a receipt is written
+// receipt does not match, answers ErrReportUnmatched, unless it says that a letter
+// of the sign-in node did not arrive (cameBack): a receipt is written
 // before its message is posted, so none will match it later, and the receiver
 // sets it aside, as it does a report outcomes can never apply.
 func (s *Service) applyDeliveryReport(ctx context.Context, receiver feedbackReceiver, outcomes FeedbackOutcomes, data azureDeliveryData) error {
 	store, key, initial, err := s.receiptOf(ctx, receiver, data.MessageID)
+	if errors.Is(err, errReceiptMissing) && didNotArrive[azureDeliveryStatus(data.Status)] {
+		// A letter of the sign-in node has no receipt, and is known to the Engine by its id.
+		letter, untold := s.cameBack(ctx, data.MessageID)
+		if untold != nil {
+			return untold
+		}
+		if letter {
+			return nil
+		}
+	}
 	if err != nil {
 		return err
 	}

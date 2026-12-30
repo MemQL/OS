@@ -178,12 +178,17 @@ func (d *door) personsApp(ctx context.Context, r *http.Request, in describeInput
 	// The read refuses a record or a type its app does not take, which only
 	// the app knows.
 	if in.Record != "" && errors.As(err, &refused) && refused.Status == http.StatusBadRequest &&
-		refused.Code != string(memql.ErrorCodeUnknownFunction) {
+		refused.Code != string(memql.ErrorCodeUnknownFunction) && refused.Code != memql.ErrNotLicensed.Code {
 		wrong := []string{"record"}
 		if in.RecordType != "" {
 			wrong = append(wrong, "recordType")
 		}
 		return nil, refuse("invalid_input", wrong...)
+	}
+	if errors.As(err, &refused) && refused.Code == memql.ErrNotLicensed.Code && discovery.Ended(in.App) {
+		gone := refuse("not_allowed")
+		gone.Message = noLongerThere
+		return nil, gone
 	}
 	if err != nil {
 		return nil, catalogueFailure(ctx, err)
@@ -198,7 +203,7 @@ func (d *door) personsApp(ctx context.Context, r *http.Request, in describeInput
 // the door's own, so one the Engine finds wrong is the door's own mistake.
 func catalogueFailure(ctx context.Context, err error) error {
 	var refused *app.QueryRefusal
-	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest {
+	if errors.As(err, &refused) && refused.Status == http.StatusBadRequest && refused.Code != memql.ErrNotLicensed.Code {
 		return err
 	}
 	return refusalOf(ctx, err)

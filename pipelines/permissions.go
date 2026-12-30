@@ -13,4 +13,5 @@ func init() {
 		auth.Permission{ID: "connect", Says: "Connect a repository", For: auth.ForTeam, Money: auth.NotMoney, Needs: "see",
 			Opens: opens(auth.VerbExecute, "app:pipelines/repositories")},
 	)
+	auth.RegisterBundle("deployables", "pipelines")
 }

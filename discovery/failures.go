@@ -33,7 +33,7 @@ func Missing(ctx context.Context) (context.Context, *auth.ReadFailures) {
 // Missing it does nothing: what runs an action decides for itself about its reads.
 func NoteReadFailure(ctx context.Context, err error) {
 	asked, ok := ctx.Value(askedKey{}).(context.Context)
-	if !ok || errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, sql.ErrNoRows) {
+	if !ok || errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrNotLicensed) || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, sql.ErrNoRows) {
 		return
 	}
 	auth.NoteReadFailure(asked, err)
@@ -84,7 +84,7 @@ func NotRead(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || auth.IsPersonSessionRequired(err) {
+	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrNotLicensed) || errors.Is(err, memql.ErrInvalidArgument) || auth.IsPersonSessionRequired(err) {
 		err = errors.New(err.Error())
 	}
 	return &verifier.StandingUnavailableError{Err: ofTheRead{err}}

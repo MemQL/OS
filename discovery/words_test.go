@@ -74,3 +74,34 @@ func TestANameLosesOnlyItsMiddle(t *testing.T) {
 		}
 	}
 }
+
+// A line that is too long is told in several, with nothing left out, also of a word that is longer than
+// a line. One that has room stays as it is, for the Engine looks for some of them letter for letter.
+func TestALineThatIsTooLongIsToldInSeveral(t *testing.T) {
+	fits := strings.Repeat("é", LongestLine)
+	for name, line := range map[string]string{
+		"a sentence": strings.TrimSpace(strings.Repeat("Nothing new is built. ", 20)), "one word": strings.Repeat("ñ", 500), "one too many": fits + "é",
+		"a long word at the end": "It is " + strings.Repeat("x", 130), "a long word between": strings.Repeat("y ", 50) + strings.Repeat("x", 300) + " and on",
+	} {
+		got := Lines([]string{"Before.", line, "After."})
+		if len(got) < 4 || got[0] != "Before." || got[len(got)-1] != "After." {
+			t.Fatalf("%s: %q", name, got)
+		}
+		all := ""
+		for i, one := range got[1 : len(got)-1] {
+			if n := utf8.RuneCountInString(one); n > LongestLine || strings.HasPrefix(one, "Goes on: ") != (i > 0) {
+				t.Errorf("%s has a line of %d characters: %q", name, n, one)
+			}
+			all += strings.TrimPrefix(one, "Goes on: ")
+		}
+		if strings.ReplaceAll(all, " ", "") != strings.ReplaceAll(line, " ", "") {
+			t.Errorf("%s is told as %q", name, got)
+		}
+	}
+	if got := Lines([]string{fits, "", "Two  spaces."}); len(got) != 3 || got[0] != fits || got[1] != "" || got[2] != "Two  spaces." {
+		t.Errorf("what has room is told as %q", got)
+	}
+	if got := InLines("They lose: ", "They lose, too: ", "“Hosts”; “Guides”."); len(got) != 1 || got[0] != "They lose: “Hosts”; “Guides”." {
+		t.Errorf("a short one is %q", got)
+	}
+}

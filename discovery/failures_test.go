@@ -97,7 +97,7 @@ func TestAFailedReadIsNoRefusalOfTheCall(t *testing.T) {
 		}
 	}
 	_, signedOut := auth.RequirePersonSession(context.Background())
-	for _, c := range []error{&memql.BuiltinRefusal{Status: 7, Code: "not_yours", Sentence: "it is not yours"}, memql.ErrCapabilityNotHeld, memql.ErrInvalidArgument, signedOut} {
+	for _, c := range []error{&memql.BuiltinRefusal{Status: 7, Code: "not_yours", Sentence: "it is not yours"}, memql.ErrCapabilityNotHeld, memql.ErrNotLicensed, memql.ErrInvalidArgument, signedOut} {
 		err := NotRead(fmt.Errorf("reading the names: %w", c))
 		if !discoverytest.TriesAgain(err) || !strings.Contains(err.Error(), c.Error()) || errors.As(err, new(*memql.BuiltinRefusal)) ||
 			errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) || auth.IsPersonSessionRequired(err) {

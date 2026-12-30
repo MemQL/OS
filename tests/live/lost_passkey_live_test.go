@@ -246,15 +246,30 @@ func testLostPasskeyLive(t *testing.T) {
 	// at each node. Both owners hear of it.
 	waits := func(node string) (opens, calledOff time.Time) {
 		t.Helper()
-		status, body := post(t, node, liveOrigin, "/auth/webauthn/register/begin", "Recovery "+recovery, map[string]string{})
-		var answer struct {
-			ErrorCode            string
-			OpensAt, CalledOffAt time.Time
+		// Where places decide the day begins once the letter about it is out.
+		for until := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			status, body := post(t, node, liveOrigin, "/auth/webauthn/register/begin", "Recovery "+recovery, map[string]string{})
+			var answer struct {
+				ErrorCode, OpensAt, CalledOffAt string
+				LetterOwed                      bool
+			}
+			if json.Unmarshal(body, &answer) != nil || status != http.StatusForbidden || answer.ErrorCode != "recovery_waits" {
+				t.Fatalf("the recovery key is answered %d %q", status, answer.ErrorCode)
+			}
+			if answer.LetterOwed && auth.PlacesDecide() && time.Now().Before(until) {
+				continue
+			}
+			opens, err := time.Parse(time.RFC3339, answer.OpensAt)
+			if err != nil {
+				t.Fatalf("the recovery key opens at %q, its letter is owed: %t", answer.OpensAt, answer.LetterOwed)
+			}
+			if answer.CalledOffAt != "" {
+				if calledOff, err = time.Parse(time.RFC3339, answer.CalledOffAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return opens, calledOff
 		}
-		if json.Unmarshal(body, &answer) != nil || status != http.StatusForbidden || answer.ErrorCode != "recovery_waits" {
-			t.Fatalf("the recovery key is answered %d %q", status, answer.ErrorCode)
-		}
-		return answer.OpensAt, answer.CalledOffAt
 	}
 	opens, _ := waits(second)
 	if left := time.Until(opens); left < 23*time.Hour+55*time.Minute || left > 24*time.Hour+time.Minute {

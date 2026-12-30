@@ -19,7 +19,7 @@ func Refusal(code string) string {
 	}
 	name := strings.ReplaceAll(code, "_", "-")
 	for _, contents := range append(Screens(), OwnershipContents(true)) {
-		for _, step := range contents.Steps {
+		for _, step := range AsHere(contents).Steps {
 			for _, notice := range step.Notices {
 				if notice.ID == name {
 					return notice.Text

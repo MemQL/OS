@@ -58,6 +58,8 @@ type App struct {
 	RecordType                                    string
 	Placements                                    []string
 	Dedicated                                     bool
+	// OnTeam is the purpose where places decide, when it is another one there.
+	OnTeam string
 	// Apps with only a dedicated handler can use its actual authorization verb.
 	Verb string
 	// Opens says, where places decide, who is offered an app whose Resource belongs to another
@@ -113,10 +115,24 @@ type Binding struct {
 	RequiresRecord                                     bool
 	// ByRole marks what goes by roles and groups alone. Where places decide that is refused,
 	// and nobody is offered it.
-	ByRole  bool
+	ByRole bool
+	// OnTeam marks what goes by places, and is there only where they decide.
+	OnTeam  bool
 	Check   Check
 	Confirm bool
 	Affects []string
+}
+
+func (a App) purpose() string {
+	if a.OnTeam != "" && !NeedsDataRight() {
+		return a.OnTeam
+	}
+	return a.Purpose
+}
+
+// elsewhere says that a task goes by what does not decide here.
+func (b Binding) elsewhere() bool {
+	return b.ByRole && !NeedsDataRight() || b.OnTeam && NeedsDataRight()
 }
 
 // Register is for provider initialization. The node only includes linked apps.
@@ -432,7 +448,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if a.Check != nil && !a.Check(ctx, r) {
 				continue
 			}
-			summary := Summary{a.ID, a.Name, a.Purpose, a.Resource}
+			summary := Summary{a.ID, a.Name, a.purpose(), a.Resource}
 			if op == "myApps" {
 				answer.Apps = append(answer.Apps, summary)
 				continue
@@ -467,7 +483,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				d.WithRecord = []string{}
 			}
 			for _, b := range a.Tasks {
-				if b.ByRole && !NeedsDataRight() {
+				if b.elsewhere() {
 					continue
 				}
 				kind := b.RecordType
@@ -526,6 +542,11 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			answer.App = d
 		}
 		sort.Slice(answer.Apps, func(i, j int) bool { return answer.Apps[i].ID < answer.Apps[j].ID })
+		if op == "appForMe" && answer.App == nil {
+			if err := NotThere(auth.AppOfResource(apps[id].Resource)); err != nil {
+				return denied, err
+			}
+		}
 		if op == "appForMe" && answer.App == nil {
 			return denied, memql.ErrCapabilityNotHeld
 		}

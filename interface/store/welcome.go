@@ -127,7 +127,7 @@ func sameList(a, b []wornKit) bool {
 // The way applies to either sign-in screen, and only when it passes the
 // screen's check. With nothing left, the view is PublicView's.
 func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.View, error) {
-	entry, ok := s.screens(name)
+	entry, ok := s.screen(name)
 	if !ok || !entry.Contents.BeforeSignIn {
 		return view.View{}, ErrNotPublic
 	}

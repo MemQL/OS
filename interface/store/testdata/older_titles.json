@@ -1,0 +1,144 @@
+{
+  "It is for either way to decide, and says which part is for the older roles.": {
+    "campaigns/builtins.memql": [
+      "Make the instance's link key, which the links of its emails are signed with, or rotate it. The key is 32 random bytes made inside the instance and sealed under its master key; it is never sent or answered. rotate keeps the current key as the previous one, so links already sent keep working, and drops the key before it. Only a signed-in instance owner may call it, or where places decide whoever has the permission for the key for links in emails. No badge at a shared terminal may call it, and no program that runs for a person. Answers {reason, status, fingerprint, previous, dropped} when the key is made or rotated: reason is ok, status is made or rotated, and fingerprint, previous and dropped are the last characters of the new key, of the key kept and of the key dropped, empty when there is none. Answers {reason, message} when it is refused: link_key_exists, a key is held and rotate was not asked; link_key_missing, there is no key to rotate; secret_name_ambiguous, the instance holds one of the two names twice."
+    ],
+    "cmd/os-deploy/main.go": [
+      "Instance Owner, admin, developer and member are roles of the instance too: one",
+      "Owner runs it. An Organization Owner who is somebody else can run it first: then",
+      "Owner-access opens wholesale, reviews and email to the Organization Owner, whom",
+      "answer names them. ROLE is admin, developer, member or viewer; or wholesale,",
+      "change no website: there an admin manages people, and the apps come from the",
+      "connections they have open. Where one person is both Organization Owner and",
+      "goes by the older roles they are the instance owner's alone.",
+      "instance that goes by the older roles the instance owner may.",
+      "it makes the groups and prints the command the Instance Owner runs next, with",
+      "nobody can give a role, or closes them. The Instance Owner runs it. It belongs to",
+      "roles the instance owner.",
+      "the organization runs them, its Owner or an Admin, for people and roles below",
+      "their own, and so does the Instance Owner. A person is named by their email",
+      "to set up wholesale, or with the older roles an owner or developer. It prints"
+    ],
+    "deployables/builtins.memql": [
+      "is the owner or a developer of the site's account, or where places decide has the permission to"
+    ],
+    "deployables/concepts.memql": [
+      "When everybody whom that concerns had been told of connectionEnded by email: the Instance Owner, and the Developers who can connect the repository again. Where a person's place and permissions decide, it is the Owner of the instance and everybody who may connect repositories. Empty until then."
+    ],
+    "interface/store/builtins.memql": [
+      "Choose the version of a screen a visitor sees in one account. Only an owner or a developer of the account may choose, or where places decide whoever may change the look.",
+      "Make more versions of one screen in one account by rules, 4 unless count says from 1 to 8, up to 40 generated versions a screen. Only an owner or a developer of the account may generate, or where places decide whoever may change the look.",
+      "Set the look, the way to draw and, when density is given, the room of one account's screens: compact, normal or roomy. Leaving density out keeps the room. Only an owner or a developer of the account may set them, or where places decide whoever may change the look."
+    ],
+    "internal/deploycmd/people.go": [
+      "The Owner or a Manager runs, and where roles decide the Instance Owner",
+      "only somebody who manages this organization sees and changes its people: the Owner or a Manager, and where roles decide its Owner or an Admin, or the Instance Owner"
+    ]
+  },
+  "It is said only where roles decide.": {
+    "campaigns/linkkey.go": [
+      "the link key requires a signed-in instance owner"
+    ],
+    "campaigns/move.go": [
+      "moving people needs a signed-in instance owner"
+    ],
+    "deployables/concepts.memql": [
+      "when their role holds the verb, without owning it. Developer rank and above are standing members"
+    ],
+    "deployables/source_tracking.go": [
+      "the Instance Owner or a Developer connects the repository again."
+    ],
+    "deployables/storefront/token.go": [
+      "%w: storefront credentials require a signed-in instance owner"
+    ],
+    "email/connection.go": [
+      "%w: the email connection requires a signed-in instance owner"
+    ],
+    "interface/store/access.go": [
+      "%w: only an owner or a developer of the account may change its screens"
+    ],
+    "interface/web/app/src/flow/ownership.ts": [
+      "Instance Owner",
+      "Organization Owner"
+    ],
+    "internal/deploycmd/people.go": [
+      "%s helps run the instance itself, so a role that opens one app would not limit them. Make them a viewer first with --role viewer; if that does not change it, the Instance Owner has to",
+      "%s is not among the people you see here; people lists them. Only the organization's Owner or the Instance Owner gives the first role to somebody who has a sign-in, and person-invite adds somebody who has none",
+      "%w. The Instance Owner runs: person-invite --email %s --role %s",
+      "The Instance Owner runs",
+      "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner",
+      "only the Instance Owner can say what somebody may open",
+      "the Instance Owner runs: person-roles",
+      "the roles are admin, developer, member and viewer, or one or more of wholesale, reviews and email with commas between them",
+      "wholesale, reviews and email are roles of the instance's main organization; a client's organization has admin, developer, member and viewer"
+    ],
+    "people/changes.go": [
+      "Builds the company's apps, and manages everybody but its owner and its other developers.",
+      "Runs the company's apps, and manages its members and viewers."
+    ],
+    "people/discovery.go": [
+      "Their role in this company, from the highest on: owner, developer, admin, member or viewer."
+    ],
+    "people/invite.go": [
+      "Nobody is invited here as a developer or an admin, so invite them as a member and change their role once they have joined."
+    ]
+  },
+  "It says what an older role is given, which counts only where roles decide.": {
+    "campaigns/seeds.memql": [
+      "Developer can see who gets the emails in an authorized account.",
+      "Developer can use email campaigns in an authorized account."
+    ],
+    "deployables/seeds.memql": [
+      "admin: open the deployables app.",
+      "developer: analyze and confirm a package's deployment run.",
+      "developer: attach or change the Shopify store a storefront fronts.",
+      "developer: make a deployable's candidate live, pause it, or roll it back.",
+      "developer: open the deployables app.",
+      "developer: publish a candidate version of a deployable and preview it.",
+      "developer: read request health for a website in the account.",
+      "viewer: open the deployables app."
+    ]
+  },
+  "It is the id of an older role or a name that no website can have, and nobody reads it.": {
+    "deployables/concepts.memql": [
+      "Fully qualified host this site answers on, e.g. shop.example.com. Cluster-unique. A user-owned site must be <slug>.<domain>: slug [a-z0-9-]{3,40}, not one of the reserved labels (api / identity / utcp / portal / www / admin / mail), and the domain is the one the cluster serves, derived rather than supplied. Any other hostname is cluster-owner-only. Neither the slug rule, the reserved list nor cluster-wide uniqueness is expressible in a mutation body, so they are checked beside the write; the mutation carries the shape half (@pattern / @maxLength)."
+    ],
+    "deployables/publishing.go": [
+      "admin"
+    ],
+    "deployables/sandbox.go": [
+      "developer"
+    ],
+    "interface/store/access.go": [
+      "developer"
+    ],
+    "internal/deploycmd/people.go": [
+      "viewer"
+    ],
+    "internal/deploycmd/team.go": [
+      "viewer"
+    ],
+    "people/directory.go": [
+      "admin",
+      "developer",
+      "viewer"
+    ]
+  },
+  "It is the Engine's own sentence, which the stand-in repeats. No page shows it.": {
+    "interface/standin/standin.go": [
+      "Something went wrong. Contact an administrator with this reference."
+    ]
+  },
+  "It is the name or the id of a role of the team that comes with MemQL, not what somebody is.": {
+    "people/shipped_roles.go": [
+      "Developer",
+      "developer"
+    ]
+  },
+  "It is a word by which the Engine's log is read, and nobody reads it.": {
+    "people/team_log.go": [
+      "WHERE coalesce(payload->>'outcome', '') IN ('', 'success') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')",
+      "assistant"
+    ]
+  }
+}

@@ -67,7 +67,7 @@ arguments of the change itself, so its handler has these to keep:
   nothing.
 * It answers one record. `says` is one or two sentences of at most 300
   characters: who gets what, or what is gone afterwards. `details` is a list of
-  at most four lines of at most 120 characters. The door cuts nothing, because
+  at most 60 lines of at most 120 characters. The door cuts nothing, because
   what is cut could be what matters: it fails when they are longer. So the
   handler shortens a name that somebody chose, and puts it in quotation marks so
   that it reads as one. `Quoted` does both, by one rule for every app, and the

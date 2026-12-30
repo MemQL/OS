@@ -57,7 +57,7 @@ flight can complete. The operator can inspect `email_state` and
 `discord_state` on notices. **Accepted** records provider acceptance.
 **Skipped** indicates a failed eligibility check. **Pending** also covers a
 notice whose owner, account or source could not be read. The next pass checks
-it again. Treat **sending** after an interruption and **unknown** as possibly
+it again. A notice that has waited for more than a week is skipped. Treat **sending** after an interruption and **unknown** as possibly
 submitted. Nothing is submitted twice.
 
 To pause external dispatch disable the delivery switch on the workbench.

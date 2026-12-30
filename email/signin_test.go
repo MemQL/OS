@@ -193,3 +193,107 @@ func TestALetterThatDidNotGoLeavesItsCauseInTheLog(t *testing.T) {
 		})
 	}
 }
+
+// back is an Engine that hears of letters that came back.
+type back struct {
+	heard  []string
+	knows  bool
+	broken error
+}
+
+func (b *back) IdentityLetterBounced(_ context.Context, letter string, _ time.Time) (bool, error) {
+	b.heard = append(b.heard, letter)
+	return b.knows, b.broken
+}
+
+const waitedFor = "0b9e4c1e-3f55-4c0b-9b0e-6f0f3f1c2d3a"
+
+// A letter that something waits for goes under its own id, so that a report names it. Sent once
+// more it is one that Azure has: that counts when it goes, and as one that came back when not.
+func TestALetterThatIsWaitedForGoesUnderItsOwnID(t *testing.T) {
+	const endpoint = "https://mail.communication.azure.com"
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	for name, c := range map[string]struct {
+		letter string
+		status int
+		state  string
+		sent   bool
+		heard  int
+	}{
+		"it goes":                       {waitedFor, http.StatusAccepted, "", true, 0},
+		"it is no such letter":          {"", http.StatusAccepted, "", true, 0},
+		"it went before":                {waitedFor, http.StatusConflict, "Succeeded", true, 0},
+		"it is on its way":              {waitedFor, http.StatusConflict, "Running", true, 0},
+		"it failed before":              {waitedFor, http.StatusConflict, "Failed", false, 1},
+		"what became of it is not said": {waitedFor, http.StatusConflict, "", false, 0},
+		"it is refused":                 {waitedFor, http.StatusUnauthorized, "", false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hears := &back{knows: true}
+			var under string
+			s := Service{letters: hears, secret: func(_ context.Context, k string) (string, error) {
+				return map[string]string{EndpointSecret: endpoint, AccessKeySecret: key}[k], nil
+			}, transport: captureLogin(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodPost {
+					under = r.Header.Get("Operation-Id")
+					return &http.Response{StatusCode: c.status, Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+				if !strings.Contains(r.URL.Path, waitedFor) || c.state == "" {
+					return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"` + waitedFor + `","status":"` + c.state + `"}`))}, nil
+			})}
+			s.goesUnder = func() string { return c.letter }
+			err := s.deliverOwnerLetter(t.Context(), endpoint, "login@example.org", "owner@example.org", "A letter", "Words")
+			if (err == nil) != c.sent || len(hears.heard) != c.heard {
+				t.Errorf("sent: %v, and heard of %v", err, hears.heard)
+			}
+			if !azureUUID.MatchString(under) || (under == waitedFor) != (c.letter != "") {
+				t.Errorf("it went under %q", under)
+			}
+		})
+	}
+}
+
+// A letter with a link of its own gets another id at each try, since the link of the try before
+// opens nothing any more. So when the answer to the first try is lost, the second still goes, and
+// with the link that opens.
+func TestALetterWithALinkGoesAgainWithItsNewLink(t *testing.T) {
+	const endpoint, again = "https://mail.communication.azure.com", "7d2f5a90-08c1-4b7e-9d55-2a1c6b0e4f11"
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	has := map[string]string{} // what Azure has, by its id
+	s := Service{letters: &back{knows: true}, secret: func(_ context.Context, k string) (string, error) {
+		return map[string]string{EndpointSecret: endpoint, AccessKeySecret: key}[k], nil
+	}}
+	s.transport = captureLogin(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost {
+			t.Errorf("it asks %s of another try", r.URL.Path)
+			return nil, errors.New("no answer")
+		}
+		var body struct{ Content struct{ PlainText string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		under := r.Header.Get("Operation-Id")
+		if has[under] != "" {
+			return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		has[under] = body.Content.PlainText
+		if len(has) == 1 {
+			return nil, errors.New("the answer is lost")
+		}
+		return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	for _, try := range []struct {
+		id, link string
+		sent     bool
+	}{{waitedFor, "https://os.example.org/#first", false}, {again, "https://os.example.org/#second", true}} {
+		s.goesUnder = func() string { return try.id }
+		if err := s.deliverOwnerLetter(t.Context(), endpoint, "login@example.org", "owner@example.org", "A way back", try.link); (err == nil) != try.sent {
+			t.Errorf("under %s: %v", try.id, err)
+		}
+		if has[try.id] != try.link {
+			t.Errorf("under %s Azure has %q, want %q", try.id, has[try.id], try.link)
+		}
+	}
+}

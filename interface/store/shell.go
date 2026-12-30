@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -70,6 +71,10 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 // draws the screen the address names.
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true, "/deployables": true}
 
+// teamPaths are those about who has the instance, where one person owns it, on every instance.
+// Whoever serves the page at some addresses only takes them from here.
+var teamPaths = []string{"/identity/ownership", "/identity/manager", "/identity/leave", "/identity/way-back", "/identity/setup"}
+
 // asset is a file of the bundle as the page loads it, as it is and, from
 // smallest bytes, gzipped, each form with its own tag.
 type asset struct {
@@ -100,14 +105,15 @@ type beforeSignIn interface {
 // bundles, its settings, the welcome's document and the view of a screen
 // shown before sign-in.
 type shell struct {
-	firstOwner, ownership, acceptOwner []byte
-	page                               []byte
-	policy                             string
-	settings                           []byte
-	reads                              beforeSignIn
-	source                             fs.FS
-	log                                *slog.Logger
-	code                               map[string]string // each bundle's entry, by the path of its files without .js or .css
+	paths    map[string]bool   // the page's own addresses here
+	fixed    map[string][]byte // the views about who has the instance, by the name of the screen
+	page     []byte
+	policy   string
+	settings []byte
+	reads    beforeSignIn
+	source   fs.FS
+	log      *slog.Logger
+	code     map[string]string // each bundle's entry, by the path of its files without .js or .css
 
 	once  sync.Once
 	built map[string]asset // each file of a bundle that was built, by its path
@@ -118,24 +124,38 @@ type shell struct {
 // browser reads before sign-in and source the tree it bundles, the first time
 // its code is asked for.
 func newShell(p shellPlace, reads beforeSignIn, source fs.FS, log *slog.Logger) http.Handler {
-	var setup, ownership, acceptOwner []byte
-	if os.Getenv("MEMQL_IDENTITY_FIRST_OWNER") == "invitation" {
-		setup = ownerView(screens.FirstOwnerContents())
-		ownership = ownerView(screens.OwnershipContents(false))
-		acceptOwner = ownerView(screens.OwnershipContents(true))
+	var about []screen.Contents
+	paths := maps.Clone(pagePaths)
+	firstOwner := os.Getenv("MEMQL_IDENTITY_FIRST_OWNER") == "invitation"
+	if firstOwner {
+		about = append(about, screens.FirstOwnerContents(), screens.OwnershipContents(false), screens.OwnershipContents(true))
+		paths["/identity/setup"] = true
 	}
 	oneOwner := discovery.ByPlace(func() bool { return false }, func() bool { return true })
+	if oneOwner {
+		for _, path := range teamPaths {
+			paths[path] = true
+		}
+		about = append(about, screens.TeamContents()...)
+	}
+	fixed := map[string][]byte{}
+	for _, contents := range about {
+		fixed[contents.Screen] = ownerView(contents)
+	}
 	settings, _ := json.Marshal(struct {
-		FirstOwner bool   `json:"firstOwner,omitempty"`
-		OneOwner   bool   `json:"oneOwner,omitempty"` // places decide, and one person has everything
-		Identity   string `json:"identity"`
-		API        string `json:"api"`
-	}{setup != nil, oneOwner, p.signIn, p.api})
+		FirstOwner bool `json:"firstOwner,omitempty"`
+		OneOwner   bool `json:"oneOwner,omitempty"` // places decide, and one person has everything
+		People     bool `json:"people,omitempty"`   // MemQL OS is at this address, with the page about them
+		// What the page's own copies of the screens say in other words here.
+		Says     map[string]map[string]string `json:"says,omitempty"`
+		Identity string                       `json:"identity"`
+		API      string                       `json:"api"`
+	}{firstOwner, oneOwner, oneOwner && os.Getenv("MEMQL_OS_PAGE") == "on", screens.Says(), p.signIn, p.api})
 	code := map[string]string{}
 	for _, b := range build.Bundles() {
 		code["/"+b.Name] = b.Entry
 	}
-	return &shell{firstOwner: setup, ownership: ownership, acceptOwner: acceptOwner,
+	return &shell{paths: paths, fixed: fixed,
 		page: webapp.Page(), policy: build.Policy(p.signIn, p.api), settings: settings,
 		reads: reads, source: source, log: log, code: code,
 	}
@@ -157,18 +177,11 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Vary", "Accept-Encoding")
 	switch path := r.URL.Path; {
-	case path == "/_interface/view" && s.firstOwner != nil && (r.URL.Query().Get("screen") == "identity/first-owner" || r.URL.Query().Get("screen") == "identity/ownership" || r.URL.Query().Get("screen") == "identity/accept-owner"):
+	case path == "/_interface/view" && s.fixed[r.URL.Query().Get("screen")] != nil:
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		body := s.firstOwner
-		switch r.URL.Query().Get("screen") {
-		case "identity/ownership":
-			body = s.ownership
-		case "identity/accept-owner":
-			body = s.acceptOwner
-		}
-		s.write(w, r, 200, body)
-	case pagePaths[path] || (path == "/identity/setup" && s.firstOwner != nil):
+		s.write(w, r, 200, s.fixed[r.URL.Query().Get("screen")])
+	case s.paths[path]:
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-store")

@@ -107,8 +107,27 @@ func TestHostedQueueLive(t *testing.T) {
 	if busy, err := q.Busy(ctx, target.Package); err != nil || busy {
 		t.Fatal("cancelled work blocks package")
 	}
-	if _, err = q.Request(ctx, other, status{}, "runPipeline"); err != nil {
+	last, err := q.Request(ctx, other, status{}, "runPipeline")
+	if err != nil {
 		t.Fatal("second deployment", err)
+	}
+	// Closing what is queued leaves alone what a worker has claimed.
+	if last, err = q.Claim(ctx, other, last); err != nil {
+		t.Fatal(err)
+	}
+	third := other
+	third.Package, third.Deployment = other.Package+"3", other.Deployment+"3"
+	if _, err = q.Request(ctx, third, status{}, "runPipeline"); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.CloseQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := q.Latest(ctx, other); err != nil || now != last {
+		t.Errorf("the claimed attempt is %+v, %v", now, err)
+	}
+	if now, err := q.Latest(ctx, third); err != nil || now.State != "cancelled" {
+		t.Errorf("the queued attempt is %+v, %v", now, err)
 	}
 }
 

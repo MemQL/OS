@@ -35,7 +35,7 @@ func errorClass(err error) string {
 		return "lost"
 	case errors.Is(err, errNoLinkKey):
 		return "no_link_key"
-	case errors.Is(err, memql.ErrCapabilityNotHeld), errors.Is(err, memql.ErrInvalidArgument):
+	case errors.Is(err, memql.ErrCapabilityNotHeld), errors.Is(err, memql.ErrNotLicensed), errors.Is(err, memql.ErrInvalidArgument):
 		return "refused"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "ended"

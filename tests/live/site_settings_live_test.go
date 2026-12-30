@@ -318,7 +318,7 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 }
 
 // createsUser has the owner write down somebody new. Where places decide nobody has a title: a
-// Developer and an Admin are Managers there, and everybody else is a member with nothing ticked. No
+// Developer and an Admin are Managers there, and everybody else is a member whose role opens nothing. No
 // call names a Manager yet, so that is written into their record.
 func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name, address, role string) {
 	t.Helper()
@@ -326,7 +326,11 @@ func createsUser(t *testing.T, ctx context.Context, owner *livePerson, id, name,
 	if auth.PlacesDecide() {
 		role = "viewer"
 	}
-	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}))
+	person := map[string]any{"userId": id, "displayName": name, "primaryEmail": address, "role": role}
+	if roles := aNewcomersRoles(t, ctx, owner); roles != nil {
+		person["roleIds"] = roles
+	}
+	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", person))
 	if manager {
 		standsAs(t, id, "manager")
 	}
@@ -405,7 +409,11 @@ func eachWay(t *testing.T, test func(*testing.T)) {
 // nothing else.
 func mayToo(t *testing.T, ctx context.Context, owner *livePerson, id string, permissions ...string) {
 	t.Helper()
-	owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", map[string]any{"userId": id, "permissions": withNeeds(t, append([]string{}, permissions...))}))
+	is := owner.mustRows(t, ctx, "personPermissions", call(t, "builtin personPermissions", map[string]any{"userId": id}))[0]
+	args := map[string]any{"userId": id, "permissions": withNeeds(t, append([]string{}, permissions...)), "revision": is["rolesRevision"]}
+	if done := owner.mustRows(t, ctx, "personPermissionsSet", call(t, "builtin personPermissionsSet", args))[0]; done["ok"] != true {
+		t.Fatalf("%v for %s: %v", permissions, id, done)
+	}
 }
 
 // helps enrols somebody who helps to run the instance and does not decide everything: a Developer,

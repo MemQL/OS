@@ -2,8 +2,11 @@ package store
 
 import (
 	"encoding/json"
-	"github.com/MemQL/OS/interface/view"
 	"testing"
+
+	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/interface/identity"
+	"github.com/MemQL/OS/interface/view"
 )
 
 func TestFirstOwnerPage(t *testing.T) {
@@ -18,7 +21,8 @@ func TestFirstOwnerPage(t *testing.T) {
 		page := ask(t, h, "GET", "/identity/setup", nil)
 		answering := ask(t, h, "GET", "/_interface/view?screen=identity/first-owner", nil)
 		if mode == "" {
-			if answering.status == 200 || page.status == 200 {
+			// Where one person owns the instance the letter to a Manager leads to this address too.
+			if answering.status == 200 || (page.status == 200) != oneOwner() {
 				t.Fatal("setup unexpectedly enabled")
 			}
 			continue
@@ -48,4 +52,32 @@ func TestGeneratedOwnershipScreens(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The pages about who has the instance have an address of their own where one person owns it.
+func TestTheTeamsPages(t *testing.T) {
+	want := map[bool]int{true: 200, false: 404}[oneOwner()]
+	for _, mode := range []string{"", "invitation"} {
+		t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", mode)
+		_, h := shellOf(t, nil)
+		for _, path := range teamPaths {
+			if path == "/identity/setup" && mode != "" {
+				continue // the first owner is set up there too
+			}
+			if got := ask(t, h, "GET", path, nil).status; got != want {
+				t.Errorf("%q: %s answers %d, want %d", mode, path, got, want)
+			}
+		}
+		for _, screen := range identity.TeamContents() {
+			got := ask(t, h, "GET", "/_interface/view?screen="+screen.Screen, nil)
+			var v view.View
+			if (got.status == 200) != oneOwner() || oneOwner() && (json.Unmarshal(got.body, &v) != nil || v.Screen != screen.Screen) {
+				t.Errorf("%q: the view of %s answers %d", mode, screen.Screen, got.status)
+			}
+		}
+	}
+}
+
+func oneOwner() bool {
+	return discovery.ByPlace(func() bool { return false }, func() bool { return true })
 }

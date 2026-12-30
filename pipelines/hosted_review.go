@@ -215,12 +215,14 @@ func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, 
 }
 
 // A package cannot advance past an outstanding attempt. This also covers
-// interrupted workers whose cluster cleanup has not been acknowledged.
+// interrupted workers whose cluster cleanup has not been acknowledged. Any node
+// can ask, whether or not it has the settings of the queue.
 func (s *Sources) checkHostedIdle(ctx context.Context, pkg string) error {
-	if os.Getenv(hostedImage) == "" {
-		return nil
+	queue := s.hostedQueue()
+	busy, err := queue.installed(ctx)
+	if busy && err == nil {
+		busy, err = queue.Busy(ctx, pkg)
 	}
-	busy, err := s.hostedQueue().Busy(ctx, pkg)
 	if err != nil || busy {
 		return memql.ErrRowVersionChanged
 	}

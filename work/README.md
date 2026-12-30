@@ -10,7 +10,7 @@ assistant. There are no screens for it here yet.
 
 | Concept | What it holds |
 | --- | --- |
-| `workGoal` | What the person asked for, as the assistant passed it on (at most 2,000 characters), the assistant's label, and whether it was asked in a conversation (`chat`) or on a `page`. |
+| `workGoal` | What the person asked for, as the agent provider passed it on (at most 2,000 characters), the agent provider's label, and whether it was asked in a conversation (`chat`) or on a `page`. |
 | `workRun` | One run at a goal: what chose the steps, where they ran and when the last one ended. |
 | `workStep` | One action: its app and task, the record it was about, and whether it is `running`, `done`, `failed` (with an error reference) or `refused` (with a refusal code). |
 

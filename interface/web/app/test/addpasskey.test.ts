@@ -11,7 +11,7 @@ import { addPasskeyNotice } from "../src/flow/refusal";
 /** An add-passkey flow for the code "abc" on the ports, and how often it sent the person to sign in. */
 function adding(ports: ReturnType<typeof fakePorts>): { flow: Flow; signIns: () => number } {
   let signIns = 0;
-  const flow = addPasskeyFlow(ports, "abc", { goSignIn: () => signIns++ });
+  const flow = addPasskeyFlow(ports, "abc", { goSignIn: () => signIns++, openPasskeys: () => ports.calls.push("openPasskeys") });
   return { flow, signIns: () => signIns };
 }
 
@@ -30,6 +30,24 @@ test("adds a passkey with the code and the name", async () => {
   same(steps, ["waiting", "done"], "steps seen");
   ok(states.find((s) => s.step === "waiting")?.busy, "waiting is not busy");
   same(flow.state(), { step: "done", busy: false, held: false, values: { label: "My Mac" } }, "the last state");
+  await flow.act("goSignIn");
+  same(signIns(), 1, "calls of goSignIn");
+});
+
+test("whoever had a passkey before is told that it still lets its holder in", async () => {
+  const ports = fakePorts();
+  const { registerBegin } = ports.identity;
+  ports.identity.registerBegin = async (...a) => {
+    const begun = await registerBegin(...a);
+    return begun.ok ? { ok: true, value: { ...begun.value, publicKey: { excludeCredentials: [{ id: "old", type: "public-key" }] } } } : begun;
+  };
+  const { flow, signIns } = adding(ports);
+  await flow.act("openPasskeys");
+  await flow.act("passkeyCreate", { label: "" });
+  same(flow.state().step, "another", "the step");
+  ok(contentsOf("identity/add-passkey").steps.find((s) => s.id === "another")?.lead?.includes("Your old passkey still lets its holder in. Remove it if it is lost."), "the page does not say so");
+  await flow.act("openPasskeys");
+  same(ports.calls.filter((call) => call === "openPasskeys").length, 1, "calls of openPasskeys");
   await flow.act("goSignIn");
   same(signIns(), 1, "calls of goSignIn");
 });
