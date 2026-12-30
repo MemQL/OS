@@ -95,6 +95,7 @@ type Service struct {
 	transport http.RoundTripper                                      // nil: http.DefaultTransport, read at each request
 	rights    discovery.Asker                                        // what whoever acts holds; nil: nothing
 	letters   lettersBack                                            // nil: nobody hears of a letter that came back
+	goesUnder func() string                                          // a test's own id of the letter that is sent
 	now       func() time.Time
 	passLimit time.Duration // how long one pass of the sweep may run; 0: sweepPassLimit
 	logger    *slog.Logger  // nil: nothing is logged

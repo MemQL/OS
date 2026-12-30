@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/identity/magiclink"
-	"github.com/MemQL/Engine/component/memql"
 )
 
 type captureLogin func(*http.Request) (*http.Response, error)
@@ -244,8 +243,8 @@ func TestALetterThatIsWaitedForGoesUnderItsOwnID(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"` + waitedFor + `","status":"` + c.state + `"}`))}, nil
 			})}
-			ctx := memql.ContextWithIdentityLetter(t.Context(), memql.IdentityLetter{ID: c.letter})
-			err := s.deliverOwnerLetter(ctx, endpoint, "login@example.org", "owner@example.org", "A letter", "Words")
+			s.goesUnder = func() string { return c.letter }
+			err := s.deliverOwnerLetter(t.Context(), endpoint, "login@example.org", "owner@example.org", "A letter", "Words")
 			if (err == nil) != c.sent || len(hears.heard) != c.heard {
 				t.Errorf("sent: %v, and heard of %v", err, hears.heard)
 			}
@@ -253,5 +252,48 @@ func TestALetterThatIsWaitedForGoesUnderItsOwnID(t *testing.T) {
 				t.Errorf("it went under %q", under)
 			}
 		})
+	}
+}
+
+// A letter with a link of its own gets another id at each try, since the link of the try before
+// opens nothing any more. So when the answer to the first try is lost, the second still goes, and
+// with the link that opens.
+func TestALetterWithALinkGoesAgainWithItsNewLink(t *testing.T) {
+	const endpoint, again = "https://mail.communication.azure.com", "7d2f5a90-08c1-4b7e-9d55-2a1c6b0e4f11"
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	has := map[string]string{} // what Azure has, by its id
+	s := Service{letters: &back{knows: true}, secret: func(_ context.Context, k string) (string, error) {
+		return map[string]string{EndpointSecret: endpoint, AccessKeySecret: key}[k], nil
+	}}
+	s.transport = captureLogin(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost {
+			t.Errorf("it asks %s of another try", r.URL.Path)
+			return nil, errors.New("no answer")
+		}
+		var body struct{ Content struct{ PlainText string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		under := r.Header.Get("Operation-Id")
+		if has[under] != "" {
+			return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		has[under] = body.Content.PlainText
+		if len(has) == 1 {
+			return nil, errors.New("the answer is lost")
+		}
+		return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	for _, try := range []struct {
+		id, link string
+		sent     bool
+	}{{waitedFor, "https://os.example.org/#first", false}, {again, "https://os.example.org/#second", true}} {
+		s.goesUnder = func() string { return try.id }
+		if err := s.deliverOwnerLetter(t.Context(), endpoint, "login@example.org", "owner@example.org", "A way back", try.link); (err == nil) != try.sent {
+			t.Errorf("under %s: %v", try.id, err)
+		}
+		if has[try.id] != try.link {
+			t.Errorf("under %s Azure has %q, want %q", try.id, has[try.id], try.link)
+		}
 	}
 }
