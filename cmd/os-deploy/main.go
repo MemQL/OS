@@ -469,6 +469,9 @@ func publicCallError(err error) error {
 	if q != nil && q.Code == "Internal" && q.ProtocolCode == "" {
 		return deploycmd.NoReason{Err: err}
 	}
+	if q != nil && q.ProtocolCode != "" {
+		return deploycmd.Refused{Code: q.ProtocolCode, Err: err}
+	}
 	return err
 }
 

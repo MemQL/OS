@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/identity"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -241,6 +243,32 @@ func theSettings(t *testing.T) {
 		t.Errorf("Content-Type %q", got)
 	}
 	noStore(t, "settings", a)
+}
+
+// Whether MemQL OS is at this address is said by the node that serves the page, and only that one is
+// told. The view of home that the API answers is the same either way.
+func TestTheSettingsSayWhetherThereIsAPageAboutThePeople(t *testing.T) {
+	discoverytest.BothWays(t, func(t *testing.T) {
+		home, ok := catalogue.Screen("os/home")
+		if !ok {
+			t.Fatal("no screen os/home")
+		}
+		api := identity.AsHere(home.Contents)
+		for value, there := range map[string]bool{"": false, "on": true} {
+			t.Setenv("MEMQL_OS_PAGE", value)
+			_, h := shellOf(t, webapp.Source())
+			var said struct{ People bool }
+			if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/settings.json", nil).body, &said); err != nil {
+				t.Fatal(err)
+			}
+			if said.People != (there && oneOwner()) {
+				t.Errorf("with %q the settings say %v", value, said.People)
+			}
+			if !reflect.DeepEqual(identity.AsHere(home.Contents), api) {
+				t.Errorf("with %q the view of home is another one", value)
+			}
+		}
+	})
 }
 
 func TestPublicViewRoute(t *testing.T) {

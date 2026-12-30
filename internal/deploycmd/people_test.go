@@ -23,6 +23,7 @@ type fakePeople struct {
 	actor    string              // my role in the organization, "" for none
 	runs     bool                // I run the instance: I may add people, grant and give links
 	places   bool                // it goes by places, so nobody changes a title, a group or a grant
+	how      string              // the code by which it refuses to say what I may do
 	team     map[string][]string // the roles of the team that somebody has, by their ids
 	ends     []any               // the money that ends for good with other roles
 	revision int
@@ -87,6 +88,9 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 		}
 		return f.roster(), nil
 	case "builtin myPermissions":
+		if f.how != "" {
+			return nil, Refused{Code: f.how, Err: errRefused}
+		}
 		if !f.places {
 			return nil, errRefused
 		}
@@ -807,6 +811,29 @@ func TestASwitchedOffSignInGetsNoLinkAndNoRole(t *testing.T) {
 			if out, err := ask(f.call); err == nil || !strings.Contains(err.Error(), "switched off") || len(f.changes) != 0 {
 				t.Errorf("%s as %q answered %v, %v after %q", name, actor, out, err, f.changes)
 			}
+		}
+	}
+}
+
+// Whoever may not is told who may, by how the instance decides, and by both when it did not say.
+func TestWhoMayIsNamedByHowTheInstanceDecides(t *testing.T) {
+	for _, tc := range []struct {
+		places       bool
+		how          string
+		links, shows string
+	}{
+		{true, "", linksTeam, errNotTheirTeam.Error()},
+		{true, "no_place", linksTeam, errNotTheirTeam.Error()},
+		{false, "permissions_not_used", linksRoles, refused},
+		{false, "", linksEither, refusedEither},
+	} {
+		f := anOrganization()
+		f.actor, f.places, f.how = "", tc.places, tc.how
+		if _, err := PersonLink(t.Context(), f.call, "", "ana"); err == nil || !strings.Contains(err.Error(), tc.links+": person-link --person ana") {
+			t.Errorf("%+v: the link: %v", tc, err)
+		}
+		if _, err := People(t.Context(), f.call, ""); err == nil || !strings.HasPrefix(err.Error(), tc.shows) {
+			t.Errorf("%+v: the people: %v", tc, err)
 		}
 	}
 }

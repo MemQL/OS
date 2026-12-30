@@ -21,6 +21,15 @@ type NoReason struct{ Err error }
 func (e NoReason) Error() string { return e.Err.Error() }
 func (e NoReason) Unwrap() error { return e.Err }
 
+// Refused is a call that the instance refused with a code, such as permissions_not_used.
+type Refused struct {
+	Code string
+	Err  error
+}
+
+func (e Refused) Error() string { return e.Err.Error() }
+func (e Refused) Unwrap() error { return e.Err }
+
 // orOlder tells of an instance that may not know the call yet.
 func orOlder(err error) error {
 	var none NoReason

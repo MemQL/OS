@@ -7,7 +7,7 @@
 // its step and its brand in the page's title.
 import type { Ports, Session, SetupCall } from "./ports";
 import type { FlowState } from "./state";
-import { fallbackArrangement, parseView, type View } from "./view";
+import { fallbackArrangement, parseView, type Action, type View } from "./view";
 import type { Drawing, Mode, WayToDraw } from "./draw/way";
 import type { ViewPort, Wear } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
@@ -58,8 +58,12 @@ const BUILTIN = builtinViews as Record<string, unknown>;
 /** By screen, the text of a notice or a word, by its id. */
 export type Says = Record<string, Record<string, string>>;
 let says: Says | undefined;
-/** Has the built-in views say this instance's own words, as the views that it answers do. */
-export const sayAsHere = (here?: Says): void => void (says = here);
+let people: boolean | undefined;
+/** Has the built-in views say this instance's own words, as the views that it answers do, and home lead to MemQL OS's page about the people. */
+export function sayAsHere(here?: Says, leads?: boolean): void {
+  says = here;
+  people = leads;
+}
 
 /** The built-in view of a screen, in this instance's words. */
 function builtinOf(screen: string): unknown {
@@ -111,8 +115,13 @@ export function notCome(host: HTMLElement, words: string, retry: () => void): vo
   host.replaceChildren(words + " ", again);
 }
 
-/** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
+/**
+ * The view with an arrangement the way to draw can draw: its own, or the built-in one. Where
+ * MemQL OS has the page about the people, home leads there in the place of the deployables, which
+ * it has as well: a step has room for five actions.
+ */
 function drawable(way: WayToDraw, view: View): View {
+  if (people) view = withActions(view, (all) => all.map((a) => (a.does === "openApp" ? { ...a, id: "people", label: "People", does: "openPeople" } : a)));
   const a = view.arrangement;
   const can =
     way.frames.includes(a.frame) &&
@@ -176,11 +185,14 @@ export function firstShown(o: { first: boolean; session: boolean; entry: Kept["s
   return o.first && o.entry === "none" && o.welcome ? "welcome" : "signIn";
 }
 
-/** The view with only the actions that keep keeps. */
-function offering(view: View, keep: (does: string) => boolean): View {
-  const steps = view.contents.steps.map((step) => ({ ...step, actions: step.actions?.filter((a) => keep(a.does)) }));
+/** The view with the actions of each step as change makes them. */
+function withActions(view: View, change: (all: Action[]) => Action[]): View {
+  const steps = view.contents.steps.map((step) => ({ ...step, actions: step.actions && change(step.actions) }));
   return { ...view, contents: { ...view.contents, steps } };
 }
+
+/** The view with only the actions that keep keeps. */
+const offering = (view: View, keep: (does: string) => boolean): View => withActions(view, (all) => all.filter((a) => keep(a.does)));
 
 /** A flow that stays at the state: a screen with nothing to do. */
 export function still(state: FlowState): Flow {

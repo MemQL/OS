@@ -3,7 +3,6 @@ package identity
 import (
 	"embed"
 	"encoding/json"
-	"os"
 	"slices"
 
 	"github.com/MemQL/OS/discovery"
@@ -80,8 +79,7 @@ func Says() map[string]map[string]string {
 }
 
 // AsHere is the contents of a screen of the catalogue in the words of this instance: where places
-// decide, whoever is refused reads that the Owner or the Manager helps, and Home leads to the page
-// about the people where MemQL OS has one.
+// decide, whoever is refused reads that the Owner or the Manager helps.
 func AsHere(c screen.Contents) screen.Contents {
 	says := Says()[c.Screen]
 	if len(says) == 0 {
@@ -96,16 +94,6 @@ func AsHere(c screen.Contents) screen.Contents {
 			for i := range step.Notices {
 				if step.Notices[i].ID == id {
 					step.Notices[i].Text = text
-				}
-			}
-		}
-	}
-	if c.Screen == "os/home" && os.Getenv("MEMQL_OS_PAGE") == "on" {
-		// A step has room for five, and MemQL OS has the deployables too.
-		for _, step := range c.Steps {
-			for i := range step.Actions {
-				if step.Actions[i].Does == "openApp" {
-					step.Actions[i] = screen.Action{ID: "people", Label: "People", Weight: "secondary", Does: "openPeople"}
 				}
 			}
 		}

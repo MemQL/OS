@@ -84,7 +84,39 @@ type roster struct {
 // errPermissions refuses what goes by the older roles on an instance where the team has roles of its own.
 var errPermissions = errors.New("the older roles give nobody anything on this instance, and nothing was changed")
 
-const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
+// Who sees and changes the people of an organization, and who gives somebody a link: where roles
+// decide, and where the instance did not say how it decides.
+const (
+	refused       = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
+	refusedEither = "only somebody who manages this organization sees and changes its people: the Owner or a Manager, and where roles decide its Owner or an Admin, or the Instance Owner"
+	linksTeam     = "The Owner or a Manager runs"
+	linksRoles    = "The Instance Owner runs"
+	linksEither   = "The Owner or a Manager runs, and where roles decide the Instance Owner"
+)
+
+// decides is how an instance says who may do what, as far as it told.
+type decides int
+
+const (
+	unknown decides = iota
+	byTeam
+	byRoles
+)
+
+// asksHow asks the instance what the person may do. It answers that by their roles on the team
+// only where it goes by them, and refuses by a code elsewhere. Whoever has no place is refused
+// where it goes by them.
+func asksHow(ctx context.Context, c Call) decides {
+	_, err := single(ctx, c, "builtin myPermissions", nil)
+	var no Refused
+	switch {
+	case err == nil, errors.As(err, &no) && (no.Code == "no_place" || no.Code == "access_unavailable"):
+		return byTeam
+	case no.Code == "permissions_not_used":
+		return byRoles
+	}
+	return unknown
+}
 
 // byPermissions says that the instance goes by the permissions of each person. It shows its people
 // to the Owner and the Managers then, and lets nobody change them this way.
@@ -130,11 +162,13 @@ func shownRoster(ctx context.Context, c Call, account string) (*roster, error) {
 	return r, nil
 }
 
-// notShown says who sees the people of an organization, to somebody who does not. The instance
-// answers what somebody may do by their roles only where it goes by them.
+// notShown says who sees the people of an organization, to somebody who does not.
 func notShown(ctx context.Context, c Call, account string) error {
-	if _, err := single(ctx, c, "builtin myPermissions", nil); err != nil {
+	switch asksHow(ctx, c) {
+	case byRoles:
 		return errors.New(refused)
+	case unknown:
+		return errors.New(refusedEither)
 	}
 	if err := onlyTeam(account); err != nil {
 		return err
@@ -562,13 +596,9 @@ func issueLink(ctx context.Context, c Call, p *rosterPerson, seconds int) (strin
 	return col(row, "link"), nil
 }
 
-// givesLinks says who runs person-link when somebody cannot. The instance answers what somebody may
-// do by their roles only where it goes by them.
+// givesLinks says who runs person-link when somebody cannot.
 func givesLinks(ctx context.Context, c Call, who string) string {
-	runs := "The Instance Owner runs"
-	if _, err := single(ctx, c, "builtin myPermissions", nil); err == nil {
-		runs = "The Owner or a Manager runs"
-	}
+	runs := map[decides]string{byTeam: linksTeam, byRoles: linksRoles, unknown: linksEither}[asksHow(ctx, c)]
 	return runs + ": person-link --person " + who
 }
 

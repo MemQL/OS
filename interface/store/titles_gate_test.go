@@ -71,51 +71,62 @@ func textsIn(value any) (all []string) {
 	return all
 }
 
-// olderTexts are the texts in the source that have an older title all the same, by their file and
-// how they begin, each with why nobody reads it where places decide.
-var olderTexts = map[string]map[string]string{
-	"interface/store/access.go":               {"%w: only an owner or a developer of the account": whereRoles},
-	"interface/web/app/src/flow/ownership.ts": {"Instance Owner": whereRoles, "Organization Owner": whereRoles},
-	"campaigns/linkkey.go":                    {"the link key requires": whereRoles},
-	"campaigns/move.go":                       {"moving people needs": whereRoles},
-	"email/connection.go":                     {"%w: the email connection requires": whereRoles},
-	"people/changes.go":                       {"Builds the company's apps": whereRoles, "Runs the company's apps": whereRoles},
-	"people/discovery.go":                     {"Their role in this company": whereRoles},
-	"people/invite.go":                        {"Nobody is invited here as a developer": whereRoles},
-	"cmd/os-deploy/main.go":                   {"os-deploy COMMAND": "the help is for either instance, and says which part is for the older roles"},
-	"internal/deploycmd/people.go": {
-		"the roles are admin": whereRoles, "only somebody who manages this organization": whereRoles, "%s is not among the people you see": whereRoles,
-		"wholesale, reviews and email are roles": whereRoles, "%s helps run the instance itself": whereRoles, "%w. The Instance Owner runs": whereRoles,
-		"The Instance Owner runs": whereRoles, "the Instance Owner runs: person-roles": whereRoles, "only the Instance Owner can say": whereRoles,
-	},
-}
+// olderTexts are the texts in the source that have an older title or the older word for an agent
+// provider all the same: by why nobody reads it where places decide, and then by their file. Each
+// line stands there whole, so that one that changes is looked at again.
+type olderTexts map[string]map[string][]string
 
-const whereRoles = "it is said only where roles decide"
+const listOfOlderTexts = "testdata/older_titles.json"
 
-// A new text with an older title needs a reason here, and one that is gone leaves the list.
+// A new text with an older title needs a reason in the list, and one that is gone leaves it.
 func TestEveryTextWithAnOlderTitleHasAReason(t *testing.T) {
-	const root = "../.."
-	seen := map[string]bool{}
-	check := func(file, text string) {
-		if !strings.Contains(text, " ") || !olderTitles.MatchString(text) {
-			return
-		}
-		for begins := range olderTexts[file] {
-			if strings.HasPrefix(strings.TrimSpace(text), begins) {
-				seen[file+begins] = true
-				return
+	data, err := os.ReadFile(listOfOlderTexts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list olderTexts
+	if err := json.Unmarshal(data, &list); err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[[2]string]string{}
+	for why, files := range list {
+		for file, texts := range files {
+			for _, text := range texts {
+				if reasons[[2]string{file, text}] != "" {
+					t.Errorf("%s has %q twice in the list", file, text)
+				}
+				reasons[[2]string{file, text}] = why
 			}
 		}
-		t.Errorf("%s: %q has the title %q", file, text[:min(len(text), 160)], olderTitles.FindString(text))
 	}
-	comment, quoted := regexp.MustCompile(`(?s:/\*.*?\*/)|(?m:(^|\s)//.*$)`), regexp.MustCompile("\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`")
-	for _, dir := range []string{"interface", "email", "people", "campaigns", "cmd/os-deploy", "internal/deploycmd"} {
+	found := textsWithAnOlderTitle(t, "../..")
+	for one := range found {
+		if reasons[one] == "" {
+			t.Errorf("%s: %q has the title %q, and no reason in %s", one[0], one[1], olderTitles.FindString(one[1]), listOfOlderTexts)
+		}
+	}
+	for one := range reasons {
+		if !found[one] {
+			t.Errorf("%s has no text any more that is %q", one[0], one[1])
+		}
+	}
+}
+
+// textsWithAnOlderTitle are those of the source, each with its file: every string of the programs and
+// the pages, and what the declarations say of themselves.
+func textsWithAnOlderTitle(t *testing.T, root string) map[[2]string]bool {
+	t.Helper()
+	found := map[[2]string]bool{}
+	comment := regexp.MustCompile(`(?s:/\*.*?\*/)|(?m:(^|\s)//.*$)`)
+	quoted := regexp.MustCompile("\"[^\"\n]*\"|'[^'\n]*'|`[^`]*`")
+	described := regexp.MustCompile(`(?m)@description\("((?:[^"\\]|\\.)*)"\)|^\s*///\s?(.*)$`)
+	for _, dir := range []string{"interface", "email", "people", "campaigns", "deployables", "work", "cmd/os-deploy", "internal/deploycmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.IsDir() {
-				if name := d.Name(); name == "testdata" || name == "test" || name == "node_modules" || name == "preview" || name == "standin" {
+				if name := d.Name(); name == "testdata" || name == "test" || name == "node_modules" {
 					return filepath.SkipDir
 				}
 				return nil
@@ -124,9 +135,14 @@ func TestEveryTextWithAnOlderTitleHasAReason(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			file = filepath.ToSlash(file)
-			switch {
-			case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
+			has := func(text string) {
+				for _, line := range strings.Split(text, "\n") {
+					if olderTitles.MatchString(line) {
+						found[[2]string{filepath.ToSlash(file), line}] = true
+					}
+				}
+			}
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
 				parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 				if err != nil {
 					return err
@@ -134,19 +150,27 @@ func TestEveryTextWithAnOlderTitleHasAReason(t *testing.T) {
 				ast.Inspect(parsed, func(n ast.Node) bool {
 					if text, ok := n.(*ast.BasicLit); ok && text.Kind == token.STRING {
 						if says, err := strconv.Unquote(text.Value); err == nil {
-							check(file, says)
+							has(says)
 						}
 					}
 					return true
 				})
-			case strings.HasSuffix(path, ".ts"):
-				src, err := os.ReadFile(path)
-				if err != nil {
-					return err
+			}
+			if !strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".memql") {
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if strings.HasSuffix(path, ".memql") {
+				for _, says := range described.FindAllStringSubmatch(string(src), -1) {
+					has(says[1] + says[2])
 				}
-				for _, text := range quoted.FindAllString(comment.ReplaceAllString(string(src), ""), -1) {
-					check(file, text[1:len(text)-1])
-				}
+				return nil
+			}
+			for _, text := range quoted.FindAllString(comment.ReplaceAllString(string(src), ""), -1) {
+				has(text[1 : len(text)-1])
 			}
 			return nil
 		})
@@ -154,11 +178,5 @@ func TestEveryTextWithAnOlderTitleHasAReason(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for file, texts := range olderTexts {
-		for begins := range texts {
-			if !seen[file+begins] {
-				t.Errorf("%s has no text any more that begins with %q", file, begins)
-			}
-		}
-	}
+	return found
 }
