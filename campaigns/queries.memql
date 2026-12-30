@@ -411,6 +411,17 @@ query journey journeysSayingAnAddress {
  shape journeyFull
 }
 
+/// The automations that a person has paused, while the instance does not have this app: the drain
+/// notes on each that it ended. Across owners, for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journey journeysToClose {
+ filter row => actor.isClusterOwner == true && (row.status == "paused" && (row.closedAt == nil || row.closedAt == ""))
+ sort "row.createdAt", "asc"
+ paginate 50
+ shape journeyFull
+}
+
 /// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
 /// asks for the cluster owner and internal origin both.
 @actor

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 // Offered opens one task to assistants, the programs a person has connected to
@@ -309,6 +311,9 @@ func Registered(app string) (name, purpose string, ok bool) {
 	a, ok := apps[app]
 	return a.Name, a.purpose(), ok
 }
+
+// Ended answers whether this instance has had that app, and has it no more.
+func Ended(app string) bool { return auth.AppEnded(auth.AppOfResource(apps[app].Resource)) }
 
 // RegisteredTask answers whether that app registered the task, by the name an assistant
 // has for it: its operation and its intent, or one of the other intents it is offered in.

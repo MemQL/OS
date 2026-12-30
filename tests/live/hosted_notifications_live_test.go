@@ -211,6 +211,18 @@ func hostedInboxReview(t *testing.T, ctx context.Context, sources *pipelines.Sou
 	if got, err := sources.DeliverNotifications(ctx, 10); err != nil || got != 0 || fake.count.Load() != 1 {
 		t.Fatal("a skipped notice was sent", got, err)
 	}
+	// One that waited for more than a week is skipped, and a younger one goes out.
+	for wait, want := range map[string]int{"8 days": 0, "6 days": 1} {
+		before := fake.count.Load()
+		change("tracking", "", "rerunPipeline")
+		change("tracking", "", "cancelPipeline")
+		if _, err := q.DB.Exec("UPDATE public.hosted_pipeline_notices SET occurred_at=now()-$1::interval WHERE discord_state='pending'", wait); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := sources.DeliverNotifications(ctx, 10); err != nil || got != want || fake.count.Load() != before+int32(want) {
+			t.Errorf("after %s: %d were sent (%v), and the notice is %s", wait, got, err, last(owner))
+		}
+	}
 	change("tracking", "", "notifyIssues")
 	change("tracking", "", "notifyOff")
 	if !offers("notifyAll") || offers("notifyOff") {

@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -110,7 +111,9 @@ func slowRun(t *testing.T, engine *oneRun, github func(*http.Request)) error {
 	between := aliveEvery
 	aliveEvery = 2 * time.Millisecond
 	t.Cleanup(func() { aliveEvery = between })
-	s := &Sources{engine: engine, logger: slog.New(slog.DiscardHandler), client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	noQueue := sql.OpenDB(freeLocks{})
+	t.Cleanup(func() { noQueue.Close() })
+	s := &Sources{engine: engine, logger: slog.New(slog.DiscardHandler), hostedDB: func() *sql.DB { return noQueue }, client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		github(r)
 		return nil, errors.New("no answer")
 	})}}

@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	shopper.RegisterRead(shopper.Read{App: "reviews", Name: "published", Construct: "publishedProductReviews", Kind: shopper.KindBuiltin, Private: true, Description: "Published product reviews for this storefront.", Fields: []shopper.Field{{Name: "productHandle", Required: true, MaxLength: 160}, {Name: "limit", MaxLength: 3}}})
+	shopper.RegisterRead(shopper.Read{App: "reviews", Name: "published", Construct: "publishedProductReviews", Kind: shopper.KindBuiltin, Private: true, Stays: true, Description: "Published product reviews for this storefront.", Fields: []shopper.Field{{Name: "productHandle", Required: true, MaxLength: 160}, {Name: "limit", MaxLength: 3}}})
 }
 
 func reviewStore(s map[string]any) (string, bool) {

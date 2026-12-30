@@ -21,4 +21,5 @@ func init() {
 		auth.Permission{ID: "link-key", Says: "The key for links in emails", For: auth.ForOwnerAndManager, Money: auth.NotMoney, Needs: "see",
 			Opens: opens(auth.VerbExecute, linkKeyPart)},
 	)
+	auth.RegisterBundle("campaigns", "campaigns")
 }

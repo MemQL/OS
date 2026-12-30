@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // A minimal node image may have no system time zone files.
+
+	"github.com/MemQL/Engine/component/license"
 )
 
 // The reader runs in a separate container with no API session or database
@@ -16,15 +18,15 @@ import (
 func Worker() {
 	dir := os.Getenv("MEMQL_COMMERCE_DIR")
 	pin := os.Getenv("MEMQL_COMMERCE_DEVELOPMENT_STORE")
+	settings, err := license.FromEnv()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err) // it names the setting alone
+		os.Exit(1)
+	}
+	ctx := context.Background()
+	may, _ := permitOf(settings, nil)
 	for {
-		delay := 15 * time.Minute
-		if err := refresh(context.Background(), nil, "/etc/commerce/credentials", dir, pin); err != nil {
-			fmt.Fprintln(os.Stderr, "Development report refresh failed. Previous snapshot retained.")
-			delay = time.Minute
-		} else {
-			fmt.Println("Development report refreshed.")
-		}
-		time.Sleep(delay)
+		time.Sleep(may.pass(ctx, os.Stderr, func() error { return refresh(ctx, nil, "/etc/commerce/credentials", dir, pin) }))
 	}
 }
 

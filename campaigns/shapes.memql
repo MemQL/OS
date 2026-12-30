@@ -201,6 +201,7 @@ shape journey journeyFull {
  steps
  status
  activatedAt
+ closedAt
  retiredAt
  lastError
  row.createdAt

@@ -241,6 +241,19 @@ Both check lists require the same access as decisions. They filter each page of 
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
 
+## What a website's forms answer
+
+A website posts a form of an app to `/_memql/forms/`, such as `/_memql/forms/campaigns/subscribe`. The visitor is sent to a page of the website: a thank-you page, or its `problem` page with the reason in the address, such as `/newsletter/problem?reason=closed`. The website writes the words for each.
+
+| Reason | What it means |
+| --- | --- |
+| `invalid` | A field is missing, or what it holds is not allowed. |
+| `too_large` | More was sent than a form takes. |
+| `closed` | The instance does not have the app that the form belongs to. Trying again does not help. The website stays as it is, so give this reason a sentence of its own. |
+| `failed` | It did not work. The visitor can try again later. |
+
+A form can have more reasons of its own. For a reason that the page does not know, show the words for `failed`.
+
 ## Send a newsletter
 
 A newsletter is one published email, sent once to the people of one audience who confirmed their address. It is run by command, and there is no screen for it.
@@ -259,6 +272,8 @@ A newsletter is one published email, sent once to the people of one audience who
 | Cancel the rest for good | `os-deploy email-journey --id ID --state archived` |
 | Send it again to those it failed for | `os-deploy email-retry --journey ID` |
 | See what became of every email | `os-deploy email-report --account ID` |
+
+When the instance does not have Campaigns any more, newsletters and automations stop. Nothing of them is deleted. Once Campaigns is back, somebody has to turn each on again. For a newsletter the command first says to how many people it still goes, and changes nothing. Run it again with `--goes-to` and that number. The waits of an automation go on where they were. Whoever joined its list in the meantime does not get it.
 
 An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
 

@@ -56,7 +56,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
   email-apply --account ID --dir DIR
-  email-journey --id ID --state on|paused|archived [--short-waits]
+  email-journey --id ID --state on|paused|archived [--short-waits] [--goes-to N]
   email-retry --journey ID [--enrollment ID]
   email-status --account ID
   email-link-key [--rotate]
@@ -294,7 +294,7 @@ var commands = map[string]specification{
 	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
-	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"email-apply": {"account dir", ""}, "email-journey": {"id state", "goes-to"}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
@@ -393,7 +393,7 @@ func parseCommand(args []string) (command, error) {
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
 	}
-	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
+	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" || c.name == "email-journey" && c.values["goes-to"] != "" && c.values["state"] != "on" {
 		return command{}, invalid
 	}
 	if (c.name == "newsletter" || c.name == "owner-access") && c.values["state"] != "on" && c.values["state"] != "off" {
@@ -461,6 +461,9 @@ func publicCallError(err error) error {
 		reference = q.Reference
 	case errors.As(err, &closed):
 		reference = closed.Reason
+	}
+	if q != nil && q.ProtocolCode == "not_licensed" {
+		return errors.New("this instance does not have the app that this belongs to; the Owner or a Manager can say more")
 	}
 	err = errors.New("the instance could not complete the operation")
 	if publicerror.IsRef(reference) {
@@ -577,7 +580,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		}
 		return deploycmd.EmailApply(ctx, call, v["account"], os.DirFS(v["dir"]))
 	case "email-journey":
-		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["short-waits"] != "")
+		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["goes-to"], v["short-waits"] != "")
 	case "email-retry":
 		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
 	case "email-status":

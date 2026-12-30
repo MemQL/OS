@@ -11,4 +11,6 @@ func init() {
 		auth.Permission{ID: "sales", Says: "See the sales", For: auth.ForTeam, Money: auth.IsMoney,
 			Opens: opens(auth.VerbExecute, "app:deployables/sales")},
 	)
+	auth.RegisterBundle("commerce", "commerce")
+	auth.RegisterAppFolder("commerce", "commerceapp")
 }

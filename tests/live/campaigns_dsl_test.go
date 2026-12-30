@@ -131,7 +131,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignSaveJourney", "saveJourney", write,
 			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
 		{"campaignSetJourneyState", "setJourneyState", send,
-			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string!`},
+			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string! goesTo string`},
 		{"campaignRetryEnrollments", "retryEnrollments", send,
 			"journeyId string! enrollmentIds []string"},
 		{"campaignLinkKey", "linkKey", linkKey,
