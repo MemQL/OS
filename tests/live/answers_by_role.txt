@@ -567,7 +567,6 @@ read v1:identity:groupMembership |  | shows group: the group of all its people; 
 read v1:identity:groupMembership |  | shows group: the organization's; shows groupMembership: another Developer's, a Member's | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV]
 read v1:identity:groupMembership |  | shows group: theirs | Owner[ODAMV], Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV], Client
 read v1:identity:groupMembership |  | shows groupMembership.clientApprovedBy: somebody's | a badge of the Owner
-read v1:identity:groupMembership |  | shows groupMembership.removedAt: somebody's; shows groupMembership.removedBy: somebody's | Owner[O]
 read v1:identity:groupMembership |  | shows groupMembership: a client's owner's | Client[DAMV], the Owner in Client[M], a Developer in Client
 read v1:identity:groupMembership |  | shows groupMembership: a client's person's | Client[ODAV], the Owner in Client[M], a Developer in Client
 read v1:identity:groupMembership |  | shows groupMembership: somebody's | Owner[O], a badge of the Owner
@@ -3877,6 +3876,10 @@ teamKeepSays | the Instance Owner's | refused: capability_not_held | Developer[V
 teamKeepSays | the Instance Owner's | refused: permissions_not_used | Developer[ODAM], Admin[ODAM], Member[ODAMV], Viewer[ODAMV]
 teamKeepSays | a client's person's | refused: capability_not_held | Developer[V-], Admin[V-], Member[-], Viewer[-], Client[ODAV], Closed client, a badge of the Owner
 teamKeepSays | a closed client's person's | refused: capability_not_held | Developer[V-], Admin[V-], Member[-], Viewer[-], Client, Closed client[O], a badge of the Owner
+teamLog |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner
+teamLog |  | refused: permissions_not_used | Owner, Developer[ODAM], Admin[ODAM], Member[ODAMV], Viewer[ODAMV], but not a badge of the Owner
+teamMine |  | refused: capability_not_held | a badge of the Owner
+teamMine |  | refused: permissions_not_used | everybody but a badge of the Owner
 teamPermissions |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner
 teamPermissions |  | refused: permissions_not_used | Owner, Developer[ODAM], Admin[ODAM], Member[ODAMV], Viewer[ODAMV], but not a badge of the Owner
 teamPerson | theirs, another Developer's, a Member's, the Organization Owner's | refused: capability_not_held | Developer[V-], Admin[V-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner

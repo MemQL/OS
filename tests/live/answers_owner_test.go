@@ -63,7 +63,6 @@ var theOwnerGetsAnother = []struct{ line, why string }{
 	{`(groupPeople|groupsForUser|peopleGroups|read v1:identity:groupMembership) \| [^|]*\| .*another member('s)?`, "the other member is in no group there"},
 	{`groupsForUser \| a member's \| names group: the organization's`, "the member is in the group of all alone"},
 	{`accountRowsMove, a store, to the organization \| a client's \| says not_found`, "the Owner moves it there"},
-	{`read v1:identity:groupMembership \|  \| shows groupMembership(\.removed(At|By))?: somebody's`, "nobody has been taken out of a group there"},
 	{`(auditEventsBy(Actor|Target)|expiredAuditEvents|read v1:identity:auditEvent) \|.* \| (names group(Membership)?: .*|they stand as viewer|says ownership_accept)`, "nothing of the kind has been done there"},
 	{`(fleetShare|fleetUnlend|fleetPrivate|at the assistants' door: fleet runs fleetUnlend\.unshare) \|.*`, "the machines are lent to everybody there from the start, so another call changes something"},
 	{`change v1:deployables:package \| the organization's \|.*`, "it is read with a Manager's connection there, and whoever owned both had connected it"},
