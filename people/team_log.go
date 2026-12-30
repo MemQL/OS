@@ -26,6 +26,56 @@ type happened struct {
 	says string
 	// alone is what a Manager does not read: how the Owner comes back in, and to whom they hand on.
 	alone bool
+	// app is the one that registered it (RegisterLog), with what is told of it. Those here have none.
+	app     string
+	details []LogDetail
+}
+
+// LogReader is for whom the entries of an app are.
+type LogReader int
+
+const (
+	LogForOwner           LogReader = iota + 1 // the Owner alone
+	LogForOwnerAndManager                      // Managers too
+)
+
+type (
+	// LogWords are what the log calls one kind of entry of an app, by the action that the app writes.
+	LogWords struct {
+		Action  string
+		Says    string // such as "Changed a role"
+		For     LogReader
+		Details []LogDetail // what else is told of it; nothing that is not named here is
+	}
+	// LogDetail is a field in the detail of an entry, a text or a list of texts, and what stands
+	// before it. A field with a person's name would keep it after they were erased.
+	LogDetail struct{ Field, Label string }
+)
+
+// RegisterLog adds the entries of an app that is linked into the program, for its init. Each says for
+// whom it is. The program does not start with one that says so wrongly, or that is there already.
+func RegisterLog(app string, all ...LogWords) {
+	for _, one := range all {
+		_, there := inTheLog[one.Action]
+		wrong := app == "" || one.Action == "" || there || strings.TrimSpace(one.Says) == "" || strings.Contains(one.Says, "_") ||
+			one.For != LogForOwner && one.For != LogForOwnerAndManager ||
+			slices.ContainsFunc(one.Details, func(d LogDetail) bool { return d.Field == "" || d.Label == "" })
+		if wrong {
+			panic(fmt.Sprintf("invalid or duplicate entry %q of the log, from the app %q", one.Action, app))
+		}
+		inTheLog[one.Action] = happened{says: one.Says, alone: one.For == LogForOwner, app: app, details: slices.Clone(one.Details)}
+	}
+}
+
+// actionsFor are the entries that the Owner reads, or a Manager.
+func actionsFor(owner bool) []string {
+	actions := []string{}
+	for _, action := range slices.Sorted(maps.Keys(inTheLog)) {
+		if owner || !inTheLog[action].alone {
+			actions = append(actions, action)
+		}
+	}
+	return actions
 }
 
 var inTheLog = map[string]happened{
@@ -210,6 +260,19 @@ func (e entry) details(names map[string]string) []string {
 		}
 	}
 	text := func(name string) string { text, _ := e.Detail[name].(string); return text }
+	if is := inTheLog[e.Action]; is.app != "" {
+		for _, one := range is.details {
+			words := []string{text(one.Field)}
+			list, _ := e.Detail[one.Field].([]any)
+			for _, item := range list {
+				word, _ := item.(string)
+				words = append(words, word)
+			}
+			add(one.Label, words...)
+		}
+		add("Agent provider", text("assistant"))
+		return lines
+	}
 	if strings.HasPrefix(e.Action, "team_role_") {
 		add("Role", text("name"))
 		add("Was called", text("oldName"))
@@ -307,13 +370,7 @@ func (p *provider) teamLog(ctx context.Context, d *directory, args map[string]an
 		return nil, discovery.NotRead(errors.New("people: no database"))
 	}
 	owner := d.role == auth.AccountOwner
-	actions := []string{}
-	for _, action := range slices.Sorted(maps.Keys(inTheLog)) {
-		if owner || !inTheLog[action].alone {
-			actions = append(actions, action)
-		}
-	}
-	entries, err := p.entries(ctx, actions, after)
+	entries, err := p.entries(ctx, actionsFor(owner), after)
 	if err != nil {
 		return nil, discovery.NotRead(err)
 	}

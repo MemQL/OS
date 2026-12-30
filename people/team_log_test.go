@@ -3,6 +3,7 @@ package people
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -63,13 +64,67 @@ func TestTheLogIsInWords(t *testing.T) {
 	}
 	// Words, no codes.
 	for action, is := range inTheLog {
-		if is.says == "" || strings.Contains(is.says, "_") || is.alone != (strings.HasPrefix(action, "recovery_key_") || action == "ownership_invite") {
+		if is.says == "" || strings.Contains(is.says, "_") || is.app == "" && is.alone != (strings.HasPrefix(action, "recovery_key_") || action == "ownership_invite") {
 			t.Errorf("%s says %q, to the Owner alone: %t", action, is.says, is.alone)
 		}
 	}
 	if tim := (entry{Action: "person_removed", ActorUserID: "olive", Detail: map[string]any{"userId": "tim", "broughtIn": []any{"vi"}}}).people(); !slices.Equal(tim, []string{"olive", "tim", "vi"}) {
 		t.Errorf("an entry names %v", tim)
 	}
+}
+
+// An app that is not part of this repository says what its entries are called, what of each is told
+// and whom it is for. Nothing is the Owner's alone, or a Manager's too, without a word of that.
+func TestAnAppSaysWhatItsEntriesAre(t *testing.T) {
+	before := maps.Clone(inTheLog)
+	t.Cleanup(func() { inTheLog = before })
+	RegisterLog("kites",
+		LogWords{Action: "kite_flown", Says: "Flew a kite", For: LogForOwnerAndManager, Details: []LogDetail{{Field: "name", Label: "Kite"}, {Field: "days", Label: "Days"}}},
+		LogWords{Action: "kite_cut", Says: "Cut a kite loose", For: LogForOwner})
+	for action, is := range inTheLog {
+		if old, own := before[action]; own != (is.app == "") || own && !reflect.DeepEqual(old, is) {
+			t.Errorf("%s is %+v", action, is)
+		}
+	}
+	if mine, theirs := actionsFor(true), actionsFor(false); !slices.Contains(mine, "kite_cut") || slices.Contains(theirs, "kite_cut") || !slices.Contains(mine, "kite_flown") || !slices.Contains(theirs, "kite_flown") {
+		t.Errorf("the Owner reads %v, and a Manager %v", mine, theirs)
+	}
+	var one entry
+	if err := json.Unmarshal([]byte(`{"action":"kite_flown","actorUserId":"olive","detail":{"name":"Red/one","days":["From 1 May: high","From 2 May: low",7],"roles":["r1"],"secret":"x","assistant":"Example"}}`), &one); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Kite: Red/one", "Days: From 1 May: high, From 2 May: low", "Agent provider: Example"}
+	if got := one.shown(reader{owner: true}, nil); got["says"] != "Flew a kite" || !reflect.DeepEqual(got["details"], want) {
+		t.Errorf("the entry says %v %q, want %q", got["says"], got["details"], want)
+	}
+
+	good := LogWords{Action: "kite_lost", Says: "Lost a kite", For: LogForOwner}
+	wrong := map[string]func(*LogWords){
+		"for nobody":                    func(w *LogWords) { w.For = 0 },
+		"for somebody else":             func(w *LogWords) { w.For = 9 },
+		"without an action":             func(w *LogWords) { w.Action = "" },
+		"without words":                 func(w *LogWords) { w.Says = " " },
+		"with a code for words":         func(w *LogWords) { w.Says = "kite_lost" },
+		"an action of People":           func(w *LogWords) { w.Action = "person_removed" },
+		"an action of its own twice":    func(w *LogWords) { w.Action = "kite_cut" },
+		"with a detail without a label": func(w *LogWords) { w.Details = []LogDetail{{Field: "name"}} },
+	}
+	for what, change := range wrong {
+		words, had := good, len(inTheLog)
+		change(&words)
+		if !panics(func() { RegisterLog("kites", words) }) || len(inTheLog) != had {
+			t.Errorf("an entry %s is taken", what)
+		}
+	}
+	if !panics(func() { RegisterLog("", good) }) {
+		t.Error("an entry of no app is taken")
+	}
+}
+
+func panics(do func()) (did bool) {
+	defer func() { did = recover() != nil }()
+	do()
+	return false
 }
 
 // A page ends with an entry, and the next one begins behind it. Its marker names nobody.
