@@ -32,9 +32,11 @@ func TestTheReaderGoesByTheLicense(t *testing.T) {
 	status, text, asked := http.StatusOK, says("commerce"), 0
 	var lost error
 	reads := 0
+	var said []string
 	var log bytes.Buffer
 	p, undo := permitOf(settings, exchangeTest(func(r *http.Request) (*http.Response, error) {
 		asked++
+		said = append(said, r.Header.Get(license.NumberHeader))
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(text)), Request: r}, lost
 	}))
 	t.Cleanup(undo)
@@ -43,7 +45,7 @@ func TestTheReaderGoesByTheLicense(t *testing.T) {
 	}
 	pass()
 	pass()
-	if reads != 2 || asked != 1 {
+	if reads != 2 || asked != 2 {
 		t.Fatalf("with the app: %d reads, the licensor was asked %d times", reads, asked)
 	}
 	text, p.next = says(), time.Time{}
@@ -62,6 +64,10 @@ func TestTheReaderGoesByTheLicense(t *testing.T) {
 	status, p.next = http.StatusNotFound, time.Time{}
 	if pass(); reads != 4 {
 		t.Error("an answer without a license ends the one it has")
+	}
+	// Each time it says which license it goes by, as a node does, and the first one at once.
+	if strings.Join(said, " ") != " 1 1 2 2 3" {
+		t.Errorf("it said that it has %q", said)
 	}
 }
 
