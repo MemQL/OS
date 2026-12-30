@@ -55,7 +55,17 @@ func (p policy) valid() bool {
 	return found && slices.Contains(p.Roots, root)
 }
 
-type runCmd func(context.Context, ...string) ([]byte, error)
+type runCmd func(context.Context, io.Writer, ...string) error
+
+// Metadata is bounded separately. A recovery sample can be the only export
+// on the workstation, so send its bytes directly to the digest instead.
+func (run runCmd) metadata(ctx context.Context, args ...string) ([]byte, error) {
+	var output bytes.Buffer
+	if err := run(ctx, &bounded{dst: &output, left: 256 << 20}, args...); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
+}
 
 func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws.Receipt, error) {
 	var zero ws.Receipt
@@ -63,7 +73,7 @@ func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws
 		return zero, refused
 	}
 	d := p.Device
-	info, err := run(ctx, "snapshots", p.Snapshot)
+	info, err := run.metadata(ctx, "snapshots", p.Snapshot)
 	var found []struct {
 		ID, Hostname string
 		Time         time.Time
@@ -102,10 +112,10 @@ func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws
 			attempt = a
 		}
 	}
-	if _, err = run(ctx, "check", "--read-data"); err != nil {
+	if _, err = run.metadata(ctx, "check", "--read-data"); err != nil {
 		return zero, refused
 	}
-	contents, err := run(ctx, "ls", p.Snapshot)
+	contents, err := run.metadata(ctx, "ls", p.Snapshot)
 	if err != nil {
 		return zero, refused
 	}
@@ -143,16 +153,13 @@ func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws
 			sampleSize = node.Size
 		}
 	}
-	if files != p.ExpectedFiles || size != p.ExpectedBytes || sampleSize < 1 || sampleSize > 8<<20 {
+	if files != p.ExpectedFiles || size != p.ExpectedBytes || sampleSize < 1 {
 		return zero, refused
 	}
-	sample, err := run(ctx, "dump", p.Snapshot, "/"+p.Sample)
-	defer clear(sample)
-	if err != nil || int64(len(sample)) != sampleSize {
-		return zero, refused
-	}
-	h := sha256.Sum256(sample)
-	if hex.EncodeToString(h[:]) != p.SampleSHA256 {
+	h := sha256.New()
+	sample := &bounded{dst: h, left: sampleSize}
+	if err := run(ctx, sample, "dump", p.Snapshot, "/"+p.Sample); err != nil ||
+		sample.left != 0 || hex.EncodeToString(h.Sum(nil)) != p.SampleSHA256 {
 		return zero, refused
 	}
 	checked := now().UTC()
@@ -218,29 +225,30 @@ func readPipe(f *os.File, max int64) ([]byte, error) {
 }
 
 type bounded struct {
-	b     bytes.Buffer
-	limit int
+	dst  io.Writer
+	left int64
 }
 
 func (out *bounded) Write(v []byte) (int, error) {
-	if len(v) > out.limit-out.b.Len() {
+	if int64(len(v)) > out.left {
 		return 0, refused
 	}
-	return out.b.Write(v)
+	n, err := out.dst.Write(v)
+	out.left -= int64(n)
+	return n, err
 }
 
 func restic(binary, repo string, password []byte) runCmd {
-	return func(ctx context.Context, args ...string) ([]byte, error) {
+	return func(ctx context.Context, out io.Writer, args ...string) error {
 		command := append([]string{"--repo", repo, "--no-cache", "--no-lock", "--json", "--password-file", "/dev/stdin"}, args...)
 		cmd := exec.CommandContext(ctx, binary, command...)
 		cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
 		cmd.Stdin = bytes.NewReader(password)
-		output := &bounded{limit: 256 << 20}
-		cmd.Stdout = output
+		cmd.Stdout = out
 		if err := cmd.Run(); err != nil {
-			return nil, refused
+			return refused
 		}
-		return output.b.Bytes(), nil
+		return nil
 	}
 }
 

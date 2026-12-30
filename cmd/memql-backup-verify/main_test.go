@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -29,7 +31,9 @@ func example(t *testing.T) (policy, time.Time, []string) {
 func TestIndependentEvidence(t *testing.T) {
 	p, now, tags := example(t)
 	fail := ""
-	run := func(_ context.Context, args ...string) ([]byte, error) {
+	sample := []byte("sample")
+	listed := len(sample)
+	output := func(args ...string) ([]byte, error) {
 		if fail == args[0] {
 			return nil, errors.New("read failed")
 		}
@@ -42,14 +46,28 @@ func TestIndependentEvidence(t *testing.T) {
 		case "snapshots":
 			return json.Marshal([]any{map[string]any{"id": p.Snapshot, "hostname": p.Device.Hostname, "time": now.Add(-time.Minute), "tags": tags, "paths": []string{"/home/operator/projects"}}})
 		case "ls":
-			return []byte("{\"struct_type\":\"snapshot\"}\n{\"struct_type\":\"node\",\"type\":\"file\",\"size\":6,\"path\":\"/projects/report\"}\n"), nil
+			return []byte(fmt.Sprintf("{\"struct_type\":\"snapshot\"}\n{\"struct_type\":\"node\",\"type\":\"file\",\"size\":%d,\"path\":\"/projects/report\"}\n", listed)), nil
 		case "dump":
 			if len(args) != 3 || args[2] != "/projects/report" {
 				t.Fatal("wrong sample")
 			}
-			return []byte("sample"), nil
+			return sample, nil
 		}
 		panic("command")
+	}
+	run := func(_ context.Context, dst io.Writer, args ...string) error {
+		data, err := output(args...)
+		if err != nil {
+			return err
+		}
+		for len(data) > 0 {
+			n := min(len(data), 32768)
+			if _, err = dst.Write(data[:n]); err != nil {
+				return err
+			}
+			data = data[n:]
+		}
+		return nil
 	}
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	r, e := verify(t.Context(), p, run, func() time.Time { return now })
@@ -82,6 +100,24 @@ func TestIndependentEvidence(t *testing.T) {
 	if _, err := verify(t.Context(), p, run, func() time.Time { return now.Add(time.Hour) }); err == nil {
 		t.Fatal("old snapshot")
 	}
+	t.Run("the only file is a large export", func(t *testing.T) {
+		export := bytes.Repeat([]byte("snapshot record\n"), 600001)
+		listed = len(export) - 1
+		large := p
+		large.ExpectedBytes = int64(listed)
+		for _, n := range []int{listed, listed - 1, listed + 1} {
+			sample = export[:n]
+			large.SampleSHA256 = fmt.Sprintf("%x", sha256.Sum256(sample))
+			receipt, err := verify(t.Context(), large, run, func() time.Time { return now })
+			if n == listed {
+				if err != nil || receipt.Restored != large.SampleSHA256 || receipt.Bytes != int64(n) {
+					t.Fatal("large sample not verified", err)
+				}
+			} else if err == nil {
+				t.Fatal("read length did not match the inventory", n)
+			}
+		}
+	})
 }
 
 func TestCredentialSourcesAndMount(t *testing.T) {

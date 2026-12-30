@@ -58,7 +58,7 @@ Only the installer calls the following POST routes under `/fleet/v1/workstation/
 The verifier takes the mount directory as its sole argument. A trusted process supplies all of the following.
 
 * Send a strict JSON policy on stdin, limited to 16 KiB. Fields are `device`, `roots`, `snapshot`, `expectedFiles`, `expectedBytes`, `sample`, `sampleSHA256` and `final`. Use trusted inventory and independent expectations. Check the device, account, source, coverage, scope and destination before signing. Never accept policy supplied by the source computer on its own authority.
-* Use the [device schema](machine/workstation/enrollment.go), the full snapshot ID, exact file and byte totals and a nonempty sample path relative to the selected home roots. Use lowercase SHA-256. No path to a credential belongs in the policy.
+* Use the [device schema](machine/workstation/enrollment.go), the full snapshot ID, exact file and byte totals and a nonempty sample path relative to the selected home roots. Use lowercase SHA-256. The verifier reads the complete sample in chunks and requires the exact listed length and trusted digest. A single large data export is eligible. Choose a small representative file where possible to allow time for the full repository check. No path to a credential belongs in the policy.
 * Pipe the raw 32-byte verifier signing seed to descriptor 3 and the independently recovered Restic password to descriptor 4. Close the write ends. Neither credential is part of the policy or the result.
 * Check the exit status. Only a successful check returns a signed proof on stdout. Forward that JSON unchanged to the authenticated machine's backup submission. The machine cannot sign evidence. On failure keep the original machine and snapshots intact.
 
