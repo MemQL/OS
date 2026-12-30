@@ -230,7 +230,7 @@ func (w *answering) showsTheBadgeOf(t *testing.T, p *livePerson) *livePerson {
 // there are a Manager and two members whose records are there, and three of whom there are none.
 func inThePlaces(t *testing.T, ctx context.Context) *answering {
 	t.Helper()
-	w := byPlaces(t, ctx, "who gets what")
+	w := byPlaces(t, ctx, "who gets what", false)
 	t.Setenv("MEMQL_COMMERCE_DIR", t.TempDir())
 	// What the program does that is run as "owner-roles separate", which opens the owners' page.
 	ownersApart(t, "https://"+liveACSHost, func() error {
@@ -336,7 +336,7 @@ func (w *answering) sells(t *testing.T) {
 // byPlaces starts an instance where places decide, with its Owner. Its parts are those of
 // newAnswering, but for what only an instance without places has: a second owner, roles, groups
 // and client companies.
-func byPlaces(t *testing.T, ctx context.Context, what string) *answering {
+func byPlaces(t *testing.T, ctx context.Context, what string, withImage bool) *answering {
 	t.Helper()
 	w := &answering{ctx: ctx, filed: time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond), people: map[string]*livePerson{}, alsoCalled: map[string][]string{}, missing: map[string]bool{}, records: map[string]map[string]*held{}, all: map[string]*held{}, groups: map[string]string{"self": "acct-self"}, screens: map[string]string{}, looks: map[string]string{}, revisions: map[string]any{}, byWord: map[string]*held{}, letters: make(chan string, 1000), home: "self",
 		why: &reasons{t: t, by: map[string]string{}, read: map[string]int64{}}}
@@ -371,11 +371,21 @@ func byPlaces(t *testing.T, ctx context.Context, what string) *answering {
 		w.nodes = append(w.nodes, n)
 		return web, api
 	}
+	t.Setenv("MEMQL_WORKSTATION_IMAGE", "")
 	w.signIn, _ = start("identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+w.signIn)
 	build, _ := start("workbench")
 	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+build)
-	w.web, w.api = start("bff")
+	// The ordinary answer matrices exercise the unconfigured instance.
+	// Check the effects of each grant on an instance with a signed image.
+	if withImage {
+		_, key, _ := workstationTestImage(t)
+		workstationSigner(t, key)
+		w.web, w.api = start("bff")
+		workstationSigner(t, key)
+	} else {
+		w.web, w.api = start("bff")
+	}
 	w.sites, _ = start("sites")
 	t.Setenv("LIVE_SIGNIN_HTTP", w.signIn)
 	t.Setenv("LIVE_API_HTTP", w.web)

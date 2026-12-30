@@ -171,11 +171,6 @@ var goesOn = map[string][]string{
 
 // writesNothing are the uses of other calls that write nothing even for the Owner, and why.
 var writesNothing = map[string]string{
-	"fleetWorkstationReserve":         "the test instance has no workstation image configured",
-	"fleetWorkstationDownload":        "the test instance has no workstation image configured",
-	"fleetWorkstationCancel":          "the test instance has no workstation image configured",
-	"fleetWorkstationRebuild":         "the test instance has no workstation image configured",
-	"fleetWorkstationProfile":         "the test instance has no workstation image configured",
 	"campaignSendNewsletter":          "it says what would be sent, and what confirms it",
 	"fleetSettings, reading them":     "it is asked without a change",
 	"sitePreviewOpen":                 "it answers with the address of the sandbox",

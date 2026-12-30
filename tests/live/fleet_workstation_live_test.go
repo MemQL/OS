@@ -6,10 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -61,28 +58,8 @@ func TestFleetWorkstationPasskeyLive(t *testing.T) {
 	_, signIn, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+signIn)
 	t.Setenv("LIVE_SIGNIN_HTTP", signIn)
-	public, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clear(key)
-	const offset = 65536
-	image := bytes.Repeat([]byte{0x55}, 256<<10)
-	copy(image[offset:], ws.Blank())
-	version := "linux-test"
-	base := filepath.Join(t.TempDir(), "linux")
-	digest := fmt.Sprintf("%x", sha256.Sum256(image))
-	pub := base64.StdEncoding.EncodeToString(public)
-	inventory, err := json.Marshal(fm{"version": version, "sha256": digest, "platform": "linux", "arch": "x64", "publicKey": pub, "slotSize": ws.SlotSize, "offset": offset, "size": len(image), "wizard": true, "files": fm{"./memql/memql-wizard": strings.Repeat("1", 64)}})
-	if err != nil || os.WriteFile(base+".iso", image, 0600) != nil || os.WriteFile(base+".json", inventory, 0600) != nil {
-		t.Fatal("prepare test image")
-	}
-	t.Setenv("MEMQL_WORKSTATION_IMAGE", base+".iso")
-	t.Setenv("MEMQL_WORKSTATION_VERSION", version)
-	t.Setenv("MEMQL_WORKSTATION_OFFSET", strconv.Itoa(offset))
-	t.Setenv("MEMQL_WORKSTATION_PUBLIC_KEY", pub)
-	t.Setenv("MEMQL_WORKSTATION_SHA256", digest)
-	t.Setenv("MEMQL_WORKSTATION_BACKUP_PUBLIC_KEY", "")
+	public, key, image := workstationTestImage(t)
+	const offset = testWorkstationOffset
 	workstationSigner(t, key)
 	_, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 	t.Setenv("LIVE_API_HTTP", apiHTTP)

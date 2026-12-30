@@ -53,7 +53,7 @@ func about(whose string, texts ...string) (out []use) {
 func TestATickIsEnoughLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	w := newTicking(t, ctx)
+	w := tickInstance(t, ctx, true)
 	theTeams := everyTick(t, enough)
 
 	manager, trusted := w.becomesManager(t), w.becomesManager(t)
@@ -66,6 +66,7 @@ func TestATickIsEnoughLive(t *testing.T) {
 	// Whoever is asked about a repository of their own has one.
 	w.furnishesTicks(t, slices.Concat([]*livePerson{w.owner, manager, nothing, everyOther, members["pipelines/connect"], members["deployables/build + pipelines/connect"], members["deployables/see + pipelines/connect"], members["deployables/see"]}, slices.Collect(maps.Values(members)), []*livePerson{trusted}), 8)
 
+	w.prepareWorkstations(t, w.owner, manager, members["fleet/add"])
 	some := regexp.MustCompile(os.Getenv("TICKS_WHAT")) // a pattern that has it ask only some of them
 	asked, reasons := 0, map[string]bool{}
 	refused := func(name, text, who string, got got) {
@@ -434,6 +435,7 @@ func everyTick(t *testing.T, calls map[string][]use) (all []string) {
 // permission, for whom both are noted.
 type ticking struct {
 	*answering
+	stations      map[*livePerson]workstationCases
 	confirms      string
 	money, counts bool
 	managers      []*livePerson
@@ -444,7 +446,12 @@ type ticking struct {
 // newTicking is an instance where places decide, with its Owner.
 func newTicking(t *testing.T, ctx context.Context) *ticking {
 	t.Helper()
-	return &ticking{used: map[string]bool{}, answersThem: map[string]bool{}, answering: byPlaces(t, ctx, "what a tick opens")}
+	return tickInstance(t, ctx, false)
+}
+
+func tickInstance(t *testing.T, ctx context.Context, withImage bool) *ticking {
+	t.Helper()
+	return &ticking{used: map[string]bool{}, answersThem: map[string]bool{}, answering: byPlaces(t, ctx, "what a tick opens", withImage)}
 }
 
 // furnishesTicks puts into the instance what everybody is asked about: records of three people
@@ -834,6 +841,9 @@ func tellsOf(at string, value any, is map[string]bool) {
 func (w *ticking) answers(t *testing.T, p *livePerson, one use) answered {
 	t.Helper()
 	name, what, _ := strings.Cut(one.text, ", ")
+	if args := w.workstationArgs(t, p, name); args != nil {
+		return w.asks(p, name, call(t, "builtin "+name, args))
+	}
 	fn := w.callNamed(name)
 	if own, here := askedHere[one.text]; here {
 		args := maps.Clone(own.args)
