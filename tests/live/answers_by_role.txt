@@ -2835,7 +2835,7 @@ appForMe, deployables, for one website | another Developer's | offers deployable
 appForMe, deployables, for one website | a client's person's, a client's | offers deployableDetails.read, deployableHealth.read, deployableSection.read, deployables.storeOverrides | the Owner at Client[M], a Developer at Client[D]
 appForMe, deployables, for one website | a client's person's, a client's | offers deployables.preview | a Developer at Client[D]
 appForMe, deployables, for one website | a client's person's, a client's | offers deployables.storeSetup | the Owner at Client[M]
-appForMe, email |  | offers email.connection | Owner, but not the Owner at Client[M]
+appForMe, email |  | offers email.connection, email.reports | Owner, but not the Owner at Client[M]
 appForMe, email |  | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
 appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
 appForMe, fleet |  | offers fleetChanges.wait, fleetMachines.list | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], but not a badge of the Owner

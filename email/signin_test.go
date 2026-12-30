@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/identity/magiclink"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 type captureLogin func(*http.Request) (*http.Response, error)
@@ -189,6 +190,67 @@ func TestALetterThatDidNotGoLeavesItsCauseInTheLog(t *testing.T) {
 				if strings.Contains(logs.String(), private) {
 					t.Errorf("the log names %q: %s", private, logs.String())
 				}
+			}
+		})
+	}
+}
+
+// back is an Engine that hears of letters that came back.
+type back struct {
+	heard  []string
+	knows  bool
+	broken error
+}
+
+func (b *back) IdentityLetterBounced(_ context.Context, letter string, _ time.Time) (bool, error) {
+	b.heard = append(b.heard, letter)
+	return b.knows, b.broken
+}
+
+const waitedFor = "0b9e4c1e-3f55-4c0b-9b0e-6f0f3f1c2d3a"
+
+// A letter that something waits for goes under its own id, so that a report names it. Sent once
+// more it is one that Azure has: that counts when it goes, and as one that came back when not.
+func TestALetterThatIsWaitedForGoesUnderItsOwnID(t *testing.T) {
+	const endpoint = "https://mail.communication.azure.com"
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	for name, c := range map[string]struct {
+		letter string
+		status int
+		state  string
+		sent   bool
+		heard  int
+	}{
+		"it goes":                       {waitedFor, http.StatusAccepted, "", true, 0},
+		"it is no such letter":          {"", http.StatusAccepted, "", true, 0},
+		"it went before":                {waitedFor, http.StatusConflict, "Succeeded", true, 0},
+		"it is on its way":              {waitedFor, http.StatusConflict, "Running", true, 0},
+		"it failed before":              {waitedFor, http.StatusConflict, "Failed", false, 1},
+		"what became of it is not said": {waitedFor, http.StatusConflict, "", false, 0},
+		"it is refused":                 {waitedFor, http.StatusUnauthorized, "", false, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hears := &back{knows: true}
+			var under string
+			s := Service{letters: hears, secret: func(_ context.Context, k string) (string, error) {
+				return map[string]string{EndpointSecret: endpoint, AccessKeySecret: key}[k], nil
+			}, transport: captureLogin(func(r *http.Request) (*http.Response, error) {
+				if r.Method == http.MethodPost {
+					under = r.Header.Get("Operation-Id")
+					return &http.Response{StatusCode: c.status, Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+				if !strings.Contains(r.URL.Path, waitedFor) || c.state == "" {
+					return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"` + waitedFor + `","status":"` + c.state + `"}`))}, nil
+			})}
+			ctx := memql.ContextWithIdentityLetter(t.Context(), memql.IdentityLetter{ID: c.letter})
+			err := s.deliverOwnerLetter(ctx, endpoint, "login@example.org", "owner@example.org", "A letter", "Words")
+			if (err == nil) != c.sent || len(hears.heard) != c.heard {
+				t.Errorf("sent: %v, and heard of %v", err, hears.heard)
+			}
+			if !azureUUID.MatchString(under) || (under == waitedFor) != (c.letter != "") {
+				t.Errorf("it went under %q", under)
 			}
 		})
 	}

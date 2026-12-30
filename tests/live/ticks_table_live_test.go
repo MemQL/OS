@@ -326,7 +326,7 @@ var notHere = map[string][]string{
 	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
 		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
-		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
+		"campaignLinkKey", "emailSetConnection", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
 		"updateClientAccount, its name"},
 	"it takes fleet/add besides, for a machine of one's own": {
 		"fleetAsk, their own machines"},
@@ -338,7 +338,7 @@ var notHere = map[string][]string{
 	"everybody sees what was done for them, and the Owner and the Manager what was done for everybody": {
 		"workAccount", "workMine", "workOne"},
 	"it is for the Owner, and nobody else is given it": {
-		"ownerFirstLook"},
+		"emailClearFeedbackReceiver", "emailSetFeedbackReceiver", "ownerFirstLook"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles",

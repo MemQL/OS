@@ -1666,6 +1666,7 @@ appForMe, deployables, for one website | theirs, another member's, a member's, a
 appForMe, deployables, for one website | any | refused: capability_not_held | a member, but not deployables, pipelines/connect, reviews/decide, wholesale, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, deployables, for one website | theirs in no account, nobody's, a client's person's, a client's | offers deployableInventory.list | Owner, Manager, deployables, pipelines/connect, reviews/decide, wholesale, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, email |  | offers email.connection | Owner, Manager
+appForMe, email |  | offers email.reports | Owner
 appForMe, email |  | refused: capability_not_held | a member
 appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Manager, fleet/add
 appForMe, fleet |  | offers fleetChanges.wait, fleetMachines.list | Owner, Manager, fleet/see+add+lend+manage, a member with the roles Developer and Marketing
@@ -1731,14 +1732,16 @@ myApps |  | offers identity, people, work | everybody but a badge of the Owner
 myApps |  | offers pipelines | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 myApps |  | offers wholesale | Owner, Manager, wholesale
 myApps |  | refused: capability_not_held | a badge of the Owner
-emailClearFeedbackReceiver |  | is answered | Owner, Manager
+emailClearFeedbackReceiver |  | is answered | Owner
 emailClearFeedbackReceiver |  | refused: capability_not_held (execute app:email/connection) | a member
+emailClearFeedbackReceiver |  | refused: capability_not_held (only the Owner changes who hears what became of a letter) | Manager
 emailOperationSweep |  | refused: capability_not_held (settling email send receipts requires the schedule) | everybody
 emailSetConnection |  | changes globalSecret: the organization's | Owner, Manager
 emailSetConnection |  | refused: capability_not_held (execute app:email/connection) | a member
-emailSetFeedbackReceiver | the organization's | makes globalSecret: this one | Owner, Manager
+emailSetFeedbackReceiver | the organization's | makes globalSecret: this one | Owner
 emailSetFeedbackReceiver | any | refused: capability_not_held (execute app:email/connection) | a member
-emailSetFeedbackReceiver | a client's | makes globalSecret: the organization's | Owner, Manager
+emailSetFeedbackReceiver | any | refused: capability_not_held (only the Owner changes who hears what became of a letter) | Manager
+emailSetFeedbackReceiver | a client's | makes globalSecret: the organization's | Owner
 fleetAnswer | theirs | is answered | Owner, Manager, fleet/use, a member with the roles Developer and Marketing
 fleetAnswer | any | refused: capability_not_held (execute app:fleet/inference) | a member, but not fleet/use, a member with the roles Developer and Marketing
 fleetAnswer | another member's, a member's, a Manager's, a client's person's | says not_allowed | Owner, Manager, fleet/use, a member with the roles Developer and Marketing

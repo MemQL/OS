@@ -3,7 +3,8 @@
 package live
 
 // ticks_mail_live_test.go -- the secrets of mail where places decide: a Manager makes
-// them, the instance keeps one row of each, and no member is let near them.
+// them, but for the receiver of delivery reports, which is the Owner's. The instance keeps one
+// row of each, and no member is let near them.
 
 import (
 	"context"
@@ -54,12 +55,24 @@ func TestAManagerSetsMailUpLive(t *testing.T) {
 		}
 	}
 	for _, c := range calls {
-		if got := w.does(t, manager, "builtin "+c.name, c.args)[0]; got["reason"] != "ok" {
-			t.Fatalf("%s by a Manager answered %v", c.name, got)
+		by := manager
+		if c.name != "campaignLinkKey" {
+			by = w.owner
+			if _, err := manager.queries.ExecuteNamed(ctx, c.name, call(t, "builtin "+c.name, c.args)); err == nil || !strings.Contains(err.Error(), "capability_not_held") {
+				t.Errorf("%s by a Manager: %v", c.name, err)
+			}
+		}
+		if got := w.does(t, by, "builtin "+c.name, c.args)[0]; got["reason"] != "ok" {
+			t.Fatalf("%s answered %v", c.name, got)
 		}
 	}
-	// One row of each, which the Manager made or changed last.
+	// One row of each, which whoever may made or changed last.
+	owner := w.owner.id
 	for _, name := range []string{"EMAIL_LINK_KEY", "EMAIL_LINK_KEY_PREVIOUS", "EMAIL_ACS_FEEDBACK"} {
+		maker, record := manager.id, invited
+		if name == "EMAIL_ACS_FEEDBACK" {
+			maker, record = owner, owner
+		}
 		var added []string
 		res, err := w.nodes[0].Engine().Execute(inside, "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
 		if err != nil {
@@ -75,11 +88,11 @@ func TestAManagerSetsMailUpLive(t *testing.T) {
 			}
 		}
 		var by string
-		if err := w.db.QueryRowContext(ctx, `SELECT "createdBy" FROM "MemoryNodes" WHERE concept = 'v1:platform:globalSecret' AND payload->>'name' = $1 ORDER BY "createdAt" DESC LIMIT 1`, name).Scan(&by); err != nil || by != invited {
+		if err := w.db.QueryRowContext(ctx, `SELECT "createdBy" FROM "MemoryNodes" WHERE concept = 'v1:platform:globalSecret' AND payload->>'name' = $1 ORDER BY "createdAt" DESC LIMIT 1`, name).Scan(&by); err != nil || by != record {
 			t.Errorf("%s is on record for %q, %v", name, by, err)
 		}
-		if !slices.Equal(added, []string{manager.id}) {
-			t.Errorf("%s was added by %v, want one row, by the Manager %s", name, added, manager.id)
+		if !slices.Equal(added, []string{maker}) {
+			t.Errorf("%s was added by %v, want one row, by %s", name, added, maker)
 		}
 	}
 }
