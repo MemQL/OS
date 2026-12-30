@@ -92,7 +92,7 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 		for kind, template := range stands {
 			args[kind+"TemplateId"] = template
 		}
-		if _, err := saved(ctx, c, "builtin wholesaleSetEmails", args); err != nil {
+		if _, err := stepTaken(ctx, c, "builtin wholesaleSetEmails", args); err != nil {
 			return nil, err
 		}
 		if row, err = read(); err != nil {
@@ -106,9 +106,9 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 	return map[string]any{"siteId": at["siteId"], "storeId": store, "senderId": col(row, "senderId"), "statement": col(row, "statement"), "emails": emails}, nil
 }
 
-// saved is the answer of a step that was taken. One that was not is an error that
+// stepTaken is the answer of a step that was taken. One that was not is an error that
 // says why, in the instance's words.
-func saved(ctx context.Context, c Call, op string, args map[string]any) (map[string]any, error) {
+func stepTaken(ctx context.Context, c Call, op string, args map[string]any) (map[string]any, error) {
 	done, err := single(ctx, c, op, args)
 	if err != nil {
 		return nil, err
@@ -141,7 +141,7 @@ func WholesaleSend(ctx context.Context, c Call, applicationID string) (map[strin
 	if id == "" {
 		return nil, errors.New("expected an application ID")
 	}
-	asked, err := saved(ctx, c, "builtin wholesaleSendEmail", map[string]any{"applicationId": id})
+	asked, err := stepTaken(ctx, c, "builtin wholesaleSendEmail", map[string]any{"applicationId": id})
 	if err != nil {
 		return nil, err
 	}

@@ -11,9 +11,36 @@ import signInView from "./data/view.sign-in.json";
 import acceptOwner from "../../../identity/accept_owner.json";
 import firstOwner from "../../../identity/first_owner.json";
 import ownership from "../../../identity/ownership.json";
+import manager from "../../../identity/manager.json";
+import acceptManager from "../../../identity/accept_manager.json";
+import leave from "../../../identity/leave.json";
+import wayBack from "../../../identity/way_back.json";
+import oneOwner from "../../../identity/one_owner.json";
 
 /** The contents of the screens about the owners, as the instance holds them. */
 export const OWNER_CONTENTS = { acceptOwner, firstOwner, ownership } as unknown as Record<"acceptOwner" | "firstOwner" | "ownership", Contents>;
+
+/** Where one person owns the instance only the wait for a passkey stays of an older screen, as interface/identity puts them together. */
+function whereOneOwns(of: { steps: { id: string }[] }, steps: { id: string }[]): Contents {
+  const kept = of.steps.filter((s) => s.id === "waiting");
+  return { ...of, steps: [...kept, ...steps] } as unknown as Contents;
+}
+
+/** The contents of the screens about who has the instance, where one person owns it. */
+export const TEAM_CONTENTS: Record<string, Contents> = {
+  "identity/ownership": whereOneOwns(ownership, oneOwner.ownership),
+  "identity/accept-owner": whereOneOwns(acceptOwner, oneOwner.accept),
+  "identity/manager": manager as unknown as Contents,
+  "identity/accept-manager": acceptManager as unknown as Contents,
+  "identity/leave": leave as unknown as Contents,
+  "identity/way-back": wayBack as unknown as Contents,
+};
+
+/** Such a screen as the instance sends it. */
+export function teamView(screen: string): unknown {
+  const contents = TEAM_CONTENTS[screen]!;
+  return { ...signInView, screen, contents, arrangement: fallbackArrangement(contents) };
+}
 
 /** A screen about the owners as the instance sends it, in the brand and the look of the sign-in screen. */
 export function ownerView(screen: keyof typeof OWNER_CONTENTS): unknown {

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -80,7 +81,7 @@ type journeyRow struct {
 	ID, OwnerUserID, AccountID, Name, Description, Status, LastError string
 	Trigger                                                          journeyTrigger
 	Steps                                                            []journeyStep
-	ActivatedAt, RetiredAt, Revision                                 time.Time
+	ActivatedAt, ClosedAt, RetiredAt, Revision                       time.Time
 }
 
 var journeyStepIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
@@ -202,7 +203,7 @@ func journeyFromRow(row map[string]any) (journeyRow, error) {
 	if err := decodeJourneyValue(row["steps"], &steps); err != nil {
 		return journeyRow{}, err
 	}
-	return journeyRow{ID: bare(str(row, "id")), OwnerUserID: bare(str(row, "ownerUserId")), AccountID: bare(str(row, "accountId")), Name: str(row, "name"), Description: str(row, "description"), Status: str(row, "status"), LastError: str(row, "lastError"), Trigger: trigger, Steps: steps, ActivatedAt: templateTime(row["activatedAt"]), RetiredAt: templateTime(row["retiredAt"]), Revision: templateTime(row["createdAt"])}, nil
+	return journeyRow{ID: bare(str(row, "id")), OwnerUserID: bare(str(row, "ownerUserId")), AccountID: bare(str(row, "accountId")), Name: str(row, "name"), Description: str(row, "description"), Status: str(row, "status"), LastError: str(row, "lastError"), Trigger: trigger, Steps: steps, ActivatedAt: templateTime(row["activatedAt"]), ClosedAt: templateTime(row["closedAt"]), RetiredAt: templateTime(row["retiredAt"]), Revision: templateTime(row["createdAt"])}, nil
 }
 
 // journeyByID reads one journey, fresh, as ctx's actor: nil when there is
@@ -518,7 +519,23 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 			return nil, refusal(strings.Join(text, " "))
 		}
 		target = "active"
-		if j.ActivatedAt.IsZero() {
+		// One that stopped with the app (closeJourney) begins anew: whoever joined
+		// meanwhile is not sent it, and the next pass moves the waits of those in it
+		// (moveWaits). A newsletter's people are all in it, and wait for nothing: whoever
+		// turns it on says to how many it still goes, and hears that first.
+		closed := !j.ClosedAt.IsZero()
+		if closed && j.newsletter() {
+			n, err := w.stillGoesTo(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if argString(args, "goesTo") != n {
+				return resultNode("campaignJourneySaved", map[string]any{"saved": false, "journeyId": id, "revision": j.Revision.UTC().Format(time.RFC3339Nano),
+					"status": j.Status, "issues": issues, "goesTo": n})
+			}
+			values["closedAt"] = nil
+		}
+		if j.ActivatedAt.IsZero() || closed && !j.newsletter() {
 			values["activatedAt"] = w.nowUTC().Format(time.RFC3339Nano)
 		}
 		values["lastError"] = ""
@@ -538,6 +555,23 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		return nil, err
 	}
 	return journeyReceipt(id, revision, target, true, issues)
+}
+
+// stillGoesTo is how many runs of a newsletter are not done yet.
+func (w *Worker) stillGoesTo(ctx context.Context, id string) (string, error) {
+	instance, err := asInstanceByPlace(ctx, "counts")
+	if err != nil {
+		return "", err
+	}
+	all := 0
+	for _, status := range []string{"active", "waiting"} {
+		n, _, err := w.store.count(instance, "journeyEnrollmentCounts", map[string]any{"journeyId": id, "status": status})
+		if err != nil {
+			return "", err
+		}
+		all += n
+	}
+	return strconv.Itoa(all), nil
 }
 
 // switchLocks are the locks of what a series is judged by when it is turned on,

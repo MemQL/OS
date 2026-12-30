@@ -601,6 +601,7 @@ func TestRefusalOf(t *testing.T) {
 		{string(memql.ErrorCodeUnknownFunction), 400, ""},
 		{memql.CodeCapabilityNotHeld, 403, "not_allowed"},
 		{"PermissionDenied", 403, "not_allowed"},
+		{"not_licensed", 400, "not_allowed"},
 		{auth.PersonSessionRequired, 403, "needs_confirmation"},
 		{"Unavailable", 503, "try_again"},
 		{"session_revoked", 401, ""},

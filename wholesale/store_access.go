@@ -88,7 +88,8 @@ func (p *Provider) syncStore(ctx context.Context, dir string) (recorded, waiting
 			if at.Sub(c.since) >= accessStuck {
 				stuck++
 			}
-			if len(work.Checks) < access.Most {
+			// Without this app in the instance the worker gets nothing more to do. What it did is recorded.
+			if len(work.Checks) < access.Most && auth.AppNow("wholesale") != auth.AppOff {
 				work.Checks = append(work.Checks, c.Check)
 			}
 			continue

@@ -44,7 +44,8 @@ var errNotConnectionOwner = fmt.Errorf("%w: the email connection requires a sign
 // Where places decide it is whoever has the permission email/connection, in a
 // session of their own: no token of theirs either. Only the Owner is shown and may
 // write the instance's secrets, so writer, which finds and writes these rows, is the
-// instance then. This is the one check before those writes.
+// instance then. This is the one check before those writes. While a way back for the Owner waits
+// for its letters, the Engine refuses the write of anybody else.
 func (s *Service) connectionOwner(ctx context.Context) (person string, writer context.Context, err error) {
 	if err := auth.MayChangeAuthority(ctx); err != nil {
 		return "", nil, err
@@ -68,6 +69,20 @@ func (s *Service) connectionOwner(ctx context.Context) (person string, writer co
 		return err == nil
 	})
 	return ac.UserId, writer, err
+}
+
+var errReportsAreTheOwners = fmt.Errorf("%w: only the Owner changes who hears what became of a letter", memql.ErrCapabilityNotHeld)
+
+// reportsOwner is whoever sets or clears the receiver of delivery reports. By them the instance
+// knows that a letter to the Owner came back, so where places decide it is the Owner alone.
+func (s *Service) reportsOwner(ctx context.Context) (person string, writer context.Context, err error) {
+	if person, writer, err = s.connectionOwner(ctx); err != nil {
+		return "", nil, err
+	}
+	if ac, _ := auth.AccessFromContext(ctx); !ac.IsClusterOwner() {
+		return "", nil, errReportsAreTheOwners
+	}
+	return person, writer, nil
 }
 
 // connect is the builtin's handler, the capability setConnection: its one node

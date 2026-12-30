@@ -37,7 +37,7 @@ the latest deployment under the package lock and checks the archive. The
 queue records a digest, target identifiers, image, counters and state. Commands,
 source bytes, Job names, credentials and logs stay outside the queue. A package
 has one active attempt across all deployments. Scheduled and manual deployments
-wait for it to finish. No attempt stages or publishes a website.
+wait for it to finish, on every node and also while the setting is empty. No attempt stages or publishes a website.
 
 The operator reads the one intended queued row in
 `public.hosted_pipeline_attempts`, reviews its account, package, owner,
@@ -96,6 +96,10 @@ Mount just this package's immutable snapshot directory read-only at
 Use one replica with replacement updates and allow time for termination.
 Automatic dispatch processes owner-confirmed queue requests only. It never
 promotes a site. Keep private markers and recovery records across restarts.
+While the instance does not have Deployables, nobody can request an attempt. The
+schedule that checks repositories cancels those that are queued, on whichever node
+it runs. That node needs no setting for it, and `MEMQL_HOSTED_PIPELINE_IMAGE` stays
+on the API and the worker alone. The worker ends the attempt it has claimed.
 
 A worker restart checks the existing record and cleans up acknowledged
 work without replay. Missing or inconsistent records block recovery. For

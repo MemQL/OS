@@ -42,10 +42,11 @@ const (
 	// is one of the calls that its caller may make in a minute (limits.go).
 	notHeldSeconds = 10
 
-	// What a person is given to read, in characters.
+	// What a person is given to read, in characters. The lines are as long and as many as the
+	// Engine takes.
 	maxSaysRunes   = 300
-	maxDetailRunes = 120
-	maxDetails     = 4
+	maxDetailRunes = identity.MostApprovalLineCharacters
+	maxDetails     = identity.MostApprovalLines
 )
 
 // approvals asks a person to approve something, and says what became of it. It

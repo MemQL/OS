@@ -117,6 +117,9 @@ func (q rowQuery) Query([]driver.Value) (driver.Rows, error) {
 		}
 		return &fakeRows{[]string{"state"}, [][]driver.Value{{[]byte(q.ownership)}}}, nil
 	}
+	if strings.HasPrefix(q.query, "WITH theirs AS (") { // the addresses that settings are searched for
+		return &fakeRows{columns: []string{"address"}}, nil
+	}
 	rows := &fakeRows{}
 	asked, _, _ := strings.Cut(q.query, " FROM ")
 	if strings.Contains(asked, " AS address") {
@@ -147,6 +150,11 @@ func (q rowQuery) find(part string, rows *fakeRows) error {
 	kind, ids, person := kindAsked.FindStringSubmatch(part), idsAsked.FindStringSubmatch(part), personAsked.FindStringSubmatch(part)
 	if kind == nil && ids == nil {
 		return nil
+	}
+	// The roles that somebody has are asked for by the records that name them. All of them are
+	// answered: which are theirs is for whoever asked to find.
+	if strings.Contains(part, "id IN (SELECT ") {
+		ids, person = nil, nil
 	}
 	for _, row := range q.rows {
 		id := row.Kind + ":" + row.ID

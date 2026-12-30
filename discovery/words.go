@@ -10,6 +10,9 @@ import (
 	"cmp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/MemQL/Engine/component/identity"
 )
 
 // LongestGroup is how long the name of a group may be, in characters. It is shown whole
@@ -79,4 +82,48 @@ func Quoted(name string, longest int) string {
 		return r
 	}, Shown(name))
 	return `"` + Short(cmp.Or(name, unreadable), longest) + `"`
+}
+
+// LongestLine is how many characters a line of the details has, which people read before they
+// approve a change. The door for assistants takes no longer one.
+const LongestLine = identity.MostApprovalLineCharacters
+
+// Lines are the details with each line that is too long told in several. Whatever words a change
+// is approved in goes through here, so that no name and no sentence is too long for it, and nothing
+// is left out. Nobody can have a name begin a line of its own: a line that goes on says so.
+func Lines(details []string) []string {
+	lines := []string{}
+	for _, line := range details {
+		if utf8.RuneCountInString(line) <= LongestLine {
+			lines = append(lines, line)
+		} else {
+			lines = append(lines, InLines("", "Goes on: ", line)...)
+		}
+	}
+	return lines
+}
+
+// InLines is a text in as many lines as it takes. The first begins with one word, and each other
+// one with another. A word that has no room in a line of its own is told in parts.
+func InLines(first, other, text string) (lines []string) {
+	line, room := first, LongestLine-utf8.RuneCountInString(first)
+	begun := false
+	next := func() {
+		lines, line, room, begun = append(lines, line), other, LongestLine-utf8.RuneCountInString(other), false
+	}
+	for _, word := range strings.Fields(text) {
+		rest := []rune(word)
+		if begun && len(rest)+1 > room {
+			next()
+		}
+		if begun {
+			line, room = line+" ", room-1
+		}
+		for len(rest) > room {
+			line, rest = line+string(rest[:room]), rest[room:]
+			next()
+		}
+		line, room, begun = line+string(rest), room-len(rest), true
+	}
+	return append(lines, line)
 }

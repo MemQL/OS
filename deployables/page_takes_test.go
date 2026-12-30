@@ -20,8 +20,10 @@ import (
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 // said are the names in this package's code that pick finds in a node of it.
@@ -460,5 +462,50 @@ func TestTheWordsForItsDomainsGoByPlace(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	if got := says(); strings.Contains(got, "owner") || strings.Contains(got, "Web addresses") || !strings.Contains(got, "whoever sees the website") {
 		t.Errorf("with places: %s", got)
+	}
+}
+
+// The Engine leaves the calls of a page to its handler, which knows of which app the part is. Without
+// that app the handler says so to the Owner too, and the parts of another one open all the same.
+func TestAPartOfAPageGoesByItsOwnApp(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	e := discoverytest.Instance(t, auth.RoleOwner, true, "", discoverytest.Row{Kind: "v1:deployables:site", ID: "web", Fields: map[string]any{
+		"accountId": "v1:accounts:account:self", "hostname": "www.example.test", "kind": "static", "status": "live"}})
+	p := &publisher{engine: e, capable: e.OrganizationCapable}
+	license := licensetest.Names(t)
+	asks := func(op string, more ...string) error {
+		args := map[string]any{"accountId": "self", "siteId": "web"}
+		for i := 0; i < len(more); i += 2 {
+			args[more[i]] = more[i+1]
+		}
+		_, err := p.inventoryCall(op)(discoverytest.CallIn(auth.RoleOwner, "self", nil), args, 0)
+		return err
+	}
+	// Each call that is open by place, with the bundle that opens it.
+	all := map[string]struct {
+		bundle string
+		ask    func() error
+	}{
+		"the list":                {"commerce", func() error { return asks("inventory") }},
+		"a repository":            {"deployables", func() error { return asks("source") }},
+		"where a repository goes": {"deployables", func() error { return asks("placement") }},
+		"what is live":            {"deployables", func() error { return asks("section", "section", "release") }},
+		"putting it off":          {"deployables", func() error { return asks("change", "section", "release", "operation", "pause") }},
+		"the reviews":             {"commerce", func() error { return asks("section", "section", "reviews") }},
+		"a decision on a review":  {"commerce", func() error { return asks("change", "section", "reviews", "operation", "removeReview") }},
+	}
+	for what, one := range all {
+		if err := one.ask(); !errors.Is(err, memql.ErrNotLicensed) {
+			t.Errorf("%s, with the core alone: %v", what, err)
+		}
+	}
+	for _, bundle := range []string{"deployables", "commerce"} {
+		license.Change(bundle)
+		for what, one := range all {
+			here := one.bundle == bundle || what == "the list"
+			if err := one.ask(); errors.Is(err, memql.ErrNotLicensed) == here {
+				t.Errorf("%s, with %s alone: %v", what, bundle, err)
+			}
+		}
 	}
 }

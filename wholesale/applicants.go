@@ -162,6 +162,9 @@ func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([
 // chooseEmails chooses what a store's applicants are written with: whole, so what
 // a call leaves out is cleared.
 func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[string]any, error) {
+	if err := discovery.NotThere("wholesale"); err != nil {
+		return nil, err
+	}
 	where := map[string]any{"accountId": accountRef(trimmed(args["accountId"])), "siteId": bareID(trimmed(args["siteId"])), "storeId": bareID(trimmed(args["storeId"]))}
 	store, site := where["storeId"].(string), where["siteId"].(string)
 	by, writer := "", ctx
@@ -408,9 +411,12 @@ func (p *Provider) mailApplicants(ctx context.Context, _ map[string]any, _ int) 
 		return nil, errors.New("wholesale: the node cannot say where a site's links open")
 	}
 	unsettled := p.settleMails(pass)
-	sent, failed, err := p.mailOne(pass)
-	if err != nil {
-		return nil, err
+	var sent, failed int
+	// Without this app in the instance no applicant or buyer is written to any more.
+	if auth.AppNow("wholesale") != auth.AppOff {
+		if sent, failed, err = p.mailOne(pass); err != nil {
+			return nil, err
+		}
 	}
 	return receipt("wholesale:applicants:mailed", map[string]any{"sent": sent, "failed": unsettled + failed})
 }

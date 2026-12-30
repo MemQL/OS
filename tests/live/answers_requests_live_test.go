@@ -74,7 +74,7 @@ var (
 		invites("a Viewer who is a Member of the account", "reader", "member"),
 		invites("a Viewer who is to own the account", "reader", "owner"),
 		administers("the end of an invitation", "revokeUserInvitation", fm{"invitationId": "{v1:identity:invitation}"}, []string{aClosedClients}),
-		administers("yes to a request to join", "reviewAccessRequest", fm{"requestId": "{v1:identity:accessRequest}", "decision": "approve", "role": "reader", "accountId": "self", "accountRole": "viewer"}, nil),
+		administers("yes to a request to join", "reviewAccessRequest", fm{"requestId": "{v1:identity:accessRequest}", "decision": "approve", "role": "reader", "accountId": "self", "accountRole": "viewer", "roleIds": aRole}, nil),
 		administers("the settings of the sign-in", "updateClusterSettings", fm{"brandName": "{word}", "registrationMode": "waitlist", "internalDefaultRole": "reader"}, []string{""}),
 		administers("the websites that a program signs in from", "setOauthClientCorsOrigins", fm{"clientId": "{v1:identity:oauthClient}", "origins": []any{"https://program.example"}}, nil),
 		{what: "the end of a session", args: fm{"revokeSession": fm{"sessionId": "{v1:identity:authSession}"}}},
@@ -94,7 +94,7 @@ func administers(what, request string, args fm, about []string) ask {
 
 // invites is an invitation with a role on the instance and one in the account.
 func invites(what, role, place string) ask {
-	return administers("an invitation: "+what, "issueUserInvitation", fm{"email": "{word}@example.test", "role": role, "ttlSeconds": 86400, "accountId": "{account}", "accountRole": place}, theAccounts)
+	return administers("an invitation: "+what, "issueUserInvitation", fm{"email": "{word}@example.test", "role": role, "ttlSeconds": 86400, "accountId": "{account}", "accountRole": place, "roleIds": aRole}, theAccounts)
 }
 
 // ofRequests are the questions that are not a statement.
@@ -366,6 +366,10 @@ func (w *answering) ofAssistants(t *testing.T, p *livePerson) (out []question) {
 			out = append(out, question{text: at + " runs " + action.Task, about: about, asks: func(whose string) answered {
 				inputs := w.fills(inputs, &held{whose: whose, word: w.newWord()}).(fm)
 				inputs["request"], inputs["surface"] = "Do it.", "chat"
+				if first := checkedFirst[action.Task]; first.page != "" {
+					args := inputs["inputs"].(fm)
+					args["revision"] = w.revision(t, w.owner, first.page, with(args, first.reads))
+				}
 				var is struct{ Approval any }
 				got := tells("run_action", inputs, &is)
 				if is.Approval != nil {
@@ -398,6 +402,30 @@ var atTheDoor = map[string]fm{
 	"peopleGroupRename.rename":  {"name": "{word}"},
 	"peopleInvite.invite":       {"email": "{word}@example.test", "role": "member"},
 	"peopleSetRole.setRole":     {"role": "viewer"},
+	"teamInvite.invite":         {"email": "{word}@example.test", "roles": "shipped-marketing"},
+
+	"teamBringBack.bringBack":          {"id": "somemember", "roles": aRole, "revision": "none"},
+	"teamKeep.keep":                    {"people": []any{"somemember"}},
+	"teamPersonPermissionsCheck.check": {"id": "somemember", "permissions": []any{"campaigns/see"}},
+	"teamPersonPermissionsSet.set":     {"id": "somemember", "permissions": []any{"campaigns/see"}},
+	"teamPersonRolesCheck.check":       {"id": "somemember", "roles": aRole},
+	"teamPersonRolesSet.set":           {"id": "somemember", "roles": aRole},
+	"teamRemove.remove":                {"id": "somemember"},
+	"teamRemoveCheck.check":            {"id": "somemember"},
+	"teamRoleCheck.check":              with(aNewRole, fm{"change": "save"}),
+	"teamRoleDelete.delete":            {"id": "{v1:rbac:permissionSet}"},
+	"teamRoleReset.reset":              {"id": "shipped-marketing"},
+	"teamRoleSave.save":                aNewRole,
+}
+
+// checkedFirst are the tasks that go with the revision of a check, each with that check and what
+// it is asked besides.
+var checkedFirst = map[string]ask{
+	"teamPersonPermissionsSet.set": {page: "teamPersonPermissionsCheck"},
+	"teamPersonRolesSet.set":       {page: "teamPersonRolesCheck"},
+	"teamRemove.remove":            {page: "teamRemoveCheck"},
+	"teamRoleDelete.delete":        {page: "teamRoleCheck", reads: fm{"change": "delete"}},
+	"teamRoleReset.reset":          {page: "teamRoleCheck", reads: fm{"change": "reset"}},
 }
 
 // inputsOf are what an assistant sends to have such a task done, and about whose records.
@@ -406,7 +434,7 @@ func (w *answering) inputsOf(app string, is offered) (inputs fm, about []string)
 	if is.NeedsRecord {
 		inputs["record"], inputs["recordType"] = "{"+inAnApp[app+" "+is.RecordType]+"}", is.RecordType
 	}
-	return inputs, w.aboutWhom(ask{args: fm{"record": inputs["record"]}})
+	return inputs, w.aboutWhom(ask{args: fm{"record": inputs["record"], "id": atTheDoor[is.Task]["id"]}})
 }
 
 // answeredTo is what an answer over HTTP comes to for a page of that origin.

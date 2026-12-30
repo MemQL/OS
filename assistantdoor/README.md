@@ -139,6 +139,7 @@ What the Engine says of a call becomes one of the answers below in one place,
 | 400: the call is wrong as it was given. | `invalid_input` |
 | 403: the person may not do this, or is no longer in the account. | `not_allowed` |
 | 403 `person_session_required`: only the person may, signed in. | `needs_confirmation` |
+| 400 `not_licensed`: the instance does not have the app. | `not_allowed`, "This instance does not have this app. The Owner or a Manager can say more." If the instance has had it, that nothing was deleted as well. |
 | 503: the call did not run. | `try_again` |
 | Anything else, an operation it does not know, or a call it did not send. | a failure |
 
@@ -271,7 +272,7 @@ asked (its `app/ASSISTANT_DOOR.md`).
 The words may hold names that people chose. The assistant is told them as the
 page shows them: as text on one line each, without control characters and the
 marks that turn the direction of writing, and without empty lines. Words that
-are longer than a person is given to read, 300 characters and four lines of 120,
+are longer than a person is given to read, 300 characters and 60 lines of 120,
 are a failure. They are never cut, because what is cut could be what matters.
 
 The second call has the same inputs, and the `id` as `approval`. It waits up to

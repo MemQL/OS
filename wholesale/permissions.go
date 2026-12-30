@@ -20,4 +20,5 @@ func init() {
 		auth.Permission{ID: "set-up", Says: "Set up wholesale", For: auth.ForTeam, Money: auth.NotMoney, Needs: "see",
 			Opens: opens(auth.VerbExecute, "app:wholesale/manage")},
 	)
+	auth.RegisterBundle("commerce", "wholesale")
 }

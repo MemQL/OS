@@ -968,7 +968,7 @@ func TestNobodyIsAskedToApproveBrokenWords(t *testing.T) {
 		"blank words":          {[]map[string]any{{"says": " \n", "details": []any{}}}, "says nothing"},
 		"301 characters":       {[]map[string]any{{"says": line(301), "details": []any{}}}, "300 characters"},
 		"a line of 121":        {[]map[string]any{{"says": "Share it.", "details": []any{line(121)}}}, "120 characters"},
-		"five lines":           {[]map[string]any{{"says": "Share it.", "details": []any{"1", "2", "3", "4", "5"}}}, "4 lines"},
+		"61 lines":             {[]map[string]any{{"says": "Share it.", "details": slices.Repeat([]any{"1"}, 61)}}, "60 lines"},
 		"words that are none":  {[]map[string]any{{"says": 7}}, "cannot unmarshal"},
 		"details that are one": {[]map[string]any{{"says": "Share it.", "details": "one"}}, "cannot unmarshal"},
 		"no record":            {[]map[string]any{}, "0 rows"},
@@ -1360,6 +1360,9 @@ func TestAPageFindsWhatNeedsATouchByTheseWords(t *testing.T) {
 		"fleetLend.share": "Share machine", "fleetRemove.remove": "Remove machine",
 		"peopleInvite.invite": "Invite invitation", "peopleSetRole.setRole": "SetRole person", "peopleGroupAdd.add": "Add group",
 		"peopleGroupRename.rename": "Rename group", "peopleGroupArchive.archive": "Archive group",
+		"teamInvite.invite": "Invite somebody", "teamRoleSave.save": "Save role of the team", "teamRoleReset.reset": "Reset role of the team",
+		"teamRoleDelete.delete": "Delete role of the team", "teamPersonRolesSet.set": "Set somebody's roles", "teamPersonPermissionsSet.set": "Set somebody's permissions",
+		"teamRemove.remove": "Remove person", "teamKeep.keep": "Keep leaving person", "teamBringBack.bringBack": "BringBack removed person",
 	}
 	run := &recorded{}
 	d := catalogueDoor(run)
@@ -1389,7 +1392,7 @@ func TestAPageFindsWhatNeedsATouchByTheseWords(t *testing.T) {
 	}
 	for app := range want {
 		for task, title := range titles {
-			if strings.HasPrefix(task, app) {
+			if strings.HasPrefix(task, app) || app == "people" && strings.HasPrefix(task, "team") {
 				want[app] = append(want[app], title)
 			}
 		}

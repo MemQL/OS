@@ -145,29 +145,36 @@ func TestAnInstanceFromTheVersionBeforeLive(t *testing.T) {
 			}
 		}
 
-		// Who was invited as a member comes in as one, and not as somebody who came over. An
-		// invitation that names an older title is over.
-		if answer := fromSignIn(t, ctx, http.MethodPost, "/invitation/accept", map[string]string{"code": asAdmin}); answer.status != http.StatusNotFound || !strings.Contains(string(answer.body), "invitation_over") {
-			t.Errorf("an invitation as an Admin is answered %s", said(answer))
+		// An invitation that names no role is over, whatever else it names. The Owner invites them
+		// again with one, and they come in as a member, not as somebody who came over.
+		for as, code := range map[string]string{"a member": invitation, "an Admin": asAdmin} {
+			if answer := fromSignIn(t, ctx, http.MethodPost, "/invitation/accept", map[string]string{"code": code}); answer.status != http.StatusNotFound || !strings.Contains(string(answer.body), "invitation_over") {
+				t.Errorf("an invitation as %s is answered %s", as, said(answer))
+			}
 		}
+		invitation = w.invites(t, "ivy@example.test", "viewer", "member")
 		w.accepts(t, invitation, "ivy@example.test")
 		w.goesOn(t)
 		w.publishesAgain(t)
 
-		// The Owner gives one of them a permission and has another as a Manager.
+		// The Owner gives one of them a role, one a permission, and has another as a Manager.
+		givesRoles(t, ctx, second, "denied-one", newcomer)
 		mayToo(t, ctx, second, "user-one", "campaigns/write")
 		standsAs(t, "admin-one", "manager")
-		w.cameOver(t, second, without(cameOver, "user-one", "admin-one", "dev-one"), elsewhere)
+		w.cameOver(t, second, without(cameOver, "denied-one", "user-one", "admin-one", "dev-one"), elsewhere)
 		w.signsIn(t, "user-one")
 		if does := w.does(t, w.people["user-one"]); !does["campaignSaveAudience"] {
 			t.Errorf("with a permission they do %v", does)
 		}
-		if row := w.one(t, second, "builtin personPermissionsSet", fm{"userId": "client-head", "permissions": withNeeds(t, []string{"campaigns/write"})}); row["ok"] == true || row["code"] == nil || row["code"] == "" {
-			t.Errorf("a tick for somebody who is not on the team is answered %v", row)
+		tick := fm{"userId": "client-head", "permissions": withNeeds(t, []string{"campaigns/write"})}
+		for what, args := range map[string]fm{"personPermissionsCheck": tick, "personPermissionsSet": with(tick, fm{"revision": "none"})} {
+			if row := w.one(t, second, "builtin "+what, args); row["ok"] == true || row["code"] == nil || row["code"] == "" || row["code"] == "roles_look_again" {
+				t.Errorf("a tick for somebody who is not on the team: %s is answered %v", what, row)
+			}
 		}
 		suspend(t, ctx, second, "viewer-one", true)
 		suspend(t, ctx, second, "client-one", true)
-		w.cameOver(t, second, without(cameOver, "user-one", "admin-one", "dev-one", "viewer-one"), []string{"client-head"})
+		w.cameOver(t, second, without(cameOver, "denied-one", "user-one", "admin-one", "dev-one", "viewer-one"), []string{"client-head"})
 		suspend(t, ctx, second, "viewer-one", false)
 		delete(w.people, "client-one")
 	})
@@ -208,7 +215,7 @@ func TestAnInstanceFromTheVersionBeforeLive(t *testing.T) {
 	if !ok {
 		return
 	}
-	cameOver = append(without(cameOver, "user-one", "admin-one", "dev-one", "grouped-one"), "mixed-one")
+	cameOver = append(without(cameOver, "denied-one", "user-one", "admin-one", "dev-one", "grouped-one"), "mixed-one")
 	ok = t.Run("this version alone again", func(t *testing.T) {
 		w.now(t)
 		w.signsIn(t, "")
@@ -816,12 +823,14 @@ func (w *comes) publishesAgain(t *testing.T) {
 	w.serves(t, "b")
 }
 
-// invites has the Instance Owner invite an address with these roles, and answers the code of the link.
+// invites has the Instance Owner invite an address with these titles, and with a role where places
+// decide, and answers the code of the link.
 func (w *comes) invites(t *testing.T, address, role, place string) string {
 	t.Helper()
+	roles := aNewcomersRoles(t, w.ctx, w.people["second-one"])
 	reply, err := w.people["second-one"].conn.Dispatcher().SendAndWait(w.ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
 		RequestId: "invite-" + address, Request: &memqlv1.IdentityAdminMsg_IssueUserInvitation{IssueUserInvitation: &memqlv1.IssueUserInvitationRequest{
-			Email: address, Role: role, TtlSeconds: 3600, AccountId: "self", AccountRole: place}}}}})
+			Email: address, Role: role, TtlSeconds: 3600, AccountId: "self", AccountRole: place, RoleIds: roles}}}}})
 	link, parses := url.Parse(reply.GetIdentityAdminResult().GetInvitationUrl())
 	if err != nil || parses != nil || link.Query().Get("code") == "" {
 		t.Fatalf("inviting is refused: %v %s", err, reply.GetIdentityAdminResult().GetErrorMessage())

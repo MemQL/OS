@@ -158,6 +158,15 @@ func TestTheCatalogueOffersForANewsletterWhatItsHandlerDoes(t *testing.T) {
 		if !slices.Equal(offered, want) {
 			t.Errorf("a %s newsletter is offered %v, want %v", status, offered, want)
 		}
+		if status == "paused" { // one that stopped with the app says first how many it still goes to
+			n, err := sg.w.stillGoesTo(ownerCall(), id)
+			j.ClosedAt = time.Now()
+			r.Facts = j
+			on := journeyChoices(ownerCall(), r)[0]
+			if err != nil || n == "0" || on.Fixed["goesTo"] != n || on.Effect != "Go on with this newsletter. It still goes to "+n+" of its people." || len(on.Omit) != 0 {
+				t.Errorf("it still goes to %s (%v), and is offered %+v", n, err, on)
+			}
+		}
 		if editAutomation(ownerCall(), r) {
 			t.Errorf("a %s newsletter is offered the editor of an automation", status)
 		}

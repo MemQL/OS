@@ -20,11 +20,30 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type fm = map[string]any
+
+// timeOut is a context whose deadline comes when out is closed.
+type timeOut struct {
+	context.Context
+	out   chan struct{}
+	asked *atomic.Int64 // how often somebody asked whether it came
+}
+
+func (c timeOut) Deadline() (time.Time, bool) { return time.Now().Add(time.Hour), true }
+func (c timeOut) Done() <-chan struct{}       { c.asked.Add(1); return c.out }
+func (c timeOut) Err() error {
+	select {
+	case <-c.out:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
 
 func TestFleetLive(t *testing.T) { eachWay(t, testFleetLive) }
 
@@ -352,8 +371,34 @@ func testFleetLive(t *testing.T) {
 	if !<-done {
 		t.Fatal("background completion")
 	}
-	short, cancelTask := context.WithTimeout(system, 500*time.Millisecond)
-	defer cancelTask()
+	// The time of the task runs out once its call waits for a machine, however long that takes.
+	waiting := func() (calls int, err error) {
+		err = db.QueryRowContext(ctx, "SELECT count(*) FROM fleet_call WHERE finished IS NULL").Scan(&calls)
+		return calls, err
+	}
+	before, e := waiting()
+	if e != nil {
+		t.Fatal(e)
+	}
+	short := timeOut{system, make(chan struct{}), new(atomic.Int64)}
+	go func() {
+		defer close(short.out)
+		for {
+			calls, err := waiting()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if calls > before {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		// It is stored. Once the time is asked for again, whoever asked has its ticket.
+		for asked := short.asked.Load(); ctx.Err() == nil && short.asked.Load() == asked; {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
 	_, e = plugin.Complete(short, body)
 	if !errors.Is(e, context.DeadlineExceeded) || send(sites, "work", work)["ticket"] != nil {
 		t.Fatal("deadline did not cancel")
@@ -549,7 +594,11 @@ func lendsOneAtATime(t *testing.T, ctx context.Context, db *sql.DB, owner, viewe
 			t.Error(err)
 		}
 	}
-	if got := shares(); got != both {
+	got := shares()
+	if auth.PlacesDecide() && strings.HasPrefix(got, `[{"id":"viewer-one"`) { // of two people, whoever came first
+		both = `[{"id":"viewer-one","kind":"person","name":"viewer"},{"id":"peer-one","kind":"person","name":"peer-one"}]`
+	}
+	if got != both {
 		t.Errorf("it is lent to %s, want %s", got, both)
 	}
 

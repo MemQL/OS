@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/fleet/machine/contract"
 )
@@ -65,6 +66,7 @@ type adding struct {
 // Why there is no command, for the person who wants to add a machine. The page
 // shows it as it stands, and so does the shell of whoever types the command.
 const (
+	noFleet       = "Fleet is not part of what this instance has, so no machine can be added. Ask whoever runs this instance."
 	notSwitchedOn = "Adding a machine is not switched on here. Ask whoever runs this instance to switch it on."
 	noCockpit     = "This instance has no MemQL Cockpit to hand out, so no machine can be added. Ask whoever runs this instance."
 	noHTTPS       = "MemQL Cockpit is handed out over HTTPS only, and this instance has no such address, so no machine can be added. Ask whoever runs this instance."
@@ -74,10 +76,17 @@ func (a adding) switchedOn(ctx context.Context) bool {
 	return a.approvals != nil && !a.noPage(ctx)
 }
 
+// appEnded is whether the instance no longer has this app. No machine is added then, and those
+// that there are stay paired: their work is refused with the rights of their people, and they ask
+// again.
+func appEnded() bool { return auth.AppNow("fleet") == auth.AppOff }
+
 // ready is the command, or else why there is none.
 func (a adding) ready(ctx context.Context) (command, why *string) {
 	says := notSwitchedOn
 	switch {
+	case appEnded():
+		says = noFleet
 	case !a.switchedOn(ctx):
 	case a.command == "":
 		says = noHTTPS

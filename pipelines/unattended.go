@@ -23,6 +23,12 @@ const (
 	runActor = "system:pipelines:run"
 )
 
+// appEnded is whether the instance no longer has this app. Then it asks GitHub nothing, builds
+// nothing by itself and writes to nobody. It still closes the runs that nobody works on any more.
+func appEnded() bool { return appNow() == auth.AppOff }
+
+func appNow() auth.AppAnswer { return auth.AppNow("pipelines") }
+
 // unattended is whether this is the instance checking or building, with nobody there.
 func unattended(ctx context.Context) bool { return actsAs(ctx, pollActor) }
 

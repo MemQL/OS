@@ -2,17 +2,20 @@
 // the server's notice.
 import type { ApiOutcome, Failure } from "../ports";
 
-const SIGN_IN: Record<string, "rejected" | "expired" | "busy"> = {
+type SignInNotice = "rejected" | "expired" | "busy" | "account-not-active" | "person-removed" | "unreachable" | "server";
+const SIGN_IN: Record<string, SignInNotice> = {
   rate_limited: "busy",
   assertion_rejected: "rejected",
   user_verification_required: "rejected",
   sign_count_regression: "rejected",
   challenge_expired: "expired",
   challenge_not_found: "expired",
+  account_not_active: "account-not-active",
+  person_removed: "person-removed",
 };
 
 /** The notice of sign-in's problem step for the failure. */
-export function signInNotice(f: Failure): "rejected" | "expired" | "busy" | "unreachable" | "server" {
+export function signInNotice(f: Failure): SignInNotice {
   if (f.kind === "unreachable") return "unreachable";
   return Object.hasOwn(SIGN_IN, f.code) ? SIGN_IN[f.code]! : "server";
 }

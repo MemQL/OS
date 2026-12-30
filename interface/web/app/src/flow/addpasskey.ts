@@ -6,13 +6,14 @@ import { callEnd, makeFlow, noticeOf, type Core, type Flow } from "./flow";
 import { addPasskeyNotice } from "./refusal";
 
 /** The steps of identity/add-passkey, in order. */
-export const ADD_PASSKEY_STEPS: readonly string[] = ["start", "waiting", "done", "added", "problem", "refused", "unsupported"];
+export const ADD_PASSKEY_STEPS: readonly string[] = ["start", "waiting", "done", "another", "added", "problem", "refused", "unsupported"];
 
 /**
- * Those that a link's flow goes through. A view is drawn only when it has each
- * step asked for, and a node of the version before gives one without added.
+ * Those that a link's flow goes through, and those of a signed-in person's. A view is drawn
+ * only when it has each step asked for, and a node of the version before gives one without all.
  */
 export const LINK_PASSKEY_STEPS: readonly string[] = ADD_PASSKEY_STEPS.filter((step) => step !== "added");
+export const OWN_PASSKEY_STEPS: readonly string[] = ADD_PASSKEY_STEPS.filter((step) => step !== "another");
 
 /** The sign-in node's two calls, with what authorizes them already said. */
 export interface PasskeyCalls {
@@ -22,16 +23,20 @@ export interface PasskeyCalls {
 
 /**
  * The add-passkey flow for the code. The code is held here only, never in
- * the state; it ends by calling ends.goSignIn when the person asks.
+ * the state; it ends by calling ends.goSignIn when the person asks. Whoever
+ * had a passkey before is told that it still lets its holder in, and
+ * ends.openPasskeys leads to where it is removed.
  */
-export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): void }): Flow {
+export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): void; openPasskeys?(): void }): Flow {
   const { identity } = ports;
   const authorization = "Enrolment " + code;
   const calls: PasskeyCalls = {
     begin: (label) => identity.registerBegin(authorization, label),
     finish: (challengeId, label, credential) => identity.registerFinish(authorization, challengeId, label, credential),
   };
-  return adding(ports, calls, "start", { step: "done", does: "goSignIn", at: ["done"], end: () => ends.goSignIn() });
+  return adding(ports, calls, "start", {
+    step: "done", again: "another", ends: { goSignIn: () => ends.goSignIn(), openPasskeys: () => ends.openPasskeys?.() }, at: ["done", "another"],
+  });
 }
 
 /**
@@ -42,16 +47,19 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
  */
 export function addOwnPasskeyFlow(ports: Pick<Ports, "passkey" | "clock">, calls: PasskeyCalls, goOn: () => void): Flow {
   const first = ports.passkey.supported() ? "start" : "unsupported";
-  const flow = adding(ports, calls, first, { step: "added", does: "goOn", at: ["start", "added", "problem", "unsupported"], end: goOn });
+  const flow = adding(ports, calls, first, { step: "added", ends: { goOn }, at: ["start", "added", "problem", "unsupported"] });
   return { ...flow, dispose: () => flow.reset() };
 }
 
-/** The flow from its first step to done: the step once the passkey is kept, and what ends the flow at which steps. */
+/**
+ * The flow from its first step to done: the step once the passkey is kept, the one for whoever had
+ * another before, and what ends the flow at which steps.
+ */
 function adding(
   ports: Pick<Ports, "passkey" | "clock">,
   calls: PasskeyCalls,
   first: string,
-  done: { step: string; does: string; at: readonly string[]; end: () => void },
+  done: { step: string; again?: string; at: readonly string[]; ends: Record<string, () => void> },
 ): Flow {
   const { passkey } = ports;
 
@@ -73,8 +81,9 @@ function adding(
       if (at === "waiting") core.cancel();
       return;
     }
-    if (does === done.does) {
-      if (done.at.includes(at)) callEnd(done.end); // a throw leaves the flow at its step
+    const end = Object.hasOwn(done.ends, does) && done.ends[does];
+    if (end) {
+      if (done.at.includes(at)) callEnd(end); // a throw leaves the flow at its step
       return;
     }
     if (does !== "passkeyCreate" || (at !== "start" && at !== "problem")) return;
@@ -99,7 +108,8 @@ function adding(
       if (!kept.ok && signal.aborted) return back(core, kept);
       if (!kept.ok) return fail(core, kept.failure);
       core.gate.settle();
-      core.go(done.step);
+      const had = (begun.value.publicKey as { excludeCredentials?: unknown[] } | undefined)?.excludeCredentials;
+      core.go((had?.length && done.again) || done.step);
     });
   });
 }

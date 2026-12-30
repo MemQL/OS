@@ -40,6 +40,9 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 		defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 		person, err := auth.RequirePersonSession(ctx)
 		ac, ok := auth.AccessFromContext(ctx)
+		if err := discovery.NotThere("reviews"); err != nil {
+			return err
+		}
 		if err != nil || person != user || !ok || ac == nil || discovery.NeedsDataRight() && discovery.HelpsRunInstance(ac.Role, account) || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
 			os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || os.Getenv("MEMQL_PRODUCT_REVIEWS") != "on" {
 			return inventoryDenied
