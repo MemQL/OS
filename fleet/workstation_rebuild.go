@@ -213,12 +213,22 @@ func (s *session) checkRecovery(a queue.Actor, r *wsRow, verifier ed25519.Public
 	}
 }
 
+func (r *wsRow) recordedHandoff(now time.Time, media *workstationRelease) bool {
+	return media != nil && r.release == media.sha && r.StartedAt != nil &&
+		!r.StartedAt.Before(r.CreatedAt) && !r.StartedAt.After(now) && r.StartedAt.Before(r.ExpiresAt)
+}
+
 // Only the owner may reopen an interrupted enrollment after the handoff.
 // Recheck its exact proof at that handoff, not as permission to wipe now.
 // A later backup attempt clears the handoff, and any resume of the old
 // computer invalidates the proof by changing its device epoch.
 func (s *session) mayResumeEnrollment(a queue.Actor, r *wsRow, media *workstationRelease) bool {
-	if r.StartedAt == nil || r.MachineID == "" || r.Generation <= r.active || (r.State != "expired" && r.State != "paired") {
+	if r.MachineID == "" {
+		// Cancelling an unpaired reservation is final. Only an expiry
+		// following an actual handoff qualifies for approval alone.
+		return r.State == "expired" && r.recordedHandoff(s.now, media)
+	}
+	if r.StartedAt == nil || r.Generation <= r.active || (r.State != "expired" && r.State != "paired") {
 		return false
 	}
 	// Keep today's backup health visible on the original row.
@@ -238,7 +248,8 @@ func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, r
 	if err == nil {
 		same := !resume && !r.EnrollmentOnly && r.Generation == started+1 ||
 			resume && r.Generation == started && r.resumeRequest == request
-		if prior == r.ID && generation == started && resume == wasResume && same && r.State == "rebuilding" {
+		windowOpen := r.State == "rebuilding" || resume && r.State == "pending" && r.MachineID == ""
+		if prior == r.ID && generation == started && resume == wasResume && same && windowOpen {
 			return wsChanged(r), nil
 		}
 		return wsProblem("requestConflict"), nil
@@ -246,12 +257,17 @@ func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, r
 	if !errors.Is(err, sql.ErrNoRows) {
 		return wsResult{}, unavailable
 	}
-	if r.Generation != generation || r.MachineID == "" {
+	if r.Generation != generation || (!resume && r.MachineID == "") {
 		return wsProblem("notPaired"), nil
 	}
 	if resume {
 		if !s.mayResumeEnrollment(a, r, media) {
 			return wsProblem("blocked"), nil
+		}
+		if r.MachineID == "" {
+			if result, err := s.checkRenewal(ctx, a, r); err != nil || !result.OK {
+				return result, err
+			}
 		}
 	} else {
 		if r.State != "paired" {
@@ -271,7 +287,11 @@ func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, r
 	if resume {
 		// Keep the existing signed installation and generation. No new image
 		// can be issued and the old one cannot start a second installation.
-		_, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET state='rebuilding',expires_at=$2,resume_request=$3 WHERE id=$1`, r.ID, until, request)
+		state := "rebuilding"
+		if r.MachineID == "" {
+			state = "pending"
+		}
+		_, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET state=$4,expires_at=$2,resume_request=$3 WHERE id=$1`, r.ID, until, request, state)
 	} else {
 		_, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET generation=generation+1,state='rebuilding',expires_at=$2,release_sha=$3,install_started=NULL,resume_request='' WHERE id=$1`, r.ID, until, media.sha)
 	}

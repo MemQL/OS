@@ -89,12 +89,14 @@ func (c *Client) WorkstationContext(ctx context.Context, key string) (ws.Device,
 	return v, nil
 }
 
+// WorkstationBegin records a first installation or replacement handoff.
+// This does not grant a credential or authorize a disk operation.
 func (c *Client) WorkstationBegin(ctx context.Context, target ws.Target) error {
 	return c.workstationReport(ctx, "", "begin", target)
 }
 
 // WorkstationContinuation checks whether the owner has reopened enrollment
-// of an already installed replacement. It grants no right to boot or reinstall.
+// of an installed system. It grants no right to boot or reinstall.
 func (c *Client) WorkstationContinuation(ctx context.Context, target ws.Target) error {
 	return c.workstationReport(ctx, "", "continuation", target)
 }

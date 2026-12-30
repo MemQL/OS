@@ -320,7 +320,8 @@ func (s *session) listWorkstations(ctx context.Context, a queue.Actor, media *wo
 			return wsResult{}, err
 		}
 		s.wsReadiness(a, r, media.verifier)
-		r.CanResumeEnrollment = ready && s.mayResumeEnrollment(a, r, media)
+		r.CanResumeEnrollment = ready && s.mayResumeEnrollment(a, r, media) &&
+			(r.MachineID != "" || r.currentProfile(view.Profiles))
 		view.Workstations = append(view.Workstations, *r)
 	}
 	return view, rows.Err()
@@ -389,7 +390,13 @@ func (s *session) pendingLimit(ctx context.Context, a queue.Actor) (bool, error)
 	return count >= maxPending, nil
 }
 
-func (s *session) renewWorkstation(ctx context.Context, a queue.Actor, r *wsRow, release string) (wsResult, error) {
+func (r *wsRow) currentProfile(ps []ws.Profile) bool {
+	return slices.ContainsFunc(ps, func(p ws.Profile) bool { return p.ID == r.ProfileID && p.Revision == r.Revision })
+}
+
+// A fresh download and a first approval extension both occupy a pending
+// slot and require a profile the organization still offers.
+func (s *session) checkRenewal(ctx context.Context, a queue.Actor, r *wsRow) (wsResult, error) {
 	if full, err := s.pendingLimit(ctx, a); err != nil {
 		return wsResult{}, err
 	} else if full {
@@ -399,13 +406,20 @@ func (s *session) renewWorkstation(ctx context.Context, a queue.Actor, r *wsRow,
 	if err != nil {
 		return wsResult{}, err
 	}
-	if !slices.ContainsFunc(ps, func(p ws.Profile) bool { return p.ID == r.ProfileID && p.Revision == r.Revision }) {
+	if !r.currentProfile(ps) {
 		return wsProblem("staleProfile"), nil
 	}
-	if _, err = s.tx.ExecContext(ctx, "DELETE FROM fleet_ws_download WHERE workstation=$1", r.ID); err != nil {
+	return wsResult{OK: true}, nil
+}
+
+func (s *session) renewWorkstation(ctx context.Context, a queue.Actor, r *wsRow, release string) (wsResult, error) {
+	if result, err := s.checkRenewal(ctx, a, r); err != nil || !result.OK {
+		return result, err
+	}
+	if _, err := s.tx.ExecContext(ctx, "DELETE FROM fleet_ws_download WHERE workstation=$1", r.ID); err != nil {
 		return wsResult{}, unavailable
 	}
-	if _, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET generation=generation+1,release_sha=$2,expires_at=$3
+	if _, err := s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET generation=generation+1,release_sha=$2,expires_at=$3,install_started=NULL,resume_request=''
  WHERE id=$1 AND state='pending' AND machine_id IS NULL`, r.ID, release, s.now.Add(setupLife)); err != nil {
 		return wsResult{}, unavailable
 	}
@@ -473,6 +487,9 @@ func (s *session) allowMedia(a queue.Actor, r *wsRow, media *workstationRelease)
 // at the recorded handoff and recheck the current epoch, signature, pause,
 // generation, drain and immutable release before an approval or a claim.
 func (s *session) allowPairing(a queue.Actor, r *wsRow, media *workstationRelease) bool {
+	if r.State == "pending" && r.EnrollmentOnly {
+		return r.MachineID == "" && r.recordedHandoff(s.now, media)
+	}
 	if r.State != "rebuilding" {
 		return s.allowMedia(a, r, media)
 	}

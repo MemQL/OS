@@ -103,21 +103,21 @@ func (p *provider) workstationHTTP(r *http.Request, path string, body []byte) (a
 			return nil, denied
 		}
 		err := p.onTarget(ctx, t, "", true, func(_ *session, _ queue.Actor, r *wsRow) error {
-			if !r.EnrollmentOnly || r.State != "rebuilding" {
+			if !r.EnrollmentOnly || (r.State != "rebuilding" && r.State != "pending") {
 				return denied
 			}
 			return nil
 		})
 		return done, err
 	case "workstation/begin":
-		// This simply records a locally confirmed handoff to Ubuntu. It
+		// This records a locally reported handoff to Ubuntu. It
 		// cannot start a disk operation or grant a machine credential.
 		var t ws.Target
 		if !ws.Strict(body, &t) {
 			return nil, denied
 		}
 		err := p.onTarget(ctx, t, "", false, func(s *session, _ queue.Actor, r *wsRow) error {
-			if r.State != "rebuilding" {
+			if r.State != "rebuilding" && r.State != "pending" {
 				return denied
 			}
 			if r.StartedAt != nil {
@@ -161,9 +161,9 @@ func (p *provider) askWorkstation(ctx context.Context, req ws.Ask) (any, error) 
 	what := "Add"
 	var window string
 	err := p.onTarget(ctx, req.Target, "", true, func(_ *session, _ queue.Actor, row *wsRow) error {
+		window = row.resumeRequest
 		if row.State == "rebuilding" {
 			what = "Replace"
-			window = row.resumeRequest
 		}
 		return nil
 	})

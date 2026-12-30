@@ -139,7 +139,139 @@ func TestWorkstationMissedStartLive(t *testing.T) {
 	}
 }
 
+// A new computer may finish the Ubuntu installation just after its
+// original approval window closes. Finishing it gives no right to reinstall.
+func firstApprovalAfterExpiry(t *testing.T) {
+	p, other, now := newWorkstationTest(t)
+	a := queue.Actor{Account: "one", Person: "owner"}
+	owner := wsApprovals(p)
+	row := wsCall(t, p, a, "workstationReserve", newReservation(1)).Workstation
+	target := p.media.bootstrap(row).Target(8)
+	op := map[string]any{"id": row.ID, "generation": 1}
+	args := map[string]any{"id": row.ID, "generation": 1, "requestId": newReservation(2)["requestId"], "resumeEnrollment": true}
+	open := func() wsResult { return wsCall(t, other, a, "workstationRebuild", args) }
+	read := func() wsRow { return wsCall(t, p, a, "workstations", nil).Workstations[0] }
+	if open().OK || read().CanResumeEnrollment {
+		t.Fatal("unused image got an extension")
+	}
+	*now = row.ExpiresAt.Add(-time.Minute)
+	wsPost(t, p, "workstation/begin", "", target, 200, nil)
+	wsPost(t, other, "workstation/begin", "", target, 200, nil)
+	if open().OK || read().CanResumeEnrollment {
+		t.Fatal("pending extension")
+	}
+	key := "flm_" + token(32)
+	ask := ws.Ask{Target: target, Proof: digest(key)}
+	challenge := func() ws.Claim {
+		t.Helper()
+		var ch ws.Challenge
+		wsPost(t, p, "workstation/request", "", ask, 200, &ch)
+		owner.touch(ch.Request, a.Person)
+		return ws.Claim{Target: target, Request: ch.Request, Asked: ch.Asked, Key: key}
+	}
+	old := challenge()
+	*now = row.ExpiresAt
+	if r := read(); !r.CanResumeEnrollment || r.State != "expired" || r.MachineID != "" || r.StartedAt == nil {
+		t.Fatal("cannot complete installed computer", r.State)
+	}
+	wsPost(t, p, "workstation/continuation", "", target, 401, nil)
+	wsPost(t, p, "workstation/request", "", ask, 401, nil)
+	for _, actor := range []queue.Actor{{Person: "developer", Account: "one"}, {Person: "owner", Account: "elsewhere"}} {
+		if res := wsCall(t, other, actor, "workstationRebuild", args); res.OK || res.Code != "notFound" {
+			t.Fatal("unrelated person could see reservation")
+		}
+	}
+	base := p.media.sha
+	p.media.sha = strings.Repeat("0", 64)
+	if read().CanResumeEnrollment || open().OK {
+		t.Fatal("changed image")
+	}
+	p.media.sha = base
+	first := open()
+	if !first.OK || first.Workstation.State != "pending" || !first.Workstation.EnrollmentOnly || first.Workstation.Generation != 1 || first.Workstation.MachineID != "" {
+		t.Fatal("missing first approval", first.Code)
+	}
+	*now = now.Add(time.Second)
+	if retry := open(); !retry.OK || !first.Workstation.ExpiresAt.Equal(retry.Workstation.ExpiresAt) {
+		t.Fatal("retry advanced the deadline")
+	}
+	if read().CanResumeEnrollment || wsCall(t, p, a, "workstationDownload", op).OK {
+		t.Fatal("offered fresh media")
+	}
+	for _, path := range []string{"workstation/check", "workstation/begin"} {
+		wsPost(t, p, path, "", target, 401, nil)
+	}
+	wsPost(t, p, "workstation/claim", "", old, 401, nil)
+	wsPost(t, p, "workstation/continuation", "", target, 200, nil)
+	claim := challenge()
+	var added ws.Added
+	wsPost(t, p, "workstation/claim", "", claim, 200, &added)
+	if r := read(); added.ID == "" || added.Hostname != row.Hostname || r.MachineID != added.ID || r.State != "paired" || r.Generation != 1 || r.EnrollmentOnly || r.StartedAt != nil {
+		t.Fatal("first approval did not activate one machine")
+	}
+	wsPost(t, p, "workstation/claim", "", claim, 401, nil)
+	wsPost(t, p, "workstation/continuation", "", target, 401, nil)
+	if open().OK {
+		t.Fatal("paired machine matched an old request")
+	}
+}
+
+func firstApprovalRequiresHandoff(t *testing.T) {
+	for _, want := range []string{"no start", "cancel", "renew", "profile changed", "new limit"} {
+		t.Run(want, func(t *testing.T) {
+			p, other, now := newWorkstationTest(t)
+			a := queue.Actor{Account: "one", Person: "owner"}
+			row := wsCall(t, p, a, "workstationReserve", newReservation(1)).Workstation
+			target := p.media.bootstrap(row).Target(8)
+			op := map[string]any{"id": row.ID, "generation": 1}
+			args := map[string]any{"id": row.ID, "generation": 1, "requestId": newReservation(2)["requestId"], "resumeEnrollment": true}
+			open := func() wsResult { return wsCall(t, other, a, "workstationRebuild", args) }
+			if want != "no start" {
+				wsPost(t, p, "workstation/begin", "", target, 200, nil)
+			}
+			*now = row.ExpiresAt
+			switch want {
+			case "cancel", "renew":
+				first := open()
+				if !first.OK {
+					t.Fatal(first.Code)
+				}
+				if want == "cancel" {
+					if got := wsCall(t, p, a, "workstationCancel", op); !got.OK || got.Workstation.State != "cancelled" {
+						t.Fatal("cancel")
+					}
+				} else {
+					*now = first.Workstation.ExpiresAt
+					got := wsCall(t, p, a, "workstationDownload", op)
+					if !got.OK || got.Workstation.Generation != 2 || got.Workstation.StartedAt != nil || got.Workstation.EnrollmentOnly {
+						t.Fatal("renew", got.Code)
+					}
+					*now = got.Workstation.ExpiresAt
+					args["generation"] = 2
+				}
+			case "profile changed":
+				if !wsCall(t, p, a, "workstationProfile", map[string]any{"profile": ws.Default(), "revision": 1}).OK {
+					t.Fatal("profile")
+				}
+			case "new limit":
+				for i := 0; i < maxPending; i++ {
+					if !wsCall(t, p, a, "workstationReserve", newReservation(10+i)).OK {
+						t.Fatal("limit", i)
+					}
+				}
+			}
+			args["requestId"] = newReservation(60)["requestId"]
+			if r := open(); r.OK {
+				t.Fatalf("unexpected approval after %s", want)
+			}
+			wsPost(t, p, "workstation/continuation", "", target, 401, nil)
+		})
+	}
+}
+
 func TestWorkstationResumeEnrollmentLive(t *testing.T) {
+	t.Run("expired first installation", firstApprovalAfterExpiry)
+	t.Run("first installation limits", firstApprovalRequiresHandoff)
 	h := handoffReady(t)
 	if h.reopen(t, 3).OK {
 		t.Fatal("cannot extend unstarted replacement")

@@ -165,8 +165,14 @@ func TestWorkstationClientLive(t *testing.T) {
 	if _, err := c.WorkstationCheck(t.Context(), target); err != nil {
 		t.Fatal("preview", err)
 	}
-	if err := c.WorkstationBegin(t.Context(), target); !errors.Is(err, machine.ErrRefused) {
-		t.Fatal("no replacement pending", err)
+	if err := c.WorkstationBegin(t.Context(), target); err != nil {
+		t.Fatal("first handoff", err)
+	}
+	if _, err := c.WorkstationContext(t.Context(), key); !errors.Is(err, machine.ErrRefused) {
+		t.Fatal("handoff alone cannot enroll a workstation", err)
+	}
+	if err := c.WorkstationContinuation(t.Context(), target); !errors.Is(err, machine.ErrRefused) {
+		t.Fatal("no fresh approval window", err)
 	}
 	approval, err := c.WorkstationRequest(t.Context(), target, key)
 	if err != nil {
@@ -187,5 +193,8 @@ func TestWorkstationClientLive(t *testing.T) {
 	}
 	if _, err := c.WorkstationCheck(t.Context(), target); !errors.Is(err, machine.ErrRefused) {
 		t.Fatal("replay", err)
+	}
+	if err := c.WorkstationBegin(t.Context(), target); !errors.Is(err, machine.ErrRefused) {
+		t.Fatal("replay handoff after activation", err)
 	}
 }
