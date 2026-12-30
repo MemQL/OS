@@ -7,7 +7,7 @@
   },
   "steps": [
     {
-      "id": "loading",
+      "id": "reading",
       "title": "The Manager",
       "busy": true
     },
@@ -39,42 +39,42 @@
       "notices": [
         {
           "id": "people",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The list of the team could not be read. Enter the address instead, or open this page again in a moment."
         },
         {
           "id": "manager-address-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose somebody, or enter the address that the invitation goes to."
         },
         {
           "id": "manager-offer-too-soon",
-          "tone": "info",
+          "tone": "refusal",
           "text": "There was an invitation a moment ago. Wait a minute, then send this one."
         },
         {
           "id": "manager-suspended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This person is suspended. End the suspension first, then choose them again."
         },
         {
           "id": "manager-own",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This is your own address, and the Owner can’t be the Manager as well. Choose somebody else."
         },
         {
           "id": "manager-not-on-team",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This person is not on the team any more. Bring them back first, or choose somebody else."
         },
         {
           "id": "address-not-shown",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This person has not shown yet that the address is theirs. Ask them to sign in once by email, then choose them again."
         },
         {
           "id": "invitation-not-sent",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The letter could not be sent, so nobody is invited. Try again in a few minutes."
         }
       ],
@@ -134,22 +134,22 @@
       "notices": [
         {
           "id": "roles-look-again",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Something here has changed in the meantime. Look through it again, and then confirm."
         },
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing was sent. Confirm with your passkey to go on."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
         },
         {
           "id": "passkey-refused",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not a passkey of yours, so nothing was sent. Confirm with one that belongs to you here."
         }
       ],
@@ -229,13 +229,18 @@
       "notices": [
         {
           "id": "people",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The list of the team could not be read. Open this page again in a moment."
         },
         {
           "id": "roles",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The roles could not be read, so nothing was begun. Wait a moment, then try again."
+        },
+        {
+          "id": "manager-changed",
+          "tone": "refusal",
+          "text": "There is another Manager by now, so nothing was done. Look who it is, and begin again if this one is to stop."
         }
       ],
       "actions": [
@@ -261,6 +266,10 @@
         {
           "id": "manager",
           "label": "Manager"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
         }
       ],
       "fields": [
@@ -284,17 +293,17 @@
       "notices": [
         {
           "id": "manager-suspended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The Manager is suspended, so they can’t become a member. End the suspension first, or take them off the team."
         },
         {
           "id": "role-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "A member needs at least one role that is still here. Choose again."
         },
         {
           "id": "roles-look-again",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Something here has changed in the meantime. Go through your answers once more. They are kept where they still fit."
         }
       ],
@@ -339,7 +348,7 @@
       "notices": [
         {
           "id": "role-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose at least one role."
         }
       ],
@@ -439,6 +448,12 @@
           "does": "back",
           "weight": "quiet"
         }
+      ],
+      "facts": [
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
+        }
       ]
     },
     {
@@ -467,6 +482,10 @@
           "label": "Decided later"
         },
         {
+          "id": "means",
+          "label": "Not on the team any more means"
+        },
+        {
           "id": "goes-on",
           "label": "What goes on through them"
         }
@@ -479,17 +498,17 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing has changed. Confirm with your passkey to go on."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t use a passkey, so nothing has changed. Open this page on a device that has yours."
         },
         {
           "id": "passkey-refused",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not a passkey of yours, so nothing has changed. Confirm with one that belongs to you here."
         }
       ],
@@ -539,38 +558,43 @@
       "notices": [
         {
           "id": "manager-not-yours",
-          "tone": "info",
-          "text": "Only the Owner decides who is the Manager. Ask them. If you are the Manager and want to stop, leave the team on your own."
+          "tone": "refusal",
+          "text": "Only the Owner decides who is the Manager. To stay as a member, ask the Owner. To go altogether, leave the team."
         },
         {
           "id": "manager-offer-open",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Somebody is invited already. Look again, and take that invitation back before you send another one."
         },
         {
           "id": "manager-there",
-          "tone": "info",
+          "tone": "refusal",
           "text": "There is a Manager already, and there can be only one. Look again, and have them stop first."
         },
         {
           "id": "manager-none",
-          "tone": "info",
+          "tone": "refusal",
           "text": "There is no Manager any more, so nobody has to stop. Look again to choose one."
         },
         {
           "id": "manager-offer-none",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The invitation is over already: accepted, taken back or out of time. Look again to see which."
         },
         {
           "id": "person-session-required",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This needs you in person. Sign out, sign in with your passkey, then open this page again."
         },
         {
           "id": "manager-no-letters",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This instance sends no letters yet, so nobody can be invited. Ask whoever set it up to connect a mail service."
+        },
+        {
+          "id": "passkey-ended",
+          "tone": "refusal",
+          "text": "Your passkey or your sign-in ended in the meantime. Sign in again, and then open this page once more."
         }
       ],
       "actions": [
@@ -594,27 +618,27 @@
       "notices": [
         {
           "id": "manager-unavailable",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It could not be read or stored who the Manager is. Look again before you repeat it."
         },
         {
           "id": "busy",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was too many tries. Wait a minute, then look again."
         },
         {
           "id": "unreachable",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The sign-in service can’t be reached. Check your connection, then look again."
         },
         {
           "id": "server",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not done. Look again, and then repeat it."
         },
         {
           "id": "uncertain",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It is not certain whether that was done. Look again before you repeat it."
         }
       ],

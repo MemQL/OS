@@ -110,3 +110,43 @@ test("nobody else is offered a way back, and a team that can't be read is no ans
   const unread = await looking("manager", () => stand(), {}, async () => undefined);
   same([unread.flow.state().step, unread.flow.state().notice?.id], ["problem", "way-back-unavailable"], "an unread team");
 });
+
+test("a letter that goes out just now is no alarm, and the page reads again by itself until it went", async () => {
+  let ways: Way[] = [];
+  const { flow, asked, clock, press } = await looking("manager", () => stand(...ways));
+  await press("link");
+  ways = [{ kind: "link", askedAt: new Date(clock.now()).toISOString(), letterOwed: true }];
+  same((await press("startLink")).facts?.letter, "Goes out now", "at once");
+  ways = [LINK];
+  clock.advance(5_000);
+  await settled();
+  same([flow.state().step, flow.state().facts?.letter], ["link-on", `Went out on ${at(LINK.letterAt!)}`], "some seconds later");
+  const reads = asked.length;
+  clock.advance(60_000);
+  await settled();
+  same(asked.length, reads, "it went, so nothing is read again");
+});
+
+test("a letter that does not go out is said after a minute, and so is a later one that is due", async () => {
+  let ways: Way[] = [];
+  const { flow, clock, press } = await looking("manager", () => stand(...ways));
+  await press("link");
+  ways = [{ kind: "link", askedAt: new Date(clock.now()).toISOString(), letterOwed: true }];
+  await press("startLink");
+  for (let i = 0; i < 14; i++) {
+    clock.advance(5_000);
+    await settled();
+  }
+  same(flow.state().facts?.letter, "Has not gone out yet. Nothing goes on before it does.", "the first one");
+  const later = await looking("manager", () => stand({ ...INSTANCE, letterOwed: true }));
+  same((await later.press("instance")).facts?.letter, "The next letter is due and has not gone out", "a later one");
+});
+
+test("a takeover that was started in another window shows how it stands, without a passkey", async () => {
+  let ways: Way[] = [];
+  const { asked, press } = await looking("manager", () => stand(...ways));
+  await press("instance");
+  ways = [INSTANCE];
+  const state = await press("startInstance");
+  same([state.step, state.facts?.days, asked.length], ["instance-on", "3 of 30", 2], "the page");
+});

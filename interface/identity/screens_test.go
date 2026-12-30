@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/screen"
@@ -86,7 +87,7 @@ func TestSignInSteps(t *testing.T) {
 	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "finishing", "problem", "unsupported"}) {
 		t.Fatalf("steps = %v", got)
 	}
-	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "expired", "busy", "unreachable", "server"}) {
+	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "expired", "busy", "account-not-active", "person-removed", "unreachable", "server"}) {
 		t.Fatalf("problem's notices = %v", got)
 	}
 	start := step(t, c, "start")
@@ -298,7 +299,7 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 	if got := stepIDs(give); slices.Contains(got, "transfer-organization") || !slices.Contains(got, "team") || !slices.Contains(got, "waiting") {
 		t.Errorf("the page goes through %v", got)
 	}
-	if got := stepIDs(get); !slices.Contains(got, "loading") || !slices.Contains(got, "former") || !slices.Contains(got, "waiting") {
+	if got := stepIDs(get); !slices.Contains(got, "reading") || !slices.Contains(got, "former") || !slices.Contains(got, "waiting") {
 		t.Errorf("whoever accepts goes through %v", got)
 	}
 	if done := step(t, setup, "done"); done.Title != "You’re the Owner" || done.Lead != "Your first passkey is saved. Sign in to open the workspace." {
@@ -317,5 +318,22 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 		if action.Does == "business" || action.Does == "disable" || action.Does == "enable" {
 			t.Errorf("the page offers %q", action.Label)
 		}
+	}
+}
+
+// Whoever has a link for a passkey that is over reads who gives them another one, by who there is.
+func TestALinkThatIsOverSaysWhomToAsk(t *testing.T) {
+	want := discovery.ByPlace(func() bool { return false }, func() bool { return true })
+	c := identity.AsHere(get(t, "identity/add-passkey"))
+	for _, notice := range step(t, c, "refused").Notices {
+		if notice.ID == "link-invalid" && strings.Contains(notice.Text, "Ask the Manager for a new one, or use your recovery key") != want {
+			t.Errorf("it says %q", notice.Text)
+		}
+	}
+	if err := c.Check(); err != nil {
+		t.Error(err)
+	}
+	if again := get(t, "identity/add-passkey"); strings.Contains(step(t, again, "refused").Notices[2].Text, "Manager") {
+		t.Error("the words of this instance reached the shared contents")
 	}
 }

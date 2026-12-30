@@ -82,6 +82,7 @@ export function touch<T>(
   refused: (failure: Failure | undefined, sent: boolean, live: () => boolean) => void | Promise<void>,
   request: Record<string, unknown>,
   done: (answer: T) => void | Promise<void>,
+  settled?: (answer: T) => boolean,
 ): Promise<void> {
   const form = core.state().step;
   return core.run(async ({ signal, live }) => {
@@ -91,7 +92,7 @@ export function touch<T>(
       const answer = await confirm<T & Challenged>((body) => {
         sent = "credential" in body;
         return ports.call(body);
-      }, ports.passkey, request, signal);
+      }, ports.passkey, request, signal, settled);
       if (!live()) return;
       if (typeof answer === "string") core.go(form, { id: answer });
       else if (answer.ok) await done(answer.value);
@@ -106,6 +107,8 @@ export function touch<T>(
 /** One question of several: what is shown with it, and what it offers to tick. */
 export interface Page {
   ticks?: () => readonly Named[];
+  /** What is ticked when the step comes for the first time, and the words beside each of it. */
+  first?: (values: Values) => { ids: readonly string[]; says: string };
   /** The notice for nothing ticked, where one at least is needed. */
   need?: string;
   /** The notice for an answer that will not do, or undefined. */
@@ -125,7 +128,9 @@ export interface Questions {
   back(values: Values): void;
   tick(id: string | undefined): void;
   /** What is ticked at the step, of what is there. */
-  ticked(step: string): Named[];
+  ticked(step: string, values?: Values): Named[];
+  /** Drops what was ticked at the steps. */
+  forget(...steps: string[]): void;
 }
 
 export const namesOf = (list: readonly Named[], none = ""): string => list.map((one) => one.name).join(", ") || none;
@@ -136,16 +141,17 @@ export const idsOf = (list: readonly Named[]): string[] => list.map((one) => one
 /** path is which steps come, by what was answered so far. What was ticked at a step stays while the page is open. */
 export function questions(core: Core, path: (values: Values) => string[], pages: Readonly<Record<string, Page>>): Questions {
   const chosen = new Map<string, Set<string>>();
-  const at = (step: string) => chosen.get(step) ?? chosen.set(step, new Set()).get(step)!;
-  const ticked = (step: string) => (pages[step]?.ticks?.() ?? []).filter((one) => at(step).has(one.id));
+  const at = (step: string, values: Values) => chosen.get(step) ?? chosen.set(step, new Set(pages[step]?.first?.(values).ids)).get(step)!;
+  const ticked = (step: string, values = core.state().values) => (pages[step]?.ticks?.() ?? []).filter((one) => at(step, values).has(one.id));
   const show = (step: string, values: Values) => {
     const page = pages[step];
+    const first = page?.first?.(values);
     core.show({
       facts: page?.facts?.(values) ?? {},
       off: page?.off?.(values) ?? [],
       items: page?.items?.(values) ?? (page?.ticks?.() ?? []).map((one) => {
-        const on = at(step).has(one.id);
-        return { id: one.id, label: one.name, marks: on ? ["Chosen"] : [], says: { tick: on ? "Take out" : "Choose" } };
+        const on = at(step, values).has(one.id);
+        return { id: one.id, label: one.name, marks: on ? [first?.ids.includes(one.id) ? first.says : "Chosen"] : [], says: { tick: on ? "Take out" : "Choose" } };
       }),
     });
   };
@@ -158,7 +164,7 @@ export function questions(core: Core, path: (values: Values) => string[], pages:
     const { step } = core.state();
     const page = pages[step];
     if (by === 1) {
-      const not = page?.need && !ticked(step).length ? page.need : page?.not?.(values);
+      const not = page?.need && !ticked(step, values).length ? page.need : page?.not?.(values);
       if (not) return core.go(step, { id: not }, values);
     }
     const steps = path(values);
@@ -170,10 +176,11 @@ export function questions(core: Core, path: (values: Values) => string[], pages:
     next: (values) => go(1, values),
     back: (values) => go(-1, values),
     ticked,
+    forget: (...steps) => steps.forEach((step) => chosen.delete(step)),
     tick(id) {
       const { step, values } = core.state();
       if (id === undefined || !pages[step]?.ticks?.().some((one) => one.id === id)) return;
-      const set = at(step);
+      const set = at(step, values);
       if (!set.delete(id)) set.add(id);
       show(step, values);
     },
@@ -184,21 +191,39 @@ export function questions(core: Core, path: (values: Values) => string[], pages:
 export interface Left {
   people: Named[];
   days: number;
+  /** Of them, whom the former Owner has as their own team: they are named as that where they stay. */
+  own?: readonly string[];
 }
 
 /** Whoever stays, or undefined where that is decided later. */
 export function staying(values: Values, left: Left, q: Questions): Named[] | undefined {
   if (!left.people.length || values.keep === "later") return undefined;
-  return values.keep === "all" ? left.people : q.ticked("people");
+  return values.keep === "all" ? left.people : q.ticked("people", values);
 }
 
 /** What the confirmation says of them. */
 export function leftFacts(values: Values, left: Left, q: Questions): Record<string, string> {
   if (!left.people.length) return {};
   const stay = staying(values, left, q);
-  if (!stay) return { later: `${namesOf(left.people)}. They leave after ${left.days} days, unless you keep them.` };
-  return { stay: namesOf(stay, "Nobody"), go: namesOf(left.people.filter((one) => !stay.some((stays) => stays.id === one.id)), "Nobody") };
+  const others = (list: readonly Named[]) => list.filter((one) => !left.own?.includes(one.id));
+  if (!stay) {
+    const later = namesOf(others(left.people));
+    return later ? { later: `${later}. They leave after ${left.days} days, unless you keep them.` } : {};
+  }
+  return { stay: namesOf(others(stay), "Nobody"), go: namesOf(left.people.filter((one) => !stay.some((stays) => stays.id === one.id)), "Nobody") };
 }
+
+/** What Identity says of the days after somebody lost their place. */
+export interface Days {
+  daysToBringBack?: number;
+  erasedAfterDays?: number;
+}
+/** The fact that says what losing the place means, where Identity says it. */
+export const means = (is: Days): Record<string, string> =>
+  is.daysToBringBack ? { means: `They can be brought back within ${is.daysToBringBack} days. ${is.erasedAfterDays ? `Their data is erased after ${is.erasedAfterDays} days, and that can’t be undone.` : "This instance erases nothing by itself."}` } : {};
+
+/** The longest name that Identity takes. */
+export const tooLong = (name: string): boolean => [...name].length > 120;
 
 /** What goes on through these people, for a list that says it before their access ends. */
 export function goingOn(people: readonly (PersonNamed | undefined)[]): Item[] {

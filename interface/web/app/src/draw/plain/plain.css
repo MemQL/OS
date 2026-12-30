@@ -174,9 +174,9 @@
     min-inline-size: 0;
   }
 
-  /* What is loading has no words but its title: the shape of a line and of a
+  /* The step reading has no words but its title: the shape of a line and of a
      button stands for the rest. */
-  :scope[data-step="loading"] h1:last-child::after {
+  :scope[data-step="reading"] h1:last-child::after {
     content: "";
     display: block;
     block-size: 8rem;

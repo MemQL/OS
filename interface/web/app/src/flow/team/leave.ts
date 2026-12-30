@@ -5,7 +5,7 @@ import { makeFlow, noticeOf, type Core, type Flow } from "../flow";
 import type { Challenged } from "../touch";
 import { goingOn, listed, refuse, touch, type GoesOn, type Refusals, type TeamPorts, type Values } from "./common";
 
-export const LEAVE_STEPS = ["loading", "leave", "no-passkey", "owner", "waiting", "left", "problem"];
+export const LEAVE_STEPS = ["reading", "leave", "no-passkey", "owner", "waiting", "left", "problem"];
 
 /** What Identity answers about leaving. */
 export interface Leaving extends Challenged {
@@ -67,9 +67,9 @@ export function leaveFlow(ports: Pick<TeamPorts<Leaving>, "clock" | "passkey" | 
     core.show({ facts: { ...comesTo(is), ...listed(items) }, items });
     core.go(is.hasPasskey ? "leave" : "no-passkey", notice);
   };
-  return makeFlow(ports.clock, "loading", ["loading", "waiting"], async (core, action) => {
+  return makeFlow(ports.clock, "reading", ["reading", "waiting"], async (core, action) => {
     const read = async (live: () => boolean, notice?: { id: string; reference?: string }) => {
-      core.go("loading");
+      core.go("reading");
       const answer = await ports.call({});
       if (!live()) return;
       if (answer.ok) show(core, answer.value, notice);

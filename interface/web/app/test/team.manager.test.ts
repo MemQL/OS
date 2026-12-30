@@ -5,7 +5,7 @@ import type { Result } from "../src/ports";
 import { A_MANAGER, managerFlow, takePlaceFlow, type ManagerIs } from "../src/flow/team/manager";
 import type { Challenged } from "../src/flow/touch";
 import type { TeamMate } from "../src/flow/team/common";
-import { asksFor, PEOPLE, presser } from "./team.handon.test";
+import { asksFor, MEANS, PEOPLE, presser } from "./team.handon.test";
 
 type Asked = Record<string, unknown>;
 type Is = ManagerIs & Challenged;
@@ -24,14 +24,14 @@ const answers = (value: Is): Result<Is> => ({ ok: true, value });
 const naming = (body: Asked): Result<Is> => {
   if (body.action === "read") return answers({});
   if (body.credential) return answers({ done: true, invited: String(body.email), until: "2030-01-02T03:04:05Z" });
-  return body.revision ? asksFor() : answers({ name: "Ana", roles: ["Sales"], permissions: ["shop/refund", "shop/sell"], revision: "r1" });
+  return body.revision ? asksFor() : answers({ name: "Ana", roles: ["Sales"], permissions: ["shop/refund", "shop/sell"], permissionsEnd: [{ says: "Refund orders", money: true }, { says: "Sell" }], revision: "r1" });
 };
 
 test("the Owner chooses a Manager, and reads what one can and can't do before the passkey", async () => {
   const { flow, asked, press } = await owning(naming);
   same([flow.state().step, flow.state().items?.map((i) => [i.label, i.note])], ["choose", [["Ana", "ana@example.test"], ["Ben", "ben@example.test"]]], "members to choose from");
   let state = await press("pick", undefined, "ana");
-  same([state.step, state.facts], ["confirm", { recipient: "Ana, ana@example.test", ...A_MANAGER, roles: "Sales", permissions: "2 of their own" }], "what it means");
+  same([state.step, state.facts], ["confirm", { recipient: "Ana, ana@example.test", ...A_MANAGER, roles: "Sales", permissions: "Refund orders (money), Sell" }], "what it means");
   same(Object.keys(A_MANAGER).length, 5, "lines");
   state = await press("send");
   same([state.step, state.facts?.recipient, Boolean(state.facts?.until)], ["invited", "ana@example.test", true], "the invitation is open");
@@ -77,7 +77,7 @@ test("what has changed since is shown before the passkey is asked for again", as
 
 const MIA = { userId: "mia", name: "Mia" };
 const STOPS: ManagerIs = {
-  name: "Mia", permissions: ["shop/refund"], daysToKeep: 7, revision: "r1",
+  name: "Mia", permissions: ["shop/refund"], daysToKeep: 7, daysToBringBack: 30, erasedAfterDays: 40, revision: "r1",
   goesOn: [{ id: "s", name: "Shop", says: "It is read as this person." }],
   broughtIn: [{ userId: "ben", name: "Ben", goesOn: [{ id: "n", name: "News", says: "It is sent as this person." }] }, { userId: "cem", name: "Cem", suspended: true }],
 };
@@ -96,7 +96,7 @@ test("ending it asks what they become and who of theirs stays, and all of it is 
   same([state.step, state.items?.map((i) => i.label)], ["people", ["Ben", "Cem (suspended)"]], "who stays");
   await press("tick", undefined, "cem");
   state = await press("next");
-  same([state.step, state.facts], ["end-confirm", { "manager-is": "Mia: member with Newsletter", permissions: "1 of their own", stay: "Cem (suspended)", go: "Ben", "goes-on": "2, listed below" }], "what is signed");
+  same([state.step, state.facts], ["end-confirm", { "manager-is": "Mia: member with Newsletter", permissions: "1 of their own", stay: "Cem (suspended)", go: "Ben", means: MEANS, "goes-on": "2, listed below" }], "what is signed");
   same(state.items?.map((i) => [i.label, i.note, i.marks]), [["Shop", "It is read as this person.", ["Mia"]], ["News", "It is sent as this person.", ["Ben"]]], "what goes on through them");
   same((await press("stop")).step, "ended", "the end");
   const says = { action: "end", roles: ["news"], keep: ["cem"], revision: "r1" };
@@ -140,8 +140,8 @@ async function taking(answer: (body: Asked) => Result<Is>, script: Partial<Scrip
 }
 
 test("whoever is invited reads the same five lines and what ends, and accepts with a passkey", async () => {
-  const { flow, asked, press } = await taking((body) => (body.credential ? answers({ done: true }) : body.revision ? asksFor() : answers({ name: "Ana", roles: ["Sales"], revision: "r1" })));
-  same([flow.state().step, flow.state().facts], ["existing", { ...A_MANAGER, roles: "Sales" }], "the page");
+  const { flow, asked, press } = await taking((body) => (body.credential ? answers({ done: true }) : body.revision ? asksFor() : answers({ name: "Ana", roles: ["Sales"], permissions: ["shop/refund"], revision: "r1" })));
+  same([flow.state().step, flow.state().facts], ["existing", { ...A_MANAGER, roles: "Sales", permissions: "1 of your own" }], "the page");
   same((await press("accept")).step, "accepted", "the end");
   same(asked.map((body) => [body.key, body.revision, "credential" in body]), [["the-key", undefined, false], ["the-key", "r1", false], ["the-key", "r1", true]], "the calls");
   ok(!JSON.stringify(flow.state()).includes("the-key"), "the key is on the page");
@@ -160,4 +160,36 @@ test("an invitation that is over says whom to ask, and a passkey that was not to
   const { press } = await taking((body) => (body.revision ? asksFor(true) : answers({ new: true, revision: "r1" })), { create: { kind: "cancelled" } });
   const state = await press("accept", { name: "Nia" });
   same([state.step, state.notice?.id, state.values.name], ["new", "retry", "Nia"], "the form");
+});
+
+test("another Manager is asked about from the beginning, and never with what was said of the one before", async () => {
+  let other = false;
+  const { press } = await owning((body) => {
+    if (body.revision) {
+      other = true;
+      return refused(403, "roles_look_again", "ERR-1");
+    }
+    return body.action === "read" && other ? answers({ manager: { userId: "zoe", name: "Zoe" } }) : stopping(body);
+  });
+  await press("end");
+  await press("next", { end: "gone" });
+  await press("next", { keep: "all" });
+  const state = await press("stop");
+  same([state.step, state.notice?.id, state.facts?.manager, state.values], ["manager", "manager-changed", "Zoe", {}], "the page");
+});
+
+test("a passkey that has ended says what to do, for the Owner and for whoever is invited", async () => {
+  const owner = await owning((body) => (body.credential ? refused(403, "passkey_ended") : naming(body)));
+  await owner.press("pick", undefined, "ana");
+  let state = await owner.press("send");
+  same([state.step, state.notice?.id], ["not-done", "passkey-ended"], "the Owner");
+  const invited = await taking((body) => (body.credential ? refused(403, "passkey_ended") : body.revision ? asksFor() : answers({ name: "Ana", revision: "r1" })));
+  state = await invited.press("accept");
+  same([state.step, state.notice?.id], ["existing", "passkey-ended"], "whoever is invited");
+});
+
+test("a name that is too long for the Manager is said before the passkey", async () => {
+  const { asked, press } = await taking(() => answers({ new: true, revision: "r1" }));
+  const state = await press("accept", { name: "N".repeat(121) });
+  same([state.step, state.notice?.id, asked.length], ["new", "manager-name-missing", 1], "the form");
 });

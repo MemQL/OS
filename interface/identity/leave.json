@@ -7,7 +7,7 @@
   },
   "steps": [
     {
-      "id": "loading",
+      "id": "reading",
       "title": "Leave the team",
       "busy": true
     },
@@ -49,22 +49,22 @@
       "notices": [
         {
           "id": "roles-look-again",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Something here has changed in the meantime. Look through it again, and then confirm."
         },
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing has ended. Confirm with your passkey to go on."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t use a passkey, so nothing has ended. Open this page on a device that has yours."
         },
         {
           "id": "passkey-refused",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not a passkey of yours, so nothing has ended. Confirm with one that belongs to you here."
         }
       ],
@@ -137,7 +137,7 @@
       "notices": [
         {
           "id": "leaving-owner",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Somebody has to own the instance. Hand it on first, and whoever accepts says whether you stay."
         }
       ],
@@ -187,42 +187,42 @@
       "notices": [
         {
           "id": "leaving-not-on-team",
-          "tone": "info",
+          "tone": "refusal",
           "text": "You are not on the team, so there is nothing to leave. If you expected to be, ask the Owner."
         },
         {
           "id": "leaving-unavailable",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It could not be read or stored whether you left. Look again before you repeat it."
         },
         {
           "id": "person-session-required",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This needs you in person. Sign out, sign in with your passkey, then open this page again."
         },
         {
           "id": "passkey-ended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Your passkey or your sign-in ended in the meantime. Sign in again, and then look here once more."
         },
         {
           "id": "busy",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was too many tries. Wait a minute, then look again."
         },
         {
           "id": "unreachable",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The sign-in service can’t be reached. Check your connection, then look again."
         },
         {
           "id": "server",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not done. Look again, and then repeat it."
         },
         {
           "id": "uncertain",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It is not certain whether you left. Look again: if you have, this page asks you to sign in."
         }
       ],

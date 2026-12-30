@@ -5,12 +5,12 @@
 import type { Clock, Failure, PasskeyPort } from "../../ports";
 import { makeFlow, noticeOf, type Flow } from "../flow";
 import type { Ownership } from "../ownership";
-import { goingOn, idsOf, leftFacts, listed, namesOf, namedPeople, questions, refuse, shownAt, staying, touch, type Left, type Named, type Page, type PersonNamed, type Refusals, type TeamCall, type TeamMate, type TeamPorts, type Values } from "./common";
+import { goingOn, idsOf, leftFacts, listed, means, namesOf, namedPeople, questions, refuse, shownAt, staying, tooLong, touch, type Days, type Left, type Named, type Page, type PersonNamed, type Refusals, type TeamCall, type TeamMate, type TeamPorts, type Values } from "./common";
 
-export const HAND_ON_STEPS = ["loading", "both", "transfer-instance", "team", "confirm", "pending", "waiting", "problem"];
+export const HAND_ON_STEPS = ["reading", "both", "transfer-instance", "team", "confirm", "pending", "waiting", "problem"];
 export const TAKE_ON_STEPS = [
-  "loading", "offer", "former", "former-roles", "manager", "manager-roles", "keep", "people",
-  "new", "existing", "waiting", "accepted", "unavailable", "account", "uncertain",
+  "reading", "offer", "former", "former-roles", "manager", "manager-roles", "keep", "people",
+  "new", "existing", "waiting", "accepted", "unavailable", "account", "uncertain", "again",
 ];
 
 export const HAND_ON_REFUSALS: Refusals = {
@@ -29,7 +29,7 @@ export function handOnFlow(ports: Omit<TeamPorts<Ownership>, "roles">, ends: { h
     confirm: { facts: (values) => ({ recipient: values.email ?? "", team: namesOf(q.ticked("team"), "Nobody") }) },
   };
   let q: ReturnType<typeof questions>;
-  return makeFlow(ports.clock, "loading", ["loading", "waiting"], async (core, action, typed, item) => {
+  return makeFlow(ports.clock, "reading", ["reading", "waiting"], async (core, action, typed, item) => {
     q ??= questions(core, () => ["transfer-instance", ...(team.length ? ["team"] : []), "confirm"], pages);
     const show = (v: Ownership) => {
       core.show({ facts: { instance: v.instanceName ?? "", recipient: v.recipient ?? "" }, items: [], off: [] });
@@ -50,7 +50,7 @@ export function handOnFlow(ports: Omit<TeamPorts<Ownership>, "roles">, ends: { h
       case "read":
       case "cancel":
         return core.run(async ({ live }) => {
-          if (action === "read") core.go("loading");
+          if (action === "read") core.go("reading");
           const answer = await ports.call({ action });
           if (!live()) return;
           if (answer.ok) return show(answer.value);
@@ -79,7 +79,7 @@ export function handOnFlow(ports: Omit<TeamPorts<Ownership>, "roles">, ends: { h
 }
 
 /** What whoever accepts reads of the hand-over. */
-export interface HandOver {
+export interface HandOver extends Days {
   scope?: string;
   create?: boolean;
   former?: PersonNamed;
@@ -114,7 +114,7 @@ export const TAKE_ON_REFUSALS: Refusals = {
 
 /**
  * What whoever has the link of the letter reads and says. The proof stays in
- * this closure, and reading it changes nothing.
+ * this closure, and reading it changes nothing. A page that was reloaded has none.
  */
 export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: TeamCall<HandOver> }, proof: string, leave: () => void): Flow {
   let is: HandOver = {};
@@ -122,7 +122,14 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
   /** What becomes of the Manager. There is one at most, so with the former Owner as the Manager they are asked about without that. */
   const managerIs = (v: Values) => (!is.manager ? "" : (v.former === "manager" ? v["manager-else"] : v.manager) ?? "");
   const stops = (v: Values) => ["member", "gone"].includes(managerIs(v));
-  const left = (): Left => ({ people: namedPeople(is.broughtIn), days: is.daysToKeep ?? 0 });
+  /** The former Owner's own team, which there is where they become the Manager. */
+  const own = (v: Values) => (v.former === "manager" ? idsOf(namedPeople(is.team)) : []);
+  const left = (v: Values): Left => ({ people: namedPeople(is.broughtIn), days: is.daysToKeep ?? 0, own: own(v) });
+  /** Whoever of the Manager's people leaves at once. */
+  const leaves = (v: Values, id: string) => {
+    const kept = stops(v) ? staying(v, left(v), q) : undefined;
+    return !!kept && !!is.broughtIn?.some((one) => one.userId === id) && !kept.some((stays) => stays.id === id);
+  };
   const path = (v: Values) => [
     "offer", "former",
     ...(v.former === "member" ? ["former-roles"] : []),
@@ -136,14 +143,19 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
     if (as === "member") return `${who.name}: member with ${namesOf(q.ticked(roles))}`;
     return `${who.name}: ${as === "manager" ? "the Manager" : "not on the team any more"}`;
   };
-  const theirTeam = (v: Values): Values => (v.former === "manager" ? { team: namesOf(namedPeople(is.team), "Nobody") } : {});
+  const theirTeam = (v: Values): Values => (v.former === "manager" ? { team: namesOf(namedPeople(is.team).filter((one) => !leaves(v, one.id)), "Nobody") } : {});
   /** What goes on in the apps through whoever loses their place. */
   const ending = (v: Values) => {
-    const kept = staying(v, left(), q);
+    const later = v.keep === "later";
     return goingOn([
       v.former === "manager" ? undefined : is.former,
-      ...(stops(v) ? [is.manager, ...(is.broughtIn ?? []).filter((one) => !kept?.some((stays) => stays.id === one.userId))] : []),
+      ...(stops(v) ? [is.manager, ...(is.broughtIn ?? []).filter((one) => (later ? !own(v).includes(one.userId) : leaves(v, one.userId)))] : []),
     ]);
+  };
+  /** Whether anybody loses their place by this, now or later. */
+  const goes = (v: Values) => {
+    const { go = "Nobody", later } = stops(v) ? leftFacts(v, left(v), q) : {};
+    return v.former === "gone" || managerIs(v) === "gone" || go !== "Nobody" || !!later;
   };
   /** Everything that is signed, on the page where the passkey is touched. */
   const all: Page = {
@@ -151,7 +163,8 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
       "former-is": becomes(is.former, v.former ?? "", "former-roles"),
       ...theirTeam(v),
       "manager-is": becomes(is.manager, managerIs(v), "manager-roles"),
-      ...(stops(v) ? leftFacts(v, left(), q) : {}),
+      ...(stops(v) ? leftFacts(v, left(v), q) : {}),
+      ...(goes(v) ? means(is) : {}),
       ...listed(ending(v)),
     }),
     items: (v) => ending(v),
@@ -159,37 +172,44 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
   const roles = () => is.roles ?? [];
   const pages: Record<string, Page> = {
     offer: { facts: () => ({ former: is.former?.name ?? "", manager: is.manager?.name ?? "" }) },
-    former: { facts: () => ({ former: is.former?.name ?? "", team: namesOf(namedPeople(is.team)) }) },
+    former: { facts: () => ({ former: is.former?.name ?? "", team: namesOf(namedPeople(is.team)), ...means(is) }) },
     "former-roles": { ticks: roles, need: "role-missing", facts: () => ({ former: is.former?.name ?? "" }) },
     manager: {
-      facts: () => ({ manager: namesOf(is.manager ? namedPeople([is.manager]) : []) }),
+      facts: () => ({ manager: namesOf(is.manager ? namedPeople([is.manager]) : []), ...means(is) }),
       off: (v) => ["field." + (v.former === "manager" ? "manager" : "manager-else")],
       not: (v) => (managerIs(v) === "member" && is.manager?.suspended ? "manager-suspended" : undefined),
     },
     "manager-roles": { ticks: roles, need: "role-missing", facts: () => ({ manager: is.manager?.name ?? "" }) },
-    keep: { facts: () => ({ people: namesOf(left().people), days: `${left().days} days` }) },
-    people: { ticks: () => left().people },
+    keep: { facts: (v) => ({ people: namesOf(left(v).people), days: `${left(v).days} days` }) },
+    people: { ticks: () => namedPeople(is.broughtIn), first: (v) => ({ ids: own(v), says: `Stays, ${is.former?.name ?? "the former Owner"}’s own team` }), facts: () => means(is) },
     new: all,
     existing: all,
   };
   /** The answer as Identity takes it. */
   const answer = (v: Values) => {
-    const keep = stops(v) ? staying(v, left(), q) : undefined;
+    const keep = stops(v) ? staying(v, left(v), q) : undefined;
     const says = (as: string, step: string) => ({ is: as, ...(as === "member" ? { roles: idsOf(q.ticked(step)) } : {}) });
     return {
       former: says(v.former ?? "", "former-roles"),
       ...(is.manager ? { manager: { ...says(managerIs(v), "manager-roles"), ...(keep ? { keep: idsOf(keep) } : {}) } } : {}),
     };
   };
-  return makeFlow(ports.clock, "loading", ["loading", "waiting"], async (core, action, typed, item) => {
+  return makeFlow(ports.clock, proof ? "reading" : "again", ["reading", "waiting"], async (core, action, typed, item) => {
     q ??= questions(core, path, pages);
     const read = async (live: () => boolean, notice?: { id: string; reference?: string }) => {
-      core.go("loading");
+      core.go("reading");
       const review = await ports.call({ action: "review", proof });
       if (!live()) return;
       if (!review.ok) return notGiven(review.failure, false);
+      const before = is.manager?.userId;
       is = review.value;
-      q.open("offer", notice);
+      const values = { ...core.state().values };
+      if (before && before !== is.manager?.userId) {
+        // What was said of the Manager was about somebody else.
+        for (const said of ["manager", "manager-else", "keep"]) delete values[said];
+        q.forget("manager-roles", "people");
+      }
+      q.open("offer", notice, values);
     };
     /**
      * Shows that the instance is not theirs, and why. With no answer to the
@@ -215,6 +235,7 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
       case "tick":
         return q.tick(item);
       case "next":
+        if (step === "former" && typed.former !== core.state().values.former) q.forget("people");
         return q.next(typed);
       case "back":
         return q.back(typed);
@@ -223,6 +244,7 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
         const values = { ...core.state().values, ...typed };
         core.go(step, undefined, values);
         const name = step === "new" ? { name: (values.name ?? "").trim() } : {};
+        if (tooLong(name.name ?? "")) return core.go(step, { id: "name-missing" });
         return touch(core, ports, notGiven, { action, proof, ...name, revision: is.revision, ...answer(values) }, (done) => {
           if (!done.accepted) return notGiven(undefined, true);
           proof = "";
@@ -231,5 +253,5 @@ export function takeOnFlow(ports: { clock: Clock; passkey: PasskeyPort; call: Te
         });
       }
     }
-  }, "review");
+  }, proof ? "review" : undefined);
 }

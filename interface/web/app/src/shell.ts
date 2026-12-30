@@ -303,19 +303,20 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       const proof = link.get("handoff");
       const manager = link.get("manager");
       const words = "Invitation unavailable. Reopen your link to try again.";
-      if (team && (manager || proof)) {
+      const state = manager || proof || !firstOwner ? "claimed" : await firstOwner("status");
+      if (!live(mine)) return;
+      if (team && state === "claimed" && !link.has("invite") && !link.has("verify")) {
         const on = (path: string) => ({ clock: ports.clock, passkey: ports.passkey, call: (body: Record<string, unknown>) => team(path, body) });
         return manager
           ? ownerPage(mine, "identity/accept-manager", words, ofTeam, (m) => m.TAKE_PLACE_STEPS, (m) => m.takePlaceFlow(on("manager"), manager, home))
-          : ownerPage(mine, "identity/accept-owner", words, ofTeam, (m) => m.TAKE_ON_STEPS, (m) => m.takeOnFlow(on("ownership"), proof!, home));
+          : ownerPage(mine, "identity/accept-owner", words, ofTeam, (m) => m.TAKE_ON_STEPS, (m) => m.takeOnFlow(on("ownership"), proof ?? "", home));
       }
       if (!firstOwner) return signIn(mine, false);
       if (proof && ownership) {
         return ownerPage(mine, "identity/accept-owner", words, ofOwners, (m) => m.ACCEPT_STEPS,
           (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home));
       }
-      const state = await firstOwner("status");
-      if (live(mine)) await settingUp(mine, firstOwner, state, link);
+      await settingUp(mine, firstOwner, state, link);
     },
 
     async "/identity/enroll"(mine) {

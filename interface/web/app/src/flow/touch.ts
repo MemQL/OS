@@ -18,11 +18,14 @@ export async function confirm<T extends Challenged>(
   passkey: PasskeyPort,
   request: Record<string, unknown>,
   signal: AbortSignal,
+  /** Whether an answer without a challenge says that nothing is left to confirm. */
+  settled?: (answer: T) => boolean,
 ): Promise<Result<T> | "retry" | "unsupported"> {
   if (!passkey.supported()) return "unsupported";
   const asked = await call(request);
   if (!asked.ok) return asked;
   const { challenge, create, options } = asked.value;
+  if (!challenge && settled?.(asked.value)) return asked;
   if (!challenge || !options?.publicKey) throw new Error("ownership: no challenge to confirm");
   const made = create ? await passkey.create(options.publicKey, signal) : await passkey.get(options.publicKey, signal);
   if (made.kind === "unsupported") return "unsupported";

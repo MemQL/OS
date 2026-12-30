@@ -4,7 +4,7 @@
 import { makeFlow, noticeOf, type Core, type Flow } from "../flow";
 import { refuse, touch, type Refusals, type TeamPorts, type Values } from "./common";
 
-export const WAY_BACK_STEPS = ["loading", "manager", "owner", "link", "link-on", "instance", "instance-on", "ready", "end", "taken", "not-yours", "waiting", "problem"];
+export const WAY_BACK_STEPS = ["reading", "manager", "owner", "link", "link-on", "instance", "instance-on", "ready", "end", "taken", "not-yours", "waiting", "problem"];
 
 type Kind = "link" | "instance";
 /** A way back that stands, as Identity shows it to the Owner and the Manager. */
@@ -44,6 +44,9 @@ export const WAY_BACK_REFUSALS: Refusals = {
 const DAY = 24 * 60 * 60 * 1000;
 /** How many days have to count for the instance, before Identity has said it. */
 const NEEDED = 30;
+/** For how long a letter is on its way before the page says that it has not gone out, and how often it looks. */
+const ON_ITS_WAY = 60_000;
+const LOOKS = 5_000;
 
 const time = (at: string | number | undefined) => (at === undefined || Number.isNaN(new Date(at).getTime()) ? "" : new Date(at).toLocaleString());
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
@@ -53,8 +56,14 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
   let owner = false;
   /** Which of the two the page is about, once one was chosen. */
   let kind: Kind = "link";
+  /** Ends the wait for the next look. */
+  let look: (() => void) | undefined;
   const way = (of: Kind) => ways.find((one) => one.kind === of);
-  const letter = (one: Way) => (one.letterOwed ? "Has not gone out yet. Nothing goes on before it does." : one.letterAt ? `Went out on ${time(one.letterAt)}` : "Goes out now");
+  const justAsked = (one: Way) => !one.letterAt && Math.abs(ports.clock.now() - Date.parse(one.askedAt ?? "")) < ON_ITS_WAY;
+  const letter = (one: Way) => {
+    if (one.letterAt) return one.kind === "instance" && one.letterOwed ? "The next letter is due and has not gone out" : `Went out on ${time(one.letterAt)}`;
+    return justAsked(one) ? "Goes out now" : "Has not gone out yet. Nothing goes on before it does.";
+  };
   /** From when the instance can be taken at the earliest: a day without a letter doesn't count. */
   const earliest = (one?: Way) => day(ports.clock.now() + Math.max(0, (one?.needed ?? NEEDED) - (one?.days ?? 0)) * DAY);
   /** Each way in a line, for whoever chooses one. */
@@ -62,8 +71,8 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
     const link = way("link");
     const instance = way("instance");
     const says: Values = {};
-    if (link) says.link = link.letterOwed ? "Waits for the first letter" : link.linkSent ? `Sent, and works until ${time(link.linkEndsAt)}` : `Goes out on ${time(link.linkAt)}`;
-    if (instance) says.instance = instance.ready ? `Can be taken over until ${time(instance.readyUntil)}` : instance.letterOwed ? "Waits for a letter, and no day counts" : `${instance.days ?? 0} of ${instance.needed ?? NEEDED} days have counted`;
+    if (link) says.link = !link.letterAt ? "Waits for the first letter" : link.letterOwed ? "Is due and has not gone out yet" : link.linkSent ? `Sent, and works until ${time(link.linkEndsAt)}` : `Goes out on ${time(link.linkAt)}`;
+    if (instance) says.instance = instance.ready ? `Can be taken over until ${time(instance.readyUntil)}` : !instance.letterAt ? "Waits for a letter, and no day counts" : instance.letterOwed ? "The next letter is due, and no day counts before it goes out" : `${instance.days ?? 0} of ${instance.needed ?? NEEDED} days have counted`;
     return says;
   };
   const facts: Record<string, () => Values> = {
@@ -72,7 +81,7 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
     link: () => ({ opens: `${time(ports.clock.now() + DAY)}, at the earliest` }),
     "link-on": () => {
       const one = way("link")!;
-      return { asked: time(one.askedAt), letter: letter(one), ...(one.letterOwed ? {} : { link: lines().link! }) };
+      return { asked: time(one.askedAt), letter: letter(one), ...(one.letterAt ? { link: lines().link! } : {}) };
     },
     instance: () => ({ opens: `${earliest()}, at the earliest` }),
     "instance-on": () => {
@@ -85,6 +94,18 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
   const open = (core: Core, step: string, notice?: { id: string; reference?: string }) => {
     core.show({ facts: facts[step]?.() ?? {}, off: step === "owner" ? ways.length ? (["link", "instance"] as const).filter((of) => !way(of)).map((of) => `end-${of}`) : ["end-link", "end-instance"] : [] });
     core.go(step, notice);
+    look?.();
+    look = ways.some(justAsked) ? ports.clock.after(LOOKS, () => void again(core)) : undefined;
+  };
+  /** Reads how it stands while a letter is on its way, so that nobody has to look again by hand. */
+  const again = async (core: Core) => {
+    const { step } = core.state();
+    if (!["manager", "owner", "link-on", "instance-on"].includes(step)) return;
+    const answer = await ports.call({ action: "read" });
+    if (core.state().step !== step) return;
+    if (answer.ok) ways = answer.value.waysBack ?? [];
+    if (step.endsWith("-on") && !way(kind)) return open(core, "manager", { id: "way-back-over" });
+    open(core, step.endsWith("-on") ? about(kind) : step, core.state().notice);
   };
   /** The step about one of the two, by how it stands. */
   const about = (of: Kind) => {
@@ -92,7 +113,7 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
     const one = way(of);
     return !one ? of : one.ready ? "ready" : `${of}-on`;
   };
-  return makeFlow(ports.clock, "loading", ["loading", "waiting"], async (core, action) => {
+  const flow = makeFlow(ports.clock, "reading", ["reading", "waiting"], async (core, action) => {
     const { step } = core.state();
     const refused = (failure: Parameters<typeof refuse>[2], sent = false) => {
       const at = failure?.kind === "refused" ? WAY_BACK_REFUSALS[failure.code] : undefined;
@@ -102,7 +123,7 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
     /** Makes a call that needs no passkey, and shows a step by what stands then. */
     const ask = (body: Record<string, unknown>, then: () => string) =>
       core.run(async ({ live }) => {
-        core.go("loading");
+        core.go("reading");
         const answer = await ports.call(body);
         if (!live()) return;
         if (!answer.ok) return refused(answer.failure, body.action !== "read" && answer.failure.kind !== "refused");
@@ -114,13 +135,13 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
         ways = done.waysBack ?? [];
         if (act === "finish" && !done.taken) return refuse(core, WAY_BACK_REFUSALS, undefined, true);
         open(core, then());
-      });
+      }, (answer) => act === "start" && !!answer.waysBack?.some((one) => one.kind === "instance")); // started in another window
     switch (action) {
       case "home":
         return home();
       case "read":
         return core.run(async ({ live }) => {
-          core.go("loading");
+          core.go("reading");
           const [answer, people] = await Promise.all([ports.call({ action: "read" }), ports.people()]);
           if (!live()) return;
           if (!answer.ok) return refused(answer.failure);
@@ -154,4 +175,5 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
         if (step === "end") return ask({ action: "end", kind }, () => (owner ? "owner" : "manager"));
     }
   }, "read");
+  return { ...flow, dispose: () => look?.() };
 }

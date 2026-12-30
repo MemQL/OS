@@ -6,6 +6,8 @@ import { handOnFlow, takeOnFlow, type HandOver } from "../src/flow/team/handon";
 import type { TeamMate } from "../src/flow/team/common";
 import type { Flow } from "../src/flow/flow";
 
+/** What losing the place on the team means, by the days that the tests have. */
+export const MEANS = "They can be brought back within 30 days. Their data is erased after 40 days, and that can’t be undone.";
 export const ANA: TeamMate = { id: "ana", name: "Ana", email: "ana@example.test", role: "member", me: false };
 export const BEN: TeamMate = { id: "ben", name: "Ben", email: "ben@example.test", role: "member", me: false };
 export const PEOPLE: TeamMate[] = [
@@ -101,7 +103,7 @@ test("only the Owner is offered to hand it on", async () => {
 });
 
 const REVIEW: HandOver = {
-  scope: "instance", create: false, revision: "r1", daysToKeep: 7,
+  scope: "instance", create: false, revision: "r1", daysToKeep: 7, daysToBringBack: 30, erasedAfterDays: 40,
   former: { userId: "olga", name: "Olga", goesOn: [{ id: "s", name: "Shop", says: "The website Shop is published by them." }] },
   manager: { userId: "mia", name: "Mia" },
   team: [{ userId: "ana", name: "Ana" }],
@@ -126,13 +128,13 @@ test("whoever accepts says what becomes of everybody, nothing is answered before
   same((await press("next")).notice, { id: "role-missing" }, "one at least");
   await press("tick", undefined, "sales");
   let state = await press("next");
-  same([state.step, state.off], ["manager", ["field.manager-else"]], "the Manager may stay it");
+  same([state.step, state.off, state.facts], ["manager", ["field.manager-else"], { manager: "Mia", means: MEANS }], "the Manager may stay it");
   same((await press("next", { manager: "gone" })).step, "keep", "whom they brought in");
   state = await press("next", { keep: "some" });
   same([state.step, state.items?.map((i) => i.label)], ["people", ["Ben", "Cem (suspended)"]], "who stays");
   await press("tick", undefined, "cem");
   state = await press("next");
-  same([state.step, state.facts], ["existing", { "former-is": "Olga: member with Sales", "manager-is": "Mia: not on the team any more", stay: "Cem (suspended)", go: "Ben", "goes-on": "2, listed below" }], "what is signed");
+  same([state.step, state.facts], ["existing", { "former-is": "Olga: member with Sales", "manager-is": "Mia: not on the team any more", stay: "Cem (suspended)", go: "Ben", means: MEANS, "goes-on": "2, listed below" }], "what is signed");
   same(state.items?.map((i) => [i.label, i.marks]), [["Shop", ["Olga"]], ["News", ["Ben"]]], "what goes on through whoever loses something");
   same(asked.length, 1, "nothing was sent so far");
   same((await press("accept")).step, "accepted", "it is theirs");
@@ -148,7 +150,7 @@ test("with the former Owner as the Manager the other one stops, and deciding lat
   same([state.step, state.off], ["manager", ["field.manager"]], "there is one Manager");
   await press("next", { "manager-else": "gone" });
   state = await press("next", { keep: "later" });
-  same(state.facts, { "former-is": "Olga: the Manager", team: "Ana", "manager-is": "Mia: not on the team any more", later: "Ben, Cem (suspended). They leave after 7 days, unless you keep them.", "goes-on": "1, listed below" }, "what is signed");
+  same(state.facts, { "former-is": "Olga: the Manager", team: "Ana", "manager-is": "Mia: not on the team any more", later: "Ben, Cem (suspended). They leave after 7 days, unless you keep them.", means: MEANS, "goes-on": "1, listed below" }, "what is signed");
   await press("accept");
   same([asked[1]?.former, asked[1]?.manager], [{ is: "manager" }, { is: "gone" }], "no list");
 });
@@ -207,4 +209,74 @@ test("accepting that is not known to have worked says so, and one that did not w
     const state = await press("accept");
     same([state.step, state.notice?.id], [step, notice], notice);
   }
+});
+
+test("the former Owner's own team stays unless whoever accepts leaves somebody out, and nobody stands in two places", async () => {
+  const shared: HandOver = { ...REVIEW, team: [{ userId: "ana", name: "Ana" }, { userId: "ben", name: "Ben" }] };
+  const answer = (body: Record<string, unknown>): Result<object> => (body.action === "review" ? { ok: true, value: shared } : accepts(body));
+  for (const [keep, out, list, facts] of [
+    ["later", false, undefined, { team: "Ana, Ben", later: "Cem (suspended). They leave after 7 days, unless you keep them." }],
+    ["all", false, ["ben", "cem"], { team: "Ana, Ben", stay: "Cem (suspended)", go: "Nobody" }],
+    ["some", false, ["ben"], { team: "Ana, Ben", stay: "Nobody", go: "Cem (suspended)" }],
+    ["some", true, [], { team: "Ana", stay: "Nobody", go: "Ben, Cem (suspended)" }],
+  ] as const) {
+    const { asked, press } = await taking(answer);
+    await press("next");
+    await press("next", { former: "manager" });
+    await press("next", { "manager-else": "gone" });
+    let state = await press("next", { keep });
+    if (keep === "some") {
+      same(state.items?.map((i) => i.marks), [["Stays, Olga’s own team"], []], "the list");
+      if (out) await press("tick", undefined, "ben");
+      state = await press("next");
+    }
+    const { "goes-on": _, "former-is": __, "manager-is": ___, means, ...said } = state.facts!;
+    same([said, means], [facts, MEANS], `${keep} ${out}`);
+    same(state.items?.some((i) => i.marks?.[0] === "Ben"), out, `${keep} ${out}: what goes on through Ben`);
+    await press("accept");
+    same(asked[1]?.manager, { is: "gone", ...(list ? { keep: list } : {}) }, `${keep} ${out}: the call`);
+  }
+});
+
+test("a team that is no longer kept as the former Owner's is chosen from nothing", async () => {
+  const { press } = await taking((body) => (body.action === "review" ? { ok: true, value: { ...REVIEW, team: [{ userId: "ben", name: "Ben" }] } } : accepts(body)));
+  await press("next");
+  await press("next", { former: "manager" });
+  await press("next", { "manager-else": "gone" });
+  await press("next", { keep: "some" });
+  for (let i = 0; i < 3; i++) await press("back");
+  await press("next", { former: "gone" });
+  await press("next", { manager: "gone" });
+  same((await press("next", { keep: "some" })).items?.map((i) => i.marks), [[], []], "the list");
+});
+
+test("another Manager is asked about anew when something has changed", async () => {
+  let looks = 0;
+  const { press } = await taking((body) => {
+    if (body.action !== "review") return refused(403, "roles_look_again");
+    return { ok: true, value: ++looks === 1 ? REVIEW : { ...REVIEW, revision: "r2", manager: { userId: "zoe", name: "Zoe" } } };
+  });
+  await press("next");
+  await press("next", { former: "gone" });
+  await press("next", { manager: "member" });
+  await press("tick", undefined, "news");
+  await press("next");
+  await press("next", { keep: "all" });
+  const state = await press("accept");
+  same([state.step, state.values], ["offer", { former: "gone" }], "what was said of the other one is not kept");
+  await press("next");
+  await press("next");
+  same((await press("next", { manager: "member" })).items?.map((i) => i.marks), [[], []], "nor are the roles");
+});
+
+test("a name that is too long is said before the passkey, and a page without its link says to open it again", async () => {
+  const { asked, press } = await taking((body) => (body.action === "review" ? { ok: true, value: { ...REVIEW, create: true, manager: undefined } } : asksFor(true)));
+  await press("next");
+  await press("next", { former: "gone" });
+  const state = await press("accept", { name: "N".repeat(121) });
+  same([state.step, state.notice, asked.length], ["new", { id: "name-missing" }, 1], "the form");
+  const p = fakePorts();
+  const flow = takeOnFlow({ clock: p.clock, passkey: p.passkey, call: async () => unreachable() }, "", () => {});
+  await settled();
+  same(flow.state().step, "again", "after a reload");
 });

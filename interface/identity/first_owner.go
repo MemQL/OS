@@ -60,7 +60,37 @@ func TeamContents() []screen.Contents {
 	return all
 }
 
-type oneOwnersSteps struct{ Setup, Ownership, Accept []screen.Step }
+type oneOwnersSteps struct {
+	Setup, Ownership, Accept []screen.Step
+	Notices                  map[string][]screen.Notice // by screen, in the place of those of the same id
+}
+
+// AsHere is the contents of a screen that is shown before sign-in with the words of this
+// instance: where places decide, whoever is refused reads that the Owner or the Manager helps.
+func AsHere(c screen.Contents) screen.Contents {
+	if !discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
+		return c
+	}
+	var said oneOwnersSteps
+	if err := json.Unmarshal(oneOwner, &said); err != nil {
+		panic(err)
+	}
+	notices := said.Notices[c.Screen]
+	if len(notices) == 0 {
+		return c
+	}
+	c = clone(c)
+	for _, step := range c.Steps {
+		for i, notice := range step.Notices {
+			for _, one := range notices {
+				if one.ID == notice.ID {
+					step.Notices[i].Text = one.Text
+				}
+			}
+		}
+	}
+	return c
+}
 
 // contents is a screen, where places decide with the steps that oneOwner has for it.
 func contents(data []byte, of func(oneOwnersSteps) []screen.Step) screen.Contents {

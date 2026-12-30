@@ -52,7 +52,7 @@ async function readSettings(signal: AbortSignal): Promise<unknown> {
 // otherwise skips startup, leaving the link visible and unhandled.
 // Re-enter through the same early fragment removal as a fresh tab.
 window.addEventListener("hashchange", () => {
-  if (/^#(?:signin|invite|verify|handoff)=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
+  if (/^#(?:signin|invite|verify|handoff|manager)=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
 });
 
 startPage(

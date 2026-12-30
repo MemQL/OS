@@ -500,6 +500,22 @@ test("where one person owns the instance the letter to a Manager opens what one 
   }
 });
 
+test("the page of a letter that was reloaded says to open the link of the letter again", async () => {
+  for (const byInvitation of [true, false]) {
+    const ports = ownerPorts(async () => "claimed", NO_SESSION, (screen) => ({ ok: true, value: teamView(screen) }));
+    if (!byInvitation) delete ports.identity.firstOwner;
+    ports.identity.oneOwner = true;
+    ports.identity.team = async () => ({ ok: false, failure: { kind: "unreachable" } });
+    const page = run(placeAt("/identity/setup", "", ports.calls), ports);
+    try {
+      await until("the page is drawn", () => page.host.dataset.step === "again");
+      same(title(page.host), "Open the link of the letter again", "the title");
+    } finally {
+      page.stop();
+    }
+  }
+});
+
 test("an instance with no owner yet shows its setup on every address, and one that has its owner shows sign-in", async () => {
   for (const [path, hash, state, step] of [
     ["/", "", "locked", "locked"],

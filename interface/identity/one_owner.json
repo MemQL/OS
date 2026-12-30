@@ -53,7 +53,7 @@
   ],
   "ownership": [
     {
-      "id": "loading",
+      "id": "reading",
       "title": "Ownership",
       "busy": true
     },
@@ -122,27 +122,27 @@
       "notices": [
         {
           "id": "people",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The list of the team could not be read. Wait a moment, then continue again."
         },
         {
           "id": "invitation-not-sent",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
         },
         {
           "id": "account-suspended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The account with this address is suspended, so nothing was sent. End the suspension first, then send the invitation again."
         },
         {
           "id": "address-in-use",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person."
         },
         {
           "id": "address-not-shown",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nobody has shown yet that this address is this person’s, so nothing was sent. Ask them to sign in once by email and to add a passkey, then send the invitation again."
         }
       ]
@@ -150,7 +150,7 @@
     {
       "id": "team",
       "title": "Who is your own team?",
-      "lead": "If you become the Manager, the people you choose here stay your team. Everybody else stays with the instance and its new Owner. You can choose nobody.",
+      "lead": "If you become the Manager and stop later, the people you choose here leave with you, unless the new Owner keeps them. Everybody else stays with the instance and its new Owner. You can choose nobody.",
       "collection": {
         "id": "people",
         "label": "People on the team",
@@ -167,7 +167,7 @@
       "notices": [
         {
           "id": "handover-own-team",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Somebody you chose is no longer a member, or is the person you hand on to. Look through your choice again."
         }
       ],
@@ -203,12 +203,12 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing was sent. Confirm with your passkey to send the invitation."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
         }
       ],
@@ -276,27 +276,27 @@
       "notices": [
         {
           "id": "not-yours",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Only the Owner hands the instance on. If you expected to be the Owner, ask whoever set up the instance."
         },
         {
           "id": "busy",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was too many tries. Wait a minute, then look again."
         },
         {
           "id": "unreachable",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The sign-in service can’t be reached. Check your connection, then look again."
         },
         {
           "id": "server",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was not done. Look again, and then repeat it."
         },
         {
           "id": "uncertain",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It is not certain whether the invitation was sent. Look before you send another one."
         }
       ]
@@ -304,7 +304,7 @@
   ],
   "accept": [
     {
-      "id": "loading",
+      "id": "reading",
       "title": "Checking the invitation",
       "busy": true
     },
@@ -325,7 +325,7 @@
       "notices": [
         {
           "id": "roles-look-again",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Something here has changed in the meantime. Go through your answers once more. They are kept where they still fit."
         }
       ],
@@ -347,7 +347,7 @@
     {
       "id": "former",
       "title": "What becomes of the former Owner?",
-      "lead": "A Manager looks after the people and the apps, but not the money or the ownership. A member has only what you choose. You can change this later.",
+      "lead": "A Manager looks after the people and the apps, not the money or the ownership. If they become it and stop later, their own team leaves with them, unless you keep them. A member has only what you choose.",
       "facts": [
         {
           "id": "former",
@@ -355,7 +355,11 @@
         },
         {
           "id": "team",
-          "label": "Stays their team if they are the Manager"
+          "label": "Their own team, if they become the Manager"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
         }
       ],
       "fields": [
@@ -383,12 +387,12 @@
       "notices": [
         {
           "id": "handover-answer-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose what becomes of the former Owner, then continue."
         },
         {
           "id": "roles",
-          "tone": "info",
+          "tone": "refusal",
           "text": "A member needs at least one role that is still here. Choose again."
         }
       ],
@@ -433,7 +437,7 @@
       "notices": [
         {
           "id": "role-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose at least one role."
         }
       ],
@@ -460,6 +464,10 @@
         {
           "id": "manager",
           "label": "Manager today"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
         }
       ],
       "fields": [
@@ -503,17 +511,17 @@
       "notices": [
         {
           "id": "handover-manager-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose what becomes of the Manager, then continue."
         },
         {
           "id": "manager-there",
-          "tone": "info",
+          "tone": "refusal",
           "text": "There can be only one Manager. Choose something else for one of the two."
         },
         {
           "id": "manager-suspended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The Manager is suspended, so they can’t become a member. Keep them as the Manager, or take them off the team."
         }
       ],
@@ -558,7 +566,7 @@
       "notices": [
         {
           "id": "role-missing",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Choose at least one role."
         }
       ],
@@ -658,6 +666,12 @@
           "does": "back",
           "weight": "quiet"
         }
+      ],
+      "facts": [
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
+        }
       ]
     },
     {
@@ -696,13 +710,18 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "The passkey was not created, and nothing has changed. Try again, or open the link on another device."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t create a passkey. Open the link in a browser or on a device that can."
+        },
+        {
+          "id": "name-missing",
+          "tone": "refusal",
+          "text": "Enter your name, in at most 120 letters, then accept."
         }
       ],
       "facts": [
@@ -729,6 +748,10 @@
         {
           "id": "later",
           "label": "Decided later"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
         },
         {
           "id": "goes-on",
@@ -768,12 +791,12 @@
       "notices": [
         {
           "id": "retry",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing has changed. Accepting needs a passkey of your own account. If you have none, ask the Owner for a link to add one, then open this invitation again."
         },
         {
           "id": "unsupported",
-          "tone": "info",
+          "tone": "refusal",
           "text": "This browser can’t use a passkey. Open the invitation on a device that has yours. If you have none, ask the Owner for a link to add one."
         }
       ],
@@ -801,6 +824,10 @@
         {
           "id": "later",
           "label": "Decided later"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
         },
         {
           "id": "goes-on",
@@ -847,7 +874,7 @@
       "notices": [
         {
           "id": "sent",
-          "tone": "info",
+          "tone": "refusal",
           "text": "If this goes on, sign in and look who the Owner is."
         }
       ]
@@ -872,27 +899,27 @@
       "notices": [
         {
           "id": "account-suspended",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Your account is suspended. Ask the Owner or the Manager to let you back in, then try again."
         },
         {
           "id": "address-in-use",
-          "tone": "info",
+          "tone": "refusal",
           "text": "There is an account with your address already. Ask the Owner or the Manager to help you sign in to it."
         },
         {
           "id": "address-not-shown",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nobody has shown yet that this address is yours. Sign in once by email and add a passkey, then open this link again."
         },
         {
           "id": "not-changed",
-          "tone": "info",
+          "tone": "refusal",
           "text": "Nothing was changed, and the invitation is still good. Try again."
         },
         {
           "id": "busy",
-          "tone": "info",
+          "tone": "refusal",
           "text": "That was too many tries. Wait a minute, then try again."
         }
       ]
@@ -911,10 +938,47 @@
       "notices": [
         {
           "id": "uncertain",
-          "tone": "info",
+          "tone": "refusal",
           "text": "It is not certain that the instance was handed over. Look who the Owner is before you try again."
         }
       ]
+    },
+    {
+      "id": "again",
+      "title": "Open the link of the letter again",
+      "lead": "This page has no link, or it lost it when it was reloaded. Open the link in your letter once more. If you have accepted already, sign in.",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Go to sign-in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ]
     }
-  ]
+  ],
+  "notices": {
+    "identity/sign-in": [
+      {
+        "id": "account-not-active",
+        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
+      }
+    ],
+    "identity/email-sign-in": [
+      {
+        "id": "account-not-active",
+        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
+      }
+    ],
+    "identity/add-passkey": [
+      {
+        "id": "link-invalid",
+        "text": "This link isn’t valid any more. Ask the Manager for a new one, or use your recovery key."
+      },
+      {
+        "id": "account-not-active",
+        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
+      }
+    ]
+  }
 }

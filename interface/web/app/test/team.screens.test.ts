@@ -24,12 +24,12 @@ const PAGES: Record<string, { steps: string[]; refusals: Refusals; codes: string
   "identity/manager": {
     steps: MANAGER_STEPS,
     refusals: MANAGER_REFUSALS,
-    codes: "manager_not_yours manager_address_missing manager_no_letters manager_offer_open manager_offer_too_soon manager_there manager_suspended manager_own manager_not_on_team manager_none manager_offer_none manager_unavailable address_not_shown invitation_not_sent person_session_required passkey_refused roles_look_again",
+    codes: "manager_not_yours manager_address_missing manager_no_letters manager_offer_open manager_offer_too_soon manager_there manager_suspended manager_own manager_not_on_team manager_none manager_offer_none manager_unavailable address_not_shown invitation_not_sent person_session_required passkey_refused passkey_ended roles_look_again",
   },
   "identity/accept-manager": {
     steps: TAKE_PLACE_STEPS,
     refusals: TAKE_PLACE_REFUSALS,
-    codes: "manager_offer_over manager_address_in_use manager_there manager_not_on_team manager_own manager_suspended address_not_shown manager_name_missing manager_unavailable passkey_refused roles_look_again",
+    codes: "manager_offer_over manager_address_in_use manager_there manager_not_on_team manager_own manager_suspended address_not_shown manager_name_missing manager_unavailable passkey_refused passkey_ended roles_look_again",
   },
   "identity/leave": {
     steps: LEAVE_STEPS,
@@ -76,8 +76,16 @@ test("no page about the team has an older title or another word for an agent pro
 
 test("nothing on the pages about the team is red or green", () => {
   for (const [screen, contents] of Object.entries(TEAM_CONTENTS)) {
-    for (const step of contents.steps) same((step.notices ?? []).filter((n) => n.tone !== "info").map((n) => n.id), [], `${step.id} of ${screen}`);
+    for (const step of contents.steps) same((step.notices ?? []).filter((n) => n.tone !== "refusal").map((n) => n.id), [], `${step.id} of ${screen}`);
   }
+});
+
+test("a refusal on these pages is read out at once, and only their loading has shapes", () => {
+  const { view } = parseView(teamView("identity/way-back"));
+  const { host } = drawAt(view, { ...stateAt("manager", "way-back-too-soon"), ...supplied(view, "manager") }, 320);
+  same(host.querySelector(".mi-notice")?.getAttribute("role"), "alert", "the role");
+  unstage();
+  for (const [screen, contents] of Object.entries(TEAM_CONTENTS)) ok(contents.steps.some((s) => s.id === "reading") && !contents.steps.some((s) => s.id === "loading"), screen);
 });
 
 test("every step of the pages about the team fits a phone and a desk, with one filled button at most", () => {

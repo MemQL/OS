@@ -49,7 +49,7 @@ var (
 	screenPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}/[a-z][a-z0-9-]{0,39}$`)
 	doesPattern   = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,39}$`)
 
-	tones   = []string{"info", "problem", "success"}
+	tones   = []string{"info", "problem", "refusal", "success"}
 	kinds   = []string{"text", "email", "code", "choice", "multiline"}
 	weights = []string{"primary", "secondary", "quiet"}
 )
@@ -153,7 +153,8 @@ type Collection struct {
 	Actions []Action `json:"actions,omitempty"` // at most 4, none primary
 }
 
-// Notice is a message a step may show. Tone is info, problem or success.
+// Notice is a message a step may show. Tone is info, problem, refusal or success. A refusal is
+// read out at once, as a problem is, and has no colour of its own.
 type Notice struct {
 	ID   string `json:"id"`
 	Tone string `json:"tone"`
