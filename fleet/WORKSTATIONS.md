@@ -64,6 +64,8 @@ The verifier inspects snapshot metadata, roots and tags, checks repository data,
 
 ## Timing, recovery and rollback
 
+When Fleet is disabled the instance refuses new workstation downloads and machine enrollment, including previously prepared links. Erasing a person deletes their reservations, rebuild requests, download handles and stored backup evidence before deleting their devices. It leaves organization profiles and the high-water mark of assigned names intact. Backups outside Fleet have their own retention and deletion policies.
+
 A normal proof remains healthy for 25 hours. `backup.state` distinguishes `never`, `running`, `waiting`, `failed`, `stale` and `verified`. Check `updatedAt`, `checkedAt` and `lastGoodAt` when present. Always consult `blockers`. A normal snapshot never suffices for replacement.
 
 Pause the enrolled computer, drain all assignments, freeze writers and take a fresh final backup. Check the independent evidence and recovery-key custody. Prepare replacement, download, confirm the disk locally and reach the Ubuntu handoff before `installBy`, 30 minutes from the snapshot. Once `startedAt` is recorded, enrollment may finish by `expiresAt`, 24 hours from preparation. A slow install cannot extend the deadline to start another one. Pairing still requires the correct generation, current authorization, a drained pause, unchanged proof, pinned release and fresh human approval. Keep the machine quiescent through handoff.

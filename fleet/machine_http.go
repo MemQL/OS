@@ -104,7 +104,7 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/fleet/v1/")
 	var result any
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if appEnded() && (path == "pair" || path == "join" || path == "joined") {
+	if appEnded() && (path == "pair" || path == "join" || path == "joined" || strings.HasPrefix(path, "workstation/")) {
 		w.WriteHeader(501) // the program says that no machine can be added here
 		return
 	}

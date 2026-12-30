@@ -113,7 +113,7 @@ func validRequest(v string) bool {
 }
 
 func (p *provider) canEnrollWorkstation(ctx context.Context) bool {
-	if p.media == nil || p.approvals == nil {
+	if appEnded() || p.media == nil || p.approvals == nil {
 		return false
 	}
 	if p.approvalReady != nil {

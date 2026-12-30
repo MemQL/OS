@@ -89,6 +89,14 @@ func TestFleetErasesSomebodyLive(t *testing.T) {
 	}
 	for _, stmt := range []string{
 		`INSERT INTO fleet_device(account,id,digest,hardware,revoked_by) VALUES('self','theirs','a','{}',NULL),('self','others','b','{}','gone-one')`,
+		`INSERT INTO fleet_ws_counter(ordinal) VALUES(3)`,
+		`INSERT INTO fleet_ws_profile VALUES('self','standard',1,'{}')`,
+		`INSERT INTO fleet_workstation(id,account,person,request_id,hostname,platform,arch,profile,state,created_at,expires_at,machine_id,release_sha) VALUES
+		('first','self','gone-one','a','lnx-x64-001','linux','x64','{}','rebuilding',now(),now(),'theirs','old'),
+		('second','self','stays-one','b','lnx-x64-002','linux','x64','{}','rebuilding',now(),now(),'others','old'),
+		('pending','self','gone-one','c','lnx-x64-003','linux','x64','{}','pending',now(),now(),NULL,'old')`,
+		`INSERT INTO fleet_ws_rebuild VALUES('self','gone-one','a','first',2),('self','stays-one','b','second',2)`,
+		`INSERT INTO fleet_ws_download VALUES('a','first',2,now(),'a'),('b','second',2,now(),'b'),('c','pending',1,now(),'c')`,
 		`INSERT INTO fleet_invite(lookup,digest,account,person,expires) VALUES('a','a','self','gone-one',now()),('b','b','self','stays-one',now())`,
 		`INSERT INTO fleet_expected(person,account,began,expires,name) VALUES('gone-one','self',now(),now(),'desk'),('stays-one','self',now(),now(),'')`,
 	} {
@@ -105,7 +113,11 @@ func TestFleetErasesSomebodyLive(t *testing.T) {
 	for range 2 {
 		erase()
 	}
-	for table, want := range map[string]int{"fleet_machine": 1, "fleet_presence": 1, "fleet_device": 1, "fleet_invite": 1, "fleet_expected": 1, "fleet_call": 1} {
+	var ordinal int
+	if err := db.QueryRowContext(ctx, "SELECT ordinal FROM fleet_ws_counter").Scan(&ordinal); err != nil || ordinal != 3 {
+		t.Fatal("erasing somebody must not reallocate their computer names", ordinal, err)
+	}
+	for table, want := range map[string]int{"fleet_workstation": 1, "fleet_ws_rebuild": 1, "fleet_ws_download": 1, "fleet_ws_profile": 1, "fleet_machine": 1, "fleet_presence": 1, "fleet_device": 1, "fleet_invite": 1, "fleet_expected": 1, "fleet_call": 1} {
 		rows, err := db.QueryContext(ctx, "SELECT x::text FROM "+table+" x")
 		if err != nil {
 			t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 
 	ws "github.com/MemQL/OS/fleet/machine/workstation"
 	"github.com/MemQL/OS/fleet/queue"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 func TestWorkstationImageLive(t *testing.T) {
@@ -49,6 +50,11 @@ func TestWorkstationImageLive(t *testing.T) {
 	if err != nil || !v.Matches(bytes.NewReader(b)) || v.ID != r.ID || v.Origin != testOrigin || v.Hostname != r.Hostname {
 		t.Fatal("personalization", err)
 	}
+	// Withdrawing Fleet invalidates even a previously prepared address.
+	license := licensetest.Names(t)
+	get(d.URL, "", http.StatusNotFound)
+	license.Change("fleet")
+	get(d.URL, "", http.StatusOK)
 	get(d.URL+"?fake=1", "", 404)
 	get(d.URL+"0", "", 404)
 	*clock = clock.Add(16 * time.Minute)

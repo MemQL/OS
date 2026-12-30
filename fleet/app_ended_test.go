@@ -18,11 +18,16 @@ func TestNoMachineIsAddedWithoutTheApp(t *testing.T) {
 	handsOut(p)
 	license := licensetest.Names(t)
 	mac := studio()
-	for _, way := range []string{"pair", "join", "joined"} {
+	for _, way := range []string{"pair", "join", "joined", "workstation/check", "workstation/begin", "workstation/request", "workstation/claim"} {
 		if code, got := mac.tell(p, way, map[string]any{"proof": digest(mac.secret)}); code != 501 || got != nil {
 			t.Error(way, code, got)
 		}
 	}
+	p.media = &workstationRelease{origin: "https://os.example.test"}
+	if p.canEnrollWorkstation(t.Context()) {
+		t.Error("a workstation may join without the app")
+	}
+	p.media = nil
 	if len(page.asked) != 0 {
 		t.Error("somebody was asked", page.asked)
 	}

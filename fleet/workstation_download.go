@@ -227,7 +227,7 @@ func (p *provider) serveWorkstation(w http.ResponseWriter, r *http.Request) {
 	m := p.media
 	trimmed, ok := strings.CutPrefix(r.URL.Path, downloadPrefix)
 	ticket, extension := strings.CutSuffix(trimmed, ".iso")
-	if m == nil || p.db == nil || !ok || !extension || len(ticket) != 43 || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+	if appEnded() || m == nil || p.db == nil || !ok || !extension || len(ticket) != 43 || r.URL.RawQuery != "" || r.URL.RawPath != "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
