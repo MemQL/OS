@@ -53,34 +53,7 @@ func TestAnswersLive(t *testing.T) {
 		}
 		return
 	}
-	answers := map[string][]told{}
-	var mu sync.Mutex
-	var all sync.WaitGroup
-	at := make(chan bool, 8)                                               // as many at once
-	ports, _ := strconv.Atoi(cmp.Or(os.Getenv("LIVE_PORT_BASE"), "18460")) // as scripts/live.sh has them
-	folder := t.TempDir()
-	for i, a := range askers() {
-		if !people.MatchString(a.name) {
-			continue
-		}
-		all.Go(func() {
-			at <- true
-			defer func() { <-at }()
-			file := filepath.Join(folder, fmt.Sprint(i))
-			asks := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAnswersLive$", "-test.count=1", "-test.timeout=20m")
-			asks.Env = append(os.Environ(), "ANSWERS_ASKER="+a.name, "ANSWERS_INTO="+file, fmt.Sprint("LIVE_PORTS=", ports+1540+100*i))
-			says, err := asks.CombinedOutput()
-			var got []told
-			if text, readErr := os.ReadFile(file); err != nil || readErr != nil || json.Unmarshal(text, &got) != nil {
-				t.Errorf("%s was not asked everything: %v\n%s", a.name, err, lastOf(says))
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			answers[a.name] = got
-		})
-	}
-	all.Wait()
+	answers := asksEverybody(t, people.MatchString)
 	if t.Failed() {
 		return
 	}
@@ -108,6 +81,42 @@ func TestAnswersLive(t *testing.T) {
 	}
 	was := slices.DeleteFunc(strings.Split(string(text), "\n"), func(line string) bool { return line == "" || strings.HasPrefix(line, "#") })
 	isAnother(t, was, is)
+}
+
+// asksEverybody asks everybody of whom who says yes, each in a process of its own, which gets more in
+// its environment.
+func asksEverybody(t *testing.T, who func(name string) bool, more ...string) map[string][]told {
+	t.Helper()
+	answers := map[string][]told{}
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	at := make(chan bool, 8)                                               // as many at once
+	ports, _ := strconv.Atoi(cmp.Or(os.Getenv("LIVE_PORT_BASE"), "18460")) // as scripts/live.sh has them
+	folder := t.TempDir()
+	for i, a := range askers() {
+		if !who(a.name) {
+			continue
+		}
+		all.Go(func() {
+			at <- true
+			defer func() { <-at }()
+			file := filepath.Join(folder, fmt.Sprint(i))
+			asks := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAnswersLive$", "-test.count=1", "-test.timeout=20m")
+			asks.Env = append(os.Environ(), "ANSWERS_ASKER="+a.name, "ANSWERS_INTO="+file, fmt.Sprint("LIVE_PORTS=", ports+1540+100*i))
+			asks.Env = append(asks.Env, more...)
+			says, err := asks.CombinedOutput()
+			var got []told
+			if text, readErr := os.ReadFile(file); err != nil || readErr != nil || json.Unmarshal(text, &got) != nil {
+				t.Errorf("%s was not asked everything: %v\n%s", a.name, err, lastOf(says))
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			answers[a.name] = got
+		})
+	}
+	all.Wait()
+	return answers
 }
 
 // lastOf is the end of what a process said, without what its nodes have logged.
@@ -189,6 +198,7 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 			}
 		}
 	}()
+	w.hasOnly(t, os.Getenv("ANSWERS_HAS"))
 	w.posted.opens()
 	at := w.marks(t)
 	for i, one := range questions {
@@ -212,7 +222,7 @@ func answersOf(t *testing.T, who string, what *regexp.Regexp) (out []told) {
 			for i := range facts {
 				facts[i].Whose = whoseIsIt(facts[i].Whose)
 			}
-			out = append(out, told{Question: one.text, About: whoseIsIt(whose), Facts: facts, Sales: w.sums.tellsASum(got.body + "\n" + got.raw + "\n" + w.posted.opens())})
+			out = append(out, told{Question: one.text, About: whoseIsIt(whose), Facts: facts, App: w.appOf(one.text), Off: w.ofAppsThatAreOff(one.text, facts), Sales: w.sums.tellsASum(got.body + "\n" + got.raw + "\n" + w.posted.opens())})
 			fmt.Fprintf(&raw, "%s | %s | %v | answered in %v, looked at in %v\n    %s\n    %s\n", one.text, whose, out[len(out)-1].Facts, took, time.Since(start)-took, got.asked, said)
 			w.putBack(t, at, changes)
 			if (got.ended || one.ends) && i < len(questions)-1 {
@@ -262,7 +272,7 @@ func (w *answering) comesBack(t *testing.T, p *livePerson) {
 	}
 	w.does(t, p, "query currentUser", nil) // the first call of a session writes down which account it is in
 	if w.loses != nil {
-		if len(p.mustRows(t, w.ctx, "audiences", "query audiences()")) == 0 {
+		if auth.InstanceHas("campaigns") && len(p.mustRows(t, w.ctx, "audiences", "query audiences()")) == 0 {
 			t.Fatal("they have nothing yet that they could lose")
 		}
 		w.ticks(t, p, []string{})
