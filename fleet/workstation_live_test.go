@@ -28,6 +28,12 @@ const testOrigin = "https://fleet.example.test"
 
 func newWorkstationTest(t *testing.T) (first, other *provider, clock *time.Time) {
 	t.Helper()
+	open, clock := workstationStore(t, testOrigin)
+	return open(), open(), clock
+}
+
+func workstationStore(t *testing.T, origin string) (func() *provider, *time.Time) {
+	t.Helper()
 	dsn := dbtest.EmptyDatabase(t, "Workstation identities")
 	data := bytes.Repeat([]byte{0x23}, 1024*1024)
 	copy(data[65536:], ws.Blank())
@@ -36,7 +42,7 @@ func newWorkstationTest(t *testing.T) (first, other *provider, clock *time.Time)
 		t.Fatal(err)
 	}
 	_, signer, _ := ed25519.GenerateKey(rand.Reader)
-	media, err := openRelease(testOrigin, "ubuntu-1", file, fmt.Sprintf("%x", sha256.Sum256(data)), 65536, signer)
+	media, err := openRelease(origin, "ubuntu-1", file, fmt.Sprintf("%x", sha256.Sum256(data)), 65536, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +65,7 @@ func newWorkstationTest(t *testing.T) (first, other *provider, clock *time.Time)
 		wsApprovals(p)
 		return p
 	}
-	return open(), open(), &now
+	return open, &now
 }
 
 func newReservation(i int) map[string]any {
@@ -162,6 +168,98 @@ func TestWorkstationIdentitiesLive(t *testing.T) {
 	}
 	if got := wsCall(t, p, a, "workstationReserve", newReservation(99)); !got.OK || got.Workstation.Hostname != "lnx-x64-014" {
 		t.Fatal("reuse", got)
+	}
+}
+
+func TestWorkstationInstancesLive(t *testing.T) {
+	// Use separate stores with identical people, account names, request IDs
+	// and image bytes. Only one company chose a wireless network and a NAS.
+	open, _ := workstationStore(t, testOrigin)
+	second, _ := workstationStore(t, "https://second.example.test")
+	p, q := open(), second()
+	a := queue.Actor{Account: "one", Person: "owner"}
+	profile := ws.Default()
+	profile.Network = ws.Network{Mode: "wifi", SSID: "Office"}
+	profile.Storage = ws.Storage{Mode: "nas", Host: "nas.example.test", Share: "backup"}
+	profile.Backup = ws.Backup{Mode: "restic", Required: true}
+	saved := wsCall(t, p, a, "workstationProfile", map[string]any{"profile": profile, "revision": 1})
+	if !saved.OK || saved.Profile.Revision != 2 {
+		t.Fatal("profile was not saved")
+	}
+	req := newReservation(1)
+	req["revision"] = 2
+	left := wsCall(t, p, a, "workstationReserve", req).Workstation
+	right := wsCall(t, q, a, "workstationReserve", newReservation(1)).Workstation
+	if left == nil || right == nil || left.ID == right.ID || left.Hostname != "lnx-x64-001" || left.Hostname != right.Hostname {
+		t.Fatal("instance identifiers or sequence")
+	}
+	x, y := p.media.bootstrap(left), q.media.bootstrap(right)
+	if x.Origin != testOrigin || y.Origin != "https://second.example.test" || x.Network != profile.Network || y.Network != ws.Default().Network {
+		t.Fatal("setup details crossed stores")
+	}
+	var preview ws.Preview
+	wsPost(t, p, "workstation/check", "", y.Target(8), 401, nil)
+	wsPost(t, p, "workstation/check", "", x.Target(8), 200, &preview)
+	if !preview.Backup.Required || preview.Storage != "nas" {
+		t.Fatal("missing network storage policy")
+	}
+	args := map[string]any{"id": left.ID, "generation": 1}
+	if wsCall(t, q, a, "workstationDownload", args).OK {
+		t.Fatal("a reservation from another instance was accepted")
+	}
+	image := wsCall(t, p, a, "workstationDownload", args).Download
+	if image == nil {
+		t.Fatal("instance issued no image")
+	}
+	if err := p.db.(*sql.DB).Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Start a new provider and run schema installation again on the original store.
+	p = open()
+	retry := wsCall(t, p, a, "workstationReserve", req).Workstation
+	fresh := wsCall(t, p, a, "workstationDownload", args).Download
+	if retry == nil || retry.ID != left.ID || fresh == nil || fresh.SHA256 != image.SHA256 || fresh.URL == image.URL {
+		t.Fatal("restart lost the reservation or changed its bytes")
+	}
+	rows := wsCall(t, q, a, "workstations", nil)
+	if len(rows.Workstations) != 1 || rows.Workstations[0].ID != right.ID || len(rows.Profiles) != 1 || rows.Profiles[0].Storage.Mode != "none" {
+		t.Fatal("another instance changed the default profile or rows")
+	}
+}
+
+func TestWorkstationCounterLive(t *testing.T) {
+	p, _, _ := newWorkstationTest(t)
+	a := queue.Actor{Account: "one", Person: "owner"}
+	other := queue.Actor{Account: "two", Person: "owner"}
+	if err := p.with(t.Context(), other.Account, func(s *session) error {
+		for _, name := range []string{"LNX-X64-999", "lnx-x64-1000"} {
+			if !s.q.PairNamed(other, queue.Agent{Account: other.Account, ID: name}, name) {
+				return errors.New("existing machine fixture")
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.db.ExecContext(t.Context(), "INSERT INTO fleet_ws_counter(ordinal) VALUES(998)"); err != nil {
+		t.Fatal(err)
+	}
+	next := wsCall(t, p, a, "workstationReserve", newReservation(1)).Workstation
+	if next == nil || next.Hostname != "lnx-x64-1001" {
+		t.Fatal("existing machine collision at width change")
+	}
+	if _, err := p.db.ExecContext(t.Context(), "UPDATE fleet_ws_counter SET ordinal=$1", ws.MaxOrdinal-1); err != nil {
+		t.Fatal(err)
+	}
+	last := wsCall(t, p, a, "workstationReserve", newReservation(2)).Workstation
+	if last == nil || last.Hostname != "lnx-x64-99999" {
+		t.Fatal("last ordinal")
+	}
+	if got := wsCall(t, p, a, "workstationReserve", newReservation(3)); got.Code != "exhausted" || got.OK {
+		t.Fatal("counter wrapped")
+	}
+	if got := wsCall(t, p, a, "workstationReserve", newReservation(2)); !got.OK || got.Workstation.ID != last.ID {
+		t.Fatal("exhaustion blocked a retry")
 	}
 }
 
