@@ -133,7 +133,7 @@ func (c *Client) post(ctx context.Context, path, key string, data, out any) erro
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", "memql-fleet/"+Version)
 	// A machine without a key is one that asks to be added.
-	if path != "pair" && path != "join" && path != "joined" {
+	if !workstationPublic(path) && path != "pair" && path != "join" && path != "joined" {
 		if !validKey.MatchString(key) {
 			return ErrRefused
 		}

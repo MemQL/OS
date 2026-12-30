@@ -1,0 +1,73 @@
+# Fleet workstations, version 1
+
+A workstation is a reservation linked to a Fleet machine. The machine keeps its identity across installations. A bootable file conveys the intended instance and an invitation to ask for admission. A download never admits a device. A replacement never issues an erase command.
+
+## Calls and data
+
+Use the ordinary signed-in Fleet transport and capability discovery. The account and person come from the authenticated actor. Each row is visible to the reserving person in that account. The normal machine enrollment path remains available. See [typed inputs and limits](machine/workstation/profile.go) and [database definitions](schema.sql).
+
+| Task | Inputs | Access and behavior |
+| --- | --- | --- |
+| `fleetWorkstations.list` | Empty | Machines. Returns one record with `ok`, `version`, `platforms`, `profiles` and `workstations`. Read the platform flags before offering installation. |
+| `fleetWorkstationProfile.save` | `profile, revision` | Manage. Use zero to create, the displayed revision to change. A conflict returns `staleProfile`. A saved policy never changes an existing reservation. |
+| `fleetWorkstationReserve.create` | `requestId, platform, arch, profileId, revision` | Machines. Generate one canonical UUID per intended workstation and reuse it on retry. |
+| `fleetWorkstationDownload.prepare` | `id, generation` | Machines. Returns `download.url, filename, size, version, sha256, expiresAt`. Refetch after expiry. Adopt the generation in the response. |
+| `fleetWorkstationCancel.cancel` | `id, generation` | Machines. Invalidates pending media. Cancelling replacement preserves the prior machine and its pause. |
+| `fleetWorkstationRebuild.prepare` | `id, generation, requestId` | Machines. Prepare a replacement only after the owner approves the target and verifies recovery. Reuse the UUID for a retry. |
+
+Mutations return `ok` and, as applicable, `code`, `workstation`, `profile` or `download`. Treat null as absent. Check `ok` before acting. Refetch after a change. Do not automatically retry destructive intent on a new generation. The list caps at 200, prioritizing pending work. The status of an enrolled computer comes from the machine with the matching `machineId`.
+
+The platform is `linux` and architecture is `x64` in this release. The other combinations are reserved. The counter is shared across the instance, starts at one and ends at 99999 without wrapping. `lnx-x64-001` is an example. A second download keeps the name. The default profile `standard` starts at revision one with Ethernet. Use explicit, allowlisted profile settings. Keep all credentials out of profile fields, including the name and SSID. An SSID included on an image is visible to anyone who has it.
+
+Use the authenticated headless operations directly. The setup program and presentation are supplied by the operator. Ordinary assistant tool discovery does not expose these operations.
+
+## Release and transport
+
+An unset `MEMQL_WORKSTATION_IMAGE` disables media issuance. Build the immutable Linux x64 base with the operator's completed setup executable, its pinned verification key and a blank, aligned 16 KiB slot. Review the signed upstream distribution and build inputs, expected files and independent release digest before mounting the base and same-stem JSON inventory read-only. Use the same trusted release on the API and sites nodes. Each process that loads Fleet requires its own signing input. Configuration errors stop startup. Require a working identity approval service and the correct external HTTPS origin.
+
+| Configuration | Source |
+| --- | --- |
+| `MEMQL_WORKSTATION_IMAGE` | Absolute path to the immutable `.iso` with adjacent `.json` inventory |
+| `MEMQL_WORKSTATION_VERSION` | Approved release name, matching the inventory |
+| `MEMQL_WORKSTATION_SHA256` | Independently pinned lowercase digest of the base |
+| `MEMQL_WORKSTATION_OFFSET` | Decimal byte offset of the blank slot |
+| `MEMQL_WORKSTATION_PUBLIC_KEY` | Standard base64 of the 32-byte Ed25519 public key pinned in the Linux agent |
+| `MEMQL_WORKSTATION_SIGNER_FD` | Number of an inherited pipe, at least 3. A trusted launcher writes the 32 raw seed bytes from a secret manager. |
+| `MEMQL_WORKSTATION_BACKUP_PUBLIC_KEY` | Different verifier public key in standard base64. Omission blocks recovery authorization. |
+
+Preallocate one set of inputs per process. Keep both signing keys, machine credentials and recovery passwords out of arguments, files, logs and installation media. Use a separate trust boundary per deployment. Pin each approved digest outside the directory holding the image. Never use a test signing identity for a release.
+
+Allow streamed GET and HEAD with byte ranges under `/fleet/v1/workstation/download/`. Disable proxy response buffering, caching and URL logging for that prefix. Use timeouts and response limits suitable for the complete image. The digest in the download response covers the personalized bytes. Verify it independently before boot. The bootstrap's signature and normalized base checksum are checked again by the installer. Booting executes code from the medium, so this internal check cannot replace external verification.
+
+The default reservation lasts 24 hours. A file ticket lasts at most 15 minutes. Keep the URL private. Only its digest is persisted. A new preparation may evict older tickets for that reservation. Range requests recheck membership, generation, state and release. Only explicit preparation can renew an expired unpaired reservation, and only while its profile revision is current. Cancellation and pairing invalidate tickets. Retire old releases after outstanding handoffs have completed or been explicitly cancelled. Changing the pinned release invalidates outstanding admission against the old base.
+
+## Enrollment
+
+Only the installer calls the following POST routes under `/fleet/v1/workstation/`. Send one bounded JSON object and never log request bodies, approval URLs, numbers, or authorization headers. See [machine calls](machine/workstation.go), [messages](machine/workstation/enrollment.go) and [signed media](machine/workstation/media.go).
+
+1. `check` validates the target against the current reservation. The narrow preview contains the permitted choices. The operator reviews the exact local disk, hostname, instance and software. Only a replacement calls `begin`, at the last handoff to the native installer. There is no remote disk operation.
+2. The installed agent generates and securely stores a new random key. `request` binds a proof of the key to the instance and target facts. Have the owner compare the number on the workstation with the trusted approval page. `claim` consumes that approval for the same owner, proof and target. A different person, generation or key cannot claim it.
+3. Authenticated `context` returns the active device, pinned profile, pause and epoch and, on replacement, a restore point. It allows safe recovery from a lost reply. `progress` accepts only running, waiting and failed events for a specific backup attempt. `backup` accepts a signed proof. These device operations can work while the machine is paused.
+
+## Independent recovery verification
+
+`make backup-verifier` builds `bin/memql-backup-verify` for a trusted Linux x64 recovery host. Keep this host and its credentials separate from every workstation, with a distinct hostname, a non-root service account, trusted `/usr/bin/restic` and `/usr/bin/findmnt`. Use a protected read-only snapshot or keep the repository idle during the lock-free check. Mount the approved storage at a dedicated absolute directory with `nodev,nosuid,noexec`. Network shares require the configured UNC and encrypted CIFS. The local alternative requires a distinct approved block filesystem. Repositories live under `workstations/<id>/restic` on that mount.
+
+The verifier takes the mount directory as its sole argument. A trusted process supplies all of the following.
+
+* Send a strict JSON policy on stdin, limited to 16 KiB. Fields are `device`, `roots`, `snapshot`, `expectedFiles`, `expectedBytes`, `sample`, `sampleSHA256` and `final`. Use trusted inventory and independent expectations. Check the device, account, source, coverage, scope and destination before signing. Never accept policy supplied by the source computer on its own authority.
+* Use the [device schema](machine/workstation/enrollment.go), the full snapshot ID, exact file and byte totals and a nonempty sample path relative to the selected home roots. Use lowercase SHA-256. No path to a credential belongs in the policy.
+* Pipe the raw 32-byte verifier signing seed to descriptor 3 and the independently recovered Restic password to descriptor 4. Close the write ends. Neither credential is part of the policy or the result.
+* Check the exit status. Only a successful check returns a signed proof on stdout. Forward that JSON unchanged to the authenticated machine's backup submission. The machine cannot sign evidence. On failure keep the original machine and snapshots intact.
+
+The verifier inspects snapshot metadata, roots and tags, checks repository data, counts files and bytes, reads a known sample back and checks its digest. The server validates the signature, destination, generation, attempt, epoch, freshness and coverage. An incomplete check cannot lower the historical file count. A drop of more than 20 percent or a scope change blocks a rebuild. Verify unexpected differences manually even within that margin.
+
+## Timing, recovery and rollback
+
+A normal proof remains healthy for 25 hours. `backup.state` distinguishes `never`, `running`, `waiting`, `failed`, `stale` and `verified`. Check `updatedAt`, `checkedAt` and `lastGoodAt` when present. Always consult `blockers`. A normal snapshot never suffices for replacement.
+
+Pause the enrolled computer, drain all assignments, freeze writers and take a fresh final backup. Check the independent evidence and recovery-key custody. Prepare replacement, download, confirm the disk locally and reach the Ubuntu handoff before `installBy`, 30 minutes from the snapshot. Once `startedAt` is recorded, enrollment may finish by `expiresAt`, 24 hours from preparation. A slow install cannot extend the deadline to start another one. Pairing still requires the correct generation, current authorization, a drained pause, unchanged proof, pinned release and fresh human approval. Keep the machine quiescent through handoff.
+
+On cancellation or expiry, retain the prior credential until replacement is actually approved. If installation already began, preserve the recovery source and diagnose the pending enrollment before attempting another install. Successful claim rotates the old key and keeps the machine ID. Recover only selected data into a fresh staging area. Verify the recovered files, service startup, heartbeat and a new backup before retiring old snapshots. Do not restore device identity, host keys or live application credentials from a previous generation.
+
+For rollout, exercise both firmware paths, concurrent reservations, loss of a reply, denial, cancellation, a failed backup, restore and replacement on disposable instances. To retreat, stop new issuance, let active handoffs finish, invalidate unused invitations and remove release configuration before reverting binaries. The schema additions can remain. Preserve backups, names, counters and the last working release. Never use a rollback to replay a credential or an approval.

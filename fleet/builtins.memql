@@ -200,3 +200,59 @@ builtin fleetExpect {
 @description("Whether a machine can be added now, until when, and with which command.")
 builtin fleetExpected {
 }
+
+@executor("integration.fleet.workstations")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("List workstation platforms, profiles and your reservations.")
+builtin fleetWorkstations {
+}
+
+@executor("integration.fleet.workstationProfile")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/manage")
+@description("Save a non-secret workstation profile at its current revision.")
+builtin fleetWorkstationProfile {
+  profile object!
+  revision int!
+}
+
+@executor("integration.fleet.workstationReserve")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Reserve a unique workstation name once for this request.")
+builtin fleetWorkstationReserve {
+  requestId string!
+  platform string!
+  arch string!
+  profileId string!
+  revision int!
+}
+
+@executor("integration.fleet.workstationDownload")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Prepare a temporary download for your pending workstation.")
+builtin fleetWorkstationDownload {
+  id string!
+  generation int!
+}
+
+@executor("integration.fleet.workstationCancel")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Cancel pending media without removing the enrolled machine.")
+builtin fleetWorkstationCancel {
+  id string!
+  generation int!
+}
+
+@executor("integration.fleet.workstationRebuild")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Prepare replacement media only after a verified final backup. This cannot erase a machine.")
+builtin fleetWorkstationRebuild {
+  id string!
+  generation int!
+  requestId string!
+}

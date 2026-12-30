@@ -1656,18 +1656,18 @@ appForMe, deployables, for one website | any | refused: capability_not_held | a 
 appForMe, deployables, for one website | theirs in no account, nobody's, a client's person's, a client's | offers deployableInventory.list | Owner, Manager, deployables, pipelines/connect, reviews/decide, wholesale, a member with deployables/build and pipelines/connect
 appForMe, email |  | offers email.connection | Owner, Manager
 appForMe, email |  | refused: capability_not_held | a member
-appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Manager, fleet/add
+appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetWorkstationCancel.cancel, fleetWorkstationDownload.prepare, fleetWorkstationRebuild.prepare, fleetWorkstationReserve.create, fleetWorkstations.list | Owner, Manager, fleet/add
 appForMe, fleet |  | offers fleetChanges.wait, fleetMachines.list | Owner, Manager, fleet/see+add+lend+manage
-appForMe, fleet |  | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read | Owner, Manager, fleet/manage
+appForMe, fleet |  | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read, fleetWorkstationProfile.save | Owner, Manager, fleet/manage
 appForMe, fleet |  | offers fleetRecipients.list | Owner, Manager, fleet/lend
 appForMe, fleet |  | refused: capability_not_held | a member, but not fleet/see+add+lend+manage
-appForMe, fleet, for one machine | theirs | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetPause.pause, fleetRemove.remove, fleetRename.rename, fleetUnlend.unshare | Owner, Manager, fleet/add
+appForMe, fleet, for one machine | theirs | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetPause.pause, fleetRemove.remove, fleetRename.rename, fleetUnlend.unshare, fleetWorkstationCancel.cancel, fleetWorkstationDownload.prepare, fleetWorkstationRebuild.prepare, fleetWorkstationReserve.create, fleetWorkstations.list | Owner, Manager, fleet/add
 appForMe, fleet, for one machine | any | offers fleetChanges.wait, fleetMachines.list | Owner, Manager, fleet/see+add+lend+manage
 appForMe, fleet, for one machine | theirs | offers fleetLend.share | Owner, Manager
-appForMe, fleet, for one machine | any | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read | Owner, Manager, fleet/manage
+appForMe, fleet, for one machine | any | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read, fleetWorkstationProfile.save | Owner, Manager, fleet/manage
 appForMe, fleet, for one machine | any | offers fleetRecipients.list | Owner, Manager, fleet/lend
 appForMe, fleet, for one machine | any | refused: capability_not_held | a member, but not fleet/see+add+lend+manage
-appForMe, fleet, for one machine | another member's, a member's, a Manager's, the Owner's, a client's person's | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Manager, fleet/add
+appForMe, fleet, for one machine | another member's, a member's, a Manager's, the Owner's, a client's person's | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetWorkstationCancel.cancel, fleetWorkstationDownload.prepare, fleetWorkstationRebuild.prepare, fleetWorkstationReserve.create, fleetWorkstations.list | Owner, Manager, fleet/add
 appForMe, fleet, for one machine | another member's, a member's, a Manager's, the Owner's | offers fleetRemove.remove | Owner, Manager
 appForMe, fleet, for one machine | the Owner's | offers fleetLend.share, fleetPause.pause, fleetRename.rename, fleetUnlend.unshare | Owner
 appForMe, identity |  | offers accounts.list, authSessionsForSelf.read, authSessionsForSelfIncludingRevoked.read, badgesForSelf.read, clearMyAvatar.remove, currentUser.read, identity.activity, identity.avatar, identity.badges, identity.passkeys, identity.personalTokens, identity.privacy, identity.sessions, passkeysForSelf.read, patIdentitiesForSelf.read, signInIdentitiesForSelf.read, updateMyName.edit, updateMyPreferences.edit | everybody but a badge of the Owner
@@ -1812,6 +1812,18 @@ fleetUnlend | any | refused: capability_not_held (execute app:fleet/machines) | 
 fleetUnlend | another member's, a member's, a Manager's, a client's person's | refused: capability_not_held | Owner, Manager, fleet/add
 fleetUnlend | the Owner's | changes fleet_machine | Owner
 fleetUnlend | the Owner's | refused: capability_not_held | Manager, fleet/add
+fleetWorkstationCancel |  | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
+fleetWorkstationCancel |  | says unavailable | Owner, Manager, fleet/add
+fleetWorkstationDownload |  | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
+fleetWorkstationDownload |  | says unavailable | Owner, Manager, fleet/add
+fleetWorkstationProfile |  | refused: capability_not_held (execute app:fleet/manage) | a member, but not fleet/manage
+fleetWorkstationProfile |  | says unavailable | Owner, Manager, fleet/manage
+fleetWorkstationRebuild |  | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
+fleetWorkstationRebuild |  | says unavailable | Owner, Manager, fleet/add
+fleetWorkstationReserve |  | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
+fleetWorkstationReserve |  | says unavailable | Owner, Manager, fleet/add
+fleetWorkstations |  | is answered | Owner, Manager, fleet/add
+fleetWorkstations |  | refused: capability_not_held (execute app:fleet/machines) | a member, but not fleet/add
 cancelUserDeletion |  | changes user: somebody's | Owner, Manager
 cancelUserDeletion |  | refused: capability_not_held (update principal) | a member
 configureSelfAccount | theirs, another member's, a member's, a Manager's, a client's person's | refused: person_session_required | a badge of the Owner

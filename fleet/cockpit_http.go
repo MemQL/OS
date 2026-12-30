@@ -106,9 +106,10 @@ type approvalPage struct {
 	signIn string // the node's address, as the other nodes reach it
 	now    func() time.Time
 
-	mu    sync.Mutex
-	none  bool // what it said last
-	again time.Time
+	mu        sync.Mutex
+	confirmed bool // last probe was a successful response
+	none      bool // what it said last
+	again     time.Time
 }
 
 // missing is whether there is none. A node that does not answer leaves it as it
@@ -120,13 +121,24 @@ func (a *approvalPage) missing(ctx context.Context) bool {
 		return a.none
 	}
 	a.again = a.now().Add(10 * time.Second)
+	a.confirmed = false
 	switch a.ask(context.WithoutCancel(ctx)) {
 	case http.StatusOK:
+		a.confirmed = true
 		a.none, a.again = false, a.now().Add(time.Minute)
 	case http.StatusNotFound:
 		a.none, a.again = true, a.now().Add(time.Minute)
 	}
 	return a.none
+}
+
+// verified is stricter than the ordinary command path. Preparing an
+// installer requires a positive result from the sign-in service.
+func (a *approvalPage) verified(ctx context.Context) bool {
+	a.missing(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.confirmed && a.now().Before(a.again)
 }
 
 // ask asks for the page's script, which is there when the page is. The page

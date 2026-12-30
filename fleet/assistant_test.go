@@ -176,7 +176,13 @@ var asked = map[string]map[string]any{
 	"unlend":   {"id": "m1", "capability": "inference", "kind": "person", "who": "u2"},
 	"remove":   {"id": "m1"}, "removeSays": {"id": "m1"}, "recipients": nil, "models": nil, "changes": nil,
 	"expect": nil, "expected": nil,
-	"modelUse": {"size": "small", "model": "small-model", "chosen": true},
+	"workstations":        nil,
+	"workstationProfile":  {"profile": map[string]any{}, "revision": 1},
+	"workstationReserve":  {"requestId": "00000000-0000-4000-8000-000000000001", "platform": "linux", "arch": "x64", "profileId": "standard", "revision": 1},
+	"workstationDownload": {"id": "one", "generation": 1},
+	"workstationRebuild":  {"id": "one", "generation": 1, "requestId": "00000000-0000-4000-8000-000000000002"},
+	"workstationCancel":   {"id": "one", "generation": 1},
+	"modelUse":            {"size": "small", "model": "small-model", "chosen": true},
 }
 
 // withOneMachine is Fleet over that storage.

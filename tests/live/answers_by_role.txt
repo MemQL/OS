@@ -2829,15 +2829,15 @@ appForMe, deployables, for one website | a client's person's, a client's | offer
 appForMe, deployables, for one website | a client's person's, a client's | offers deployables.storeSetup | the Owner at Client[M]
 appForMe, email |  | offers email.connection | Owner, but not the Owner at Client[M]
 appForMe, email |  | refused: capability_not_held | Developer, Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
-appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+appForMe, fleet |  | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetWorkstationCancel.cancel, fleetWorkstationDownload.prepare, fleetWorkstationRebuild.prepare, fleetWorkstationReserve.create, fleetWorkstations.list | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
 appForMe, fleet |  | offers fleetChanges.wait, fleetMachines.list | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], but not a badge of the Owner
-appForMe, fleet |  | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read | Owner
+appForMe, fleet |  | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read, fleetWorkstationProfile.save | Owner
 appForMe, fleet |  | offers fleetRecipients.list | Owner, Developer[ODAM]
 appForMe, fleet |  | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer, Client, Closed client, a badge of the Owner
-appForMe, fleet, for one machine | any | offers fleet.pair, fleetExpect.add, fleetExpected.status | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+appForMe, fleet, for one machine | any | offers fleet.pair, fleetExpect.add, fleetExpected.status, fleetWorkstationCancel.cancel, fleetWorkstationDownload.prepare, fleetWorkstationRebuild.prepare, fleetWorkstationReserve.create, fleetWorkstations.list | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
 appForMe, fleet, for one machine | any | offers fleetChanges.wait, fleetMachines.list | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], but not a badge of the Owner
 appForMe, fleet, for one machine | theirs | offers fleetLend.share | Owner, Developer[ODAM], but not the Owner at Client[M], a Developer at Client[D]
-appForMe, fleet, for one machine | any | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read | Owner
+appForMe, fleet, for one machine | any | offers fleetModelUse.stop, fleetModelUse.use, fleetModels.list, fleetSettings.limits, fleetSettings.models, fleetSettings.read, fleetWorkstationProfile.save | Owner
 appForMe, fleet, for one machine | theirs | offers fleetPause.pause, fleetRemove.remove, fleetRename.rename, fleetUnlend.unshare | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not the Owner at Client[M], a Developer at Client[D], a badge of the Owner
 appForMe, fleet, for one machine | any | offers fleetRecipients.list | Owner, Developer[ODAM]
 appForMe, fleet, for one machine | any | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer, Client, Closed client, a badge of the Owner
@@ -3085,6 +3085,27 @@ fleetUnlend | the Organization Owner's | is answered | Owner[O], Developer[O], A
 fleetUnlend | the Organization Owner's | refused: capability_not_held | Owner[DAMV-], Developer[DAMV-], Admin[DAMV-], Member[DAMV-]
 fleetUnlend | the Instance Owner's | is answered | Owner, but not the Owner at Client[M]
 fleetUnlend | the Instance Owner's | refused: capability_not_held | Developer, Admin, Member, the Owner at Client[M]
+fleetWorkstationCancel |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[V-]
+fleetWorkstationCancel |  | refused: capability_not_held (execute app:fleet/machines) | Viewer, Client, Closed client
+fleetWorkstationCancel |  | refused: person_session_required | a badge of the Owner
+fleetWorkstationCancel |  | says unavailable | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+fleetWorkstationDownload |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[V-]
+fleetWorkstationDownload |  | refused: capability_not_held (execute app:fleet/machines) | Viewer, Client, Closed client
+fleetWorkstationDownload |  | refused: person_session_required | a badge of the Owner
+fleetWorkstationDownload |  | says unavailable | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+fleetWorkstationProfile |  | refused: capability_not_held (execute app:fleet/manage) | everybody but Owner
+fleetWorkstationProfile |  | says unavailable | Owner
+fleetWorkstationRebuild |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[V-]
+fleetWorkstationRebuild |  | refused: capability_not_held (execute app:fleet/machines) | Viewer, Client, Closed client
+fleetWorkstationRebuild |  | refused: person_session_required | a badge of the Owner
+fleetWorkstationRebuild |  | says unavailable | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+fleetWorkstationReserve |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[V-]
+fleetWorkstationReserve |  | refused: capability_not_held (execute app:fleet/machines) | Viewer, Client, Closed client
+fleetWorkstationReserve |  | refused: person_session_required | a badge of the Owner
+fleetWorkstationReserve |  | says unavailable | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+fleetWorkstations |  | is answered | Owner, Developer[ODAM], Admin[ODAM], Member[ODAM], but not a badge of the Owner
+fleetWorkstations |  | refused: capability_not_held | Developer[V-], Admin[V-], Member[V-], a badge of the Owner
+fleetWorkstations |  | refused: capability_not_held (execute app:fleet/machines) | Viewer, Client, Closed client
 cancelUserDeletion |  | changes user: somebody's | Owner, Developer, Admin
 cancelUserDeletion |  | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
 configureSelfAccount | theirs, another Developer's, a Member's, the Organization Owner's, a client's person's, a closed client's person's | refused: person_session_required | a badge of the Owner

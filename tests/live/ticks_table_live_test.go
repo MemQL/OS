@@ -101,11 +101,11 @@ var enough = map[string][]use{
 	"fleet/see": about("", "fleetMachines", "fleetChanges"),
 	// Of machines of their own somebody has only those that fleet/add lets them have.
 	"fleet/use": append(about("", "fleetAsk, any machine"), about(theirs, "fleetAnswer", "fleetCancel")...),
-	"fleet/add": append(about("", "fleetPairCode", "fleetExpect", "fleetExpected"),
+	"fleet/add": append(about("", "fleetPairCode", "fleetExpect", "fleetExpected", "fleetWorkstations", "fleetWorkstationReserve", "fleetWorkstationDownload", "fleetWorkstationCancel", "fleetWorkstationRebuild"),
 		about(theirs, "fleetPause", "fleetRevoke", "fleetPrivate", "fleetRename", "fleetUnlend", "fleetRemove", "fleetRemoveSays")...),
 	"fleet/lend": append(about("", "fleetRecipients"), about(theirs, "fleetShare", "fleetLend", "fleetLendSays")...),
 	// With it somebody sees everybody's computers, as the Owner does.
-	"fleet/manage": append(about("", "fleetMachines, everybody's", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
+	"fleet/manage": append(about("", "fleetWorkstationProfile", "fleetMachines, everybody's", "fleetSettings, reading them", "fleetSettings, changing them", "fleetModels", "fleetModelUse"), about(aDevelopers, "fleetManageRevoke")...),
 
 	"pipelines/see": about("", "listPlatformRepositories"),
 	"pipelines/connect": slices.Concat(about("", "sourceCredentialCreate"), about(theirs, "sourceCredentialRevoke", "deployableSection, sourceConnection", "deployableChange, sourceConnection: checkConnection"), about(theOrgs, "packageRegisterSource", "deployableSource", "deployablePlacement, all"),
@@ -147,12 +147,17 @@ var askedHere = map[string]ask{
 // readers are the builtins that only read. What is done on a page of theirs changes something.
 var readers = []string{"brandKitList", "brandKitResolve", "brandAssetRead", "brandOutputList", "brandOutputRead", "campaignCount", "campaignPeople", "campaignSendingReadiness", "commerceStatistics",
 	"deployableInventory", "deployableSource", "deployableDetails", "deployableHealth", "deployableSection", "deployablePlacement",
-	"fleetMachines", "fleetChanges", "fleetExpected", "fleetRecipients", "fleetModels", "fleetRemoveSays", "fleetLendSays", "fleetAnswer", "customDomainDNSGuidance", "listPlatformRepositories", "automationGraph"}
+	"fleetMachines", "fleetChanges", "fleetExpected", "fleetWorkstations", "fleetRecipients", "fleetModels", "fleetRemoveSays", "fleetLendSays", "fleetAnswer", "customDomainDNSGuidance", "listPlatformRepositories", "automationGraph"}
 
 // goesOn are the calls that go on after their answer, and how the kinds of record and the tables
 // of their app begin, which are all that they write. The page of a website has a section for the
 // applications of its store and one for how that sells wholesale, and these are Wholesale's.
 var goesOn = map[string][]string{
+	"fleetWorkstationReserve":        {"fleet_"},
+	"fleetWorkstationDownload":       {"fleet_"},
+	"fleetWorkstationCancel":         {"fleet_"},
+	"fleetWorkstationRebuild":        {"fleet_"},
+	"fleetWorkstationProfile":        {"fleet_"},
 	"deployableChange":               {"v1:deployables:", "deployables_", "instance_hostnames"},
 	"deployableChange, applications": {"v1:wholesale:"},
 	"deployableChange, wholesale":    {"v1:wholesale:"},
@@ -166,6 +171,11 @@ var goesOn = map[string][]string{
 
 // writesNothing are the uses of other calls that write nothing even for the Owner, and why.
 var writesNothing = map[string]string{
+	"fleetWorkstationReserve":         "the test instance has no workstation image configured",
+	"fleetWorkstationDownload":        "the test instance has no workstation image configured",
+	"fleetWorkstationCancel":          "the test instance has no workstation image configured",
+	"fleetWorkstationRebuild":         "the test instance has no workstation image configured",
+	"fleetWorkstationProfile":         "the test instance has no workstation image configured",
 	"campaignSendNewsletter":          "it says what would be sent, and what confirms it",
 	"fleetSettings, reading them":     "it is asked without a change",
 	"sitePreviewOpen":                 "it answers with the address of the sandbox",

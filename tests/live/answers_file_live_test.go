@@ -443,6 +443,11 @@ var theAnswer = []string{"says yes", "says no"}
 // nobodyIsAnswered are the questions that nobody gets an answer to, each with the reason: a call, one
 // of its uses, or one about the records of that sort alone ("the question | whose").
 var nobodyEverIsAnswered = map[string]string{
+	"fleetWorkstationReserve":                                 "the test instance has no signed workstation release, so it cannot issue or change media",
+	"fleetWorkstationProfile":                                 "the test instance has no signed workstation release, so it cannot issue or change media",
+	"fleetWorkstationCancel":                                  "the test instance has no signed workstation release, so it cannot issue or change media",
+	"fleetWorkstationDownload":                                "the test instance has no signed workstation release, so it cannot issue or change media",
+	"fleetWorkstationRebuild":                                 "the test instance has no signed workstation release, so it cannot issue or change media",
 	"accessRequestExpirySweep":                                theServerAsks,
 	"accountDeletionSweep":                                    theServerAsks,
 	"accountAccessUpdate, a place: an Owner's":                "an account has one owner, who hands it on",

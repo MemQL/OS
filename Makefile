@@ -201,3 +201,7 @@ test-p3: pipeline-cli
 
 commerce-cli:
 	$(GO) build -o bin/os-commerce ./cmd/os-commerce
+
+.PHONY: backup-verifier
+backup-verifier:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -buildvcs=false -o bin/memql-backup-verify ./cmd/memql-backup-verify

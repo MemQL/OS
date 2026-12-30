@@ -1,0 +1,71 @@
+//go:build live
+
+package fleet
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	ws "github.com/MemQL/OS/fleet/machine/workstation"
+	"github.com/MemQL/OS/fleet/queue"
+)
+
+func TestWorkstationImageLive(t *testing.T) {
+	p, p2, clock := newWorkstationTest(t)
+	a := queue.Actor{Account: "one", Person: "owner"}
+	r := wsCall(t, p, a, "workstationReserve", newReservation(77)).Workstation
+	args := map[string]any{"id": r.ID, "generation": 1}
+	d := wsCall(t, p, a, "workstationDownload", args).Download
+	if d == nil || d.Size <= 0 || d.Filename != "lnx-x64-001.iso" {
+		t.Fatal(d)
+	}
+	get := func(target, byterange string, want int) []byte {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		if byterange != "" {
+			req.Header.Set("Range", byterange)
+		}
+		w := httptest.NewRecorder()
+		p2.serveWorkstation(w, req)
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%d want %d", w.Code, want)
+		}
+		return w.Body.Bytes()
+	}
+	b := get(d.URL, "", 200)
+	if int64(len(b)) != d.Size || fmt.Sprintf("%x", sha256.Sum256(b)) != d.SHA256 {
+		t.Fatal("bad download")
+	}
+	if !bytes.Equal(get(d.URL, "bytes=65530-65542", 206), b[65530:65543]) {
+		t.Fatal("range mismatch")
+	}
+	v, err := ws.Verify(b[65536:65536+ws.SlotSize], p.media.signer.Public().(ed25519.PublicKey), *clock)
+	if err != nil || !v.Matches(bytes.NewReader(b)) || v.ID != r.ID || v.Origin != testOrigin || v.Hostname != r.Hostname {
+		t.Fatal("personalization", err)
+	}
+	get(d.URL+"?fake=1", "", 404)
+	get(d.URL+"0", "", 404)
+	*clock = clock.Add(16 * time.Minute)
+	get(d.URL, "", 404)
+	d2 := wsCall(t, p, a, "workstationDownload", args).Download
+	if d2 == nil || d.URL == d2.URL || d.SHA256 != d2.SHA256 {
+		t.Fatal("new link changed media")
+	}
+	get(d2.URL, "", 200)
+	wsCall(t, p, a, "workstationCancel", args)
+	get(d2.URL, "", 404)
+	if err := os.Truncate(p.media.path, 0); err != nil {
+		t.Fatal(err)
+	}
+	r = wsCall(t, p, a, "workstationReserve", newReservation(88)).Workstation
+	args["id"] = r.ID
+	if v, e := p.workstation(t.Context(), a, "workstationDownload", args); e == nil && v.OK {
+		t.Fatal("changed file")
+	}
+}

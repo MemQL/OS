@@ -28,7 +28,7 @@ func TestNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 }
 
 func testNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
-	lasts := []string{"expect", "lend", "lendSays", "pair", "share"}
+	lasts := []string{"workstationProfile", "workstationReserve", "workstationDownload", "workstationCancel", "workstationRebuild", "expect", "lend", "lendSays", "pair", "share"}
 	ended := errors.New("the credential has ended")
 	seeds, err := tree.ReadFile("seeds.memql")
 	if err != nil {
@@ -121,6 +121,13 @@ func testNothingThatLastsBeforeAnAddressIsShown(t *testing.T) {
 	for _, class := range []string{"badge", "app_session"} {
 		claims := map[string]any{"sub": discoverytest.Person, "sid": "s1", "class": class, "role": "developer", "role_ceiling": "developer"}
 		for method, got := range calls(nil, auth.ContextWithAccess(auth.ContextWithClaims(theirs, claims), auth.FallbackFromClaims(claims)), nil) {
+			// The developer role cannot write profiles even in a personal session.
+			if method == "workstationProfile" && !auth.PlacesDecide() {
+				if got.err == nil || got.opened || auth.IsPersonSessionRequired(got.err) {
+					t.Errorf("profile access by %s: %v, opened %v", class, got.err, got.opened)
+				}
+				continue
+			}
 			asPerson := discovery.ByPlace(func() bool { return slices.Contains(lasts, method) }, func() bool { return auth.IsPersonSessionRequired(got.err) })
 			if got.err == nil || got.opened || auth.IsPersonSessionRequired(got.err) != asPerson {
 				t.Errorf("%s of a caller of the class %s: %v, with the storage opened: %v", method, class, got.err, got.opened)

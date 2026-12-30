@@ -42,3 +42,44 @@ CREATE TABLE IF NOT EXISTS fleet_expected (
 CREATE TABLE IF NOT EXISTS fleet_cockpit (
  one boolean PRIMARY KEY DEFAULT true CHECK (one), included boolean NOT NULL
 );
+
+-- A single transactional counter per instance, shared across accounts. Keep
+-- every allocation, even a cancellation, so a name can never be reassigned.
+CREATE TABLE IF NOT EXISTS fleet_ws_counter (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+ ordinal integer NOT NULL CHECK (ordinal BETWEEN 0 AND 99999)
+);
+CREATE TABLE IF NOT EXISTS fleet_ws_profile (
+ account text NOT NULL REFERENCES fleet_account, id text NOT NULL,
+ revision integer NOT NULL CHECK (revision > 0), payload text NOT NULL,
+ PRIMARY KEY(account,id)
+);
+CREATE TABLE IF NOT EXISTS fleet_workstation (
+ id text PRIMARY KEY, account text NOT NULL REFERENCES fleet_account,
+ person text NOT NULL, request_id text NOT NULL, hostname text NOT NULL UNIQUE,
+ platform text NOT NULL, arch text NOT NULL, profile text NOT NULL,
+ generation integer NOT NULL DEFAULT 1 CHECK (generation > 0),
+ state text NOT NULL CHECK (state IN ('pending','paired','cancelled','rebuilding')),
+ created_at timestamptz NOT NULL, expires_at timestamptz NOT NULL,
+ machine_id text, release_sha text NOT NULL,
+ active_generation integer NOT NULL DEFAULT 1, proof text NOT NULL DEFAULT '',
+ baseline bigint NOT NULL DEFAULT 0, scope text NOT NULL DEFAULT '',
+ UNIQUE(account,person,request_id), UNIQUE(account,machine_id),
+ FOREIGN KEY(account,machine_id) REFERENCES fleet_device(account,id)
+);
+ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS install_started timestamptz;
+ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS last_good timestamptz;
+ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS progress text NOT NULL DEFAULT '';
+ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS restore_from text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS fleet_ws_person ON fleet_workstation(account,person,created_at);
+CREATE TABLE IF NOT EXISTS fleet_ws_rebuild (
+ account text NOT NULL, person text NOT NULL, request_id text NOT NULL,
+ workstation text NOT NULL REFERENCES fleet_workstation, generation integer NOT NULL,
+ PRIMARY KEY(account,person,request_id)
+);
+CREATE TABLE IF NOT EXISTS fleet_ws_download (
+ digest text PRIMARY KEY, workstation text NOT NULL REFERENCES fleet_workstation,
+ generation integer NOT NULL, expires_at timestamptz NOT NULL,
+ image_sha text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fleet_ws_download_expiry ON fleet_ws_download(expires_at);

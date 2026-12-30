@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -33,18 +34,27 @@ var tree embed.FS
 var schema string
 
 type provider struct {
-	engine  *memql.MemQLEngine
-	db      nodedb.DB
-	now     func() time.Time
-	resolve func(context.Context, queue.Actor) (queue.Access, error)
-	people  directory
-	events  *events
-	lists   *turns
-	waiting waits
+	media         *workstationRelease
+	approvalReady func(context.Context) bool
+	engine        *memql.MemQLEngine
+	db            nodedb.DB
+	now           func() time.Time
+	resolve       func(context.Context, queue.Actor) (queue.Access, error)
+	people        directory
+	events        *events
+	lists         *turns
+	waiting       waits
 	adding
 }
 
 var operations = map[string]queue.Area{
+	"workstations":        queue.Machines,
+	"workstationProfile":  queue.Manage,
+	"workstationReserve":  queue.Machines,
+	"workstationDownload": queue.Machines,
+	"workstationCancel":   queue.Machines,
+	"workstationRebuild":  queue.Machines,
+
 	"machines": queue.Read, "pair": queue.Machines, "rename": queue.Machines, "pause": queue.Machines, "revoke": queue.Machines, "private": queue.Machines,
 	"share": queue.Lend, "settings": queue.Manage, "manageRevoke": queue.Manage, "ask": queue.Inference, "collect": queue.Inference, "cancel": queue.Inference,
 	"lend": queue.Lend, "lendSays": queue.Lend, "recipients": queue.Lend, "unlend": queue.Machines, "remove": queue.Machines, "removeSays": queue.Machines,
@@ -57,7 +67,13 @@ var operations = map[string]queue.Area{
 // before Fleet does anything (memql.IntegrationCapability.Outlasts). So whoever came in by the
 // link of an invitation, and may be another than the one it was for, leaves nothing behind when
 // the person has shown that the address is theirs. lendSays refuses what lend would refuse.
-var lasting = map[string]bool{"pair": true, "expect": true, "lend": true, "lendSays": true, "share": true}
+var lasting = map[string]bool{
+	"workstationProfile":  true,
+	"workstationReserve":  true,
+	"workstationDownload": true,
+	"workstationCancel":   true,
+	"workstationRebuild":  true,
+	"pair":                true, "expect": true, "lend": true, "lendSays": true, "share": true}
 
 // ownAddress is the Engine's refusal of these to somebody who has to show their address first,
 // in the words of who adds a machine or lends one.
@@ -66,6 +82,12 @@ var ownAddress = discovery.OfferedRefusal{Code: memql.ErrOwnAddressNotShown.Code
 
 // takes are the arguments of each method. Any other is refused.
 var takes = map[string][]string{
+	"workstationProfile":  {"profile", "revision"},
+	"workstationReserve":  {"requestId", "platform", "arch", "profileId", "revision"},
+	"workstationDownload": {"id", "generation"},
+	"workstationCancel":   {"id", "generation"},
+	"workstationRebuild":  {"id", "generation", "requestId"},
+
 	"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"},
 	"ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"},
 	"lend": {"id", "capability", "kind", "who"}, "lendSays": {"id", "capability", "kind", "who"}, "unlend": {"id", "capability", "kind", "who"},
@@ -133,12 +155,22 @@ func wire(w *app.Wiring) error {
 		return fmt.Errorf("fleet storage: %w", err)
 	}
 	home, err := url.Parse(identity.ShellHomeURL("", os.Getenv("MEMQL_IDENTITY_BASE_URL")))
+	if os.Getenv("MEMQL_WORKSTATION_IMAGE") != "" {
+		if err != nil || home == nil || home.Scheme != "https" {
+			return errors.New("a workstation image needs an HTTPS instance")
+		}
+		p.media, err = configureRelease("https://" + home.Host)
+		if err != nil {
+			return err
+		}
+	}
 	p.names, p.log = p.namesOf, w.Logger()
 	// Where nobody can be asked there is no command to type, and a sentence says
 	// why. A machine can still be paired with a code.
 	p.command, p.noProgram = cockpitCommand(home), p.cockpitMissing
 	page := &approvalPage{signIn: os.Getenv("MEMQL_IDENTITY_VERIFIER_BASE_URL"), now: time.Now}
 	p.noPage = page.missing
+	p.approvalReady = page.verified
 	if asks, none := w.Approvals(); none == nil {
 		p.approvals = asks
 	} else {
@@ -160,6 +192,11 @@ func wire(w *app.Wiring) error {
 	p.noProgram = func(context.Context) bool { return !cockpit.Included() }
 	if err = p.writeCockpit(ctx, cockpit.Included()); err != nil {
 		return fmt.Errorf("fleet storage: %w", err)
+	}
+	if p.media != nil {
+		if err = w.Handle(app.Route{Pattern: "GET " + home.Hostname() + downloadPrefix, Surface: app.Public, Handler: http.HandlerFunc(p.serveWorkstation)}); err != nil {
+			return err
+		}
 	}
 	if err = p.serveCockpit(w, home); err != nil {
 		return err
@@ -277,7 +314,9 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 		return nil, memql.ErrCapabilityNotHeld
 	}
 	var result any
-	if method := apart[name]; method != nil {
+	if strings.HasPrefix(name, "workstation") {
+		result, err = p.workstation(ctx, a, name, args)
+	} else if method := apart[name]; method != nil {
 		result, err = method(p, ctx, a, args)
 	} else {
 		result, err = p.transact(ctx, a, area, name, args)

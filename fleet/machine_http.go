@@ -105,6 +105,8 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var result any
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	switch path {
+	case "workstation/check", "workstation/begin", "workstation/request", "workstation/claim", "workstation/context", "workstation/backup", "workstation/progress":
+		result, err = p.workstationHTTP(r, path, b)
 	case "pair":
 		// A code can be guessed. So all who come one way share this limit, whatever
 		// a proxy says of them.

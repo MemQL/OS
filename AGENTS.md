@@ -25,6 +25,7 @@ company's own repository.
 | `make fleet-client` | Builds the standalone Mac inference client at `bin/memql-fleet`. See the Fleet operating guide for setup and controls. |
 | `make cockpit` | Builds MemQL Cockpit, the program people add their Macs with, into `fleet/cockpit/program`. Every node program built after it has it inside and hands it out, so build it again after a change to it. `make images` does this by itself. Needs a Mac. |
 | `make fleet-measure` | Measure an installed local model. Set `MEASURE_FLAGS="-model name:4b"` for a run. Add `-wizard` or `-suggestion` to compare full settings with a single edit. Set `MEASURE_FLAGS="-write-cases"` to refresh the stand-in fixtures. |
+| `make backup-verifier` | Builds the independent Linux x64 snapshot verifier. Read [recovery and release requirements](fleet/WORKSTATIONS.md) before use. |
 | `make test-fleet` | Runs the tests of Fleet, of `memql-fleet` and of MemQL Cockpit against stand-in runtimes, and the checks of this repository's own rules. Calls no model. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium, and `make test-artifacts`. Needs Node. |
