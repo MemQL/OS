@@ -15,6 +15,11 @@ The fourth, `instanceApps`, is for the Owner and Managers: which apps by
 license the instance has, what changes next and on which day, and how the last
 fetch of the license went. The catalogue has it as the app Settings.
 
+The Owner also gets the records of an app by license as a file, from
+`discovery/ownersfile`, with a passkey touched just now. What is in it each
+app says in its `exporting.go`: a new kind, field, table or column needs a line
+there, and a gate in `node/` names the one that has none.
+
 The server derives the subject and account from the verified session. A
 version names the wire format. A revision identifies a scoped answer.
 Refresh after changes to session, account, grants, selected record or task
