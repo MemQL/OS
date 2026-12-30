@@ -1,6 +1,7 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -289,6 +290,12 @@ func (p *sitePreview) authorize(ctx context.Context, args map[string]any, _ int)
 	challenge := siteText(args, "challenge")
 	if !validSandboxSecret(challenge) {
 		return nil, sandboxDenied
+	}
+	if err := discovery.NotThere("deployables"); err != nil {
+		if _, ok := sandboxPerson(ctx); !ok {
+			return nil, sandboxDenied
+		}
+		return nil, cmp.Or(memql.AskForAPlace(ctx), err)
 	}
 	t, person, err := p.target(ctx, args, challenge)
 	if err != nil {
