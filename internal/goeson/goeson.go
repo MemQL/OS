@@ -16,6 +16,8 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+
+	"github.com/MemQL/OS/discovery"
 )
 
 // Reader is the database, for reading only.
@@ -172,9 +174,9 @@ func Readable(ctx context.Context, ask func(context.Context, string) ([]map[stri
 	return slices.DeleteFunc(things, func(one Still) bool { return !may[one.Concept+":"+one.ID] }), nil
 }
 
-// Off is what somebody is told of an app that the instance does not have now. Nothing of it goes on,
-// and no record of it is named.
-var Off = memql.GoesOn{Kind: "off", Name: "What they set up", Says: "This instance does not have this app now. It is kept as it is."}
+// Off is the kind of what is said of an app that the instance does not have now. Nothing of it goes
+// on, and no record of it is named: its name is the app's.
+const Off = "off"
 
 // Register says how to read what of an app goes on. Read calls add for each thing and person.
 func Register(app string, read func(ctx context.Context, db Reader, people []string, add func(person string, thing memql.GoesOn)) error) {
@@ -197,8 +199,9 @@ func ofApp(ctx context.Context, app string, db Reader, people []string, read fun
 		return nil, err
 	}
 	if auth.AppNow(app) == auth.AppOff {
+		name, _ := discovery.AppName(app)
 		for person := range all {
-			all[person] = []memql.GoesOn{Off}
+			all[person] = []memql.GoesOn{{Kind: Off, Name: name, Says: "Not part of this instance now. Nothing that was set up there is deleted now."}}
 		}
 	}
 	return all, nil

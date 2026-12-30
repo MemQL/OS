@@ -10,14 +10,21 @@ import (
 	"github.com/MemQL/OS/internal/licensetest"
 )
 
-// Of an app that is off nothing goes on, and none of its records is named: only that something is kept.
+// Of an app that is off nothing goes on, and none of its records is named: only the app is, so that
+// two of them are told apart, and that nothing of it is deleted now.
 func TestWhatIsSaidOfAnAppThatIsOff(t *testing.T) {
-	auth.RegisterPermissions("stall", auth.Licensed)
-	auth.RegisterBundle("trade", "stall")
-	t.Cleanup(func() { auth.UnregisterBundle("trade"); auth.UnregisterPermissions("stall") })
+	for _, app := range []string{"stall", "reviews"} {
+		auth.RegisterPermissions(app, auth.Licensed)
+		auth.RegisterBundle("trade", app)
+	}
+	t.Cleanup(func() {
+		auth.UnregisterBundle("trade")
+		auth.UnregisterPermissions("stall")
+		auth.UnregisterPermissions("reviews")
+	})
 	first, second := memql.GoesOn{Kind: "automation", ID: "one", Name: "One"}, memql.GoesOn{Kind: "automation", ID: "two", Name: "Two"}
-	said := func() map[string][]memql.GoesOn {
-		all, err := ofApp(context.Background(), "stall", nil, []string{"mo", "lee"}, func(_ context.Context, _ Reader, _ []string, add func(string, memql.GoesOn)) error {
+	said := func(app string) map[string][]memql.GoesOn {
+		all, err := ofApp(context.Background(), app, nil, []string{"mo", "lee"}, func(_ context.Context, _ Reader, _ []string, add func(string, memql.GoesOn)) error {
 			add("mo", first)
 			add("mo", second)
 			add("somebody else", first)
@@ -29,15 +36,18 @@ func TestWhatIsSaidOfAnAppThatIsOff(t *testing.T) {
 		return all
 	}
 	license := licensetest.Names(t, "trade")
-	if got, want := said(), (map[string][]memql.GoesOn{"mo": {first, second}}); !reflect.DeepEqual(got, want) {
+	if got, want := said("stall"), (map[string][]memql.GoesOn{"mo": {first, second}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("with the app: %v", got)
 	}
 	license.Change()
-	if got, want := said(), (map[string][]memql.GoesOn{"mo": {Off}}); !reflect.DeepEqual(got, want) {
-		t.Errorf("without it: %v", got)
+	for app, name := range map[string]string{"stall": "stall", "reviews": "Reviews"} {
+		want := map[string][]memql.GoesOn{"mo": {{Kind: Off, Name: name, Says: "Not part of this instance now. Nothing that was set up there is deleted now."}}}
+		if got := said(app); !reflect.DeepEqual(got, want) {
+			t.Errorf("without it: %v", got)
+		}
 	}
 	license.Undecided()
-	if got := said(); len(got["mo"]) != 2 {
+	if got := said("stall"); len(got["mo"]) != 2 {
 		t.Errorf("before the first license came: %v", got)
 	}
 }

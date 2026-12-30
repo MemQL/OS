@@ -18,6 +18,8 @@ import (
 
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/internal/goeson"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 // whoWent are Gia, whom the Owner removed, Max, who left as a Manager, and Vi, whom Max brought in and
@@ -39,6 +41,93 @@ func withDesk(t *testing.T) {
 	auth.RegisterPermissions("desk", auth.Core, auth.Permission{ID: "open", Says: "Open the desk", For: auth.ForTeam, Money: auth.NotMoney,
 		Opens: []auth.VerbResource{{Verb: auth.VerbExecute, Resource: "app:desk/open"}}})
 	t.Cleanup(func() { auth.UnregisterPermissions("desk") })
+}
+
+// What somebody is given of an app that the instance does not have waits for it, and the words say so.
+// What is taken away does not come back with the app, so nothing is said of it there. An app that is
+// off is named once beside what it kept.
+func TestTheWordsSayWhatWaitsForItsApp(t *testing.T) {
+	withDesk(t)
+	auth.UnregisterPermissions("desk")
+	auth.RegisterPermissions("desk", auth.Licensed, auth.Permission{ID: "open", Says: "Open the desk", For: auth.ForTeam, Money: auth.NotMoney,
+		Opens: []auth.VerbResource{{Verb: auth.VerbExecute, Resource: "app:desk/open"}}})
+	auth.RegisterBundle("trade", "desk")
+	goeson.Register("desk", func(_ context.Context, _ goeson.Reader, people []string, add func(string, memql.GoesOn)) error {
+		for _, person := range people {
+			add(person, memql.GoesOn{Kind: "thing", ID: "one", Name: "One", Says: "It goes on."})
+		}
+		return nil
+	})
+	t.Cleanup(func() { auth.UnregisterBundle("trade"); memql.UnregisterGoesOn("desk") })
+	s := inCompany(auth.RoleOwner)
+	p, _ := aTeam(t, s, &approvals{}, append(discoverytest.Ticked("mo", "desk/open"), teamRole("desks", "Desks", "desk/open", "settings/automations"))...)
+	reads := func(change, check, revision string, args map[string]any) string {
+		t.Helper()
+		var is map[string]any
+		ask := maps.Clone(args)
+		if check == "teamRoleCheck" {
+			ask["change"] = "save"
+		}
+		if err := answer(t, s.assistant(), p, check, ask, &is); err != nil || is["ok"] != true {
+			t.Fatal(check, is, err)
+		}
+		args["revision"] = is[revision]
+		var words struct {
+			Says    string
+			Details []string
+		}
+		if err := answer(t, s.assistant(), p, change+says, args, &words); err != nil {
+			t.Fatal(change, err)
+		}
+		return strings.Join(words.Details, "\n")
+	}
+	const here, waits = "Open the desk (desk)", "Open the desk (desk, counts once this instance has it)"
+	all := func() map[string]string {
+		return map[string]string{
+			"given to one":       reads("teamPersonPermissionsSet", "teamPersonPermissionsCheck", "rolesRevision", map[string]any{"id": "vi", "permissions": []any{"desk/open"}}),
+			"given by a role":    reads("teamPersonRolesSet", "teamPersonRolesCheck", "rolesRevision", map[string]any{"id": "vi", "roles": []any{"desks"}}),
+			"taken away":         reads("teamPersonPermissionsSet", "teamPersonPermissionsCheck", "rolesRevision", map[string]any{"id": "mo", "permissions": []any{}}),
+			"what a role gives":  reads("teamRoleSave", "teamRoleCheck", "revision", map[string]any{"id": "desks", "name": "Desk", "permissions": []any{"desk/open", "settings/automations"}}),
+			"what the last lost": reads("teamRemove", "teamRemoveCheck", "revision", map[string]any{"id": "mo"}),
+		}
+	}
+	license := licensetest.Names(t, "trade")
+	for what, words := range all() {
+		if !strings.Contains(words, here) || strings.Contains(words, "counts once") {
+			t.Errorf("%s, with the app, reads:\n%s", what, words)
+		}
+	}
+	license.Change()
+	for what, words := range all() {
+		want, not := waits, here
+		if what == "taken away" || what == "what the last lost" {
+			want, not = here, "counts once"
+		}
+		if !strings.Contains(words, want) || strings.Contains(words, not) {
+			t.Errorf("%s, without the app, reads:\n%s", what, words)
+		}
+		if line := "Nothing is deleted now in these apps, which are off here: desk."; what == "what the last lost" && !strings.Contains(words, line) {
+			t.Errorf("the app that is off is not named once:\n%s", words)
+		}
+	}
+}
+
+// Whoever reads whether the instance has an app is told what that means.
+func TestWhatHereMeansIsSaid(t *testing.T) {
+	for operation, field := range map[string]string{"teamPerson": "apps", "teamPermissions": "apps", "teamRoleCheck": "role", "teamPersonRolesCheck": "gains",
+		"teamPersonPermissionsCheck": "gains", "teamRemoveCheck": "permissions"} {
+		said := false
+		for _, mark := range discovery.Marks() {
+			if mark.Operation == operation && mark.Offered.Read != nil {
+				for _, one := range mark.Offered.Read.Fields {
+					said = said || one.Name == field && strings.Contains(one.Says, "here is ")
+				}
+			}
+		}
+		if !said {
+			t.Errorf("%s does not say what here is in %s", operation, field)
+		}
+	}
 }
 
 // Before somebody approves a change of the team they read whom or what it is about, all that is
@@ -275,8 +364,8 @@ func TestWhoLosesByARoleIsNamed(t *testing.T) {
 // Whoever gains is named too. Without room the lines say how many they are, and that they do.
 func TestWhoGainsByARoleIsNamed(t *testing.T) {
 	withSales(t)
-	see := permissionSaid{Permission: "people/see", App: "people", Says: "See who is on the team"}
-	open := permissionSaid{Permission: "desk/open", App: "desk", Says: "Open the desk"}
+	see := permissionSaid{Permission: "people/see", App: "people", Says: "See who is on the team", Here: true}
+	open := permissionSaid{Permission: "desk/open", App: "desk", Says: "Open the desk", Here: true}
 	people := []effect{{Name: "Mo", Gains: []permissionSaid{see, open}, Loses: []permissionSaid{see}}, {Name: "Vi", Gains: []permissionSaid{see}}}
 	got := strings.Join(whoChanges(people, 3), "\n")
 	if !strings.Contains(got, `Gained: See who is on the team (People). Who: "Mo", "Vi".`) || !strings.Contains(got, `Lost: See who is on the team (People). Who: "Mo".`) || strings.Contains(got, "no room") {
