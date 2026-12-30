@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -255,7 +256,7 @@ func testOwnerRolesLive(t *testing.T) {
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
 	hands(owner, next, "next@example.test", "Next Owner")
 	if auth.PlacesDecide() {
-		// The new Owner does everything, and whoever was the Owner is a member with nothing ticked.
+		// The new Owner does everything, and whoever was the Owner is a member whose role opens nothing.
 		// For everybody else nothing has changed.
 		asks(both, "the new Owner", next)
 		again(owner)
@@ -395,18 +396,40 @@ func (p *livePerson) confirms(t *testing.T, ctx context.Context, hosted string, 
 }
 
 // handOver has from invite to, by their email, to own the organization, and to accept. Where places
-// decide the instance goes with it. letter waits for the invitation; "" is none.
+// decide the instance goes with it: from is a member from then on whose role opens nothing, and
+// a Manager stays the Manager. letter waits for the invitation; "" is none.
 func handOver(t *testing.T, ctx context.Context, hosted string, from, to *livePerson, email, name string, letter func() string) {
 	t.Helper()
-	if auth.PlacesDecide() {
-		handOn(t, ctx, hosted, "instance", "the Owner", from, to, email, name, letter)
+	if !auth.PlacesDecide() {
+		handOn(t, ctx, hosted, "organization", "Organization Owner", from, to, email, name, letter)
 		return
 	}
-	handOn(t, ctx, hosted, "organization", "Organization Owner", from, to, email, name, letter)
+	roles := aNewcomersRoles(t, ctx, from)
+	proof := invitesOwner(t, ctx, hosted, "instance", "the Owner", from, email, letter)
+	a := pageRequest{method: http.MethodPost, address: hosted, host: identityHost, path: "/auth/ownership", origin: shellOrigin, body: fm{"action": "review", "proof": proof}}.send(t, ctx)
+	var is struct {
+		Revision        string
+		Former, Manager *struct{ UserID string }
+	}
+	if a.status != http.StatusOK || json.Unmarshal(a.body, &is) != nil || is.Former == nil || is.Revision == "" {
+		t.Fatalf("what whoever accepts is asked: %s", said(a))
+	}
+	accept := map[string]any{"action": "accept", "proof": proof, "name": name, "revision": is.Revision, "former": fm{"is": "member", "roles": roles}}
+	if is.Manager != nil {
+		accept["manager"] = fm{"is": "manager"}
+	}
+	to.confirms(t, ctx, hosted, accept)
 }
 
-// handOn is handOver of one of the two, which makes to what the letter calls it.
+// handOn hands over one of the two, which makes to what the letter calls it.
 func handOn(t *testing.T, ctx context.Context, hosted, scope, become string, from, to *livePerson, email, name string, letter func() string) {
+	t.Helper()
+	proof := invitesOwner(t, ctx, hosted, scope, become, from, email, letter)
+	to.confirms(t, ctx, hosted, map[string]any{"action": "accept", "proof": proof, "name": name})
+}
+
+// invitesOwner has from invite whoever has this address, and answers the proof in the letter.
+func invitesOwner(t *testing.T, ctx context.Context, hosted, scope, become string, from *livePerson, email string, letter func() string) string {
 	t.Helper()
 	from.confirms(t, ctx, hosted, map[string]any{"action": "invite", "scope": scope, "email": email})
 	text := letter()
@@ -418,5 +441,5 @@ func handOn(t *testing.T, ctx context.Context, hosted, scope, become string, fro
 	if !strings.Contains(text, "You are invited to become "+become+" on "+strings.TrimPrefix(shellOrigin, "https://")+".") || len(proof) != 43 {
 		t.Fatal("the letter is not an invitation")
 	}
-	to.confirms(t, ctx, hosted, map[string]any{"action": "accept", "proof": proof, "name": name})
+	return proof
 }
