@@ -23,6 +23,8 @@ The platform is `linux` and architecture is `x64` in this release. The other com
 
 Use the authenticated headless operations directly. The setup program and presentation are supplied by the operator. Ordinary assistant tool discovery does not expose these operations.
 
+The Owner's [Fleet export](exporting.go) includes the organization's saved profiles, including network and share names when configured. Treat that file as private. Individual computers, enrollment state, backup evidence, download grants, rebuild requests and the instance-wide counter stay out of it. Back up workstation files separately.
+
 ## Release and transport
 
 An unset `MEMQL_WORKSTATION_IMAGE` disables media issuance. Build the immutable Linux x64 base with the operator's completed setup executable, its pinned verification key and a blank, aligned 16 KiB slot. Review the signed upstream distribution and build inputs, expected files and independent release digest before mounting the base and same-stem JSON inventory read-only. Use the same trusted release on the API and sites nodes. Each process that loads Fleet requires its own signing input. Configuration errors stop startup. Require a working identity approval service and the correct external HTTPS origin.

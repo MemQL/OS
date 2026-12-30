@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/OS/discovery/ownersfile"
@@ -33,6 +34,8 @@ func TestTheOwnersFileLive(t *testing.T) {
 	for name, value := range map[string]string{"MEMQL_DATABASE_DSN": dsn, "MEMQL_FILE_STORAGE_DIR": t.TempDir(), "MEMQL_DOMAIN": "example.test"} {
 		t.Setenv(name, value)
 	}
+	t.Setenv("MEMQL_FLEET", "on")
+	t.Setenv("MEMQL_WORKSTATION_IMAGE", "")
 	aMasterKey(t)
 	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn)))
 	t.Cleanup(func() { _ = db.Close() })
@@ -131,5 +134,47 @@ func TestTheOwnersFileLive(t *testing.T) {
 	refuses("a touch of an hour ago", owner, "deployables", http.StatusForbidden, identity.FreshSignInRequiredCode)
 	if n := downloads(); n != 1 {
 		t.Errorf("whoever was refused is in the log as a download: %d", n)
+	}
+
+	// The Owner can keep the organization's workstation profiles. No machine,
+	// recovery evidence, download, or shared counter belongs to that account file.
+	if _, err := db.ExecContext(ctx, `
+        INSERT INTO fleet_account(account) VALUES ('self'),('elsewhere') ON CONFLICT DO NOTHING;
+        INSERT INTO fleet_ws_profile(account,id,revision,payload) VALUES
+          ('self','studio',1,'{"id":"studio","name":"Studio","network":{"mode":"ethernet"}}'),
+          ('elsewhere','field',2,'{"id":"field","name":"Another office"}');`); err != nil {
+		t.Fatal(err)
+	}
+	owner.signIn(t, ctx, signIn, "live")
+	status, body = asks(owner, auth.Bundles()["fleet"])
+	if status != http.StatusOK {
+		t.Fatalf("Fleet export returned %d", status)
+	}
+	file, err = zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profiles []struct {
+		Account, ID string
+		Payload     struct{ Name string }
+	}
+	for _, one := range file.File {
+		switch one.Name {
+		case "fleet/fleet_workstation.json", "fleet/fleet_ws_download.json", "fleet/fleet_ws_rebuild.json", "fleet/fleet_ws_counter.json":
+			t.Errorf("unexpected entry %s", one.Name)
+		case "fleet/fleet_ws_profile.json":
+			in, err := one.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = json.NewDecoder(in).Decode(&profiles)
+			in.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(profiles) != 1 || profiles[0].Account != "self" || profiles[0].ID != "studio" || profiles[0].Payload.Name != "Studio" {
+		t.Error("expected only the organization's own structured workstation profile")
 	}
 }
