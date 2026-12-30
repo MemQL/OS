@@ -299,3 +299,32 @@ func TestASlowReaderDoesNotStretchTheDownload(t *testing.T) {
 		}
 	}
 }
+
+// gone is somebody who takes every part, and is away before the last one is on its way.
+type gone struct{ *httptest.ResponseRecorder }
+
+func (gone) FlushError() error { return errors.New("away") }
+
+func TestOnlyWhatIsOnItsWayWasDownloadedWhole(t *testing.T) {
+	for want, w := range map[string]http.ResponseWriter{Whole: httptest.NewRecorder(), Broken: gone{httptest.NewRecorder()}} {
+		a := &asked{}
+		r := httptest.NewRequest(http.MethodPost, Path+"deployables", nil)
+		r.SetPathValue("bundle", "deployables")
+		r.Header.Set("Authorization", "Bearer a.b.c")
+		func() {
+			defer func() { _ = recover() }()
+			quiet(a, after(0, campaigns())).ServeHTTP(w, r.WithContext(verifier.AttachToContext(r.Context(), &own)))
+		}()
+		if got := a.logs(); !slices.Equal(got, []string{"olive deployables " + LoggedAs, "olive deployables " + want}) {
+			t.Errorf("logged %q, want %s", got, want)
+		}
+	}
+}
+
+func TestADownloadThatBrokeOffIsAFailure(t *testing.T) {
+	for action, want := range map[string]identity.AuditOutcome{LoggedAs: identity.AuditOutcomeSuccess, Whole: identity.AuditOutcomeSuccess, Broken: identity.AuditOutcomeFailure} {
+		if got := outcomeOf(action); got != want {
+			t.Errorf("%s: %q", action, got)
+		}
+	}
+}

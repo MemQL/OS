@@ -97,12 +97,12 @@ const (
 )
 
 // theLog is a page of these entries, the newest first. A change that was refused or failed is left
-// out. The session of an agent provider goes with the entry of its connection.
+// out, and a download that broke off is not: part of the records left. The session of an agent provider goes with the entry of its connection.
 const theLog = `WITH entries AS (
 	SELECT DISTINCT ON (id) id, payload FROM "MemoryNodes"
 	WHERE concept = 'v1:identity:auditEvent' AND payload->>'action' IN (SELECT jsonb_array_elements_text($1::jsonb)) ORDER BY id, "createdAt" DESC)
 SELECT id, (payload->>'occurredAt')::timestamptz, payload FROM entries
-WHERE coalesce(payload->>'outcome', '') IN ('', 'success') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')
+WHERE (coalesce(payload->>'outcome', '') IN ('', 'success') OR payload->>'action' = 'app_records_download_broken') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')
 	AND ($2 = '' OR ((payload->>'occurredAt')::timestamptz, id) < (nullif($2, '')::timestamptz, $3))
 ORDER BY 2 DESC, 1 DESC LIMIT $4`
 

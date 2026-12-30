@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -156,7 +157,7 @@ func TestTheFileHasWhatTheAppsSayAndNothingElse(t *testing.T) {
 			{"v1:letters:letter:f", `{"accountId":"","subject":"nobody's too"}`},
 			{"v1:letters:letter:g", `{"accountId":7,"subject":"hidden-6"}`},
 			{"v1:letters:letter:h", `{"accountId":["self"],"subject":"hidden-7"}`},
-			{"v1:letters:letter:i", `{"accountId":"self","parts":[{"page":1,"apiKey":"hidden-8","bundleRef":"hidden-9","keyboard":{"accessToken":"hidden-10","of":12345678901234567890}}]}`},
+			{"v1:letters:letter:i", `{"accountId":"self","parts":[{"page":1,"apiKey":"hidden-8","bundleRef":"hidden-9","image":"a cat","archive":"2026","writer":"Ana","keyboard":{"accessToken":"hidden-10","of":12345678901234567890}}]}`},
 			{"v1:letters:letter:j", `{"accountId":"self","parts":"{\"page\":2,\"KEY_ID\":\"hidden-11\"}"}`},
 		},
 		"v1:letters:draft": {{"v1:letters:draft:a", `{"text":"hidden-4"}`}},
@@ -171,7 +172,7 @@ func TestTheFileHasWhatTheAppsSayAndNothingElse(t *testing.T) {
 		"letters/letter.json": "[\n" + `{"id":"v1:letters:letter:a","accountId":"v1:accounts:account:self","subject":"Tea & <cake>"}` + ",\n" +
 			`{"id":"v1:letters:letter:d","accountId":"self","subject":null}` + ",\n" +
 			`{"id":"v1:letters:letter:e","subject":"nobody's"}` + ",\n" + `{"id":"v1:letters:letter:f","accountId":"","subject":"nobody's too"}` + ",\n" +
-			`{"id":"v1:letters:letter:i","accountId":"self","parts":[{"keyboard":{"of":12345678901234567890},"page":1}]}` + ",\n" +
+			`{"id":"v1:letters:letter:i","accountId":"self","parts":[{"archive":"2026","image":"a cat","keyboard":{"of":12345678901234567890},"page":1,"writer":"Ana"}]}` + ",\n" +
 			`{"id":"v1:letters:letter:j","accountId":"self","parts":{"page":2}}` + "\n]\n",
 		"letters/letters_sent.json": "[\n" + `{"account_id":"self","count":12345678901234567890}` + "\n]\n",
 	} {
@@ -249,5 +250,19 @@ func TestWhatIsOnePersonsOwnIsNeverInTheFile(t *testing.T) {
 	files := opened(t, out.Bytes())
 	if files["letters/sourceCredential.json"] != "[\n]\n" || !strings.Contains(files["contents.json"], `"records": 0`) {
 		t.Errorf("%q", files)
+	}
+}
+
+func TestManyNamesThatAreTakenOutAreCounted(t *testing.T) {
+	is, inside := part{Inside: []string{}}, map[string]any{}
+	for i := range mostInside + 7 {
+		inside[fmt.Sprintf("token%03d", i)] = i
+	}
+	for range 2 { // of a second record with the same names nothing is counted again
+		is.shown("parts", maps.Clone(inside))
+	}
+	is.told()
+	if len(is.Inside) != mostInside+1 || is.Inside[mostInside] != "and 7 more" || is.Inside[0] != "parts.token000" {
+		t.Errorf("%d names, and at last %q", len(is.Inside), is.Inside[len(is.Inside)-1])
 	}
 }

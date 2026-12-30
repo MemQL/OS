@@ -138,7 +138,12 @@ func (h *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	head.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.zip"`, bundle, now.UTC().Format(time.DateOnly)))
 	head.Set("Cache-Control", "no-store")
 	head.Set("X-Content-Type-Options", "nosniff")
-	if err := write(watched, &patient{w, http.NewResponseController(w), watched}, db, appsOf(bundle), exporting.Answers(), now); err != nil {
+	to := &patient{w, http.NewResponseController(w), watched}
+	err = write(watched, to, db, appsOf(bundle), exporting.Answers(), now)
+	if err == nil {
+		err = to.sent()
+	}
+	if err != nil {
 		if cause := context.Cause(watched); cause != nil {
 			err = cause
 		}
@@ -219,17 +224,32 @@ type patient struct {
 }
 
 func (p *patient) Write(part []byte) (int, error) {
-	if err := p.whole.Err(); err != nil {
+	if err := p.inTime(); err != nil {
 		return 0, err
+	}
+	return p.ResponseWriter.Write(part)
+}
+
+// sent is nil once all that was written is on its way.
+func (p *patient) sent() error {
+	if err := p.inTime(); err != nil {
+		return err
+	}
+	return p.control.Flush()
+}
+
+func (p *patient) inTime() error {
+	if err := p.whole.Err(); err != nil {
+		return err
 	}
 	until := time.Now().Add(writesFor)
 	if end, has := p.whole.Deadline(); has && end.Before(until) {
 		until = end
 	}
 	if err := p.control.SetWriteDeadline(until); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return 0, err
+		return err
 	}
-	return p.ResponseWriter.Write(part)
+	return nil
 }
 
 // instance asks the instance itself.
@@ -303,9 +323,16 @@ func (i instance) touched(ctx context.Context, who *verifier.VerifiedClaims, now
 
 func (i instance) log(ctx context.Context, action, person, bundle string) error {
 	return (&identity.EngineAuditSink{Engine: i.engine, Logger: i.logger}).WriteAuditEvent(ctx, identity.AuditEvent{
-		Category: identity.AuditCategoryData, Action: action, ActorUserId: person, Outcome: identity.AuditOutcomeSuccess,
+		Category: identity.AuditCategoryData, Action: action, ActorUserId: person, Outcome: outcomeOf(action),
 		Detail: map[string]any{"app": strings.Join(namesOf(bundle), ", ")},
 	})
+}
+
+func outcomeOf(action string) identity.AuditOutcome {
+	if action == Broken {
+		return identity.AuditOutcomeFailure
+	}
+	return identity.AuditOutcomeSuccess
 }
 
 // namesOf are the apps of a bundle as people know them.

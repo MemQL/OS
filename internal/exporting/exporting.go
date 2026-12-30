@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"sync"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -45,7 +46,7 @@ const (
 )
 
 // Internal are the fields that say how the instance keeps or makes something, and why none of them
-// is in the file, wherever it is.
+// is a field of a record in the file. Inside an object the ordinary words can mean anything, and stay.
 var Internal = map[string]string{
 	"bundleRef":           whereItIs,
 	"candidateRef":        whereItIs,
@@ -59,12 +60,16 @@ var Internal = map[string]string{
 	"heartbeatAt":         "a sign of life while it was built",
 }
 
+var ordinary = []string{"archive", "image", "writer"}
+
 const whereItIs = "where the instance keeps it"
 
 var namesASecret = regexp.MustCompile(`(?i:token|secret|digest|hash|passw|passcode|credential|fingerprint)|[kK][eE][yY][sS]?(?:$|[^a-z])`)
 
 // Hidden says whether what is inside a record under this name is not written.
-func Hidden(name string) bool { return Internal[name] != "" || namesASecret.MatchString(name) }
+func Hidden(name string) bool {
+	return Internal[name] != "" && !slices.Contains(ordinary, name) || namesASecret.MatchString(name)
+}
 
 // IsPersonal says whether this record is one person's own. Whoever writes a record of an app into
 // a file for somebody else asks here first, and nowhere else.

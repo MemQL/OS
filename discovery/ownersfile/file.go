@@ -35,12 +35,14 @@ type (
 		Left    []leftOut `json:"leftOut"`
 	}
 	part struct {
-		File    string            `json:"file"`
-		App     string            `json:"app"`
-		Records int               `json:"records"`
-		Without int               `json:"withoutAccount"` // how many of them name no account
-		Inside  []string          `json:"leftOutInside"`  // what is taken out of an object in a record, by its name
-		Left    map[string]string `json:"leftOut"`        // a field, and why
+		File    string   `json:"file"`
+		App     string   `json:"app"`
+		Records int      `json:"records"`
+		Without int      `json:"withoutAccount"` // how many of them name no account
+		Inside  []string `json:"leftOutInside"`  // what is taken out of an object in a record, by its name
+
+		hidden map[string]bool   // all of Inside, also what is only counted
+		Left   map[string]string `json:"leftOut"` // a field, and why
 	}
 	leftOut struct {
 		App string `json:"app"`
@@ -124,6 +126,7 @@ func write(ctx context.Context, to io.Writer, db session, apps []string, answers
 				if err := file.Flush(); err != nil {
 					return err
 				}
+				one.told()
 				is.Files = append(is.Files, one)
 			}
 		}
@@ -305,6 +308,13 @@ func parsed(value any) any {
 	return inside
 }
 
+// told says at the end of Inside how many names are not in it.
+func (p *part) told() {
+	if more := len(p.hidden) - len(p.Inside); more > 0 {
+		p.Inside = append(p.Inside, fmt.Sprintf("and %d more", more))
+	}
+}
+
 // mostInside is how many names of a part contents.json has.
 const mostInside = 100
 
@@ -322,8 +332,13 @@ func (p *part) shown(of string, value any) any {
 				continue
 			}
 			delete(value, name)
-			if hidden := of + "." + name; len(p.Inside) < mostInside && !slices.Contains(p.Inside, hidden) {
-				p.Inside = append(p.Inside, hidden)
+			if hidden := of + "." + name; !p.hidden[hidden] {
+				if p.hidden == nil {
+					p.hidden = map[string]bool{}
+				}
+				if p.hidden[hidden] = true; len(p.Inside) < mostInside {
+					p.Inside = append(p.Inside, hidden)
+				}
 			}
 		}
 	}
