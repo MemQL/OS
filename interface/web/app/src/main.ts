@@ -68,6 +68,7 @@ startPage(
     views: httpViews(""),
     way: plain,
     welcome,
+    openPasskeys: () => window.location.assign(settings.identity + "/passkeys"),
   }),
   (settings) => ({
     signedIn(session, signedOut, place, seen) {

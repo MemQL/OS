@@ -315,6 +315,25 @@
           ]
         },
         {
+          "id": "another",
+          "title": "Passkey added",
+          "lead": "You can sign in with it now. Your old passkey still lets its holder in. Remove it if it is lost.",
+          "actions": [
+            {
+              "id": "signin",
+              "label": "Sign in",
+              "weight": "primary",
+              "does": "goSignIn"
+            },
+            {
+              "id": "passkeys",
+              "label": "Your passkeys",
+              "weight": "secondary",
+              "does": "openPasskeys"
+            }
+          ]
+        },
+        {
           "id": "added",
           "title": "Passkey added",
           "lead": "You can sign in with it from now on.",

@@ -36,6 +36,8 @@ export interface ShellPorts extends Ports {
   /** The module of the pages about the owners, loaded on demand from this same origin. */
   loadOwnership?: LoadOwnership;
   loadTeam?: LoadTeam;
+  /** Leaves for the sign-in node's page on which a person removes a passkey. */
+  openPasskeys?(): void;
 }
 
 /**
@@ -354,7 +356,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         mount(view, still({ step: "refused", busy: false, held: false, values: {}, notice: { id: "link-invalid" } }));
         return;
       }
-      mount(view, addPasskeyFlow(ports, code, { goSignIn: home }));
+      mount(view, addPasskeyFlow(ports, code, { goSignIn: home, openPasskeys: () => ports.openPasskeys?.() }));
     },
 
     async "/signed-out"(mine) {

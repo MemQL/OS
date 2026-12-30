@@ -99,7 +99,7 @@ func TestSignInSteps(t *testing.T) {
 
 func TestAddPasskeySteps(t *testing.T) {
 	c := get(t, "identity/add-passkey")
-	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "added", "problem", "refused", "unsupported"}) {
+	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "another", "added", "problem", "refused", "unsupported"}) {
 		t.Fatalf("steps = %v", got)
 	}
 	start := step(t, c, "start")

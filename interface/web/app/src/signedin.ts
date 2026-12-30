@@ -27,7 +27,7 @@ import type { Named, TeamMate } from "./flow/team/common";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
-import { ADD_PASSKEY_STEPS, addOwnPasskeyFlow } from "./flow/addpasskey";
+import { OWN_PASSKEY_STEPS, addOwnPasskeyFlow } from "./flow/addpasskey";
 import { keepTold, toldFlow, TOLD_STEPS, yetToTell, type ToldKeep } from "./earlieraccess";
 import { NO_PLACE_STEPS, noPlaceFlow } from "./noplace";
 import { LOOK_STEPS, lookFlow, type Examples, type LookName } from "./flow/look";
@@ -398,7 +398,7 @@ export function startSignedIn(
   /** The screen a path shows, and its steps. What the person has yet to be told, a step of home, comes before any, and the passkey they ask for there. */
   const screenOf = (path: string) => {
     if (untold !== undefined) {
-      const at = addingPasskey ? { screen: "identity/add-passkey", steps: ADD_PASSKEY_STEPS } : { screen: "os/home", steps: TOLD_STEPS };
+      const at = addingPasskey ? { screen: "identity/add-passkey", steps: OWN_PASSKEY_STEPS } : { screen: "os/home", steps: TOLD_STEPS };
       return { app: undefined, sandbox: false, screens: false, look: false, ...at };
     }
     if (placeless) return { app: undefined, sandbox: false, screens: false, look: false, screen: "os/home", steps: NO_PLACE_STEPS };
