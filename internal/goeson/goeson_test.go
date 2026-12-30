@@ -41,3 +41,22 @@ func TestWhatIsSaidOfAnAppThatIsOff(t *testing.T) {
 		t.Errorf("before the first license came: %v", got)
 	}
 }
+
+// What stands still of an app that is off is nobody's to connect again, and nobody can read its records.
+func TestNothingIsSaidToStandStillOfAnAppThatIsOff(t *testing.T) {
+	auth.RegisterPermissions("stall", auth.Licensed)
+	auth.RegisterBundle("trade", "stall")
+	RegisterStill("stall", func(context.Context, Reader, []string) ([]Still, error) { return []Still{{Person: "mo"}}, nil })
+	t.Cleanup(func() {
+		delete(stands, "stall")
+		auth.UnregisterBundle("trade")
+		auth.UnregisterPermissions("stall")
+	})
+	license := licensetest.Names(t, "trade")
+	for want, has := range [][]string{{}, {"trade"}} {
+		license.Change(has...)
+		if all, err := StandsStill(context.Background(), nil, nil); err != nil || len(all) != want {
+			t.Errorf("with %v: %v, %v", has, all, err)
+		}
+	}
+}

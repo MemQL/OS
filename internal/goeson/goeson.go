@@ -128,12 +128,15 @@ func RegisterStill(app string, read func(ctx context.Context, db Reader, gone []
 	stands[app] = read
 }
 
-// StandsStill is what of every app stands still now.
+// StandsStill is what stands still now of every app that is there.
 func StandsStill(ctx context.Context, db Reader, gone []string) (all []Still, err error) {
 	mu.Lock()
 	reads := maps.Clone(stands)
 	mu.Unlock()
 	for app, read := range reads {
+		if !auth.InstanceHas(app) {
+			continue
+		}
 		some, err := read(ctx, db, gone)
 		if err != nil {
 			return nil, fmt.Errorf("what of %s stands still: %w", app, err)
