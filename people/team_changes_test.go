@@ -1,11 +1,16 @@
 package people
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/identity"
@@ -341,5 +346,112 @@ func TestARoleConnectsRepositories(t *testing.T) {
 		if got := connects([]memql.TeamRole{{}, role}); got != want {
 			t.Errorf("%s connects repositories: %t", permission, got)
 		}
+	}
+}
+
+// Whatever words a change of the team has, each line has room and none is left out: with the longest
+// names, ids and sentence of an app, and with many of each.
+func TestTheLongestWordsOfTheTeamHaveRoom(t *testing.T) {
+	withSales(t)
+	withDesk(t)
+	long := func(begins string) string { return begins + " " + strings.Repeat("Long name ", 60) }
+	const things = 12
+	sentences := []string{"These are read with a connection of theirs. " + strings.Repeat("Nothing new is built. ", 15) + "Somebody else connects them.",
+		"These stay paused until somebody else turns them on again, or puts them away for good and for all.", "These go on."}
+	memql.RegisterGoesOn("desk", func(_ context.Context, _ *sql.DB, people []string) (map[string][]memql.GoesOn, error) {
+		of := map[string][]memql.GoesOn{}
+		for _, person := range people {
+			for i := range things {
+				of[person] = append(of[person], memql.GoesOn{App: "desk", Kind: "thing", ID: strings.Repeat("i", 120), Name: fmt.Sprintf("thing%02d%s", i, strings.Repeat("x", 300)), Says: sentences[i%len(sentences)]})
+			}
+		}
+		return of, nil
+	})
+	t.Cleanup(func() { memql.UnregisterGoesOn("desk") })
+	s := inCompany(auth.RoleOwner)
+	rows := append(whoWent(), account("self", long("Company"), "olive", false), teamRole("guides", long("Guides")[:60], "people/see", "settings/automations", "commerce/sales", "desk/open"),
+		teamRole("hosts", long("Hosts")[:60], "settings/automations", "gone/"+strings.Repeat("away", 20)))
+	leaving := []any{}
+	for i := range 20 {
+		id := fmt.Sprintf("%s%02d", strings.Repeat("p", 34), i) // as long as the id that the Engine gives
+		one := somebody(id, long(fmt.Sprintf("Person%02d", i)), "viewer")
+		one.Fields["primaryEmail"] = fmt.Sprintf("%s%02d@example.test", strings.Repeat("a", 62), i)
+		one.Fields["place"], one.Fields["broughtInBy"], one.Fields["leavesAt"] = "member", "max", "2099-01-09T03:04:05Z"
+		rows, leaving = append(append(rows, one), hasTeamRoles(id, "guides")...), append(leaving, id)
+	}
+	p, _ := aTeam(t, s, &approvals{}, rows...)
+	one := leaving[0]
+	// The words of the groups and of the older roles are in TestNoNameCanHideWhatIsApproved.
+	left := maps.Clone(touched)
+	for _, older := range []string{"setRole", "add", "rename", "archive", "invite"} {
+		delete(left, older)
+	}
+	for method := range teamWords {
+		left[method] = true
+	}
+	for method, c := range map[string]struct {
+		check, revision string
+		args            map[string]any
+		reads           []string
+	}{
+		"teamRoleSave":             {"teamRoleCheck", "revision", map[string]any{"id": "guides", "name": long("Other")[:60], "permissions": []any{"settings/automations"}}, []string{"Lost: Open the desk"}},
+		"teamRoleReset":            {"teamRoleCheck", "revision", map[string]any{"id": "shipped-marketing"}, nil},
+		"teamRoleDelete":           {"teamRoleCheck", "revision", map[string]any{"id": "guides", "replacement": "hosts"}, []string{"Whoever has no other role gets"}},
+		"teamPersonRolesSet":       {"teamPersonRolesCheck", "rolesRevision", map[string]any{"id": one, "roles": []any{"hosts"}}, []string{"Their roles then", "Loses"}},
+		"teamPersonPermissionsSet": {"teamPersonPermissionsCheck", "rolesRevision", map[string]any{"id": one, "permissions": []any{"commerce/sales", "desk/open"}}, []string{"Beside their roles then"}},
+		"teamRemove":               {"teamRemoveCheck", "revision", map[string]any{"id": one}, append(slices.Clone(sentences), "They lose the roles", "They can be brought back for")},
+		"teamKeep":                 {"", "", map[string]any{"people": leaving[:4]}, []string{"Person00", "Person01", "Person02", "Person03"}},
+		"teamBringBack":            {"", "gia", map[string]any{"id": "gia", "roles": []any{"guides", "hosts"}}, []string{"They sign in with a letter"}},
+		"teamInvite":               {"", "", map[string]any{"email": strings.Repeat("a", 50) + "@" + strings.Repeat("b", 36) + ".example.test", "roles": "guides,hosts"}, nil},
+	} {
+		if c.check != "" {
+			ask, is := maps.Clone(c.args), map[string]any{}
+			if c.check == "teamRoleCheck" {
+				ask["change"] = strings.ToLower(strings.TrimPrefix(method, "teamRole"))
+			}
+			if err := answer(t, s.assistant(), p, c.check, ask, &is); err != nil || is["ok"] != true {
+				t.Fatal(c.check, is, err)
+			}
+			c.args["revision"] = is[c.revision]
+		} else if c.revision != "" {
+			is, err := p.offTheTeam(s.assistant())
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.args["revision"] = is.People[slices.IndexFunc(is.People, func(one removed) bool { return one.ID == c.revision })].Revision
+		}
+		got := wordsOf(t, s, p, method, c.args)
+		if n := utf8.RuneCountInString(got.Says); n == 0 || n > 300 || len(got.Details) == 0 || len(got.Details) > identity.MostApprovalLines {
+			t.Errorf("%s says %d characters and %d lines", method, n, len(got.Details))
+		}
+		for _, line := range got.Details {
+			if n := utf8.RuneCountInString(line); n == 0 || n > discovery.LongestLine || line != identity.ShownName(line) {
+				t.Errorf("%s has a line of %d characters: %q", method, n, line)
+			}
+		}
+		// The Engine looks for its own line letter for letter, so that one stays whole.
+		if id, named := c.args["id"].(string); named && !strings.Contains(got.Details[0], "("+id+")") {
+			t.Errorf("%s does not begin with the Engine's line: %q", method, got.Details)
+		}
+		all := strings.Join(got.Details, " ")
+		if method == "teamRemove" {
+			for i := range things {
+				c.reads = append(c.reads, fmt.Sprintf("thing%02d", i))
+			}
+		}
+		for _, needs := range c.reads {
+			if !strings.Contains(all, strings.TrimSuffix(needs, ".")) {
+				t.Errorf("%s: nobody reads %q in %q", method, needs, got.Details)
+			}
+		}
+		delete(left, method)
+	}
+	// More than there is room for is refused, and never left out.
+	var refused *memql.BuiltinRefusal
+	if err := answer(t, s.assistant(), p, "teamKeepSays", map[string]any{"people": leaving}, new(any)); !errors.As(err, &refused) || refused.Code != "people_change_too_long" {
+		t.Errorf("with too many people: %v", err)
+	}
+	if len(left) > 0 {
+		t.Errorf("nobody has read the longest words of %v", slices.Sorted(maps.Keys(left)))
 	}
 }

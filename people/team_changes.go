@@ -101,7 +101,7 @@ func (p *provider) wordsOfTeam(ctx context.Context, who caller, method string, a
 	if err != nil {
 		return nil, err
 	}
-	if len(details) > identity.MostApprovalLines {
+	if details = discovery.Lines(details); len(details) > identity.MostApprovalLines {
 		return nil, refusal(changesTooMuch)
 	}
 	return map[string]any{"says": says, "details": details}, nil
@@ -147,19 +147,17 @@ func isMoney(permission string) bool {
 	return false
 }
 
-// told are the lines that name all of these, one after the other, or none when there is nothing.
-func told(before string, some []string) (lines []string) {
+// told are the lines that name all of these, one after the other, or none when there is nothing. What
+// stands before them is said again in each line, or once in lines of its own where it is a long sentence.
+func told(before string, some []string) []string {
 	if len(some) == 0 {
 		return nil
 	}
-	line, begun := before+":", false
-	for _, word := range strings.Fields(discovery.Shown(strings.Join(some, "; ") + ".")) {
-		if begun && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > longestLine {
-			lines, line = append(lines, line), before+", too:"
-		}
-		line, begun = line+" "+word, true
+	names := discovery.Shown(strings.Join(some, "; ") + ".")
+	if utf8.RuneCountInString(before) > discovery.LongestLine/2 {
+		return append(discovery.InLines("", "", before+":"), discovery.InLines("These: ", "These, too: ", names)...)
 	}
-	return append(lines, line)
+	return discovery.InLines(before+": ", before+", too: ", names)
 }
 
 // permissionLines name permissions, and those that are money in lines of their own. The reader is to
@@ -381,7 +379,7 @@ func roleWords(change string) func(*provider, context.Context, *directory, map[s
 		if is.Invitations > 0 {
 			details = append(details, "Open invitations that bring it: "+strconv.Itoa(is.Invitations)+".")
 		}
-		details = append(details, whoChanges(is.People, identity.MostApprovalLines-len(details)-3)...) // the Engine's line, and what may follow
+		details = append(details, whoChanges(is.People, identity.MostApprovalLines-len(discovery.Lines(details))-3)...) // the Engine's line, and what may follow
 		if len(is.People) == 0 && len(has) > 0 {
 			details = append(details, "What they can do stays the same.")
 		}
@@ -413,7 +411,7 @@ func whoChanges(people []effect, room int) []string {
 				details = append(details, byWhom(kind.before, people, kind.of)...)
 			}
 		}
-		if len(details) <= room {
+		if len(discovery.Lines(details)) <= room {
 			break
 		}
 	}
@@ -453,7 +451,7 @@ func byWhom(before string, people []effect, of func(effect) []permissionSaid) (l
 		}
 		names := who[one.Permission]
 		line := listed(label+": "+one.words()+". Who: ", names, len(names))
-		if !strings.Contains(line, `"`) || utf8.RuneCountInString(line) > longestLine { // no room for one name
+		if !strings.Contains(line, `"`) || utf8.RuneCountInString(line) > discovery.LongestLine { // no room for one name
 			one.who = ", " + peopleCounted(len(names))
 			lines = append(lines, permissionLines(before, []permissionSaid{one})...)
 			continue

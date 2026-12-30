@@ -91,8 +91,9 @@ func approvalOf(rows []map[string]any, more []string) ([]string, error) {
 	if len(checked.Approval) == 0 {
 		return nil, errors.New("people: the Engine did not say what the roles of the invitation give")
 	}
-	if len(checked.Approval)+len(more) > identity.MostApprovalLines {
+	lines := discovery.Lines(append(checked.Approval, more...))
+	if len(lines) > identity.MostApprovalLines {
 		return nil, refusal(tooMuchToRead)
 	}
-	return append(checked.Approval, more...), nil
+	return lines, nil
 }

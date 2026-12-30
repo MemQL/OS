@@ -22,7 +22,6 @@ const (
 	longestPerson  = 50
 	longestAddress = 80
 	longestCompany = 35
-	longestLine    = 120
 )
 
 // called is somebody by their name and their address. A name can be anybody's.
@@ -94,12 +93,12 @@ func (d *directory) holdsBack(g team, before string) string {
 	if lists, _ := d.lists(g); !lists {
 		return g.denies(before)
 	}
-	if denied := within(longestLine/2, before, g.Denies, len(g.Denies)+*g.DeniesMore); denied != "" {
+	if denied := within(discovery.LongestLine/2, before, g.Denies, len(g.Denies)+*g.DeniesMore); denied != "" {
 		before = strings.TrimSuffix(denied, ".") + ", and "
 	}
 	before += "every app that is on no list (its own"
 	names := appNames(g.Apps)
-	return strings.TrimSuffix(cmp.Or(within(longestLine-1, before+": ", names, len(names)), before+" is empty."), ".") + ")."
+	return strings.TrimSuffix(cmp.Or(within(discovery.LongestLine-1, before+": ", names, len(names)), before+" is empty."), ".") + ")."
 }
 
 // appNames are what apps are called, each once: what their ids say, as the Engine calls
@@ -138,7 +137,7 @@ func (d *directory) inside(g team) string {
 // for none. They stand in an order of their own: the words are asked for again when the
 // approval is used, and have to read the same.
 func listed(before string, names []string, all int) string {
-	return within(longestLine, before, names, all)
+	return within(discovery.LongestLine, before, names, all)
 }
 
 // within is listed with a limit of its own.

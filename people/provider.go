@@ -181,7 +181,7 @@ func (p *provider) words(ctx context.Context, who caller, judge judge, args map[
 			}
 		}
 	}
-	return map[string]any{"says": c.says, "details": c.details}, nil
+	return map[string]any{"says": c.says, "details": discovery.Lines(c.details)}, nil
 }
 
 // attempts is how often a change is tried while others change the same company.
