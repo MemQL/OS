@@ -84,6 +84,11 @@ func newPlaces(t *testing.T) *places {
 	for _, seed := range regexp.MustCompile(`seed capability (\S+) \{ roleSlug: "(\w+)" verb: "(\w+)" resourceType: "([^"]+)"`).FindAllStringSubmatch(string(seeds), -1) {
 		add("v1:rbac:capability", seed[1], map[string]any{"roleSlug": seed[2], "verb": seed[3], "resourceType": seed[4]})
 	}
+	// Of two roles of the team, one is u1's.
+	for role, permission := range map[string]string{"reads": "campaigns/see", "sends": "campaigns/send"} {
+		add("v1:rbac:permissionSet", role, map[string]any{"name": role, "permissions": []string{permission}, "active": true})
+	}
+	add("v1:rbac:personSet", "u1-reads", map[string]any{"userId": "u1", "setId": "reads", "active": true})
 	for person, role := range people {
 		add("v1:identity:user", person, map[string]any{"role": role, "active": true, "primaryEmail": person + "@example.test"})
 	}
@@ -134,11 +139,35 @@ type placeQuery struct {
 }
 
 // question is every question this database can read: the newest rows of a kind,
-// all of them or those whose id or whose person is in a list. Any other fails
+// all of them or those whose id or whose person is in a list, and the roles
+// that somebody in a list has (rolesOf). Any other fails
 // the test, because a filter left out would let it judge by the wrong rows.
 var question = regexp.MustCompile(`^SELECT (?:DISTINCT ON \(id\) )?"mn"\."\w+"(?:, "mn"\."\w+")* FROM "MemoryNodes" AS "mn" ` +
 	`WHERE \(concept = '([^']+)'\)(?: AND \((id|payload->>'userId') IN \(('[^']*'(?:, '[^']*')*)\)\))? ` +
 	`ORDER BY (?:id ASC, )?"createdAt" DESC(?: LIMIT 1)?$`)
+
+// rolesOf is a question's part that names the roles of the people in a list.
+var rolesOf = regexp.MustCompile(`\(id IN \(SELECT '([^']+)' \|\| \(payload->>'setId'\) FROM "MemoryNodes" ` +
+	`WHERE concept = '([^']+)' AND payload->>'userId' IN \(('[^']*'(?:, '[^']*')*)\)\)\)`)
+
+// named puts the ids in the place of that part, as if they had been asked for.
+func (p *places) named(query string) string {
+	parts := rolesOf.FindStringSubmatch(query)
+	if parts == nil {
+		return query
+	}
+	ids := []string{"''"}
+	for _, row := range p.rows[parts[2]] {
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(row[1]), &fields); err != nil {
+			p.t.Fatal(err)
+		}
+		if strings.Contains(parts[3], "'"+text(fields, "userId")+"'") {
+			ids = append(ids, "'"+parts[1]+text(fields, "setId")+"'")
+		}
+	}
+	return strings.Replace(query, parts[0], "(id IN ("+strings.Join(ids, ", ")+"))", 1)
+}
 
 func (placeQuery) NumInput() int                              { return -1 }
 func (placeQuery) Exec([]driver.Value) (driver.Result, error) { return nil, errors.New("no writes") }
@@ -154,7 +183,7 @@ func (q placeQuery) Query([]driver.Value) (driver.Rows, error) {
 	}
 	found := &placeRows{}
 	for _, one := range each {
-		parts := question.FindStringSubmatch(one)
+		parts := question.FindStringSubmatch(q.named(one))
 		if parts == nil {
 			q.t.Errorf("the stand-in database cannot read %s", one)
 			return nil, errors.New("the question cannot be read")
@@ -225,6 +254,18 @@ func readers(t *testing.T) (*Recorder, *memoryRows, *places, *time.Time) {
 	r, store, now := fixture()
 	r.engine = engine
 	return r, store, at, now
+}
+
+// The stand-in answers which roles somebody has, and nobody has another's.
+func TestTheStandInReadsTheRolesOfAPerson(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	r, _, _, _ := readers(t)
+	for person, want := range map[string]string{"u1": "[reads]", "u2": "[]"} {
+		standing, err := r.engine.StandingOf(t.Context(), person)
+		if err != nil || fmt.Sprint(standing.Roles) != want {
+			t.Errorf("%s has %v, %v", person, standing.Roles, err)
+		}
+	}
 }
 
 // session is a call from the person's own session in an account, whose token
