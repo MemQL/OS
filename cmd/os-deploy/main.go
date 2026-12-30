@@ -66,7 +66,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
   people     [--account ID]
   person-invite --email ADDRESS --role ROLE [--name NAME] [--account ID]
   person-role --person ID|ADDRESS --role ROLE [--account ID] [--let-money-end]
-  person-remove --person ID|ADDRESS [--account ID]
+  person-remove --person ID|ADDRESS [--account ID] [--check]
+  person-return --person ID|ADDRESS --role ROLE
   person-link --person ID|ADDRESS [--account ID]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
   owner-access --person ID|ADDRESS --state on|off
@@ -190,8 +191,14 @@ with --let-money-end. The answer has it under ends. Person-role and
 person-invite take no other --account than the main one there.
 Person-invite adds somebody new with the roles and prints the link that is
 described below. Person-link gives a link to somebody who lost their passkey.
-My-access says who you are there, your roles and what you may do. Person-remove,
-owner-access and person-roles with a flag change nothing there and say so.
+My-access says who you are there, your roles and what you may do.
+Person-remove takes a member off the team. All that lets them in ends at once
+and for good, and their data is erased after thirty days. With --check it only
+says what they lose and what goes on without them. Person-return brings them
+back until then, with the roles named, and people lists who was removed. A
+Manager is removed by the Owner alone, on the page /identity/manager of the
+instance. Owner-access, and person-roles with a flag, change nothing there and
+say so.
 
 What follows about roles is for an instance where the older ones decide.
 
@@ -301,7 +308,7 @@ var commands = map[string]specification{
 	"email-move":     {"account site file", ""},
 	"people":         {"", "account"},
 	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
-	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
+	"person-remove": {"person", "account"}, "person-return": {"person role", ""}, "person-link": {"person", "account"},
 	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
@@ -313,7 +320,7 @@ var commands = map[string]specification{
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track", "person-role": "let-money-end"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track", "person-remove": "check", "person-role": "let-money-end"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -607,7 +614,9 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "person-role":
 		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"], v["let-money-end"] != "")
 	case "person-remove":
-		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"])
+		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"], v["check"] != "")
+	case "person-return":
+		return deploycmd.PersonReturn(ctx, call, v["person"], v["role"])
 	case "person-link":
 		return deploycmd.PersonLink(ctx, call, v["account"], v["person"])
 	case "person-roles":

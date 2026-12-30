@@ -8,16 +8,20 @@ There is one organization, with one Owner. The Owner and the Managers may do eve
 
 | Command | What it does |
 | --- | --- |
-| `people` | Lists everybody with their place: owner, manager or member. A member has their roles beside it. |
+| `people` | Lists everybody with their place: owner, manager or member. A member has their roles beside it. `removed` are those who can still be brought back, and `leaving` those who go because their Manager is gone. |
 | `person-roles` | Lists the roles: what each gives, and who has it. |
 | `person-role --person ADDRESS --role ROLES` | Gives a member these roles in place of the ones they had, and says what they gain and lose. When money that was given to them alone would end for good, it names that and changes nothing, unless `--let-money-end` is there. |
 | `person-invite --email ADDRESS --role ROLES` | Adds somebody new with these roles, and prints a link for their first passkey. |
+| `person-remove --person ADDRESS` | Takes a member off the team. All that lets them in ends at once and for good. With `--check` it changes nothing and says what they lose, and what goes on without them. |
+| `person-return --person ADDRESS --role ROLES` | Brings somebody back within thirty days, with these roles. |
 | `person-link --person ADDRESS` | Prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey). |
 | `my-access` | Says who you are on the team, your roles and what you may do. Anybody runs it. |
 
 `ROLES` is a role by its name or its id, or several with commas between them, as in `--role "Developer,Marketing"`. Nobody changes their own roles, and a Manager gives only what they have. The roles themselves are made and changed in People.
 
-`person-remove`, `owner-access`, and `person-roles` with a flag change nothing on such an instance, and say so. They are for one where the older roles decide.
+A Manager is removed by the Owner alone, with a passkey, on the page `/identity/manager` of the instance.
+
+`owner-access`, and `person-roles` with a flag, change nothing on such an instance, and say so. They are for one where the older roles decide.
 
 ## People and roles
 

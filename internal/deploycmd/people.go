@@ -395,13 +395,19 @@ func PersonRole(ctx context.Context, c Call, account, who, role string, moneyEnd
 }
 
 // PersonRemove takes a person out of the organization, and out of its groups.
-func PersonRemove(ctx context.Context, c Call, account, who string) (map[string]any, error) {
-	r, err := managedRoster(ctx, c, account)
-	if errors.Is(err, errPermissions) {
-		return nil, errNotRemovedHere
+func PersonRemove(ctx context.Context, c Call, account, who string, looks bool) (map[string]any, error) {
+	r, err := shownRoster(ctx, c, account)
+	if goesByTeam(r, err) {
+		if err = cmp.Or(err, onlyTeam(account)); err != nil {
+			return nil, err
+		}
+		return teamRemove(ctx, c, r, who, looks)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if looks {
+		return nil, errNoLook
 	}
 	who = strings.TrimSpace(who)
 	p := r.find(who)
