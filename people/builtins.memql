@@ -42,7 +42,7 @@ builtin ownerFirstLook {
 @executor("integration.people.mine")
 @args(profile="object")
 @requiresCapability("read", "app:people")
-@description("What somebody on the team has themselves: place, roles with the permissions of each, permissions beside them, and passkeys, a number. For the Owner also offer, the open invitation to be the Manager, and recoveryKey: in their own session what myAccounts says of it, and through a connection only whether one is missing. For the Owner and the Manager waysBack, and waits: what stands still because its person left.")
+@description("What somebody on the team has themselves: place, roles with the permissions of each, permissions beside them, and passkeys, a number. For the Owner also offer, the open invitation to be the Manager, and recoveryKey: in their own session what myAccounts says of it, and through a connection only whether one is missing. For the Owner and the Manager waysBack, and waits: what stands still because a connection ended or its person left.")
 builtin teamMine {
 }
 

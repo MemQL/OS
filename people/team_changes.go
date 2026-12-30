@@ -658,8 +658,17 @@ func (p *provider) bringBackWords(ctx context.Context, d *directory, args map[st
 		return "", nil, refusal(needsRole)
 	}
 	details := append(slices.Concat(person.Approval, adminops.RolesForApproval(roles)), followsRoles, "They sign in with a letter to this address. Nothing that let them in before works again.")
+	if connects(roles) {
+		details = append(details, "Automatic builds of repositories that are read with their GitHub connection go on again.")
+	}
 	details = append(details, permissionLines("They had this beside their roles, and don't get it back", person.Permissions)...)
 	return "Bring " + called(member{ID: person.ID, Name: person.Name, Email: person.Address}) + " back to the team of " + d.company() + ".", details, nil
+}
+
+// connects says whether one of these roles lets somebody connect repositories. What was read with a
+// connection of theirs is read with it again then.
+func connects(roles []memql.TeamRole) bool {
+	return slices.ContainsFunc(roles, func(role memql.TeamRole) bool { return slices.Contains(role.Permissions, "pipelines/connect") })
 }
 
 // teamRemoved is who was removed and can be brought back, the last one first, and who is about to go

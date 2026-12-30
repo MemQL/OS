@@ -122,7 +122,7 @@ func init() {
 			field("offer", "For the Owner, whom they invited to be the Manager and until when, or null."),
 			field("recoveryKey", "Whether the Owner's is missing; null for others."),
 			field("waysBack", "The Owner's ways back that the Manager began, for the two of them."),
-			field("waits", "What stands still because its person left, for the Owner and the Manager."),
+			field("waits", "What stands still until somebody connects it, for the Owner and the Manager."),
 		}}}, Outputs: []string{"place", "roles", "permissions", "passkeys", "offer", "recoveryKey", "waysBack", "waits"}}
 	cameOver := onTeam("ownerFirstLook", "somebody of before", "look", "See who came over from before permissions and has none yet, for the Owner.", discovery.OfferedRead{Fields: []discovery.OfferedField{
 		field("members", "Who is on the team with nothing open: id, name and email of each."),

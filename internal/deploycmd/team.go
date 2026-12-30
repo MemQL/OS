@@ -16,7 +16,8 @@ import (
 var (
 	errManagerByPasskey = errors.New("only the Owner removes a Manager, with their passkey, and nothing was changed. They do it on the page /identity/manager of this instance")
 	errNobodyReturns    = errors.New("nobody is brought back on this instance, and nothing was changed. person-role gives a role to somebody who is outside the organization")
-	errNoLook           = errors.New("--check is for an instance where the team has roles of its own, and nothing was changed")
+	errLookFirst        = errors.New("nothing was changed. Run person-remove with --check first: it says what this comes to, and prints a revision. Then run it again with --revision and that one")
+	errNoLook           = errors.New("--check and --revision are for an instance where the team has roles of its own, and nothing was changed")
 	errNoAppGroups      = errors.New("no group opens an app on this instance, and nothing was changed. person-roles without a flag lists the roles that there are, and person-role gives them")
 	errOwnerHasAll      = errors.New("the Owner of this instance may do everything, so there is nothing to open or close, and nothing was changed")
 
@@ -82,6 +83,18 @@ func (r *teamRoles) of(person string) []string {
 		}
 	}
 	return names
+}
+
+// give says whether one of these roles gives a permission.
+func (r *teamRoles) give(ids []string, permission string) bool {
+	for _, role := range r.Roles {
+		for _, one := range role.Permissions {
+			if one.Permission == permission && one.Gives && slices.Contains(ids, role.ID) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // named are the ids of the roles in a text: names or ids with commas between them. A name may have
@@ -252,9 +265,9 @@ func teamRolesList(ctx context.Context, c Call) (map[string]any, error) {
 	return map[string]any{"roles": roles, "withoutRole": without}, nil
 }
 
-// teamRemove takes a member off the team, after a look at what that comes to, whose revision goes
-// with the change. looks says that it only looks.
-func teamRemove(ctx context.Context, c Call, r *roster, who string, looks bool) (map[string]any, error) {
+// teamRemove takes a member off the team. The revision comes from a look, and nobody is removed when
+// something moved since. looks says that it only looks.
+func teamRemove(ctx context.Context, c Call, r *roster, who, revision string, looks bool) (map[string]any, error) {
 	p := r.find(strings.TrimSpace(who))
 	if p == nil {
 		return nil, notSeen(who)
@@ -262,28 +275,49 @@ func teamRemove(ctx context.Context, c Call, r *roster, who string, looks bool) 
 	if place(p.Role) == "manager" {
 		return nil, errManagerByPasskey
 	}
+	if !looks && revision == "" {
+		return nil, errLookFirst
+	}
 	args := map[string]any{"userId": p.ID}
 	is, err := saved(single(ctx, c, "builtin personRemoveCheck", args))
 	if err != nil {
 		return nil, err
 	}
-	names, goesOn := []string{}, []string{}
+	names, goesOn, namedIn := []string{}, []string{}, []string{}
 	for _, one := range records(is["roles"]) {
 		names = append(names, col(one, "name"))
 	}
 	for _, one := range records(is["goesOn"]) {
 		goesOn = append(goesOn, col(one, "name")+": "+col(one, "says"))
 	}
+	for _, one := range records(is["namedIn"]) {
+		namedIn = append(namedIn, settingCalled(col(one, "kind"), col(one, "id")))
+	}
 	out := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "was": names, "loses": inWords(is["permissions"]), "goesOn": goesOn, "removed": !looks,
-		"daysToBringBack": is["daysToBringBack"]}
+		"namedIn": namedIn, "signIns": is["sessions"], "connections": is["connections"], "invitations": is["invitations"], "daysToBringBack": is["daysToBringBack"]}
 	if looks {
+		out["revision"] = is["revision"]
 		return out, nil
 	}
-	args["revision"] = is["revision"]
+	args["revision"] = revision
 	if _, err := saved(single(ctx, c, "builtin personRemove", args)); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// settingCalled is a setting that has somebody's address, as people know it. One of an app has the
+// app as its kind.
+func settingCalled(kind, id string) string {
+	switch {
+	case kind == "v1:accounts:account":
+		return "the organization's own address"
+	case kind == "v1:identity:clusterSettings":
+		return "how people sign in"
+	case !strings.Contains(kind, ":"):
+		return id + " (" + kind + ")"
+	}
+	return bareOf(id)
 }
 
 // PersonReturn brings somebody back who was taken off the team, as a member with these roles.
@@ -327,5 +361,9 @@ func PersonReturn(ctx context.Context, c Call, who, role string) (map[string]any
 	for _, one := range records(done["roles"]) {
 		names = append(names, col(one, "name"))
 	}
-	return map[string]any{"id": bareOf(col(found, "userId")), "name": col(found, "name"), "email": col(found, "address"), "roles": names, "returned": true}, nil
+	out := map[string]any{"id": bareOf(col(found, "userId")), "name": col(found, "name"), "email": col(found, "address"), "roles": names, "returned": true}
+	if roles.give(ids, "pipelines/connect") {
+		out["note"] = "Automatic builds of repositories that are read with their GitHub connection go on again."
+	}
+	return out, nil
 }

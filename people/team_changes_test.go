@@ -9,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/identity"
+	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -328,6 +329,17 @@ func TestASettingIsNamed(t *testing.T) {
 	} {
 		if got := settingCalled(is[0], is[1]); got != want {
 			t.Errorf("%v is called %s, want %s", is, got, want)
+		}
+	}
+}
+
+// Whoever comes back with a role that connects repositories has them built again, so that is said.
+func TestARoleConnectsRepositories(t *testing.T) {
+	for permission, want := range map[string]bool{"pipelines/connect": true, "pipelines/see": false} {
+		var role memql.TeamRole
+		role.Permissions = []string{permission}
+		if got := connects([]memql.TeamRole{{}, role}); got != want {
+			t.Errorf("%s connects repositories: %t", permission, got)
 		}
 	}
 }

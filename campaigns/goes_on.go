@@ -17,10 +17,15 @@ func goesOn(ctx context.Context, db goeson.Reader, people []string, add func(str
 		return err
 	}
 	for _, one := range automations {
+		thing := memql.GoesOn{Kind: "automation", ID: one.ID, Name: one.Text("name"), Says: "These automations go on sending, as the organization."}
+		if one.Text("status") == "paused" {
+			thing.Says = "These automations are paused, and stay so until somebody else turns them on or archives them."
+			add(one.Person("ownerUserId"), thing)
+			continue
+		}
 		if one.Text("status") != "active" {
 			continue
 		}
-		thing := memql.GoesOn{Kind: "automation", ID: one.ID, Name: one.Text("name"), Says: "These automations go on sending, as the organization."}
 		if trigger, _ := one.Fields["trigger"].(map[string]any); trigger["kind"] == "newsletter" {
 			open, err := unfinished(ctx, db, one.ID)
 			if err != nil {
