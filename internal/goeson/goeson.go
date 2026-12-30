@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 )
@@ -168,21 +169,34 @@ func Readable(ctx context.Context, ask func(context.Context, string) ([]map[stri
 	return slices.DeleteFunc(things, func(one Still) bool { return !may[one.Concept+":"+one.ID] }), nil
 }
 
+// Off is what somebody is told of an app that the instance does not have now. Nothing of it goes on,
+// and no record of it is named.
+var Off = memql.GoesOn{Kind: "off", Name: "What they set up", Says: "This instance does not have this app now. It is kept as it is."}
+
 // Register says how to read what of an app goes on. Read calls add for each thing and person.
 func Register(app string, read func(ctx context.Context, db Reader, people []string, add func(person string, thing memql.GoesOn)) error) {
 	memql.RegisterGoesOn(app, func(ctx context.Context, db *sql.DB, people []string) (map[string][]memql.GoesOn, error) {
 		if db == nil {
 			return nil, errors.New("this node has no database")
 		}
-		all := map[string][]memql.GoesOn{}
-		err := read(ctx, db, people, func(person string, thing memql.GoesOn) {
-			if slices.Contains(people, person) {
-				all[person] = append(all[person], thing)
-			}
-		})
-		if err != nil {
-			return nil, err
-		}
-		return all, nil
+		return ofApp(ctx, app, db, people, read)
 	})
+}
+
+func ofApp(ctx context.Context, app string, db Reader, people []string, read func(context.Context, Reader, []string, func(string, memql.GoesOn)) error) (map[string][]memql.GoesOn, error) {
+	all := map[string][]memql.GoesOn{}
+	err := read(ctx, db, people, func(person string, thing memql.GoesOn) {
+		if slices.Contains(people, person) {
+			all[person] = append(all[person], thing)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if auth.AppNow(app) == auth.AppOff {
+		for person := range all {
+			all[person] = []memql.GoesOn{Off}
+		}
+	}
+	return all, nil
 }
