@@ -18,17 +18,18 @@ import (
 
 // Whoever asks for something of an app that the instance does not have is told that, and not
 // that they may not. So every call of such an app is asked here as the Owner, who may
-// everything. The handlers that decide by themselves (clientCalls) do not run here: each has a
-// test of its own.
+// everything. The handlers that decide by themselves (clientCalls, and what is open by place) do not run
+// here: each has a test of its own.
 func TestACallOfAnAppThatIsNotThereSaysThat(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	engine := discoverytest.Instance(t, auth.RoleOwner, true, "")
 	licensetest.Names(t)
+	byPlace := memql.OpenByPlace()
 	elsewhere, functions, asked := appsFromElsewhere(t, repository), engine.Functions().Snapshot(), 0
 	for _, name := range slices.Sorted(maps.Keys(functions)) {
 		f := functions[name]
 		folder, may := clientMayCall(f, elsewhere)
-		if !may || discovery.NotThere(auth.AppOfFolder(folder)) == nil || strings.HasPrefix(clientCalls[folder+" "+f.Name], "its handler: ") {
+		if !may || discovery.NotThere(auth.AppOfFolder(folder)) == nil || strings.HasPrefix(clientCalls[folder+" "+f.Name], "its handler: ") || byPlace[folder+"."+f.Name] != "" {
 			continue
 		}
 		call, err := parser.RenderCall(strings.TrimSpace(f.FunctionKind+" "+f.Name), needed(f))
