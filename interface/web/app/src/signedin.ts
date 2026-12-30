@@ -490,7 +490,7 @@ export function startSignedIn(
       return;
     }
     const { app, sandbox, screens, look, screen, steps } = screenOf(path);
-    const builtin = viewFor(deps.way, screen, steps);
+    const builtin = viewFor(deps.way, screen, steps, app && generated?.appView);
     if (app && !generated) {
       // The built-in loading and problem steps also work when the network
       // is down. Starting the app afresh reads the current account and view.

@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "generated": 12288, "ownership": 5120, "team": 12288}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "generated": 16384, "ownership": 5120, "team": 12288}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()

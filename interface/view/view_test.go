@@ -27,6 +27,9 @@ const data = "../web/app/test/data"
 // builtin is the file of views the page carries in itself.
 const builtin = "../web/app/src/builtin/views.json"
 
+// app is the file with the whole view of the screen of an app. It comes with the app's code.
+const app = "../web/app/src/builtin/app.json"
+
 // mark is an 8 by 8 filled square, as an SVG data: address.
 const mark = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
 
@@ -378,7 +381,8 @@ func TestGoldenSample(t *testing.T) {
 // each of the nine screens in the starter centered-plain, the look quiet, the
 // room normal and the neutral kit, by screen name. A visitor of any instance
 // may see them, so their name is the one true anywhere: MemQL OS, the store's
-// own fallback.
+// own fallback. Of an app's screen the page carries what it shows until the
+// app's code has come.
 func TestBuiltInViews(t *testing.T) {
 	views := map[string]view.View{}
 	for _, c := range shipped() {
@@ -396,6 +400,20 @@ func TestBuiltInViews(t *testing.T) {
 	if len(views) != 9 {
 		t.Fatalf("%d screens, want 9", len(views))
 	}
+	const screenOfApp = "deployables/sites"
+	whole := views[screenOfApp]
+	goldenAt(t, app, whole)
+	begins := whole
+	begins.Contents.Steps = nil
+	for _, step := range whole.Contents.Steps {
+		if step.ID == "loading" || step.ID == "problem" {
+			begins.Contents.Steps = append(begins.Contents.Steps, step)
+		}
+	}
+	if len(begins.Contents.Steps) != 2 {
+		t.Fatalf("%s has no steps loading and problem", screenOfApp)
+	}
+	views[screenOfApp] = begins
 	goldenAt(t, builtin, views)
 }
 

@@ -1268,6 +1268,19 @@ test("only an authenticated app visit requests its code, with an explicit retry 
   } finally { await page.stop(); }
 });
 
+test("an app whose view can't be read is drawn whole, by the one that came with its code", async () => {
+  const api = fakeApi({
+    currentUser: USER, myAccounts: ACCOUNTS, interfaceViewRead: { kind: "unreachable" },
+    deployableInventory: rows({ records: [{ id: "shop", label: "Shop" }] }),
+  });
+  const page = pageAt("/deployables", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("the list", () => page.host.dataset.step === "inventory");
+    same(own(page.host, '[data-item-action="inspect"]').length, 1, "what the list offers");
+    same(page.host.textContent.includes("All websites"), true, "its filter");
+  } finally { await page.stop(); }
+});
+
 test("a timed-out generated module cannot reopen an app after leaving", async () => {
   const pending = later<typeof generated>();
   let asked = false;

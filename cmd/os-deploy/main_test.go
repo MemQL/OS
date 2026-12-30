@@ -570,7 +570,7 @@ func TestEveryCommandNamedToPeopleExists(t *testing.T) {
 			}
 		}
 	}
-	for _, file := range []string{"interface/web/app/src/builtin/views.json"} {
+	for _, file := range []string{"interface/web/app/src/builtin/views.json", "interface/web/app/src/builtin/app.json"} {
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
