@@ -256,7 +256,16 @@ func (s *Sources) setAutoDeploy(ctx context.Context, args map[string]any, _ int)
 		return s.write(ctx, "setPackageAutoDeploy", map[string]any{"packageId": args["packageId"], "autoDeploy": args["autoDeploy"]})
 	}
 	if byPlace() {
-		set = func() error { return s.setAutoDeployByPlace(ctx, args) }
+		// The version that a website serves is written there too, right after it changed. What this goes
+		// by is read and judged anew then.
+		set = func() (err error) {
+			for range 3 {
+				if err = s.setAutoDeployByPlace(ctx, args); !errors.Is(err, memql.ErrRowVersionChanged) {
+					break
+				}
+			}
+			return err
+		}
 	}
 	if err := set(); err != nil {
 		return nil, err
