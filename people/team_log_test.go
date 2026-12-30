@@ -36,6 +36,8 @@ func TestTheLogIsInWords(t *testing.T) {
 			named{"olive", "Olive"}, named{"max", "Max"}, "Took somebody off the team", []string{"Beside the roles: See the sales (commerce)", "Whom they brought in: Tim, Vi", "Kept: Vi"}, "", ""},
 		"a role": {`{"action":"team_role_changed","actorUserId":"max","targetType":"permissionSet","targetId":"r1","detail":{"name":"Guides","oldName":"Hosts","given":["settings/automations"],"people":[{"userId":"tim","gained":["settings/automations"]}],"assistant":"Example"}}`,
 			named{"max", "Max"}, nil, "Changed a role", []string{"Role: Guides", "Was called: Hosts", "Given: See the automations (Settings)", "People who have it: Tim", "Agent provider: Example"}, "", ""},
+		"a download": {`{"action":"app_records_downloaded","actorUserId":"olive","detail":{"app":"Deployables, Pipelines"}}`,
+			named{"olive", "Olive"}, nil, "Downloaded the records of an app", []string{"App: Deployables, Pipelines"}, "", ""},
 		"the program": {`{"action":"person_erased","actorUserId":"","targetType":"user","targetId":"v1:identity:user:tim","detail":{"userId":"tim"}}`,
 			nil, named{"tim", "Tim"}, "The data of somebody was erased", []string{}, "", ""},
 	} {

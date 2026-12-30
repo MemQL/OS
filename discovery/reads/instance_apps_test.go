@@ -16,6 +16,8 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/discovery/ownersfile"
+	"github.com/MemQL/OS/internal/exporting"
 	"github.com/MemQL/OS/internal/licensetest"
 )
 
@@ -148,6 +150,12 @@ func TestTheOwnerAndManagersReadWhatTheInstanceHas(t *testing.T) {
 			}
 			if c.sees && len(row["apps"].([]any)) != 2 {
 				t.Errorf("%s reads %v", who, row)
+			}
+			// Only the Owner gets the records as a file, and in their own session. They hear what is never in it.
+			if is, has := row["download"].(map[string]any); has != (who == "the Owner") {
+				t.Errorf("%s may download: %v", who, row["download"])
+			} else if has && (is["path"] != ownersfile.Path || !slices.Contains(is["says"].([]any), any(exporting.NothingPersonal)) || !slices.Contains(is["says"].([]any), any(exporting.NoUploads))) {
+				t.Errorf("the Owner reads %v", is)
 			}
 			answer, err := discovery.Read(c.ctx, e, "myApps", nil)
 			if offered := slices.ContainsFunc(answer.Apps, func(a discovery.Summary) bool { return a.ID == "settings" }); offered != c.sees {

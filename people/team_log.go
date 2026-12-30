@@ -54,6 +54,8 @@ var inTheLog = map[string]happened{
 	"manager_named":            {says: "Became the Manager"},
 	"manager_stopped":          {says: "Ended somebody's time as the Manager"},
 
+	"app_records_downloaded": {says: "Downloaded the records of an app"},
+
 	"erasing_waits":   {says: "Erasing stopped and waits for the Owner"},
 	"erasing_goes_on": {says: "Let erasing go on"},
 
@@ -226,6 +228,7 @@ func (e entry) details(names map[string]string) []string {
 	add("Brought in by", names[memql.BareShortId(text("broughtInBy"))])
 	add("Named by", names[memql.BareShortId(text("namedBy"))])
 	add("Agent provider", text("assistant"))
+	add("App", text("app"))
 	for _, day := range []struct{ name, label string }{{"expiresAt", "Until"}, {"opensAt", "Opens on"}} {
 		if at, err := time.Parse(time.RFC3339, text(day.name)); err == nil {
 			add(day.label, at.UTC().Format("2 January 2006"))

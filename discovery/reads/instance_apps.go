@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/license"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/discovery/ownersfile"
 )
 
 const instanceResource = "app:interface/instance"
@@ -31,6 +32,12 @@ type (
 		TimeZone  string   `json:"timeZone"`
 		Unknown   []string `json:"unknown"`
 		Fetch     *fetch   `json:"fetch"`
+		// Download is where the Owner gets the records of a bundle as a file, in their own session.
+		Download *download `json:"download"`
+	}
+	download struct {
+		Path string   `json:"path"` // with the id of a bundle after it
+		Says []string `json:"says"` // what is never in it
 	}
 	// bundle is what a license names, with the name of the app that it is called after.
 	bundle struct {
@@ -66,7 +73,7 @@ func init() {
 		Check:    func(ctx context.Context, r discovery.Request) bool { return mayRead(ctx, r.Engine) },
 		Tasks: []discovery.Binding{{Channel: "builtin", Operation: "instanceApps", Endpoint: &discovery.Endpoint{Method: "instanceApps", Verb: auth.VerbRead, Resource: instanceResource},
 			Subject: "app of this instance", Intent: "list", Effect: "See which apps this instance has now, and what its license changes next.", Shape: "one",
-			Outputs: []string{"byLicense", "onlyTells", "apps", "timeZone", "unknown", "fetch"},
+			Outputs: []string{"byLicense", "onlyTells", "apps", "timeZone", "unknown", "fetch", "download"},
 			Offered: &discovery.Offered{Read: &discovery.OfferedRead{Fields: []discovery.OfferedField{
 				field("byLicense", "Whether a license says which apps are here; when false, all are, and the rest says nothing."),
 				field("onlyTells", "Whether this instance has every app whatever its license says, which is so while it is tried out."),
@@ -74,6 +81,7 @@ func init() {
 				field("timeZone", "The time zone in which a day in next begins."),
 				field("unknown", "What the license names and this version of MemQL does not know, so that it opens nothing."),
 				field("fetch", "How the last fetch of the license went, in says; at is when that was and worked when one last went well, in UTC."),
+				field("download", "Where the Owner gets the records of an app as a file, which works only in their own session, so that it is null here."),
 			}}},
 		}},
 	})
@@ -88,16 +96,20 @@ func (p provider) instanceApps(ctx context.Context, args map[string]any) (any, e
 	if len(args) > 0 {
 		return nil, memql.ErrInvalidArgument
 	}
-	if _, err := discovery.Admit(ctx, p.engine, PluginName, "instanceApps"); err != nil {
+	person, err := discovery.Admit(ctx, p.engine, PluginName, "instanceApps")
+	if err != nil {
 		return nil, err
 	}
 	var out answer
-	err := discovery.Reads(ctx, func(ctx context.Context) error {
+	err = discovery.Reads(ctx, func(ctx context.Context) error {
 		if !mayRead(ctx, p.engine) {
 			return memql.ErrCapabilityNotHeld
 		}
 		l, check, held := p.engine.InstanceLicense()
 		out = instanceApps(l, check, held, time.Now())
+		if _, assistant := auth.AssistantSession(ctx); !assistant && discovery.InstanceOwnerIn(ctx, "self", person) {
+			out.Download = &download{ownersfile.Path, ownersfile.NotHere()}
+		}
 		return nil
 	})
 	if err != nil {
