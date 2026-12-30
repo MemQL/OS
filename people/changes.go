@@ -27,17 +27,20 @@ type change struct {
 	makes   string         // what the Engine calls the id of what it made, or ""
 	says    string
 	details []string
+	// brings says that the check answers what else the person has to read: each role of an
+	// invitation with all that it gives.
+	brings bool
 }
 
 // judge decides about a change of the company, by its inputs.
 type judge = func(*directory, map[string]any) (change, error)
 
-var changes = map[string]judge{"callOff": callOff, "setRole": setRole, "add": add, "takeOut": takeOut, "create": create, "rename": rename, "archive": archive, "invite": invite}
+var changes = map[string]judge{"callOff": callOff, "setRole": setRole, "add": add, "takeOut": takeOut, "create": create, "rename": rename, "archive": archive, "invite": invite, "teamInvite": teamInvite}
 
 // touched are the changes that the person approves each time: what gives somebody
 // access, what cannot be taken back, and another name for a group, because the name
 // is what they read the next time that they approve something about it.
-var touched = map[string]bool{"setRole": true, "add": true, "rename": true, "archive": true, "invite": true}
+var touched = map[string]bool{"setRole": true, "add": true, "rename": true, "archive": true, "invite": true, "teamInvite": true}
 
 // What this app refuses for a reason of its own, which the person is told.
 var (

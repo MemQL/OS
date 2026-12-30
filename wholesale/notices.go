@@ -203,9 +203,12 @@ func (p *Provider) notifyTeam(ctx context.Context, _ map[string]any, _ int) ([]m
 		return nil, err
 	}
 	unsettled := p.settleNotices(pass)
-	sent, failed, err := p.tellOne(pass)
-	if err != nil {
-		return nil, err
+	var sent, failed int
+	// Without this app in the instance no team is told of anything more.
+	if auth.AppNow("wholesale") != auth.AppOff {
+		if sent, failed, err = p.tellOne(pass); err != nil {
+			return nil, err
+		}
 	}
 	return receipt("wholesale:notices:told", map[string]any{"sent": sent, "failed": unsettled + failed})
 }

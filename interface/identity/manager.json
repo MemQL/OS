@@ -1,0 +1,661 @@
+{
+  "format": 1,
+  "screen": "identity/manager",
+  "beforeSignIn": false,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "reading",
+      "title": "The Manager",
+      "busy": true
+    },
+    {
+      "id": "choose",
+      "title": "Choose a Manager",
+      "lead": "There can be one. Choose somebody of the team, or enter another address. First you see what it means, and nothing is sent yet.",
+      "fields": [
+        {
+          "id": "email",
+          "label": "Another address",
+          "kind": "email",
+          "required": true
+        }
+      ],
+      "collection": {
+        "id": "people",
+        "label": "People on the team",
+        "empty": "There is nobody else on the team yet.",
+        "actions": [
+          {
+            "id": "pick",
+            "label": "Choose",
+            "does": "pick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "notices": [
+        {
+          "id": "people",
+          "tone": "refusal",
+          "text": "The list of the team could not be read. Enter the address instead, or open this page again in a moment."
+        },
+        {
+          "id": "manager-address-missing",
+          "tone": "refusal",
+          "text": "Choose somebody, or enter the address that the invitation goes to."
+        },
+        {
+          "id": "manager-offer-too-soon",
+          "tone": "refusal",
+          "text": "There was an invitation a moment ago. Wait a minute, then send this one."
+        },
+        {
+          "id": "manager-suspended",
+          "tone": "refusal",
+          "text": "This person is suspended. End the suspension first, then choose them again."
+        },
+        {
+          "id": "manager-own",
+          "tone": "refusal",
+          "text": "This is your own address, and the Owner can’t be the Manager as well. Choose somebody else."
+        },
+        {
+          "id": "manager-not-on-team",
+          "tone": "refusal",
+          "text": "This person is not on the team any more. Bring them back first, or choose somebody else."
+        },
+        {
+          "id": "address-not-shown",
+          "tone": "refusal",
+          "text": "This person has not shown yet that the address is theirs. Ask them to sign in once by email, then choose them again."
+        },
+        {
+          "id": "invitation-not-sent",
+          "tone": "refusal",
+          "text": "The letter could not be sent, so nobody is invited. Try again in a few minutes."
+        }
+      ],
+      "actions": [
+        {
+          "id": "address",
+          "label": "Continue with this address",
+          "does": "address",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "confirm",
+      "title": "Invite them as the Manager?",
+      "lead": "This is what a Manager can and can’t do. Your passkey confirms it. They get a letter with a link that works for 24 hours, and nothing changes until they accept.",
+      "facts": [
+        {
+          "id": "recipient",
+          "label": "Invited"
+        },
+        {
+          "id": "people",
+          "label": "People"
+        },
+        {
+          "id": "apps",
+          "label": "Apps"
+        },
+        {
+          "id": "money",
+          "label": "Money"
+        },
+        {
+          "id": "ownership",
+          "label": "Ownership"
+        },
+        {
+          "id": "way-back",
+          "label": "If the Owner can’t sign in"
+        },
+        {
+          "id": "roles",
+          "label": "These roles of theirs end"
+        },
+        {
+          "id": "permissions",
+          "label": "These permissions end"
+        }
+      ],
+      "notices": [
+        {
+          "id": "roles-look-again",
+          "tone": "refusal",
+          "text": "Something here has changed in the meantime. Look through it again, and then confirm."
+        },
+        {
+          "id": "retry",
+          "tone": "refusal",
+          "text": "Nothing was sent. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "refusal",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "passkey-refused",
+          "tone": "refusal",
+          "text": "That was not a passkey of yours, so nothing was sent. Confirm with one that belongs to you here."
+        }
+      ],
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "again",
+          "label": "Choose somebody else",
+          "does": "again",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "invited",
+      "title": "The invitation is open",
+      "lead": "Nothing changes until they accept. If they should not become the Manager after all, take the invitation back, and its link stops working.",
+      "facts": [
+        {
+          "id": "recipient",
+          "label": "Invited"
+        },
+        {
+          "id": "until",
+          "label": "Works until"
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "withdraw",
+          "label": "Take the invitation back",
+          "does": "withdraw",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "manager",
+      "title": "The Manager",
+      "facts": [
+        {
+          "id": "manager",
+          "label": "Manager"
+        },
+        {
+          "id": "people",
+          "label": "People"
+        },
+        {
+          "id": "apps",
+          "label": "Apps"
+        },
+        {
+          "id": "money",
+          "label": "Money"
+        },
+        {
+          "id": "ownership",
+          "label": "Ownership"
+        },
+        {
+          "id": "way-back",
+          "label": "If the Owner can’t sign in"
+        }
+      ],
+      "notices": [
+        {
+          "id": "people",
+          "tone": "refusal",
+          "text": "The list of the team could not be read. Open this page again in a moment."
+        },
+        {
+          "id": "roles",
+          "tone": "refusal",
+          "text": "The roles could not be read, so nothing was begun. Wait a moment, then try again."
+        },
+        {
+          "id": "manager-changed",
+          "tone": "refusal",
+          "text": "There is another Manager by now, so nothing was done. Look who it is, and begin again if this one is to stop."
+        }
+      ],
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "end",
+          "label": "Have them stop",
+          "does": "end",
+          "weight": "secondary"
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "title": "What do they become?",
+      "lead": "They stop being the Manager as soon as you confirm. Whoever is not on the team any more loses their access at once.",
+      "facts": [
+        {
+          "id": "manager",
+          "label": "Manager"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
+        }
+      ],
+      "fields": [
+        {
+          "id": "end",
+          "label": "From now on they are",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "member",
+              "label": "A member with roles"
+            },
+            {
+              "id": "gone",
+              "label": "Not on the team any more"
+            }
+          ]
+        }
+      ],
+      "notices": [
+        {
+          "id": "manager-suspended",
+          "tone": "refusal",
+          "text": "The Manager is suspended, so they can’t become a member. End the suspension first, or take them off the team."
+        },
+        {
+          "id": "role-missing",
+          "tone": "refusal",
+          "text": "A member needs at least one role that is still here. Choose again."
+        },
+        {
+          "id": "roles-look-again",
+          "tone": "refusal",
+          "text": "Something here has changed in the meantime. Go through your answers once more. They are kept where they still fit."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "roles",
+      "title": "Their roles",
+      "lead": "A role says what somebody can open and do. Choose at least one.",
+      "facts": [
+        {
+          "id": "manager",
+          "label": "Former Manager"
+        }
+      ],
+      "collection": {
+        "id": "roles",
+        "label": "Roles",
+        "empty": "There is no role yet. Go back and choose something else.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "notices": [
+        {
+          "id": "role-missing",
+          "tone": "refusal",
+          "text": "Choose at least one role."
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "keep",
+      "title": "Who stays without the Manager?",
+      "lead": "The Manager brought these people in. If you decide later, they keep their access for the days shown here and then leave, unless you keep them.",
+      "facts": [
+        {
+          "id": "people",
+          "label": "Brought in by the Manager"
+        },
+        {
+          "id": "days",
+          "label": "Time to decide later"
+        }
+      ],
+      "fields": [
+        {
+          "id": "keep",
+          "label": "These people",
+          "kind": "choice",
+          "required": true,
+          "options": [
+            {
+              "id": "all",
+              "label": "All stay"
+            },
+            {
+              "id": "some",
+              "label": "I choose who stays"
+            },
+            {
+              "id": "later",
+              "label": "I decide later"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "people",
+      "title": "Choose who stays",
+      "lead": "Everybody you don’t choose leaves the team at once.",
+      "collection": {
+        "id": "people",
+        "label": "Brought in by the Manager",
+        "empty": "There is nobody to choose.",
+        "actions": [
+          {
+            "id": "tick",
+            "label": "Choose",
+            "does": "tick",
+            "weight": "secondary"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "id": "next",
+          "label": "Continue",
+          "does": "next",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
+        }
+      ]
+    },
+    {
+      "id": "end-confirm",
+      "title": "Have the Manager stop?",
+      "lead": "Your passkey confirms exactly this. It counts at once, and you can choose another Manager afterwards.",
+      "facts": [
+        {
+          "id": "manager-is",
+          "label": "Manager"
+        },
+        {
+          "id": "permissions",
+          "label": "These permissions end"
+        },
+        {
+          "id": "stay",
+          "label": "Stays"
+        },
+        {
+          "id": "go",
+          "label": "Leaves at once"
+        },
+        {
+          "id": "later",
+          "label": "Decided later"
+        },
+        {
+          "id": "means",
+          "label": "Not on the team any more means"
+        },
+        {
+          "id": "goes-on",
+          "label": "What goes on through them"
+        }
+      ],
+      "collection": {
+        "id": "goes-on",
+        "label": "What goes on through them",
+        "empty": "Nothing in the apps goes on through whoever loses their place."
+      },
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "refusal",
+          "text": "Nothing has changed. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "refusal",
+          "text": "This browser can’t use a passkey, so nothing has changed. Open this page on a device that has yours."
+        },
+        {
+          "id": "passkey-refused",
+          "tone": "refusal",
+          "text": "That was not a passkey of yours, so nothing has changed. Confirm with one that belongs to you here."
+        }
+      ],
+      "actions": [
+        {
+          "id": "stop",
+          "label": "Confirm with passkey",
+          "does": "stop",
+          "weight": "primary"
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "does": "back",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "ended",
+      "title": "There is no Manager now",
+      "lead": "You can do everything yourself, or choose somebody else.",
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Choose a Manager",
+          "does": "read",
+          "weight": "secondary"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "not-done",
+      "title": "That was not done",
+      "notices": [
+        {
+          "id": "manager-not-yours",
+          "tone": "refusal",
+          "text": "Only the Owner decides who is the Manager. To stay as a member, ask the Owner. To go altogether, leave the team."
+        },
+        {
+          "id": "manager-offer-open",
+          "tone": "refusal",
+          "text": "Somebody is invited already. Look again, and take that invitation back before you send another one."
+        },
+        {
+          "id": "manager-there",
+          "tone": "refusal",
+          "text": "There is a Manager already, and there can be only one. Look again, and have them stop first."
+        },
+        {
+          "id": "manager-none",
+          "tone": "refusal",
+          "text": "There is no Manager any more, so nobody has to stop. Look again to choose one."
+        },
+        {
+          "id": "manager-offer-none",
+          "tone": "refusal",
+          "text": "The invitation is over already: accepted, taken back or out of time. Look again to see which."
+        },
+        {
+          "id": "person-session-required",
+          "tone": "refusal",
+          "text": "This needs you in person. Sign out, sign in with your passkey, then open this page again."
+        },
+        {
+          "id": "manager-no-letters",
+          "tone": "refusal",
+          "text": "This instance sends no letters yet, so nobody can be invited. Ask whoever set it up to connect a mail service."
+        },
+        {
+          "id": "passkey-ended",
+          "tone": "refusal",
+          "text": "Your passkey or your sign-in ended in the meantime. Sign in again, and then open this page once more."
+        }
+      ],
+      "actions": [
+        {
+          "id": "read",
+          "label": "Look again",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "problem",
+      "title": "Look at the Manager again",
+      "notices": [
+        {
+          "id": "manager-unavailable",
+          "tone": "refusal",
+          "text": "It could not be read or stored who the Manager is. Look again before you repeat it."
+        },
+        {
+          "id": "busy",
+          "tone": "refusal",
+          "text": "That was too many tries. Wait a minute, then look again."
+        },
+        {
+          "id": "unreachable",
+          "tone": "refusal",
+          "text": "The sign-in service can’t be reached. Check your connection, then look again."
+        },
+        {
+          "id": "server",
+          "tone": "refusal",
+          "text": "That was not done. Look again, and then repeat it."
+        },
+        {
+          "id": "uncertain",
+          "tone": "refusal",
+          "text": "It is not certain whether that was done. Look again before you repeat it."
+        }
+      ],
+      "actions": [
+        {
+          "id": "read",
+          "label": "Look again",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}

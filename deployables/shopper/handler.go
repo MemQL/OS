@@ -41,6 +41,7 @@ const (
 	reasonInvalid  = "invalid"   // the body was not a form, or a declared field failed its rule
 	reasonTooLarge = "too_large" // the body grew past the cap while it was read
 	reasonFailed   = "failed"    // the construct refused, with no code the form declared, or the site's extra fields could not be used
+	reasonClosed   = "closed"    // the instance does not have the form's app
 )
 
 // maxUserAgentBytes bounds the User-Agent an Evidence form is handed.
@@ -217,6 +218,17 @@ func (h Handler) Serve(w http.ResponseWriter, r *http.Request, site Site) {
 	}
 	if !allow(site.ID, client, h.now()) {
 		refuse(w, rateLimited)
+		return
+	}
+
+	// 6b. App. The site stays live when the instance no longer has the app, and what a visitor
+	// would send is refused by name, so that the site's page can say so. Nothing sent is kept.
+	if app := form.App + read.App; !read.Stays && auth.AppNow(app) == auth.AppOff {
+		if isForm {
+			redirect(w, r, form.RedirectError, reasonClosed)
+		} else {
+			answerRead(w, read, site, http.StatusUnprocessableEntity, errorBody(reasonClosed))
+		}
 		return
 	}
 

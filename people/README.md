@@ -12,9 +12,11 @@ who calls, in the account of their session, with `accountAccess` and
 `personInvitationCallOff`. It stores nothing and grants nothing.
 
 Where places decide, roles and groups give nobody anything, and the Engine changes neither.
-The lists are answered then as ever. The Owner and the Managers call an invitation off, `may` is
-empty for everything else, and no other change is offered. `role` is `owner`, `manager` or `member`
-there, and `member` for every invitation.
+The lists are answered then as ever, and an agent provider is offered neither the groups nor what
+one could give as a role. The Owner and the Managers call an invitation off, `may` is
+empty for every other change of what stands here, and none is offered. `role` is `owner`, `manager`
+or `member` there, and `member` for every invitation. What takes their place is
+[the roles of the team](#the-roles-of-the-team).
 
 ## Reading
 
@@ -43,18 +45,70 @@ Everybody else gets empty lists, and no name.
 In an account without an owner that the Engine knows, it refuses every change. So
 nothing is open there either.
 
-Somebody who was suspended is on no list, and still in their groups.
+Somebody who was suspended is not on these lists, and still in their groups. Where places decide
+`teamSuspended` has them.
 
-`ownerFirstLook` tells the Owner alone, in their own session, who came over from the time when
+`ownerFirstLook` tells the Owner alone who came over from the time when
 roles decided: `members` are on the team with nothing open, and `elsewhere` belong to other
 accounts alone and have no place on the team. Each has an `id`, a `name` and an `email`. A member
-is there until a permission is ticked for them, or they are removed or suspended. Nothing can be
-ticked for somebody under `elsewhere`, who is there until they are removed or suspended. Whoever was let in
-since is never there, and neither is a former Owner who handed the instance on since. Where roles
-decide nobody is answered. `more` says that there are others besides the 200 shown of each.
+is there until they are given a role, a permission is ticked for them, or they are removed or
+suspended. Nothing can be given to somebody under `elsewhere`, who is there until they are removed
+or suspended. Whoever was let in since is never there, and neither is a former Owner who handed the
+instance on since. Where roles decide nobody is answered. `more` says that there are others besides
+the 200 shown of each. `manager` says whether the team has a Manager. The Engine's `myAccounts` says
+in `waysBack` whether a way back for the Owner stands, and whether the Manager asked to become the Owner.
 
 A client's managers have People when the list of apps of their account has
 `app:people`. Without it they are answered `not_allowed`, and no empty list.
+
+## The roles of the team
+
+Where places decide, a member has at least one role, and can do what their roles give and what is
+ticked for them alone. The Owner and the Managers see to it, with these calls. Nobody else is
+answered but for `teamMine`, and where roles decide the old way nobody at all is.
+
+| Operation | What it does | Through an agent provider |
+| --- | --- | --- |
+| `teamRoles` | `roles`: `id`, `name`, `shipped`, `edited`, `permissions` in the words of the apps, `people` and `sameAs`. `withoutRole` are the members who have none. | Yes |
+| `teamPerson` | Who brought somebody in (`broughtInBy`), their `roles`, and in `apps` each permission: `held`, `from` which roles, and whether it is `ticked` for them alone. | Yes |
+| `teamSuspended` | Whoever is suspended, members and Managers: `id`, `name`, `email`, `place` and `roles`. | Yes |
+| `teamPermissions` | Every permission by its app: `says`, `needs`, `money`, `byRole` when a role can have it, and `mayGive`. | Yes |
+| `teamRoleCheck` | What a change of a role would come to: who gains and loses what, and the `revision` that goes with it. | Yes |
+| `teamRoleSave`, `teamRoleReset`, `teamRoleDelete` | Make, copy or change a role, give one that comes with the program its original back, or delete one. | Yes, approved each time |
+| `teamPersonRolesCheck`, `teamPersonPermissionsCheck` | The same for the roles of a person, and for what is ticked for them alone. | Yes |
+| `teamPersonRolesSet`, `teamPersonPermissionsSet` | Set them. Only the Owner ticks what is about money. | Yes, approved each time |
+| `teamRemoved` | `people` who were removed or left, with the day until which they can be brought back, and `leaving`: whom a Manager who is gone had brought in, with the day on which they go too. | Yes |
+| `teamRemoveCheck` | What a removal would come to: what ends, what goes on, and the `revision`. | Yes |
+| `teamRemove`, `teamBringBack` | Remove somebody, or bring them back with the roles named. A Manager is removed by the Owner alone, on the page for that. | Yes, approved each time |
+| `teamKeep` | Keeps people who are `leaving`. The Owner alone. | Yes, approved each time |
+| `teamErasingGoOn` | Lets erasing go on after it stopped to wait. The Owner alone. | |
+| `teamMine` | For everybody on the team, about themselves: `place`, `roles` with their `permissions`, `permissions` beside them and the number of `passkeys`. The Owner also reads `offer`, the open invitation to be the Manager, and `recoveryKey`: as the Engine's `myAccounts` has it in their own session, and through a connection only whether one is `missing`. The Owner and the Manager read `waysBack`, and `waits`: every repository that can't be read with its connection any more, whose it was and why. | Yes |
+| `teamLog` | What happened with the people, the newest first, in pages of 50 `entries`: `at`, `by` whom, `about` whom, `says` and `details` in words, with the `address`, and the name of a `role` that was made, changed or deleted. `from` is the network address, for the Owner in their own session alone. A Manager reads no address that is or was the Owner's, and nothing of recovery keys or of whom the Owner invites to be the next one. | Yes |
+| `teamInvite` | Invites somebody new with their roles. | Yes, approved each time |
+
+The Engine judges each change, and says why it refuses one: `ok` is false then, and `code` and
+`message` say why. A role with the same permissions as another is saved, and `sameAs` names the
+other one. A change is made with the revision of its check, and refused when something moved since.
+
+Through an agent provider each change waits for the person's own approval. What they read then names
+the person or the role, all that is gained and lost, money by itself, how many people a role reaches,
+and what does not come back. It holds for that person or role, for those roles or permissions and for
+that revision alone. The first line is the Engine's own, which looks for it before it lets the change
+through. `needsApproval` says that whoever asks comes through an agent provider. `…Says`
+has the words of each.
+
+What the person approves before somebody is invited has the whole address and each role with all
+that it gives, in the Engine's own lines. The Engine compares them once more as it invites, so a
+role that was changed since is approved again. `teamInviteSays` has the words.
+
+`peopleList` and `peopleInvitations` have the `roles` too, and `peopleList` says in `seesSales` who
+sees the sales. Whoever may see the list and does not see to the team reads there no address but their
+own, and beside their own row their roles and whether they see the sales. As long as the Engine shows
+a member nobody else, that row is the whole list. An invitation that brings none has
+`lapsed`: nobody can accept it any more. `may` has `invite` for it then, and its address can be
+invited again, after which the list has the new one alone.
+
+The roles that come with the program are in [shipped_roles.go](shipped_roles.go).
 
 ## Changing
 

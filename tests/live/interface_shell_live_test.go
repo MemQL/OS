@@ -37,6 +37,7 @@ import (
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/standin"
 	"github.com/MemQL/OS/interface/view"
@@ -154,7 +155,13 @@ func testInterfaceShellLive(t *testing.T) {
 	// Its settings.
 	settings := askNode(t, ctx, sites, http.MethodGet, "/_interface/settings.json", nil)
 	// Places decide at the nodes that all tests share.
-	want := `{"oneOwner":true,"identity":"https://identity.test","api":"https://api.example.test"}`
+	asBefore := auth.SetPlacesDecide(true)
+	says, err := json.Marshal(identity.Says())
+	asBefore()
+	if err != nil || !strings.Contains(string(says), "Ask the Owner or the Manager") {
+		t.Fatalf("the words where places decide: %s, %v", says, err)
+	}
+	want := `{"oneOwner":true,"says":` + string(says) + `,"identity":"https://identity.test","api":"https://api.example.test"}`
 	if settings.status != http.StatusOK || string(settings.body) != want {
 		t.Errorf("the settings: status %d, %s", settings.status, settings.body)
 	}

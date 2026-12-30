@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 )
 
-// Message is shared by JSON and HTML failure responses.
+// Message is the sentence of a failure in JSON, the same as the Engine's, which clients compare.
 const Message = "Something went wrong. Contact an administrator with this reference."
 
 func NewID() string {

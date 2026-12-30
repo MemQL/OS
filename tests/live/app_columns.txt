@@ -1,0 +1,24 @@
+deployables_access_events: action changed_at code_id operator_id revision scope
+deployables_access_sessions: code_id expires host scope token_digest
+deployables_audience: account_id at browser country device event os page site_id source visitor
+deployables_history: account_id bot_requests bounces bytes day duration_hist errors not_found page_views requests site_id visitors visits
+deployables_request_health: account_id bucket requests site_id snapshot writer
+deployables_review_decisions: account_id action actor at reason review_id revision sequence_id site_id store_id version
+deployables_review_invitations: account_id envelope issued_at line_digest retry_at site_id state store_id subscription_digest version
+deployables_review_policy: account_id approver display site_id store_id
+deployables_review_policy_changes: account_id action actor at sequence_id site_id store_id
+deployables_review_requests: account_id issued_at line_digest product review_id site_id store_id submitted_at token_digest verified
+deployables_reviews: account_id author body product rating review_id revision site_id state store_id submitted title version
+deployables_site_access: codes last_use revision scope
+fleet_account: account next_ticket revision settings
+fleet_call: account collected created finished payload ticket
+fleet_cockpit: included one
+fleet_device: account digest generation hardware id revoked_at revoked_by
+fleet_expected: account began expires name person
+fleet_invite: account digest expires failures lookup person
+fleet_machine: account id payload
+fleet_presence: account id seen
+fleet_throttle: expires source_hash strikes
+hosted_pipeline_attempts: account_id archive attempt completed deployment_id failed_step image owner_id package_id requested_at reused revision state steps updated_at version
+hosted_pipeline_notices: account_id attempt completed discord_state email_state generation occurred_at owner_id package_id revision seen_at state steps version
+hosted_pipeline_subscriptions: account_id discord email generation mode owner_id package_id

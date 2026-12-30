@@ -754,7 +754,7 @@ mutation customDomain createCustomDomain {
 
 /// Ask for a binding to come down. The sites node stops answering at the hostname at this write;
 /// the sweep then deletes the certificate and the route and frees the hostname. It writes the record
-/// itself, which is the Instance Owner's to write; customDomainRemove does the same for whoever has
+/// itself, which the Owner of the instance writes; customDomainRemove does the same for whoever has
 /// the permission for web addresses.
 @requiresCapability("execute", "app:deployables/domains")
 mutation customDomain removeCustomDomain {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/identity/magiclink"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/id"
 )
 
@@ -66,17 +67,24 @@ func (s *Service) signInSender(w *app.Wiring) (*Service, string, error) {
 	if err != nil {
 		return nil, "", errLogin
 	}
-	return &Service{secret: scope.Resolve, transport: s.transport, logger: w.Logger()}, endpoint, nil
+	return &Service{secret: scope.Resolve, transport: s.transport, letters: s.letters, now: s.now, logger: w.Logger()}, endpoint, nil
 }
 
 func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link string, lifetime time.Duration) error {
-	return s.deliverLink(ctx, endpoint, from, to, linkLetter{
+	letter := linkLetter{
 		subject: "Sign in to MemQL",
-		lead:    fmt.Sprintf("Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute),
+		lead:    "Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code.",
 		link:    link,
 		label:   "Sign in to MemQL",
 		note:    "If you did not request this email, ignore it.",
-	})
+	}
+	if magiclink.LetterFor(ctx) == magiclink.ForPasskey {
+		// What the Engine's own mailbox says of it: the code is worth more here.
+		letter.subject, letter.label = "Add a passkey to your account", "Add a passkey"
+		letter.lead = "Open this link to add a passkey to your account. With that passkey you then approve what you began. The link itself approves nothing. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody."
+	}
+	letter.lead += fmt.Sprintf(" The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
+	return s.deliverLink(ctx, endpoint, from, to, letter)
 }
 
 func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in magiclink.OwnerInvitation) error {
@@ -151,10 +159,64 @@ func (s *Service) deliver(ctx context.Context, endpoint, from, to, unsent, subje
 		"userEngagementTrackingDisabled": true,
 	})
 	if err == nil {
-		err = sender.post(ctx, id.NewShortId(), body)
+		letter := s.letterID(ctx)
+		if letter == "" {
+			err = sender.post(ctx, id.NewShortId(), body)
+		} else {
+			err = s.post(ctx, sender, letter, body)
+		}
 	}
 	if err != nil {
 		return s.unsent(unsent, subject, err.Error())
 	}
 	return nil
 }
+
+// letterID is the id of the letter that is being sent, and "" for one that nothing waits for.
+func (s *Service) letterID(ctx context.Context) string {
+	if s.goesUnder != nil {
+		return s.goesUnder()
+	}
+	return memql.IdentityLetterID(ctx)
+}
+
+// post sends a letter that something waits for, under the letter's own id. So a report about it
+// names the letter (cameBack), nothing is stored about it, and one that is sent twice goes once.
+func (s *Service) post(ctx context.Context, sender *ACSSender, letter string, body []byte) error {
+	err := sender.post(ctx, letter, body)
+	var refused *SendError
+	if !errors.As(err, &refused) || !refused.HeldEarlier {
+		return err
+	}
+	// Azure has it from an earlier time that this node could not finish.
+	state, _, unread := sender.getOperation(ctx, letter)
+	switch {
+	case unread != nil:
+		return unread
+	case state == "accepted" || state == "running" || state == "succeeded":
+		return nil
+	case state == "failed" || state == "canceled":
+		// Under this id it never goes. Said to have come back, another one takes its place.
+		if _, untold := s.cameBack(ctx, letter); untold != nil {
+			return untold
+		}
+	}
+	return err
+}
+
+// lettersBack is how the Engine hears that a letter of its own came back.
+type lettersBack interface {
+	IdentityLetterBounced(ctx context.Context, letter string, now time.Time) (bool, error)
+}
+
+// cameBack tells the Engine that a letter did not arrive. It answers false for a message that is
+// no such letter, or of which the Engine heard already.
+func (s *Service) cameBack(ctx context.Context, letter string) (bool, error) {
+	if s.letters == nil {
+		return false, nil
+	}
+	return s.letters.IdentityLetterBounced(ctx, letter, s.clock())
+}
+
+// didNotArrive are the reports after which nobody has the message.
+var didNotArrive = map[string]bool{"bounced": true, "suppressed": true, "failed": true, "quarantined": true, "filtered-spam": true}

@@ -1,0 +1,245 @@
+{
+  "format": 1,
+  "screen": "identity/leave",
+  "beforeSignIn": false,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "reading",
+      "title": "Leave the team",
+      "busy": true
+    },
+    {
+      "id": "leave",
+      "title": "Leave the team?",
+      "lead": "All your access here ends at once, also in this window. Your passkey confirms exactly what you read here.",
+      "facts": [
+        {
+          "id": "place",
+          "label": "You are here as"
+        },
+        {
+          "id": "ends",
+          "label": "Ends at once"
+        },
+        {
+          "id": "people",
+          "label": "Whom you brought in"
+        },
+        {
+          "id": "back",
+          "label": "If you change your mind"
+        },
+        {
+          "id": "data",
+          "label": "Your data"
+        },
+        {
+          "id": "goes-on",
+          "label": "What goes on through you"
+        }
+      ],
+      "collection": {
+        "id": "goes-on",
+        "label": "What goes on in the apps through you",
+        "empty": "Nothing in the apps goes on through you."
+      },
+      "notices": [
+        {
+          "id": "roles-look-again",
+          "tone": "refusal",
+          "text": "Something here has changed in the meantime. Look through it again, and then confirm."
+        },
+        {
+          "id": "retry",
+          "tone": "refusal",
+          "text": "Nothing has ended. Confirm with your passkey to go on."
+        },
+        {
+          "id": "unsupported",
+          "tone": "refusal",
+          "text": "This browser can’t use a passkey, so nothing has ended. Open this page on a device that has yours."
+        },
+        {
+          "id": "passkey-refused",
+          "tone": "refusal",
+          "text": "That was not a passkey of yours, so nothing has ended. Confirm with one that belongs to you here."
+        }
+      ],
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Confirm and leave",
+          "does": "leave",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "no-passkey",
+      "title": "Leaving needs a passkey",
+      "lead": "You have none. Add one first, or ask somebody who can take you off the team. This is what leaving means.",
+      "facts": [
+        {
+          "id": "ask",
+          "label": "Who can take you off the team"
+        },
+        {
+          "id": "place",
+          "label": "You are here as"
+        },
+        {
+          "id": "ends",
+          "label": "Ends at once"
+        },
+        {
+          "id": "people",
+          "label": "Whom you brought in"
+        },
+        {
+          "id": "back",
+          "label": "If you change your mind"
+        },
+        {
+          "id": "data",
+          "label": "Your data"
+        },
+        {
+          "id": "goes-on",
+          "label": "What goes on through you"
+        }
+      ],
+      "collection": {
+        "id": "goes-on",
+        "label": "What goes on in the apps through you",
+        "empty": "Nothing in the apps goes on through you."
+      },
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "owner",
+      "title": "The Owner can’t leave",
+      "notices": [
+        {
+          "id": "leaving-owner",
+          "tone": "refusal",
+          "text": "Somebody has to own the instance. Hand it on first, and whoever accepts says whether you stay."
+        }
+      ],
+      "actions": [
+        {
+          "id": "ownership",
+          "label": "Hand the instance on",
+          "does": "ownership",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "left",
+      "title": "You have left",
+      "lead": "Your access has ended. If you want to come back, ask the Owner or the Manager. You start with the roles that they give you then.",
+      "facts": [
+        {
+          "id": "data",
+          "label": "Your data"
+        }
+      ],
+      "actions": [
+        {
+          "id": "out",
+          "label": "Close",
+          "does": "out",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "problem",
+      "title": "Look whether you left",
+      "notices": [
+        {
+          "id": "leaving-not-on-team",
+          "tone": "refusal",
+          "text": "You are not on the team, so there is nothing to leave. If you expected to be, ask the Owner."
+        },
+        {
+          "id": "leaving-unavailable",
+          "tone": "refusal",
+          "text": "It could not be read or stored whether you left. Look again before you repeat it."
+        },
+        {
+          "id": "person-session-required",
+          "tone": "refusal",
+          "text": "This needs you in person. Sign out, sign in with your passkey, then open this page again."
+        },
+        {
+          "id": "passkey-ended",
+          "tone": "refusal",
+          "text": "Your passkey or your sign-in ended in the meantime. Sign in again, and then look here once more."
+        },
+        {
+          "id": "busy",
+          "tone": "refusal",
+          "text": "That was too many tries. Wait a minute, then look again."
+        },
+        {
+          "id": "unreachable",
+          "tone": "refusal",
+          "text": "The sign-in service can’t be reached. Check your connection, then look again."
+        },
+        {
+          "id": "server",
+          "tone": "refusal",
+          "text": "That was not done. Look again, and then repeat it."
+        },
+        {
+          "id": "uncertain",
+          "tone": "refusal",
+          "text": "It is not certain whether you left. Look again: if you have, this page asks you to sign in."
+        }
+      ],
+      "actions": [
+        {
+          "id": "read",
+          "label": "Look again",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}

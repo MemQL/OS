@@ -5,6 +5,7 @@ import type { FlowState } from "../src/state";
 import type { Flow } from "../src/flow/flow";
 import { render } from "../src/http/api";
 import builtinViews from "../src/builtin/views.json";
+import appView from "../src/builtin/app.json";
 
 /** What each port call answers; a call left out succeeds. */
 export interface Script {
@@ -193,7 +194,7 @@ export interface FakeVersion {
   mine: string;
 }
 
-const VIEWS = builtinViews as Record<string, Record<string, unknown>>;
+const VIEWS = { ...builtinViews, [appView.screen]: appView } as Record<string, Record<string, unknown>>;
 const COLLECTIONS = ["cards", "tiles", "rows"];
 
 /**

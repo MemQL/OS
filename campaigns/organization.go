@@ -2,6 +2,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -55,9 +56,13 @@ func errNoPart(part string) error {
 }
 
 // named is a refusal for a permission of the app, as it is ticked, where places decide, and old
-// elsewhere. It is the same value each time.
+// elsewhere. Without this app in the instance it says that instead. It is the same value each time.
 func named(old forbidden, permission string) error {
-	return forbidden(discovery.Refusal(old, "campaigns/"+permission).Error())
+	says := discovery.Refusal(old, "campaigns/"+permission)
+	if errors.Is(says, memql.ErrNotLicensed) {
+		return says
+	}
+	return forbidden(says.Error())
 }
 
 // alsoSends is the refusal of a change to what a running series uses, by somebody who may
@@ -66,7 +71,11 @@ func alsoSends(refused forbidden) error {
 	if discovery.NeedsDataRight() {
 		return refused
 	}
-	return named(refused, "send").(forbidden) + ", since a series that is on uses it"
+	says := named(refused, "send")
+	if lacks, ok := says.(forbidden); ok {
+		return lacks + ", since a series that is on uses it"
+	}
+	return says
 }
 
 // errOrganizationClosed is requireOrganization's refusal.

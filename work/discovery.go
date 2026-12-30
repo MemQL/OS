@@ -15,13 +15,13 @@ func endpoint(method string) *discovery.Endpoint {
 
 func init() {
 	// What the list and the whole record tell an assistant alike.
-	statement := discovery.OfferedField{Name: "statement", Says: "What was asked for, as the assistant passed it on: the person's own words, or what the button on a page says."}
-	client := discovery.OfferedField{Name: "client", Says: "The assistant it was done through, by its label on this instance."}
+	statement := discovery.OfferedField{Name: "statement", Says: "What was asked for, as the agent provider passed it on: the person's own words, or what the button on a page says."}
+	client := discovery.OfferedField{Name: "client", Says: "The agent provider it was done through, by its label on this instance."}
 	surface := discovery.OfferedField{Name: "surface", Says: "chat when it was asked for in a conversation, page when somebody pressed something on a page."}
 	startedAt := discovery.OfferedField{Name: "startedAt", Says: "When it began, in UTC."}
 	discovery.Register(discovery.App{
 		ID: "work", Domain: "work", Provider: pluginName, Name: "Work",
-		Purpose:  "See what was done for you, and through which assistant.",
+		Purpose:  "See what was done for you, and through which agent provider.",
 		Resource: resource, RecordType: "work", Inspect: inspectGoal,
 		Tasks: []discovery.Binding{
 			{Channel: "builtin", Operation: "workMine", Endpoint: endpoint("mine"), Subject: "work", Intent: "list", Shape: "page",

@@ -241,7 +241,7 @@ type Form struct {
 	RedirectOK    string
 	RedirectError string
 	// Refusals are the codes this form's construct may refuse with by name (see
-	// Refusal), beyond the four the surface answers itself. The handler
+	// Refusal), beyond those the surface answers itself. The handler
 	// forwards a declared code on ?reason= and answers "failed" for anything
 	// else, so an app cannot put an arbitrary error on a site's page, only a
 	// code the page was written for.
@@ -319,7 +319,10 @@ type Read struct {
 	// Cache-Control: private, no-store and Referrer-Policy: no-referrer,
 	// refusals included: a shared cache must not keep one person's answer, and
 	// the secret must not leave in a Referer.
-	Private     bool
+	Private bool
+	// Stays marks a read that a live website shows: it goes on when the instance no longer has
+	// the app. Any other is closed then.
+	Stays       bool
 	Description string
 }
 
@@ -434,6 +437,25 @@ func ReadFor(app, name string) (Read, bool) {
 	defer mu.RUnlock()
 	r, ok := reads[key(app, name)]
 	return r, ok
+}
+
+// Declared names every form, read and page set, in order: "form app/name", "read app/name" and
+// "pages app".
+func Declared() []string {
+	mu.RLock()
+	defer mu.RUnlock()
+	var names []string
+	for name := range forms {
+		names = append(names, "form "+name)
+	}
+	for name := range reads {
+		names = append(names, "read "+name)
+	}
+	for app := range pageSets {
+		names = append(names, "pages "+app)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Constructs names what the declared forms and reads run, in order and once each.
@@ -609,7 +631,7 @@ var refusalPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 // surfaceReasons are the codes the surface answers itself. An app may not
 // declare one: it would make a refusal from the construct indistinguishable
 // from the surface's own.
-var surfaceReasons = map[string]bool{"invalid": true, "too_large": true, "unavailable": true, "failed": true}
+var surfaceReasons = map[string]bool{"invalid": true, "too_large": true, "unavailable": true, "failed": true, reasonClosed: true}
 
 func validateRefusals(codes []string) error {
 	seen := map[string]bool{}

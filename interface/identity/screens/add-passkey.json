@@ -12,6 +12,8 @@
       "actions": [ { "id": "cancel", "label": "Cancel", "weight": "quiet", "does": "cancel" } ] },
     { "id": "done", "title": "Passkey added", "lead": "You can sign in with it now.",
       "actions": [ { "id": "signin", "label": "Sign in", "weight": "primary", "does": "goSignIn" } ] },
+    { "id": "another", "title": "Passkey added", "lead": "You can sign in with it now. Your old passkey still lets its holder in. Remove it if it is lost.",
+      "actions": [ { "id": "signin", "label": "Sign in", "weight": "primary", "does": "goSignIn" }, { "id": "passkeys", "label": "Your passkeys", "weight": "secondary", "does": "openPasskeys" } ] },
     { "id": "added", "title": "Passkey added", "lead": "You can sign in with it from now on.",
       "actions": [ { "id": "continue", "label": "Continue", "weight": "primary", "does": "goOn" } ] },
     { "id": "problem", "title": "That didn't work",

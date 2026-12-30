@@ -57,36 +57,72 @@ func (s *Sources) mayDeploy(ctx context.Context, account string) bool {
 type standing interface {
 	ContextForPerson(ctx context.Context, person string, role auth.Role) context.Context
 	OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures)
+	MayAccessAccountContent(ctx context.Context, account string) bool
 }
 
 // asPerson asks something in somebody's name, by their current identity and permissions and not by
 // those of whoever wants to know. Of somebody who is gone or not active the answer is no.
 //
-// An error means that this could not be read now, and says neither yes nor no.
+// An error means that this could not be read now, and says neither yes nor no. So it is without this
+// app, where nobody has a right of it, and when it came or went while this was asked.
 func (s *Sources) asPerson(ctx context.Context, person string, ask func(context.Context) (bool, error)) (bool, error) {
 	e, ok := s.engine.(standing)
 	if !ok {
 		return false, errors.New("nobody's permissions can be read here")
 	}
-	roleOf := s.roleOf
-	if byPlace() {
-		roleOf = s.roleByPlace
+	app := appNow()
+	if app == auth.AppOff {
+		return false, errAppChanged
 	}
-	role, err := roleOf(ctx, person)
+	var role auth.Role
+	var place auth.Standing
+	var err error
+	if byPlace() {
+		place, err = s.placeOf(ctx, person)
+		role = place.Place.Role()
+	} else {
+		role, err = s.roleOf(ctx, person)
+	}
 	if err != nil || role == "" {
 		return false, err
 	}
 	actor := auth.ContextWithUserActor(auth.ContextWithClientOrigin(ctx), person)
+	if byPlace() {
+		actor = context.WithValue(actor, askedAbout{}, place)
+	}
 	actor, failures := e.OrganizationReadContext(e.ContextForPerson(memql.ContextWithFreshRead(actor), person, role))
 	allowed, err := ask(actor)
 	if errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
 		allowed, err = false, nil
+	}
+	if appNow() != app {
+		return false, errAppChanged
 	}
 	// Both answers can rest on a read that failed on the way.
 	if err = cmp.Or(err, failures.Err()); err != nil {
 		return false, err
 	}
 	return allowed, nil
+}
+
+// errAppChanged is why somebody's permissions can't be read without this app.
+var errAppChanged = errors.New("what somebody may do here cannot be read now: this instance does not have the app, or it changed just now")
+
+// askedAbout is where a context has the place and the ticks of whoever asPerson asks about.
+type askedAbout struct{}
+
+// may is s.capable. Of whoever asPerson asks about it is what their place and ticks give for as long
+// as it is not decided whether this app is there: then the Engine gives nobody a right of it. As
+// there, what they have been given holds in the organization itself, the Owner's in every account,
+// and nobody's in one whose content is kept from them.
+func (s *Sources) may(ctx context.Context, account, verb, resource string) bool {
+	if place, asked := ctx.Value(askedAbout{}).(auth.Standing); asked && appNow() == auth.AppUndecided {
+		e, known := s.engine.(standing)
+		app, permission, ok := auth.PermissionThatOpens(verb, resource)
+		return known && ok && (memql.BareShortId(account) == "self" || place.Place == auth.PlaceOwner) &&
+			e.MayAccessAccountContent(ctx, account) && place.GivenPermission(app, permission.ID)
+	}
+	return s.capable(ctx, account, verb, resource)
 }
 
 // roleOf is the role that somebody has on the instance now, and empty for somebody who is gone or
@@ -113,7 +149,7 @@ func (s *Sources) roleOf(ctx context.Context, person string) (auth.Role, error) 
 // lookAgain reads the source of a run once more, since much can happen while a run fetches or
 // builds. What was noted of the source meanwhile, such as a newer version, is no reason to end the
 // run. Another repository, branch, connection, owner or account is. Nobody waits for an automatic
-// run, so it ends too when automatic builds were turned off. Whether its organization is still active
+// run, so it ends too when automatic builds were turned off or the instance lost this app. Whether its organization is still active
 // is asked right after this, of whatever is written then (deployAccess, and the publisher).
 func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automatic bool) (map[string]any, error) {
 	source, err := s.currentSource(ctx, source)
@@ -122,6 +158,9 @@ func (s *Sources) lookAgain(ctx context.Context, source map[string]any, automati
 	}
 	if automatic && source["autoDeploy"] != true {
 		return nil, errors.New("automatic deployment was disabled")
+	}
+	if automatic && appEnded() {
+		return nil, errors.New("the instance no longer has this app")
 	}
 	return source, nil
 }
@@ -461,6 +500,11 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 			s.logger.Warn("pipeline notification delivery incomplete")
 		}
 	}
+	if appEnded() {
+		if err := s.hostedQueue().CloseQueued(instance); err != nil {
+			s.logger.Warn("queued pipelines could not be closed, and the next check tries again")
+		}
+	}
 	rows, err := s.query(instance, "packagesTrackingRepos", nil)
 	if err != nil {
 		return nil, err
@@ -512,6 +556,9 @@ func (s *Sources) pollOne(instance context.Context, id string, began time.Time) 
 	if busy, err := s.closeAbandoned(instance, id); err != nil || busy {
 		return false, err
 	}
+	if appEnded() {
+		return false, nil
+	}
 	// An organization that was closed is left alone: nothing is asked or noted for it.
 	if err := s.OrganizationActive(instance, value(row, "accountId")); errors.Is(err, errOrganizationClosed) {
 		return false, nil
@@ -519,6 +566,9 @@ func (s *Sources) pollOne(instance context.Context, id string, began time.Time) 
 		return false, err
 	}
 	upstream, err := s.inspectUpstream(instance, row, true)
+	if err != nil && appEnded() {
+		return false, nil // whatever it says, nobody's connection has ended
+	}
 	if err != nil {
 		return false, s.noteEnded(instance, row, err, began)
 	}

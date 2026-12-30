@@ -827,7 +827,10 @@ func TestNobodyButAPersonIsAnswered(t *testing.T) {
 	for _, method := range []string{"list", "groups", "invitations", "roles"} {
 		calls[method] = nil
 	}
-	if len(calls)+1 != len(p.Capabilities()) { // and who came over, which is for the Owner where places decide
+	// What is there only where places decide is asked beside these: TestWhoSeesToTheTeam,
+	// TestOnlyTheOwnerIsToldWhoCameOver, TestWhoReadsOfThemselves.
+	delete(calls, "teamInvite")
+	if len(calls)+len(teamReads)+len(teamAsks)+len(teamWords)+4 != len(p.Capabilities()) {
 		t.Fatalf("%d methods are tried, and there are %d", len(calls), len(p.Capabilities()))
 	}
 	for method, args := range calls {

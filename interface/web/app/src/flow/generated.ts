@@ -6,8 +6,12 @@ import type { Flow } from "./flow";
 import type { FlowOptions } from "./home";
 import { connections, proposal, type Registration } from "./registration";
 import type models from "../builtin/apps.json";
+import ownView from "../builtin/app.json";
 
 import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
+
+/** The app's whole built-in view. The first load has only its steps loading and problem. */
+export const appView: unknown = ownView;
 
 type Model = (typeof models)[number];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
