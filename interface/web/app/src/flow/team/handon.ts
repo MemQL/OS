@@ -17,6 +17,7 @@ export const HAND_ON_REFUSALS: Refusals = {
   account_suspended: "transfer-instance",
   address_in_use: "transfer-instance",
   address_not_shown: "transfer-instance",
+  ownership_not_changed: ["problem", "not-read"],
   invitation_not_sent: "transfer-instance",
   handover_own_team: "team",
 };

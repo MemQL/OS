@@ -298,6 +298,11 @@
           "id": "uncertain",
           "tone": "refusal",
           "text": "It is not certain whether the invitation was sent. Look before you send another one."
+        },
+        {
+          "id": "not-read",
+          "tone": "refusal",
+          "text": "It could not be read who the Owner is, and nothing has changed. Look again in a moment."
         }
       ]
     }

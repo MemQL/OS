@@ -14,7 +14,7 @@ const PAGES: Record<string, { steps: string[]; refusals: Refusals; codes: string
   "identity/ownership": {
     steps: HAND_ON_STEPS,
     refusals: HAND_ON_REFUSALS,
-    codes: "account_suspended address_in_use address_not_shown handover_own_team invitation_not_sent",
+    codes: "account_suspended address_in_use address_not_shown handover_own_team invitation_not_sent ownership_not_changed",
   },
   "identity/accept-owner": {
     steps: TAKE_ON_STEPS,
@@ -65,6 +65,36 @@ test("every code that a call about the team is refused with has a sentence that 
       ok(text.split(" ").length >= 6 && /[.!]$/.test(text), `${screen}: ${code} says “${text}” at ${step}`);
     }
   }
+});
+
+/** Codes that these pages never read as a refusal of their own, and why. */
+const NOT_THEIRS: Record<string, string> = {
+  bad_request: "the pages send what the calls read",
+  forbidden_origin: "the pages are on the origin that the calls allow",
+  rate_limited: "every call may have it, and the pages say that it was too many tries",
+  removal_by_passkey: "the People page takes somebody off the team",
+  removal_done: "the People page",
+  removal_manager: "the People page",
+  removal_not_on_team: "the People page",
+  removal_not_yours: "the People page",
+  removal_own: "the People page",
+  removal_owner: "the People page",
+  removal_unknown_person: "the People page",
+  keep_nobody: "the People page keeps somebody who would leave",
+  keep_not_leaving: "the People page",
+  keep_not_yours: "the People page",
+  recovery_already_redeemed: "the page of a recovery key",
+  recovery_called_off: "the page of a recovery key",
+  recovery_deactivated: "the page of a recovery key",
+  recovery_waits: "the page of a recovery key",
+  account_not_active: "signing in, and the page of a recovery key",
+};
+
+test("every code in the calls of the Engine that this checkout names has its sentence, or a reason why not", async () => {
+  const { codes } = (await (await fetch("/config.json")).json()) as { codes: string[] };
+  const said = new Set([...Object.values(PAGES), ...ELSEWHERE.map(([, , codes]) => ({ codes }))].flatMap((page) => page.codes.split(" ")));
+  same(codes.filter((code) => !said.has(code) && !(code in NOT_THEIRS)), [], "codes with neither");
+  same(Object.keys(NOT_THEIRS).filter((code) => said.has(code)), [], "codes with both");
 });
 
 test("no page about the team has an older title or another word for an agent provider", () => {
