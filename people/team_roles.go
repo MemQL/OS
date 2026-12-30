@@ -28,8 +28,8 @@ type asked struct {
 	takes map[string]string // the Engine's names of the inputs, by this app's
 }
 
-// teamAsks are these calls by their method, each for somebody in their own session. A check says
-// what the change would come to, and has the revision that goes with it.
+// teamAsks are these calls by their method. A check says what the change would come to, and has the
+// revision that goes with it.
 var teamAsks = map[string]asked{
 	"teamRoleCheck": {"roleCheck", map[string]string{"change": "change", "id": "roleId", "name": "name", "permissions": "permissions", "drop": "drop", "replacement": "replacementRoleId"}},
 	"teamRoleSave":  {"roleSave", map[string]string{"id": "roleId", "name": "name", "permissions": "permissions", "drop": "drop", "revision": "revision"}},
@@ -40,12 +40,18 @@ var teamAsks = map[string]asked{
 	"teamPersonRolesSet":         {"personRolesSet", map[string]string{"id": "userId", "roles": "roleIds", "revision": "revision"}},
 	"teamPersonPermissionsCheck": {"personPermissionsCheck", map[string]string{"id": "userId", "permissions": "permissions"}},
 	"teamPersonPermissionsSet":   {"personPermissionsSet", map[string]string{"id": "userId", "permissions": "permissions", "revision": "revision"}},
+	"teamRemoveCheck":            {"personRemoveCheck", map[string]string{"id": "userId"}},
+	"teamRemove":                 {"personRemove", map[string]string{"id": "userId", "revision": "revision"}},
+	"teamKeep":                   {"peopleKeep", map[string]string{"people": "userIds"}},
+	"teamBringBack":              {"personBringBack", map[string]string{"id": "userId", "roles": "roleIds", "revision": "revision"}},
+	"teamErasingGoOn":            {"erasingGoOn", map[string]string{"since": "since"}},
 }
 
 // teamReads are the reads of the roles, by their method.
 var teamReads = map[string]func(*provider, context.Context, *directory, map[string]any) (any, error){
 	"teamRoles": (*provider).teamRoles, "teamPerson": (*provider).teamPerson,
 	"teamPermissions": (*provider).teamPermissions, "teamSuspended": (*provider).teamSuspended,
+	"teamRemoved": (*provider).teamRemoved,
 }
 
 // onTeam is the company of the session for somebody who sees to the team: the Owner or a Manager,
@@ -64,10 +70,15 @@ func (p *provider) onTeam(ctx context.Context, who caller) (*directory, error) {
 }
 
 // askTheTeam has the Engine do or check what one of teamAsks is about.
-func (p *provider) askTheTeam(ctx context.Context, who caller, of asked, args map[string]any) (any, error) {
-	if _, err := p.onTeam(ctx, who); err != nil {
+//
+// Somebody in their own session is answered why a change is refused. For an agent provider an answer
+// means that it was made, so there it is an error (discovery.OfferedAction).
+func (p *provider) askTheTeam(ctx context.Context, who caller, method string, args map[string]any) (any, error) {
+	d, err := p.onTeam(ctx, who)
+	if err != nil {
 		return nil, err
 	}
+	of := teamAsks[method]
 	ask := map[string]any{}
 	for name, value := range args {
 		its, takes := of.takes[name]
@@ -78,7 +89,27 @@ func (p *provider) askTheTeam(ctx context.Context, who caller, of asked, args ma
 			ask[its] = value
 		}
 	}
-	return p.answered(ctx, of.run, ask)
+	answer, err := p.answered(ctx, of.run, ask)
+	if err == nil && teamWords[method] != nil && !d.signedIn {
+		err = refusedChange(answer)
+	}
+	for name, empty := range whenRefused[method] {
+		if _, has := answer[name]; !has && err == nil {
+			answer[name] = empty
+		}
+	}
+	delete(answer, "approval") // which stands in the words of the change
+	return answer, err
+}
+
+// whenRefused is what a check answers beside the reason when the change would be refused, so that
+// its answer always has the same fields.
+var whenRefused = map[string]map[string]any{
+	"teamRoleCheck":              {"revision": "", "role": nil, "people": []any{}, "onlyThisRole": []any{}, "needsReplacement": false, "invitations": 0, "sameAs": []any{}, "stayed": []any{}},
+	"teamPersonRolesCheck":       {"rolesRevision": "", "gains": []any{}, "loses": []any{}, "ends": []any{}},
+	"teamPersonPermissionsCheck": {"rolesRevision": "", "gains": []any{}, "loses": []any{}},
+	"teamRemoveCheck": {"revision": "", "name": "", "place": "", "roles": []any{}, "permissions": []any{}, "signInKeys": 0, "sessions": 0, "connections": 0, "invitations": 0,
+		"goesOn": []any{}, "broughtIn": []any{}, "namedIn": []any{}, "daysToBringBack": 0},
 }
 
 // answered is what one of the Engine's calls answers, in the words of this app.
@@ -106,8 +137,11 @@ func inOurWords(answer any) any {
 	case map[string]any:
 		out := map[string]any{}
 		for name, value := range answer {
-			if name == "roleId" || name == "userId" {
+			switch name {
+			case "roleId", "userId":
 				name = "id"
+			case "settings": // which have an address of theirs in them
+				name = "namedIn"
 			}
 			out[name] = inOurWords(value)
 		}
@@ -222,7 +256,7 @@ func (p *provider) teamRoles(ctx context.Context, d *directory, args map[string]
 	}
 	out, err := page("roles", rows, after)
 	if err == nil {
-		out["withoutRole"], out["mayChange"] = peopleOf(without), d.signedIn
+		out["withoutRole"], out["mayChange"], out["needsApproval"] = peopleOf(without), true, !d.signedIn
 	}
 	return out, err
 }
@@ -410,6 +444,40 @@ func (p *provider) seesSales(ctx context.Context, d *directory) (map[string]bool
 		out[m.ID] = is.HoldsPermission(theSales[0], theSales[1])
 	}
 	return out, nil
+}
+
+// ownAccount is the instance's own, whose people are the team.
+const ownAccount = "self"
+
+// themselves puts a member into a directory that shows them nobody: with their address, their roles
+// and whether they see the sales.
+func (p *provider) themselves(ctx context.Context, d *directory) error {
+	is, err := p.engine.PersonsTicks(ctx, d.me)
+	if err != nil {
+		return discovery.NotRead(err)
+	}
+	if is.Standing.Place != auth.PlaceMember {
+		return nil
+	}
+	d.own, d.sales = namesOf(is.Roles), map[string]bool{d.me: is.Standing.HoldsPermission(theSales[0], theSales[1])}
+	if slices.ContainsFunc(d.people, func(m member) bool { return m.ID == d.me }) {
+		return nil
+	}
+	rows, err := p.call(ctx, "query currentUser", nil)
+	if unread := engineUnread(err); unread != nil {
+		err = discovery.NotRead(unread)
+	}
+	if err != nil || len(rows) != 1 {
+		return err
+	}
+	me := member{ID: d.me, Role: auth.AccountMember}
+	me.Name, _ = rows[0]["displayName"].(string)
+	me.Email, _ = rows[0]["primaryEmail"].(string)
+	if discovery.Shown(me.Name) == "" {
+		me.Name = me.Email
+	}
+	d.people = append(d.people, me)
+	return nil
 }
 
 // lookOver is look, and for whoever sees to the team also the roles that there are and who has them.

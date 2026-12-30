@@ -139,6 +139,8 @@ type directory struct {
 	teamRoles   []memql.RoleInUse
 	withoutRole []memql.TickedPerson
 	sales       map[string]bool
+	// own are the roles of whoever asks, where the Engine shows them nobody besides (themselves).
+	own []named
 
 	// byInstance says that a place in the company is the person's role on the whole
 	// instance: in the instance's own company, unless the two owner roles are separate.
@@ -523,6 +525,9 @@ func (d *directory) mayCall(i invitation) []string {
 	return []string{}
 }
 
+// onlyLooks says that whoever asks sees who is on the team, where places decide, and sees to nobody.
+func (d *directory) onlyLooks() bool { return !discovery.NeedsDataRight() && !d.admits }
+
 // list is one of the app's lists: what it is called in the answer, and its rows. One
 // that can grow is answered in pages.
 type list struct {
@@ -536,7 +541,17 @@ var reads = map[string]list{
 		for _, m := range d.people {
 			rows = append(rows, row{placeIn("", m.Name, m.ID), func() any {
 				may := d.mayChange(m)
+				if d.onlyLooks() && m.ID != d.me {
+					// No address, also where it stands for the name.
+					if m.Name == m.Email {
+						m.Name = "Somebody without a name"
+					}
+					m.Email = ""
+				}
 				m.Role, m.Roles = shownAs(m.Role), d.rolesOf(m.ID)
+				if d.own != nil && m.ID == d.me {
+					m.Roles = &d.own
+				}
 				if sees, asked := d.sales[m.ID]; asked {
 					m.SeesSales = &sees
 				}

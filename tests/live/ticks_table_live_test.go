@@ -341,9 +341,11 @@ var notHere = map[string][]string{
 		"ownerFirstLook"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
-		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",
-		"peopleSetRoleSays", "teamInvite", "teamInviteSays", "teamPeople", "teamPermissions", "teamPerson", "teamPersonPermissionsCheck", "teamPersonPermissionsSet", "teamPersonRolesCheck", "teamPersonRolesSet",
-		"teamRoleCheck", "teamRoleDelete", "teamRoleReset", "teamRoleSave", "teamRoles", "teamSuspended"},
+		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles",
+		"peopleSetRole", "peopleSetRoleSays", "teamBringBack", "teamBringBackSays", "teamErasingGoOn", "teamInvite", "teamInviteSays", "teamKeep", "teamKeepSays",
+		"teamPeople", "teamPermissions", "teamPerson", "teamPersonPermissionsCheck", "teamPersonPermissionsSet", "teamPersonPermissionsSetSays", "teamPersonRolesCheck",
+		"teamPersonRolesSet", "teamPersonRolesSetSays", "teamRemove", "teamRemoveCheck", "teamRemoveSays", "teamRemoved", "teamRoleCheck", "teamRoleDelete",
+		"teamRoleDeleteSays", "teamRoleReset", "teamRoleResetSays", "teamRoleSave", "teamRoleSaveSays", "teamRoles", "teamSuspended"},
 	"it is about accounts and who is in them, which goes by the place somebody has there": {
 		"accountAccess", "accountAccessUpdate", "accountAssignmentStatus", "accountConflictLeaveOut", "accountInventory", "accountMoves", "accountNoticesSend",
 		"accountOwnerChangePreview", "accountRows", "accountRowsMove", "accountSwitch", "accountUnplaced", "accountlessPeople", "accountlessPlace", "archiveClientAccount",

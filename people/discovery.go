@@ -111,10 +111,68 @@ func init() {
 	}}, "place", "roles", "broughtInBy", "suspended", "apps")
 	onePerson.Shape, onePerson.RecordType, onePerson.RequiresRecord, onePerson.Inputs["id"] = "one", "person", true, discovery.Record
 	onePerson.Check = open("look")
+	// A check says what a change would come to. It answers why it would be refused, too.
+	check := func(operation, subject, effect, revision string, inputs []string, fields ...discovery.OfferedField) discovery.Binding {
+		fields = append([]discovery.OfferedField{field("ok", "Whether the change would be made as it is asked for here; when false, the rest beside code and message is empty."),
+			field("code", "Why it would not be made, as a code, or empty."),
+			field("message", "Why it would not be made, for your person to read; when ok is true, a hint or empty."),
+			field(revision, "Send this as revision with the change itself, which is refused when something has changed since.")}, fields...)
+		outputs := []string{}
+		for _, one := range fields {
+			outputs = append(outputs, one.Name)
+		}
+		b := onTeam(operation, subject, "check", effect, discovery.OfferedRead{Fields: fields}, outputs...)
+		b.Shape = "one"
+		for _, input := range inputs {
+			b.Inputs[input] = discovery.Person
+		}
+		return b
+	}
+	gains, loses := field("gains", "What they could do then and cannot now: each permission with its app and its words in says."), field("loses", "What they can do now and could not then, in the same form.")
+	ends := field("ends", "The permissions for money that end for good with it.")
+	change := func(operation, subject, intent, effect string, affects []string, inputs ...string) discovery.Binding {
+		b := discovery.Binding{Channel: "builtin", Operation: operation, Endpoint: manages(operation), Subject: subject, Intent: intent, Effect: effect, Shape: "one", Confirm: true, OnTeam: true,
+			Inputs: map[string]string{}, Outputs: []string{"ok"}, Affects: affects, Check: seesToTeam,
+			Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: operation + says, Refusals: teamRefusals}}}
+		for _, input := range inputs {
+			b.Inputs[input] = discovery.Person
+		}
+		return b
+	}
+	permissions := onTeam("teamPermissions", "permission", "list", "List every permission that there is, by its app.", discovery.OfferedRead{Fields: []discovery.OfferedField{
+		field("apps", "Each app with its permissions: says, needs, money, byRole when a role can have it, and mayGive when your person can give it."),
+	}}, "apps")
+	permissions.Shape = "one"
+	removedPeople := onTeam("teamRemoved", "removed person", "list", "List who was taken off the team and can be brought back.", discovery.OfferedRead{
+		Rows: "people", Key: "id", Next: "next", After: "after", Fields: []discovery.OfferedField{
+			field("name", "Their name."),
+			field("email", "The address that they had here."),
+			field("place", "What they were on the team: manager or member; empty when not known."),
+			field("roles", "The id and the name of each role that they had and that there still is."),
+			field("permissions", "What they had beside their roles, which nobody gets back by itself."),
+			field("left", "Whether they left, and nobody removed them."),
+			field("removedAt", "When they went, in UTC; empty when not known."),
+			field("removedBy", "The name of whoever removed them."),
+			field("erasedAt", "When their data is erased, in UTC; empty when no day is set."),
+			field("beingErased", "Whether erasing has begun, so that nobody can bring them back."),
+			field("overdue", "Why their data is still there after that day; empty when it is not late."),
+			field("mayBringBack", "Whether your person can bring them back."),
+			field("revision", "Send this with teamBringBack.bringBack."),
+		}}, "people", "next")
+	removedPeople.Inputs["after"] = discovery.Cursor
+	leaving := onTeam("teamRemoved", "leaving person", "leaving", "List who goes too because their Manager is gone, unless the Owner keeps them.", discovery.OfferedRead{
+		Rows: "leaving", Key: "id", Fields: []discovery.OfferedField{
+			field("name", "Their name."),
+			field("email", "The address that they sign in with."),
+			field("leavesAt", "When they go unless they are kept, in UTC."),
+			field("broughtInBy", "The name of the Manager who brought them in."),
+			field("mayKeep", "Whether your person can keep them, which the Owner alone can."),
+		}}, "leaving")
+	leaving.Inputs["after"] = discovery.Cursor // they are the same on every page
+	theRoles, thePerson := []string{"teamRoles", "teamPerson", "peopleList"}, []string{"teamPerson", "teamRoles", "peopleList"}
 	discovery.Register(discovery.App{
 		Protected: []discovery.Protected{
-			{ID: "teamRoles", Title: "Make, change and delete roles", Operations: "teamPermissions teamRoleCheck teamRoleSave teamRoleReset teamRoleDelete", Check: seesToTeam},
-			{ID: "personsRoles", Title: "Change what somebody on the team may do", Operations: "teamPersonRolesCheck teamPersonRolesSet teamPersonPermissionsCheck teamPersonPermissionsSet", Check: seesToTeam},
+			{ID: "erasing", Title: "Let the data of removed people be erased again", Operations: "teamErasingGoOn", Check: ownsTeam},
 		},
 		ID: "people", Domain: "people", Provider: pluginName, Name: "People",
 		Purpose:  "See the people, groups and invitations of your company, and change them where your role allows it.",
@@ -127,7 +185,9 @@ func init() {
 				field("role", "Their role in this company, from the highest on: owner, developer, admin, member or viewer."),
 				field("me", "Whether this is the person that you work for."),
 				field("may", "What your person can do about them: setRole, add (into a group) and takeOut (of a group); empty when nothing.")),
-				map[string]string{"role": "What they are on this team: owner, manager or member."},
+				map[string]string{"role": "What they are on this team: owner, manager or member.",
+					"name":  "Their name, or their address when they gave none; a list of your person alone means that the others are shown to the Owner and the Managers.",
+					"email": "The address that they sign in with; empty when your person may not see it."},
 				field("roles", "The id and the name of each role that they have on the team; the Owner and a Manager have none and need none."),
 				field("seesSales", "Whether they see the sales, which no role gives.")),
 			byRole(reading("peopleGroups", "groups", "group", "id",
@@ -163,6 +223,40 @@ func init() {
 				Affects: []string{"peopleInvitations"}, Check: seesToTeam,
 				Offered: &discovery.Offered{Action: &discovery.OfferedAction{Touch: "teamInvite" + says, Refusals: []discovery.OfferedRefusal{
 					notAnAddress, addressTooLong, noRoles, roleGone, roleNotTheirs, tooMuchToRead, isHere, isInvited, inUse, isSuspended, notPossible, notAdmitted, noPage, noWay, notInvited, ownAddress, changedMeanwhile}}}},
+			permissions,
+			check("teamRoleCheck", "role of the team", "See what saving, resetting or deleting a role would come to, for everybody who has it.", "revision",
+				[]string{"change", "id", "name", "permissions", "drop", "replacement"},
+				field("role", "The role as it would be, or the one to be deleted."),
+				field("people", "Who gains or loses something: each with gains, loses, and in ends the permissions for money that end for good."),
+				field("onlyThisRole", "With delete: who has no other role."),
+				field("needsReplacement", "With delete: whether a role has to be chosen for those, as replacement."),
+				field("invitations", "How many open invitations bring the role."),
+				field("sameAs", "The roles with exactly the same permissions."),
+				field("stayed", "What the role has and no app here knows; name it in drop to take it out.")),
+			change("teamRoleSave", "role of the team", "save", "Make a role, or change its name and permissions for everybody who has it.", theRoles, "id", "name", "permissions", "drop", "revision"),
+			change("teamRoleReset", "role of the team", "reset", "Put a role back to what it was when it came with the program.", theRoles, "id", "revision"),
+			change("teamRoleDelete", "role of the team", "delete", "Delete a role; whoever has no other one gets the replacement.", []string{"teamRoles", "teamPerson", "peopleList", "peopleInvitations"}, "id", "replacement", "revision"),
+			check("teamPersonRolesCheck", "somebody's roles", "See what somebody would gain and lose with these roles.", "rolesRevision", []string{"id", "roles"}, gains, loses, ends),
+			change("teamPersonRolesSet", "somebody's roles", "set", "Give somebody on the team these roles and no others.", thePerson, "id", "roles", "revision"),
+			check("teamPersonPermissionsCheck", "somebody's permissions", "See what somebody would gain and lose with these permissions beside their roles.", "rolesRevision", []string{"id", "permissions"}, gains, loses),
+			change("teamPersonPermissionsSet", "somebody's permissions", "set", "Say which permissions somebody has beside their roles, money too when the Owner does it.", thePerson, "id", "permissions", "revision"),
+			check("teamRemoveCheck", "somebody's removal", "See what taking somebody off the team would end, and what goes on without them.", "revision", []string{"id"},
+				field("name", "Their name."),
+				field("place", "What they are on this team: owner, manager or member."),
+				field("roles", "The roles that they would lose."),
+				field("permissions", "What they would lose beside their roles."),
+				field("signInKeys", "How many ways to sign in end for good."),
+				field("sessions", "How many sign-ins end."),
+				field("connections", "How many connections and tokens end."),
+				field("invitations", "How many open invitations of theirs end."),
+				field("goesOn", "What works through them now, and in says what becomes of it."),
+				field("broughtIn", "Whom a Manager brought in, who go too unless the Owner keeps them."),
+				field("namedIn", "What has an address of theirs in it and stays as it is: kind and id of each."),
+				field("daysToBringBack", "For how many days they can be brought back before their data is erased.")),
+			change("teamRemove", "person", "remove", "Take a member off the team; they can be brought back for thirty days.", []string{"peopleList", "teamRoles", "teamSuspended", "teamRemoved", "peopleInvitations"}, "id", "revision"),
+			removedPeople, leaving,
+			change("teamKeep", "leaving person", "keep", "Keep people on the team whose Manager is gone, as the Owner.", []string{"teamRemoved", "teamPerson"}, "people"),
+			change("teamBringBack", "removed person", "bringBack", "Bring somebody back to the team as a member with these roles.", []string{"teamRemoved", "peopleList", "teamRoles"}, "id", "roles", "revision"),
 			callsItOff,
 			onRecord("peopleGroupAdd", "group", "add", "Put somebody of the company into a group. They get what is shared with it.", everything, "person"),
 			takesOut,
@@ -287,4 +381,10 @@ func seesToTeam(ctx context.Context, r discovery.Request) bool {
 	}
 	d := at(ctx, r)
 	return d != nil && d.admits && d.primary
+}
+
+// ownsTeam says that whoever asks is the Owner where places decide.
+func ownsTeam(ctx context.Context, r discovery.Request) bool {
+	d := at(ctx, r)
+	return d != nil && d.admits && d.primary && d.role == auth.AccountOwner
 }

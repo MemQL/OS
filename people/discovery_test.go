@@ -34,7 +34,11 @@ func testWhatIsOfferedToAnAssistant(t *testing.T) {
 		"peopleGroupRemove.takeOut": "group", "peopleGroupCreate.create": "", "peopleGroupRename.rename": "group, touch peopleGroupRenameSays", "peopleGroupArchive.archive": "group, touch peopleGroupArchiveSays",
 	}
 	if auth.PlacesDecide() {
-		maps.Copy(want, map[string]string{"teamRoles.list": "read", "teamRoles.withoutRole": "read", "teamSuspended.list": "read", "teamPerson.look": "read", "teamInvite.invite": ", touch teamInviteSays"})
+		maps.Copy(want, map[string]string{"teamRoles.list": "read", "teamRoles.withoutRole": "read", "teamSuspended.list": "read", "teamPerson.look": "read", "teamInvite.invite": ", touch teamInviteSays",
+			"teamPermissions.list": "read", "teamRoleCheck.check": "read", "teamPersonRolesCheck.check": "read", "teamPersonPermissionsCheck.check": "read", "teamRemoveCheck.check": "read",
+			"teamRemoved.list": "read", "teamRemoved.leaving": "read", "teamRoleSave.save": ", touch teamRoleSaveSays", "teamRoleReset.reset": ", touch teamRoleResetSays", "teamRoleDelete.delete": ", touch teamRoleDeleteSays",
+			"teamPersonRolesSet.set": ", touch teamPersonRolesSetSays", "teamPersonPermissionsSet.set": ", touch teamPersonPermissionsSetSays",
+			"teamRemove.remove": ", touch teamRemoveSays", "teamKeep.keep": ", touch teamKeepSays", "teamBringBack.bringBack": ", touch teamBringBackSays"})
 	}
 	got := map[string]string{}
 	for _, m := range discovery.Marks() {
@@ -105,6 +109,11 @@ func TestWhatIsRefusedHereSaysWhy(t *testing.T) {
 		if m.Operation == "teamInvite" {
 			delete(want, "people_role_not_by_link")
 			maps.Copy(want, map[string]string{"people_roles_missing": discovery.WrongInput, "people_role_unknown": discovery.WrongInput, "people_role_not_yours_to_give": discovery.WrongInput, "people_roles_too_many": discovery.WrongInput})
+		}
+		if teamWords[m.Operation] != nil {
+			want = map[string]string{"people_own_address_not_shown": discovery.NotPossible, "people_look_again": discovery.WrongInput, "people_role_needs_replacement": discovery.WrongInput,
+				"people_role_needed": discovery.WrongInput, "people_role_unknown": discovery.WrongInput, "people_change_too_long": discovery.WrongInput, "people_owner_alone": discovery.NotPossible,
+				"people_money_owner_alone": discovery.NotPossible, "people_own_access": discovery.NotPossible, "people_manager_not_here": discovery.NotPossible, "people_change_refused": discovery.NotPossible}
 		}
 		got := map[string]string{}
 		for _, own := range m.Offered.Action.Refusals {
@@ -240,7 +249,7 @@ func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 			for _, task := range found.App.Tasks {
 				if task.Intent == "callOff" {
 					callsOff = true
-				} else if sees := role != auth.RoleMember && (task.ID == "teamInvite.invite" || task.ID == "teamPerson.look" || task.ID == "teamRoles.withoutRole"); task.Intent != "list" && !sees {
+				} else if sees := role != auth.RoleMember && strings.HasPrefix(task.ID, "team"); task.Intent != "list" && !sees {
 					t.Errorf("the %s is offered %s for %q", role, task.ID, record)
 				}
 			}
@@ -312,7 +321,11 @@ func TestWhatTheFieldsAreSaidToBe(t *testing.T) {
 }
 
 func testWhatTheFieldsAreSaidToBe(t *testing.T) {
-	offeredtest.Says(t, "peopleList.list", "name", "their address", "an empty list")
+	who := "an empty list"
+	if auth.PlacesDecide() {
+		who = "a list of your person alone"
+	}
+	offeredtest.Says(t, "peopleList.list", "name", "their address", who)
 	offeredtest.Says(t, "peopleList.list", "may", all...)
 	if auth.PlacesDecide() {
 		offeredtest.Says(t, "peopleList.list", "role", "owner", "manager", "member")
@@ -353,6 +366,13 @@ func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
 	keeps(p, "teamRoles", "teamRoles", nil)
 	keeps(p, "teamPerson", "teamPerson", map[string]any{"id": "vi"})
 	keeps(p, "teamSuspended", "teamSuspended", nil)
+	keeps(p, "teamPermissions", "teamPermissions", nil)
+	keeps(p, "teamRoleCheck", "teamRoleCheck", map[string]any{"change": "delete", "id": "guides"})
+	keeps(p, "teamPersonRolesCheck", "teamPersonRolesCheck", map[string]any{"id": "vi", "roles": []any{"hosts"}})
+	keeps(p, "teamPersonPermissionsCheck", "teamPersonPermissionsCheck", map[string]any{"id": "tim", "permissions": []any{"settings/automations"}})
+	p, _ = aTeam(t, s, &approvals{}, whoWent()...)
+	keeps(p, "teamRemoveCheck", "teamRemoveCheck", map[string]any{"id": "vi"})
+	keeps(p, "teamRemoved", "teamRemoved", nil)
 	discoverytest.RolesDecide(t)
 	p, _ = company(t, s)
 	keeps(p, "peopleGroups", "groups", nil)

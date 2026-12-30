@@ -71,24 +71,37 @@ answered, and where roles decide the old way nobody at all is.
 | `teamRoles` | `roles`: `id`, `name`, `shipped`, `edited`, `permissions` in the words of the apps, `people` and `sameAs`. `withoutRole` are the members who have none. | Yes |
 | `teamPerson` | Who brought somebody in (`broughtInBy`), their `roles`, and in `apps` each permission: `held`, `from` which roles, and whether it is `ticked` for them alone. | Yes |
 | `teamSuspended` | Whoever is suspended, members and Managers: `id`, `name`, `email`, `place` and `roles`. | Yes |
-| `teamPermissions` | Every permission by its app: `says`, `needs`, `money`, `byRole` when a role can have it, and `mayGive`. | |
-| `teamRoleCheck` | What a change of a role would come to: who gains and loses what, and the `revision` that goes with it. | |
-| `teamRoleSave`, `teamRoleReset`, `teamRoleDelete` | Make, copy or change a role, give one that comes with the program its original back, or delete one. | |
-| `teamPersonRolesCheck`, `teamPersonRolesSet` | The same for the roles of a person. | |
-| `teamPersonPermissionsCheck`, `teamPersonPermissionsSet` | The same for what is ticked for a person alone. | |
+| `teamPermissions` | Every permission by its app: `says`, `needs`, `money`, `byRole` when a role can have it, and `mayGive`. | Yes |
+| `teamRoleCheck` | What a change of a role would come to: who gains and loses what, and the `revision` that goes with it. | Yes |
+| `teamRoleSave`, `teamRoleReset`, `teamRoleDelete` | Make, copy or change a role, give one that comes with the program its original back, or delete one. | Yes, approved each time |
+| `teamPersonRolesCheck`, `teamPersonPermissionsCheck` | The same for the roles of a person, and for what is ticked for them alone. | Yes |
+| `teamPersonRolesSet`, `teamPersonPermissionsSet` | Set them. Only the Owner ticks what is about money. | Yes, approved each time |
+| `teamRemoved` | `people` who were removed or left, with the day until which they can be brought back, and `leaving`: whom a Manager who is gone had brought in, with the day on which they go too. | Yes |
+| `teamRemoveCheck` | What a removal would come to: what ends, what goes on, and the `revision`. | Yes |
+| `teamRemove`, `teamBringBack` | Remove somebody, or bring them back with the roles named. A Manager is removed by the Owner alone, on the page for that. | Yes, approved each time |
+| `teamKeep` | Keeps people who are `leaving`. The Owner alone. | Yes, approved each time |
+| `teamErasingGoOn` | Lets erasing go on after it stopped to wait. The Owner alone. | |
 | `teamInvite` | Invites somebody new with their roles. | Yes, approved each time |
 
 The Engine judges each change, and says why it refuses one: `ok` is false then, and `code` and
 `message` say why. A role with the same permissions as another is saved, and `sameAs` names the
 other one. A change is made with the revision of its check, and refused when something moved since.
 
-An agent provider reads and invites. Who may do what is changed by a person in their own session.
+Through an agent provider each change waits for the person's own approval. What they read then names
+the person or the role, all that is gained and lost, money by itself, how many people a role reaches,
+and what does not come back. It holds for that person or role, for those roles or permissions and for
+that revision alone. The first line is the Engine's own, which looks for it before it lets the change
+through. `needsApproval` says that whoever asks comes through an agent provider. `…Says`
+has the words of each.
+
 What the person approves before somebody is invited has the whole address and each role with all
 that it gives, in the Engine's own lines. The Engine compares them once more as it invites, so a
 role that was changed since is approved again. `teamInviteSays` has the words.
 
 `peopleList` and `peopleInvitations` have the `roles` too, and `peopleList` says in `seesSales` who
-sees the sales. An invitation that brings none has
+sees the sales. Whoever may see the list and does not see to the team reads there no address but their
+own, and beside their own row their roles and whether they see the sales. As long as the Engine shows
+a member nobody else, that row is the whole list. An invitation that brings none has
 `lapsed`: nobody can accept it any more. `may` has `invite` for it then, and its address can be
 invited again, after which the list has the new one alone.
 

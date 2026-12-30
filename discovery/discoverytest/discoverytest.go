@@ -117,6 +117,9 @@ func (q rowQuery) Query([]driver.Value) (driver.Rows, error) {
 		}
 		return &fakeRows{[]string{"state"}, [][]driver.Value{{[]byte(q.ownership)}}}, nil
 	}
+	if strings.HasPrefix(q.query, "WITH theirs AS (") { // the addresses that settings are searched for
+		return &fakeRows{columns: []string{"address"}}, nil
+	}
 	rows := &fakeRows{}
 	asked, _, _ := strings.Cut(q.query, " FROM ")
 	if strings.Contains(asked, " AS address") {

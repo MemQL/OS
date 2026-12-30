@@ -1,6 +1,7 @@
 package assistantdoor
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -558,6 +559,11 @@ func TestTheDoorIsMadeWithWhatTheAppsMarked(t *testing.T) {
 // keeps it in mind for as long as its conversation lasts.
 const longestDescription = 8000
 
+// longerDescriptions are the apps that tell more, each with its reason. Whoever sees to the team does
+// all of it through an agent provider: every change of a role, of what somebody may do and of who is
+// there has a check, and says what it comes to.
+var longerDescriptions = map[string]int{"people": 19000}
+
 // Of each value that any app of a node offers, an assistant is told what it is,
 // also when it names a record.
 func TestEveryValueOfEveryAppIsExplained(t *testing.T) {
@@ -609,8 +615,8 @@ func TestEveryValueOfEveryAppIsExplained(t *testing.T) {
 				if len(told.Value.Reads) != len(explained) || !reflect.DeepEqual(reads, explained) {
 					t.Errorf("it is told %v, want %v", reads, explained)
 				}
-				if len(got) >= longestDescription {
-					t.Errorf("it is told %d bytes, want less than %d", len(got), longestDescription)
+				if most := cmp.Or(longerDescriptions[id], longestDescription); len(got) >= most {
+					t.Errorf("it is told %d bytes, want less than %d", len(got), most)
 				}
 			})
 		}

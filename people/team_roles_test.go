@@ -53,8 +53,9 @@ type teamAnswer struct {
 		People          []hasRole
 		SameAs          []named
 	}
-	WithoutRole []hasRole
-	MayChange   bool
+	WithoutRole   []hasRole
+	MayChange     bool
+	NeedsApproval bool
 }
 
 func own(s setting) context.Context { return discoverytest.CallIn(s.role, s.account, nil) }
@@ -70,8 +71,8 @@ func TestTheRolesOfTheTeam(t *testing.T) {
 			if err := answer(t, ctx, p, "teamRoles", nil, &got); err != nil {
 				t.Fatal(s.name, who, err)
 			}
-			if got.MayChange != (who == "themselves") {
-				t.Errorf("%s, %s: may change: %t", s.name, who, got.MayChange)
+			if !got.MayChange || got.NeedsApproval != (who != "themselves") {
+				t.Errorf("%s, %s: may change: %t, with an approval: %t", s.name, who, got.MayChange, got.NeedsApproval)
 			}
 			names := []string{}
 			for _, r := range got.Roles {
@@ -255,7 +256,8 @@ func TestWhatARoleCanHave(t *testing.T) {
 	}
 }
 
-// Whoever sees to the team reads beside each person whether they see the sales, and nobody else does.
+// Whoever sees to the team reads beside each person whether they see the sales, and a member
+// reads it of themselves alone.
 func TestWhoSeesTheSales(t *testing.T) {
 	withSales(t)
 	sees := func(s setting) map[string]*bool {
@@ -284,7 +286,7 @@ func TestWhoSeesTheSales(t *testing.T) {
 		}
 	}
 	for id, is := range sees(inCompany(auth.RoleMember)) {
-		if is != nil {
+		if (is != nil) != (id == me) {
 			t.Errorf("a member is told whether %s sees the sales", id)
 		}
 	}
@@ -305,9 +307,14 @@ func TestWhoSeesToTheTeam(t *testing.T) {
 		"teamPersonRolesCheck": {"id": "vi", "roles": []any{"hosts"}}, "teamPersonRolesSet": {"id": "vi", "roles": []any{"hosts"}, "revision": "r"},
 		"teamPersonPermissionsCheck": {"id": "vi", "permissions": []any{}}, "teamPersonPermissionsSet": {"id": "vi", "permissions": []any{}, "revision": "r"},
 		"teamInvite": {"email": "ana@example.test", "roles": "hosts"}, "teamInviteSays": {"email": "ana@example.test", "roles": "hosts"},
+		"teamRemoved": nil, "teamRemoveCheck": {"id": "vi"}, "teamRemove": {"id": "vi", "revision": "r"}, "teamKeep": {"people": []any{"vi"}},
+		"teamBringBack": {"id": "gia", "roles": []any{"hosts"}, "revision": "r"}, "teamErasingGoOn": {"since": "2026-01-01T00:00:00Z"},
 	}
-	if len(calls) != len(teamReads)+len(teamAsks)+2 {
-		t.Errorf("%d calls are asked, and there are %d", len(calls), len(teamReads)+len(teamAsks)+2)
+	for method := range teamWords {
+		calls[method+says] = calls[method]
+	}
+	if want := len(teamReads) + len(teamAsks) + len(teamWords) + 2; len(calls) != want {
+		t.Errorf("%d calls are asked, and there are %d", len(calls), want)
 	}
 	member, manager := inCompany(auth.RoleMember), inCompany(auth.RoleAdmin)
 	badge := discoverytest.CallIn(auth.RoleAdmin, "self", map[string]any{"class": "badge"})
@@ -322,19 +329,32 @@ func TestWhoSeesToTheTeam(t *testing.T) {
 		if err := answer(t, badge, p, method, args, new(any)); refusedAs(err) != "not allowed" {
 			t.Errorf("%s to a badge: %v", method, err)
 		}
-		if _, changes := teamAsks[method]; changes {
-			if err := answer(t, manager.assistant(), p, method, args, new(any)); refusedAs(err) != "not allowed" {
-				t.Errorf("%s to a Manager's agent provider: %v", method, err)
-			}
-			for _, statement := range *asked {
-				if strings.Contains(statement, "builtin "+teamAsks[method].run) {
-					t.Errorf("%s asked the Engine %s for an agent provider", method, statement)
-				}
-			}
-			if err := answer(t, own(manager), p, method, map[string]any{"other": "x"}, new(any)); !errors.Is(err, memql.ErrInvalidArgument) {
-				t.Errorf("%s with another input: %v", method, err)
+		of, asks := teamAsks[method]
+		if !asks {
+			continue
+		}
+		if err := answer(t, own(manager), p, method, map[string]any{"other": "x"}, new(any)); !errors.Is(err, memql.ErrInvalidArgument) {
+			t.Errorf("%s with another input: %v", method, err)
+		}
+		if strings.HasSuffix(method, "Check") {
+			continue // which an agent provider asks too
+		}
+		*asked = nil
+		ctx := discoverytest.AssistantIn(manager.role, manager.account)
+		if err := answer(t, ctx, p, method, args, new(any)); refusedAs(err) != "not allowed" {
+			t.Errorf("%s to a Manager's agent provider, and nobody approved it: %v", method, err)
+		}
+		for _, statement := range *asked {
+			if strings.Contains(statement, "builtin "+of.run) {
+				t.Errorf("%s asked the Engine %s though nobody approved it", method, statement)
 			}
 		}
+	}
+	// Erasing goes on for good, so the Owner says it in their own session, approval or not.
+	owner := inCompany(auth.RoleOwner)
+	p, _ := aTeam(t, owner, &approvals{})
+	if err := answer(t, owner.assistant(), p, "teamErasingGoOn", calls["teamErasingGoOn"], new(any)); refusedAs(err) != "not allowed" {
+		t.Errorf("erasing goes on through an agent provider: %v", err)
 	}
 }
 

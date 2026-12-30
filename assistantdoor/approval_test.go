@@ -1360,7 +1360,9 @@ func TestAPageFindsWhatNeedsATouchByTheseWords(t *testing.T) {
 		"fleetLend.share": "Share machine", "fleetRemove.remove": "Remove machine",
 		"peopleInvite.invite": "Invite invitation", "peopleSetRole.setRole": "SetRole person", "peopleGroupAdd.add": "Add group",
 		"peopleGroupRename.rename": "Rename group", "peopleGroupArchive.archive": "Archive group",
-		"teamInvite.invite": "Invite somebody",
+		"teamInvite.invite": "Invite somebody", "teamRoleSave.save": "Save role of the team", "teamRoleReset.reset": "Reset role of the team",
+		"teamRoleDelete.delete": "Delete role of the team", "teamPersonRolesSet.set": "Set somebody's roles", "teamPersonPermissionsSet.set": "Set somebody's permissions",
+		"teamRemove.remove": "Remove person", "teamKeep.keep": "Keep leaving person", "teamBringBack.bringBack": "BringBack removed person",
 	}
 	run := &recorded{}
 	d := catalogueDoor(run)

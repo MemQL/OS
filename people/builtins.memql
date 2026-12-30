@@ -328,3 +328,149 @@ builtin teamInviteSays {
   email string!
   roles string!
 }
+
+@executor("integration.people.teamRemoveCheck")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what taking somebody off the team would come to, and change nothing: what ends for good, what goes on without them, whom they brought in, and the revision that the removal goes with. When it would be refused, ok is false, and code and message say why.")
+builtin teamRemoveCheck {
+  /// The id of the person, as the list of people has it.
+  id string!
+}
+
+@executor("integration.people.teamRemove")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Take a member off the team. All that lets them in ends at once and for good. They can be brought back for thirty days, and then their data is erased. A Manager is removed by the Owner alone, where the Owner names one.")
+builtin teamRemove {
+  /// The id of the person, as the list of people has it.
+  id string!
+  /// The revision that teamRemoveCheck answered. When something moved since, nothing is done.
+  revision string!
+}
+
+@executor("integration.people.teamRemoved")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("List who was taken off the team and can be brought back, with their roles of then and the day on which their data is erased. leaving are those whose Manager is gone and who go too unless the Owner keeps them, and erasing says whether erasing waits.")
+builtin teamRemoved {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.people.teamKeep")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Keep people on the team whose Manager is gone. The Owner alone does it, before the day on which they go.")
+builtin teamKeep {
+  /// Their ids, as leaving in teamRemoved has them.
+  people []string!
+}
+
+@executor("integration.people.teamBringBack")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Bring somebody back who was taken off the team, as a member with exactly these roles. They sign in with a letter to their address.")
+builtin teamBringBack {
+  /// The id of the person, as teamRemoved has it.
+  id string!
+  /// The ids of all the roles that they are to have. At least one.
+  roles []string!
+  /// Their revision in teamRemoved. When something moved since, nothing is done.
+  revision string!
+}
+
+@executor("integration.people.teamErasingGoOn")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Let the data of removed people be erased again, after a look at who is on the list of teamRemoved. The Owner alone does it. It cannot be undone.")
+builtin teamErasingGoOn {
+  /// since of erasing, as teamRemoved answers it.
+  since string!
+}
+
+/// What the person reads before they approve teamRoleSave with their passkey.
+@executor("integration.people.teamRoleSaveSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what saving this role would change and for whom, without saving it.")
+builtin teamRoleSaveSays {
+  id string
+  name string!
+  permissions []string!
+  drop []string
+  revision string
+}
+
+/// What the person reads before they approve teamRoleReset with their passkey.
+@executor("integration.people.teamRoleResetSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what putting this role back would change and for whom, without doing it.")
+builtin teamRoleResetSays {
+  id string!
+  revision string!
+}
+
+/// What the person reads before they approve teamRoleDelete with their passkey.
+@executor("integration.people.teamRoleDeleteSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what deleting this role would change and for whom, without deleting it.")
+builtin teamRoleDeleteSays {
+  id string!
+  replacement string
+  revision string!
+}
+
+/// What the person reads before they approve teamPersonRolesSet with their passkey.
+@executor("integration.people.teamPersonRolesSetSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what giving somebody these roles would change, without changing it.")
+builtin teamPersonRolesSetSays {
+  id string!
+  roles []string!
+  revision string!
+}
+
+/// What the person reads before they approve teamPersonPermissionsSet with their passkey.
+@executor("integration.people.teamPersonPermissionsSetSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what giving somebody these permissions would change, without changing it.")
+builtin teamPersonPermissionsSetSays {
+  id string!
+  permissions []string!
+  revision string!
+}
+
+/// What the person reads before they approve teamRemove with their passkey.
+@executor("integration.people.teamRemoveSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what taking somebody off the team would end, without doing it.")
+builtin teamRemoveSays {
+  id string!
+  revision string!
+}
+
+/// What the person reads before they approve teamKeep with their passkey.
+@executor("integration.people.teamKeepSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say who would stay on the team, without keeping them.")
+builtin teamKeepSays {
+  people []string!
+}
+
+/// What the person reads before they approve teamBringBack with their passkey.
+@executor("integration.people.teamBringBackSays")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say who would come back and with which roles, without bringing them back.")
+builtin teamBringBackSays {
+  id string!
+  roles []string!
+  revision string!
+}

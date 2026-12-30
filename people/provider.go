@@ -79,6 +79,9 @@ func (p *provider) Capabilities() []memql.IntegrationCapability {
 	for method := range teamAsks {
 		methods = append(methods, method)
 	}
+	for method := range teamWords {
+		methods = append(methods, method+says)
+	}
 	var capabilities []memql.IntegrationCapability
 	for _, method := range methods {
 		capabilities = append(capabilities, memql.IntegrationCapability{Name: method, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -100,6 +103,8 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 		data, err = p.list(ctx, who, of, args)
 	} else if worded, isWords := strings.CutSuffix(method, says); isWords && touched[worded] {
 		data, err = p.words(ctx, who, changes[worded], args)
+	} else if isWords && teamWords[worded] != nil {
+		data, err = p.wordsOfTeam(ctx, who, worded, args)
 	} else if judge, isChange := changes[method]; isChange {
 		data, err = p.change(ctx, who, judge, args)
 	} else if read, ofTeam := teamReads[method]; ofTeam {
@@ -107,8 +112,8 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 		if d, err = p.onTeam(ctx, who); err == nil {
 			data, err = read(p, ctx, d, args)
 		}
-	} else if of, ofTeam := teamAsks[method]; ofTeam {
-		data, err = p.askTheTeam(ctx, who, of, args)
+	} else if _, ofTeam := teamAsks[method]; ofTeam {
+		data, err = p.askTheTeam(ctx, who, method, args)
 	} else if method == firstLook {
 		data, err = p.whoCameOver(ctx, who, args)
 	} else {
@@ -138,10 +143,15 @@ func (p *provider) list(ctx context.Context, who caller, of list, args map[strin
 	if err != nil {
 		return nil, err
 	}
-	if of.name == "people" && d.teamRoles != nil {
-		if d.sales, err = p.seesSales(ctx, d); err != nil {
-			return nil, err
-		}
+	switch {
+	case of.name != "people":
+	case d.teamRoles != nil:
+		d.sales, err = p.seesSales(ctx, d)
+	case d.onlyLooks() && memql.BareShortId(who.account) == ownAccount:
+		err = p.themselves(ctx, d)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return page(of.name, of.rows(d), after)
 }
