@@ -2909,8 +2909,8 @@ appForMe, people, for one invitation | a client's | offers peopleCallOff.callOff
 appForMe, pipelines |  | offers listPlatformRepositories.list | Owner, Developer[ODAMV]
 appForMe, pipelines |  | offers pipelines.credentials, pipelines.registration | Owner, Developer[ODAM]
 appForMe, pipelines |  | refused: capability_not_held | everybody but Owner, Developer[ODAMV]
-appForMe, settings |  | offers instanceApps.list | Owner, Developer[ODAMV], but not the Owner at Client[M]
-appForMe, settings |  | refused: capability_not_held | Developer[-], Admin, Member, Viewer, Client, Closed client, the Owner at Client[M]
+appForMe, settings |  | offers instanceApps.list | Owner, Developer[ODAMV]
+appForMe, settings |  | refused: capability_not_held | everybody but Owner, Developer[ODAMV]
 appForMe, wholesale |  | is answered | Owner, Developer[ODAMV]
 appForMe, wholesale |  | refused: capability_not_held | everybody but Owner, Developer[ODAMV]
 appForMe, wholesale, for one store | any | is answered | Owner, Developer[ODAMV]
@@ -2924,18 +2924,18 @@ appForMe, work, for one work | theirs | offers workOne.read | Owner, Developer[O
 appForMe, work, for one work | any | refused: capability_not_held | Developer[-], Admin[-], Member[-], Viewer[-], Client, Closed client, a badge of the Owner
 appForMe, work, for one work | the Organization Owner's | offers workOne.read | Owner[O], Developer[O], Admin[O], Member[O], Viewer[O]
 appForMe, work, for one work | the Instance Owner's | offers workOne.read | Owner, but not the Owner at Client[M]
-instanceApps |  | is answered | Owner, Developer[ODAMV], but not the Owner at Client[M]
-instanceApps |  | refused: capability_not_held | Developer[-], the Owner at Client[M]
-instanceApps |  | refused: capability_not_held (read app:interface/instance) | Admin, Member, Viewer, Client, Closed client
+instanceApps |  | offers campaigns, commerce, deployables, fleet | Owner, Developer[ODAMV]
+instanceApps |  | refused: capability_not_held | Developer[-]
+instanceApps |  | refused: capability_not_held (read app:interface/instance) | everybody but Owner, Developer
 myApps |  | is answered | Client
-myApps |  | offers branding, settings | Owner, Developer[ODAMV], but not the Owner at Client[M]
+myApps |  | offers branding | Owner, Developer[ODAMV], but not the Owner at Client[M]
 myApps |  | offers campaigns | Owner, Developer[ODAMV], a Member allowed Campaigns, but not a Developer denied Campaigns
 myApps |  | offers commerce | Owner, a Developer on the list for the sales, but not the Owner at Client[M]
 myApps |  | offers deployables, people, work | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], Viewer[ODAMV], but not a badge of the Owner
 myApps |  | offers email | Owner, but not the Owner at Client[M]
 myApps |  | offers fleet | Owner, Developer[ODAMV], Admin[ODAMV], Member[ODAMV], but not a badge of the Owner
 myApps |  | offers identity | everybody but Member[-], Viewer[-], Client, Closed client, a badge of the Owner
-myApps |  | offers pipelines, wholesale | Owner, Developer[ODAMV]
+myApps |  | offers pipelines, settings, wholesale | Owner, Developer[ODAMV]
 myApps |  | refused: capability_not_held | Member[-], Viewer[-], Closed client, a badge of the Owner
 emailClearFeedbackReceiver |  | is answered | Owner
 emailClearFeedbackReceiver |  | refused: capability_not_held (execute app:email/connection) | everybody but Owner
@@ -4077,7 +4077,7 @@ effectiveAccessForSubject | the Organization Owner's | refused: access_caller_no
 effectiveAccessForSubject | the Instance Owner's | refused: access_caller_not_permitted (reading somebody's access needs a cluster role at admin rank or above) | everybody but Developer, Admin
 effectiveAccessForSubject | the Instance Owner's | refused: access_subject_outranks_caller | Developer, Admin
 effectiveCapabilitiesForActor |  | holds create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role; lacks read group | Owner, Developer, Admin
-effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | Owner, Developer
+effectiveCapabilitiesForActor |  | holds create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:interface/instance, read app:pipelines, read app:wholesale, update construct | Owner, Developer
 effectiveCapabilitiesForActor |  | holds create data, delete data, execute app:fleet/machines, read app:fleet, update data | Owner, Developer, Admin, Member
 effectiveCapabilitiesForActor |  | holds execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:campaigns/send, execute app:campaigns/set-up, execute app:campaigns/write, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | Owner
 effectiveCapabilitiesForActor |  | holds execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Member allowed Campaigns
@@ -4086,7 +4086,7 @@ effectiveCapabilitiesForActor |  | holds read app:campaigns | Owner, Developer, 
 effectiveCapabilitiesForActor |  | holds read app:example by name; shows grant: the organization's | Owner, a badge of the Owner
 effectiveCapabilitiesForActor |  | holds read construct | Admin
 effectiveCapabilitiesForActor |  | holds read group; lacks create admission, create group, create principal, create role, delete principal, execute deployment, read app:cluster/automations, read app:settings/language, read principal, read role, update group, update principal, update role | Member, Viewer, Client, Closed client
-effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
+effectiveCapabilitiesForActor |  | lacks create construct, delete construct, delete role, execute app:accounts/inventory, execute app:accounts/move, execute app:deployables/deploy, execute app:deployables/health, execute app:deployables/preview, execute app:deployables/publish, execute app:deployables/sales, execute app:deployables/store, execute app:fleet/lend, execute app:pipelines/repositories, execute app:wholesale/manage, execute construct, read app:branding, read app:campaigns/people, read app:interface/instance, read app:pipelines, read app:wholesale, update construct | everybody but Owner, Developer
 effectiveCapabilitiesForActor |  | lacks create data, delete data, execute app:fleet/machines, read app:fleet, update data | Viewer, Client, Closed client
 effectiveCapabilitiesForActor |  | lacks execute app:accounts/placement, execute app:branding/manage, execute app:campaigns/link-key, execute app:deployables/access, execute app:deployables/domains, execute app:deployables/retire, execute app:deployables/reviews, execute app:deployables/wholesale, execute app:email/connection, execute app:fleet/manage, execute app:wholesale/reveal, read app:accounts/placement | everybody but Owner
 effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send by name, execute app:campaigns/set-up by name, execute app:campaigns/write by name, read app:campaigns by name | a Developer denied Campaigns
@@ -4817,7 +4817,7 @@ at the assistants' door: pipelines |  | is answered | an assistant of the Owner
 at the assistants' door: pipelines |  | refused: not_allowed | an assistant of a Member
 at the assistants' door: settings |  | offers instanceApps.list | an assistant of the Owner
 at the assistants' door: settings |  | refused: not_allowed | an assistant of a Member
-at the assistants' door: settings reads instanceApps.list |  | is answered | an assistant of the Owner
+at the assistants' door: settings reads instanceApps.list |  | offers campaigns, commerce, deployables, fleet | an assistant of the Owner
 at the assistants' door: settings reads instanceApps.list |  | refused: not_allowed | an assistant of a Member
 at the assistants' door: wholesale |  | is answered | an assistant of the Owner
 at the assistants' door: wholesale |  | refused: not_allowed | an assistant of a Member
