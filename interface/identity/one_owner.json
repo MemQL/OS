@@ -275,6 +275,11 @@
       ],
       "notices": [
         {
+          "id": "owners-several",
+          "tone": "refusal",
+          "text": "More than one person here is the Owner, so nobody can hand the instance on. Ask whoever runs the server: they name the one Owner, with os-deploy or the program for owners."
+        },
+        {
           "id": "not-yours",
           "tone": "refusal",
           "text": "Only the Owner hands the instance on. If you expected to be the Owner, ask whoever set up the instance."
@@ -902,6 +907,11 @@
         }
       ],
       "notices": [
+        {
+          "id": "owners-several",
+          "tone": "refusal",
+          "text": "More than one person here is the Owner, so nobody can hand the instance on. Ask whoever runs the server: they name the one Owner, with os-deploy or the program for owners."
+        },
         {
           "id": "account-suspended",
           "tone": "refusal",

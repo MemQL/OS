@@ -20,6 +20,7 @@ export const HAND_ON_REFUSALS: Refusals = {
   ownership_not_changed: ["problem", "not-read"],
   invitation_not_sent: "transfer-instance",
   handover_own_team: "team",
+  owners_several: "problem",
 };
 
 /** What the Owner reads and does. manager opens the page about the Manager. */
@@ -55,7 +56,7 @@ export function handOnFlow(ports: Omit<TeamPorts<Ownership>, "roles">, ends: { h
           const answer = await ports.call({ action });
           if (!live()) return;
           if (answer.ok) return show(answer.value);
-          if (answer.failure.kind === "refused" && answer.failure.status === 403) return core.go("problem", noticeOf("not-yours", answer.failure));
+          if (answer.failure.kind === "refused" && answer.failure.status === 403 && answer.failure.code !== "owners_several") return core.go("problem", noticeOf("not-yours", answer.failure));
           refuse(core, HAND_ON_REFUSALS, answer.failure, action === "cancel");
         });
       case "next":
@@ -111,6 +112,7 @@ export const TAKE_ON_REFUSALS: Refusals = {
   address_not_shown: "account",
   ownership_not_changed: ["account", "not-changed"],
   ownership_uncertain: ["uncertain", "uncertain"],
+  owners_several: "account",
 };
 
 /**

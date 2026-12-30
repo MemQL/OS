@@ -14,12 +14,12 @@ const PAGES: Record<string, { steps: string[]; refusals: Refusals; codes: string
   "identity/ownership": {
     steps: HAND_ON_STEPS,
     refusals: HAND_ON_REFUSALS,
-    codes: "account_suspended address_in_use address_not_shown handover_own_team invitation_not_sent ownership_not_changed",
+    codes: "account_suspended address_in_use address_not_shown handover_own_team invitation_not_sent ownership_not_changed owners_several",
   },
   "identity/accept-owner": {
     steps: TAKE_ON_STEPS,
     refusals: TAKE_ON_REFUSALS,
-    codes: "handover_answer_missing handover_manager_missing manager_there manager_suspended role_missing role_unknown role_not_yours_to_give removal_not_brought_in roles_look_again account_suspended address_in_use address_not_shown ownership_not_changed ownership_uncertain",
+    codes: "handover_answer_missing handover_manager_missing manager_there manager_suspended role_missing role_unknown role_not_yours_to_give removal_not_brought_in roles_look_again account_suspended address_in_use address_not_shown ownership_not_changed ownership_uncertain owners_several",
   },
   "identity/manager": {
     steps: MANAGER_STEPS,

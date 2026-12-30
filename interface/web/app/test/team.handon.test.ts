@@ -195,12 +195,26 @@ test("a suspended Manager can't become a member, and the page says it before the
   same([state.step, state.notice, asked.length], ["manager", { id: "manager-suspended" }, 1], "the question");
 });
 
+test("while there are several Owners both sides read whom to ask", async () => {
+  const { flow } = await giving(() => refused(403, "owners_several"));
+  same([flow.state().step, flow.state().notice], ["problem", { id: "owners-several" }], "an Owner who opens the page");
+  const { press } = await giving((body) => (body.action === "read" ? { ok: true, value: owner } : refused(403, "owners_several")));
+  await press("technical");
+  await press("next", { email: "next@example.test" });
+  await press("next");
+  const state = await press("send");
+  same([state.step, state.notice?.id], ["problem", "owners-several"], "an Owner who sends the letter");
+  const taker = await taking(() => refused(403, "owners_several"));
+  same([taker.flow.state().step, taker.flow.state().notice], ["account", { id: "owners-several" }], "whoever has the letter");
+});
+
 test("accepting that is not known to have worked says so, and one that did not work says that", async () => {
   for (const [script, answer, step, notice] of [
     [{}, unreachable(), "uncertain", "uncertain"],
     [{}, refused(503, "ownership_uncertain"), "uncertain", "uncertain"],
     [{}, refused(503, "ownership_not_changed"), "account", "not-changed"],
     [{}, refused(403, "server"), "unavailable", "sent"],
+    [{}, refused(403, "owners_several"), "account", "owners-several"],
     [{ get: { kind: "cancelled" } }, unreachable(), "existing", "retry"],
   ] as [Partial<Script>, Result<object>, string, string][]) {
     const { press } = await taking((body) => (body.action === "review" ? { ok: true, value: { ...REVIEW, manager: undefined } } : body.credential ? answer : asksFor()), script);
