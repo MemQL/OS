@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -310,6 +311,17 @@ func Operations() []string {
 func Registered(app string) (name, purpose string, ok bool) {
 	a, ok := apps[app]
 	return a.Name, a.purpose(), ok
+}
+
+// appsWithoutScreens are what has permissions and may have no entry of its own in the catalogue.
+var appsWithoutScreens = map[string]string{"settings": "Settings", "accounts": "Accounts", "reviews": "Reviews", "interface": "Interface"}
+
+// AppName is what people call the app of a permission, and whether it has a name of its own here.
+func AppName(app string) (name string, known bool) {
+	if name, _, known = Registered(app); !known {
+		name, known = appsWithoutScreens[app]
+	}
+	return cmp.Or(name, app), known
 }
 
 // Ended answers whether this instance has had that app, and has it no more.

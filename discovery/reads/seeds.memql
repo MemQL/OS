@@ -19,3 +19,8 @@ seed capability cap-admin-execute-app-interface { roleSlug: "admin"  verb: "exec
 seed capability cap-user-execute-app-interface { roleSlug: "user"  verb: "execute"  resourceType: "app:interface"  predefined: true }
 @description("viewer: call the operations on the screens of an account it is in.")
 seed capability cap-viewer-execute-app-interface { roleSlug: "viewer"  verb: "execute"  resourceType: "app:interface"  predefined: true }
+
+@description("owner: read which apps the instance has.")
+seed capability cap-owner-read-app-interface-instance { roleSlug: "owner"  verb: "read"  resourceType: "app:interface/instance"  predefined: true }
+@description("developer: read which apps the instance has.")
+seed capability cap-developer-read-app-interface-instance { roleSlug: "developer"  verb: "read"  resourceType: "app:interface/instance"  predefined: true }

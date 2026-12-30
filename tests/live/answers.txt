@@ -1714,6 +1714,8 @@ appForMe, people, for one invitation | nobody's, a client's | offers teamBringBa
 appForMe, pipelines |  | offers listPlatformRepositories.list | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, pipelines |  | offers pipelines.credentials, pipelines.registration | Owner, Manager, pipelines/connect, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 appForMe, pipelines |  | refused: capability_not_held | a member, but not pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
+appForMe, settings |  | offers instanceApps.list | Owner, Manager
+appForMe, settings |  | refused: capability_not_held | a member
 appForMe, wholesale |  | is answered | Owner, Manager, wholesale
 appForMe, wholesale |  | refused: capability_not_held | a member, but not wholesale
 appForMe, wholesale, for one store | any | is answered | Owner, Manager, wholesale
@@ -1726,11 +1728,13 @@ appForMe, work, for one work | theirs | offers workMine.list, workOne.read | eve
 appForMe, work, for one work | any | refused: capability_not_held | a badge of the Owner
 appForMe, work, for one work | another member's, a member's, a Manager's, the Owner's, a client's person's | offers workMine.list | everybody but a badge of the Owner
 appForMe, work, for one work | the Owner's | offers workOne.read | Owner
+instanceApps |  | is answered | Owner, Manager
+instanceApps |  | refused: capability_not_held (read app:interface/instance) | a member
 myApps |  | offers branding | Owner, Manager, branding
 myApps |  | offers campaigns | Owner, Manager, campaigns, a member with the roles Developer and Marketing
 myApps |  | offers commerce | Owner, Manager with the money, commerce/sales
 myApps |  | offers deployables | Owner, Manager, deployables, pipelines/connect, reviews/decide, wholesale, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
-myApps |  | offers email | Owner, Manager
+myApps |  | offers email, settings | Owner, Manager
 myApps |  | offers fleet | Owner, Manager, fleet/see+add+lend+manage, a member with the roles Developer and Marketing
 myApps |  | offers identity, people, work | everybody but a badge of the Owner
 myApps |  | offers pipelines | Owner, Manager, pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
@@ -2894,7 +2898,7 @@ asks for a rest for the node |  | refused: node maintenance requires a cluster o
 asks for a rest for the node |  | says badge_grant_restricted | a badge of the Owner
 asks for a rest for the node |  | refused: node maintenance requires a cluster owner or admin | a removed member, somebody of a client's alone
 a connection of a person |  | refused: Unauthenticated | everybody
-at the assistants' door: the apps |  | names the app branding, the app pipelines, the app wholesale; offers deployables, fleet | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: the apps |  | names the app branding, the app pipelines, the app wholesale; offers deployables, fleet, settings | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: the apps |  | names the app campaigns | everybody but an agent provider of a member
 at the assistants' door: the apps |  | names the app commerce | an agent provider of the Owner
 at the assistants' door: the apps |  | names the app identity; offers people, work | everybody
@@ -3054,6 +3058,10 @@ at the assistants' door: people runs peopleCallOff.callOff | the organization's 
 at the assistants' door: people runs peopleCallOff.callOff | a client's | refused: not_allowed | everybody
 at the assistants' door: pipelines |  | is answered | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: pipelines |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: settings |  | offers instanceApps.list | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: settings |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: settings reads instanceApps.list |  | is answered | an agent provider of the Owner, an agent provider of a Manager
+at the assistants' door: settings reads instanceApps.list |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: wholesale |  | is answered | an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: wholesale |  | refused: not_allowed | everybody but an agent provider of the Owner, an agent provider of a Manager
 at the assistants' door: wholesale, for one store | any | is answered | an agent provider of the Owner, an agent provider of a Manager

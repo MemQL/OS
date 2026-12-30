@@ -9,7 +9,6 @@ package people
 // other lists of this app, and an app has its name beside it.
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"iter"
@@ -159,19 +158,9 @@ func inOurWords(answer any) any {
 	return answer
 }
 
-// appsWithoutScreens are what has permissions and no entry of its own in the catalogue.
-var appsWithoutScreens = map[string]string{"settings": "Settings", "accounts": "Accounts", "reviews": "Reviews", "interface": "Interface"}
-
-// AppName is what people call the app of a permission, and whether it has a name of its own here.
-func AppName(app string) (name string, known bool) {
-	if name, _, known = discovery.Registered(app); !known {
-		name, known = appsWithoutScreens[app]
-	}
-	return cmp.Or(name, app), known
-}
-
+// appCalled is what people call the app of a permission.
 func appCalled(app string) string {
-	name, _ := AppName(app)
+	name, _ := discovery.AppName(app)
 	return name
 }
 
