@@ -81,7 +81,7 @@ func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link st
 	if magiclink.LetterFor(ctx) == magiclink.ForPasskey {
 		// What the Engine's own mailbox says of it: the code is worth more here.
 		letter.subject, letter.label = "Add a passkey to your account", "Add a passkey"
-		letter.lead = "Open this link to add a passkey to your account. You then approve with it what you began. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody."
+		letter.lead = "Open this link to add a passkey to your account. With that passkey you then approve what you began. The link itself approves nothing. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody."
 	}
 	letter.lead += fmt.Sprintf(" The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
 	return s.deliverLink(ctx, endpoint, from, to, letter)

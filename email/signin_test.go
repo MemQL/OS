@@ -143,7 +143,7 @@ func TestALetterSaysWhatItsLinkIsFor(t *testing.T) {
 			"Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in 10 minutes.",
 			"Sign in to MemQL", "If you did not request this email, ignore it."},
 		{magiclink.ForPasskey, connect, "Add a passkey to your account",
-			"Open this link to add a passkey to your account. You then approve with it what you began. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody. The link works once and expires in 10 minutes.",
+			"Open this link to add a passkey to your account. With that passkey you then approve what you began. The link itself approves nothing. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody. The link works once and expires in 10 minutes.",
 			"Add a passkey", "If you did not request this email, ignore it."},
 	} {
 		sent = nil
