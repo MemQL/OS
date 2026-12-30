@@ -6,12 +6,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/fleet/queue"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -93,6 +95,12 @@ func TestFleetErasesSomebodyLive(t *testing.T) {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
+	}
+	told := map[string][]string{}
+	if err := goesOn(ctx, db, []string{"gone-one", "stays-one", "third-one"}, func(person string, thing memql.GoesOn) {
+		told[person] = append(told[person], thing.Name)
+	}); err != nil || !reflect.DeepEqual(told, map[string][]string{"gone-one": {"1 computer"}, "stays-one": {"1 computer", "1 question"}}) {
+		t.Errorf("of what goes on one reads %v, %v", told, err)
 	}
 	for range 2 {
 		erase()
