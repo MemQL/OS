@@ -71,13 +71,20 @@ func (s *Service) signInSender(w *app.Wiring) (*Service, string, error) {
 }
 
 func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link string, lifetime time.Duration) error {
-	return s.deliverLink(ctx, endpoint, from, to, linkLetter{
+	letter := linkLetter{
 		subject: "Sign in to MemQL",
-		lead:    fmt.Sprintf("Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute),
+		lead:    "Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code.",
 		link:    link,
 		label:   "Sign in to MemQL",
 		note:    "If you did not request this email, ignore it.",
-	})
+	}
+	if magiclink.LetterFor(ctx) == magiclink.ForPasskey {
+		// What the Engine's own mailbox says of it: the code is worth more here.
+		letter.subject, letter.label = "Add a passkey to your account", "Add a passkey"
+		letter.lead = "Open this link to add a passkey to your account. You then approve with it what you began. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody."
+	}
+	letter.lead += fmt.Sprintf(" The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
+	return s.deliverLink(ctx, endpoint, from, to, letter)
 }
 
 func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in magiclink.OwnerInvitation) error {
