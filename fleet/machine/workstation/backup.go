@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -90,6 +93,52 @@ const (
 	RegularLife = 25 * time.Hour
 )
 
+// BackupScope identifies an unordered selection of supported Restic roots.
+// An empty or invalid selection never has a valid scope. This encoding is
+// shared with the installer. The verifier checks the actual snapshot paths.
+func BackupScope(names []string) string {
+	if len(names) == 0 || len(names) > len(backupRoots) {
+		return ""
+	}
+	names = slices.Clone(names)
+	slices.Sort(names)
+	for i, name := range names {
+		if !slices.Contains(backupRoots[:], name) || i > 0 && name == names[i-1] {
+			return ""
+		}
+	}
+	sum := sha256.Sum256([]byte("memql-restic-v1\n" + strings.Join(names, "\n") + "\n"))
+	return hex.EncodeToString(sum[:])
+}
+
+// v1 has seven fixed folder choices. The 127 nonempty selections have
+// stable wire identifiers. Old receipts still work without exposing paths
+// in Fleet, migrating the database or changing the signed message.
+var backupRoots = [...]string{"Documents", "Desktop", "projects", "workbench-setup", "exports", "Pictures", "workspace"}
+
+var scopeSets = sync.OnceValue(func() map[string]uint8 {
+	sets := make(map[string]uint8, (1<<len(backupRoots))-1)
+	for mask := 1; mask < 1<<len(backupRoots); mask++ {
+		var names []string
+		for i, name := range backupRoots {
+			if mask&(1<<i) != 0 {
+				names = append(names, name)
+			}
+		}
+		sets[BackupScope(names)] = uint8(mask)
+	}
+	return sets
+})
+
+func covers(current, previous string) bool {
+	if previous == "" || current == previous {
+		return true
+	}
+	sets := scopeSets()
+	old := sets[previous]
+	return old != 0 && sets[current]&old == old
+}
+
 // Readiness returns the first reason why replacement is unsafe. A first
 // baseline must itself have a verified scope and independently counted files.
 func (r Receipt) Readiness(now time.Time, p Profile, baseline int64, scope string) string {
@@ -113,7 +162,7 @@ func (r Receipt) Health(now time.Time, p Profile, baseline int64, scope string) 
 		return "attempt"
 	case r.CreatedAt.IsZero() || r.CreatedAt.After(r.CheckedAt) || r.CheckedAt.After(now) || !now.Before(r.CreatedAt.Add(lifetime)):
 		return "stale"
-	case !r.Complete || !checksum.MatchString(r.Scope) || scope != "" && scope != r.Scope || r.Files < 1 || r.Files < r.ExpectedFiles || r.ExpectedFiles < 1 || r.Bytes < 1 || r.Files < baseline-baseline/5:
+	case !r.Complete || !checksum.MatchString(r.Scope) || !covers(r.Scope, scope) || r.Files < 1 || r.Files < r.ExpectedFiles || r.ExpectedFiles < 1 || r.Bytes < 1 || r.Files < baseline-baseline/5:
 		return "coverage"
 	case !r.Integrity || !checksum.MatchString(r.Snapshot):
 		return "integrity"

@@ -30,7 +30,6 @@ var refused = errors.New("recovery verification failed")
 var ident = regexp.MustCompile(`^[a-zA-Z0-9_-]{24}$`)
 var host = regexp.MustCompile(`^lnx-x64-[0-9]{3,5}$`)
 var sum = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var roots = []string{"Documents", "Desktop", "projects", "workbench-setup", "exports", "Pictures", "workspace"}
 
 type policy struct {
 	Device        ws.Device `json:"device"`
@@ -43,25 +42,14 @@ type policy struct {
 	Final         bool      `json:"final"`
 }
 
-func scope(names []string) string {
-	names = slices.Clone(names)
-	slices.Sort(names)
-	return fmt.Sprintf("%x", sha256.Sum256([]byte("memql-restic-v1\n"+strings.Join(names, "\n")+"\n")))
-}
-
 func (p policy) valid() bool {
 	d := p.Device
 	if !d.Profile.Supports("linux") || d.Profile.Backup.Mode != "restic" ||
 		!ident.MatchString(d.ID) || !ident.MatchString(d.Machine) || !host.MatchString(d.Hostname) ||
-		d.Generation < 1 || d.Epoch < 0 || p.Final && (!d.Paused || d.Epoch < 1) || len(p.Roots) == 0 || p.ExpectedFiles < 1 || p.ExpectedBytes < 1 ||
+		d.Generation < 1 || d.Epoch < 0 || p.Final && (!d.Paused || d.Epoch < 1) || ws.BackupScope(p.Roots) == "" || p.ExpectedFiles < 1 || p.ExpectedBytes < 1 ||
 		!sum.MatchString(p.SampleSHA256) || !sum.MatchString(p.Snapshot) || len(p.Sample) > 1000 ||
 		!filepath.IsLocal(p.Sample) || path.Clean(p.Sample) != p.Sample || strings.ContainsAny(p.Sample, "\r\n\\\x00") {
 		return false
-	}
-	for i, r := range p.Roots {
-		if !slices.Contains(roots, r) || slices.Contains(p.Roots[:i], r) {
-			return false
-		}
 	}
 	root, _, found := strings.Cut(p.Sample, "/")
 	return found && slices.Contains(p.Roots, root)
@@ -100,7 +88,7 @@ func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws
 		label = "final"
 	}
 	for _, key := range []string{"memql-restic-v1", "id-" + d.ID, "machine-" + d.Machine, fmt.Sprintf("gen-%d", d.Generation),
-		fmt.Sprintf("epoch-%d", d.Epoch), "scope-" + scope(names), label} {
+		fmt.Sprintf("epoch-%d", d.Epoch), "scope-" + ws.BackupScope(names), label} {
 		if !slices.Contains(snap.Tags, key) {
 			return zero, refused
 		}
@@ -169,7 +157,7 @@ func verify(ctx context.Context, p policy, run runCmd, now func() time.Time) (ws
 	}
 	checked := now().UTC()
 	receipt := ws.Receipt{Workstation: d.ID, Machine: d.Machine, Attempt: attempt, Generation: d.Generation, Epoch: d.Epoch, Target: ws.Destination(d.Profile),
-		Snapshot: p.Snapshot, Scope: scope(names), Files: files, ExpectedFiles: p.ExpectedFiles, Bytes: size, Restored: p.SampleSHA256,
+		Snapshot: p.Snapshot, Scope: ws.BackupScope(names), Files: files, ExpectedFiles: p.ExpectedFiles, Bytes: size, Restored: p.SampleSHA256,
 		CreatedAt: snap.Time.UTC(), CheckedAt: checked, Integrity: true, Complete: true, Separate: true, Recovery: true, Final: p.Final}
 	if receipt.Health(checked, d.Profile, 0, "") != "" {
 		return zero, refused

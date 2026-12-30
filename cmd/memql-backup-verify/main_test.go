@@ -23,7 +23,7 @@ func example(t *testing.T) (policy, time.Time, []string) {
 	d.Profile.Storage = ws.Storage{Mode: "nas", Host: "nas.example.test", Share: "protected"}
 	d.Profile.Backup = ws.Backup{Mode: "restic", Required: true}
 	p := policy{Device: d, Roots: []string{"projects"}, Snapshot: strings.Repeat("a", 64), ExpectedFiles: 1, ExpectedBytes: 6, Sample: "projects/report", SampleSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("sample"))), Final: true}
-	return p, now, []string{"memql-restic-v1", "machine-" + d.Machine, "id-" + d.ID, "gen-2", "epoch-3", "scope-" + scope(p.Roots), "attempt-" + strings.Repeat("f", 32), "final"}
+	return p, now, []string{"memql-restic-v1", "machine-" + d.Machine, "id-" + d.ID, "gen-2", "epoch-3", "scope-" + ws.BackupScope(p.Roots), "attempt-" + strings.Repeat("f", 32), "final"}
 }
 
 func TestIndependentEvidence(t *testing.T) {

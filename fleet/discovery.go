@@ -199,7 +199,7 @@ func mayRemove(_ context.Context, r discovery.Request) bool {
 }
 
 // resume is the form fleetPause takes for a machine that is paused.
-var resume = discovery.OfferedIntent{Intent: "resume", Effect: "Allow this machine to receive work again. It can take five minutes until the machine asks for work."}
+var resume = discovery.OfferedIntent{Intent: "resume", Effect: "Allow work again. It may take five minutes. Resuming ends the option to finish an interrupted rebuild."}
 
 func pauseChoice(_ context.Context, r discovery.Request) []discovery.Variant {
 	m, _ := r.Facts.(machineChoices)

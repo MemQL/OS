@@ -58,7 +58,7 @@ func TestWorkstationRebuildLive(t *testing.T) {
 	if !oldDevice.Paused || oldDevice.Restore != nil || oldDevice.Epoch != 1 {
 		t.Fatal("no pause boundary")
 	}
-	receipt := ws.Receipt{Workstation: row.ID, Machine: id, Generation: 1, Epoch: 1, Target: ws.Destination(profile), Scope: strings.Repeat("a", 64), Snapshot: strings.Repeat("b", 64), Files: 1500, ExpectedFiles: 1500, Bytes: 8000, Restored: strings.Repeat("c", 64), CreatedAt: now.Add(-time.Minute), CheckedAt: *now, Integrity: true, Complete: true, Separate: true, Recovery: true, Final: true}
+	receipt := ws.Receipt{Workstation: row.ID, Machine: id, Generation: 1, Epoch: 1, Target: ws.Destination(profile), Scope: ws.BackupScope([]string{"projects"}), Snapshot: strings.Repeat("b", 64), Files: 1500, ExpectedFiles: 1500, Bytes: 8000, Restored: strings.Repeat("c", 64), CreatedAt: now.Add(-time.Minute), CheckedAt: *now, Integrity: true, Complete: true, Separate: true, Recovery: true, Final: true}
 	send := func(r ws.Receipt, hash string, ok bool) {
 		t.Helper()
 		proof, _ := ws.Attest(r, priv)
@@ -222,5 +222,32 @@ func TestWorkstationRebuildLive(t *testing.T) {
 	live := wsCall(t, p, a, "workstations", nil)
 	if len(live.Workstations) != 1 || live.Workstations[0].State != "paired" || live.Workstations[0].Generation != 3 || live.Workstations[0].Backup.State != "never" {
 		t.Fatal("backup or machine duplicated")
+	}
+
+	// The new installation inherits both coverage requirements. Even a
+	// valid signature cannot lower a previously accepted minimum. Each
+	// attempt is read back through the other node.
+	next := receipt
+	next.Generation, next.Epoch, next.Attempt, next.Final = current.Generation, current.Epoch, "", false
+	for i, check := range []struct {
+		names []string
+		files int64
+		state string
+	}{
+		{[]string{"projects", "Documents"}, 52, "failed"},
+		{[]string{"projects", "Documents"}, 1600, "verified"},
+		{[]string{"projects"}, 1600, "failed"},
+		{[]string{"projects", "exports"}, 1600, "failed"},
+		{[]string{"Documents", "projects", "exports"}, 1800, "verified"},
+	} {
+		*now = now.Add(time.Second)
+		next.CheckedAt, next.CreatedAt = *now, *now
+		next.Scope, next.Files, next.ExpectedFiles = ws.BackupScope(check.names), check.files, check.files
+		next.Snapshot = strings.Repeat(string("01234"[i]), 64)
+		send(next, digest(newKey), true)
+		got := wsCall(t, other, a, "workstations", nil).Workstations[0]
+		if got.Backup.State != check.state {
+			t.Fatalf("after replacement, roots %v and %d files gave %q, want %q", check.names, check.files, got.Backup.State, check.state)
+		}
 	}
 }

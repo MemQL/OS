@@ -384,7 +384,7 @@ func fleetsMarks(t *testing.T) map[string]discovery.Mark {
 func TestFleetOffersAPauseInTheCataloguesWords(t *testing.T) {
 	want := []discovery.OfferedIntent{
 		{Intent: "pause", Effect: "Stop assigning work to this machine. The job it is working on is taken back and waits for a machine. It fails when none takes it in time, or at once if this was its last try."},
-		{Intent: "resume", Effect: "Allow this machine to receive work again. It can take five minutes until the machine asks for work."},
+		{Intent: "resume", Effect: "Allow work again. It may take five minutes. Resuming ends the option to finish an interrupted rebuild."},
 	}
 	pause := fleetsMarks(t)["fleetPause.pause"]
 	own := discovery.OfferedIntent{Intent: pause.Intent, Effect: pause.Effect}
