@@ -3,8 +3,11 @@ package reads
 import (
 	"context"
 	"crypto/ed25519"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -19,6 +22,8 @@ import (
 	"github.com/MemQL/OS/discovery/ownersfile"
 	"github.com/MemQL/OS/internal/exporting"
 	"github.com/MemQL/OS/internal/licensetest"
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
 )
 
 // twoBundles registers a bundle of two apps and one of a single app.
@@ -195,4 +200,48 @@ func TestTheDoorOffersEverythingOfTheAnswer(t *testing.T) {
 		return
 	}
 	t.Error("instanceApps is not offered")
+}
+
+// A license changes on its day by the database's clock, and what comes next is told by that too.
+func TestTheClockIsThatOfTheDatabase(t *testing.T) {
+	at := time.Date(2031, 4, 5, 6, 7, 8, 0, time.UTC)
+	db := bun.NewDB(sql.OpenDB(clock{at}), pgdialect.New())
+	if now, err := clockOf(func() *bun.DB { return db })(t.Context()); err != nil || !now.Equal(at) {
+		t.Errorf("%v, %v", now, err)
+	}
+	for _, open := range []func() *bun.DB{nil, func() *bun.DB { return nil }} {
+		if _, err := clockOf(open)(t.Context()); err == nil {
+			t.Error("a node without a database tells the time")
+		}
+	}
+}
+
+// clock is a database that knows what time it is, and nothing else.
+type clock struct{ at time.Time }
+
+func (c clock) Connect(context.Context) (driver.Conn, error) { return c, nil }
+func (clock) Driver() driver.Driver                          { return nil }
+func (clock) Close() error                                   { return nil }
+func (clock) Prepare(string) (driver.Stmt, error)            { return nil, errors.New("not used") }
+func (clock) Begin() (driver.Tx, error)                      { return nil, errors.New("not used") }
+func (c clock) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	if query != "SELECT clock_timestamp()" {
+		return nil, errors.New("not used")
+	}
+	return &tick{at: c.at}, nil
+}
+
+type tick struct {
+	at   time.Time
+	told bool
+}
+
+func (*tick) Columns() []string { return []string{"now"} }
+func (*tick) Close() error      { return nil }
+func (t *tick) Next(to []driver.Value) error {
+	if t.told {
+		return io.EOF
+	}
+	t.told, to[0] = true, t.at
+	return nil
 }

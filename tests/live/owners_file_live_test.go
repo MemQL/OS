@@ -89,6 +89,10 @@ func TestTheOwnersFileLive(t *testing.T) {
 	if n := downloads(); n != 1 {
 		t.Errorf("the log has %d downloads", n)
 	}
+	var whole int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM "MemoryNodes" WHERE concept = 'v1:identity:auditEvent' AND payload->>'action' = $1`, ownersfile.Whole).Scan(&whole); err != nil || whole != 1 {
+		t.Errorf("the log says of %d downloads that they were whole, %v", whole, err)
+	}
 	file, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		t.Fatal(err)

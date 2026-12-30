@@ -32,6 +32,7 @@ type stored struct {
 	left   [][2]string
 	most   int // the most rows that were given at once
 	begun  driver.TxOptions
+	waits  chan struct{} // closed when a file is begun, which then waits until it is cut
 }
 
 func (s *stored) Connect(context.Context) (driver.Conn, error) { return s, nil }
@@ -41,7 +42,12 @@ func (*stored) Prepare(string) (driver.Stmt, error)            { return nil, err
 func (*stored) Begin() (driver.Tx, error)                      { return nil, errors.New("not used") }
 func (*stored) Commit() error                                  { return nil }
 func (*stored) Rollback() error                                { return nil }
-func (s *stored) BeginTx(_ context.Context, options driver.TxOptions) (driver.Tx, error) {
+func (s *stored) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
+	if s.waits != nil {
+		close(s.waits)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	s.begun = options
 	return s, nil
 }
@@ -107,7 +113,7 @@ func (g *given) Next(to []driver.Value) error {
 var notes = map[string]exporting.Answer{
 	"letters": {
 		Kinds: map[string]exporting.Line{
-			"v1:letters:letter": {In: []string{"id", "accountId", "subject"}, Left: map[string]string{"sealed": "a secret"}},
+			"v1:letters:letter": {In: []string{"id", "accountId", "subject", "parts"}, Left: map[string]string{"sealed": "a secret"}, Whole: map[string]string{"parts": "its pages"}},
 			"v1:letters:draft":  {Out: "one person's", Personal: true},
 		},
 		Tables: map[string]exporting.Line{
@@ -146,6 +152,12 @@ func TestTheFileHasWhatTheAppsSayAndNothingElse(t *testing.T) {
 			{"v1:letters:letter:b", `{"accountId":"v1:accounts:account:other","subject":"hidden-3"}`},
 			{"v1:letters:letter:c", `{"id":"c","deleted":true}`},
 			{"v1:letters:letter:d", `{"accountId":"self","subject":null,"deleted":true}`},
+			{"v1:letters:letter:e", `{"subject":"nobody's"}`},
+			{"v1:letters:letter:f", `{"accountId":"","subject":"nobody's too"}`},
+			{"v1:letters:letter:g", `{"accountId":7,"subject":"hidden-6"}`},
+			{"v1:letters:letter:h", `{"accountId":["self"],"subject":"hidden-7"}`},
+			{"v1:letters:letter:i", `{"accountId":"self","parts":[{"page":1,"apiKey":"hidden-8","bundleRef":"hidden-9","keyboard":{"accessToken":"hidden-10","of":12345678901234567890}}]}`},
+			{"v1:letters:letter:j", `{"accountId":"self","parts":"{\"page\":2,\"KEY_ID\":\"hidden-11\"}"}`},
 		},
 		"v1:letters:draft": {{"v1:letters:draft:a", `{"text":"hidden-4"}`}},
 		"letters_sent":     {{"", `{"account_id":"self","count":12345678901234567890,"digest":"hidden-5"}`}, {"", `{"account_id":"other","count":2}`}},
@@ -157,7 +169,10 @@ func TestTheFileHasWhatTheAppsSayAndNothingElse(t *testing.T) {
 	files := opened(t, out.Bytes())
 	for name, want := range map[string]string{
 		"letters/letter.json": "[\n" + `{"id":"v1:letters:letter:a","accountId":"v1:accounts:account:self","subject":"Tea & <cake>"}` + ",\n" +
-			`{"id":"v1:letters:letter:d","accountId":"self","subject":null}` + "\n]\n",
+			`{"id":"v1:letters:letter:d","accountId":"self","subject":null}` + ",\n" +
+			`{"id":"v1:letters:letter:e","subject":"nobody's"}` + ",\n" + `{"id":"v1:letters:letter:f","accountId":"","subject":"nobody's too"}` + ",\n" +
+			`{"id":"v1:letters:letter:i","accountId":"self","parts":[{"keyboard":{"of":12345678901234567890},"page":1}]}` + ",\n" +
+			`{"id":"v1:letters:letter:j","accountId":"self","parts":{"page":2}}` + "\n]\n",
 		"letters/letters_sent.json": "[\n" + `{"account_id":"self","count":12345678901234567890}` + "\n]\n",
 	} {
 		if files[name] != want {
@@ -176,13 +191,14 @@ func TestTheFileHasWhatTheAppsSayAndNothingElse(t *testing.T) {
 	if err := json.Unmarshal([]byte(files["contents.json"]), &is); err != nil {
 		t.Fatal(err)
 	}
-	if is.At != "2027-03-10T09:00:00Z" || len(is.Files) != 2 || is.Files[0].Records != 2 || is.Files[0].Left["sealed"] != "a secret" || is.Files[1].Records != 1 {
+	if is.At != "2027-03-10T09:00:00Z" || len(is.Files) != 2 || is.Files[0].Records != 6 || is.Files[0].Without != 2 || is.Files[1].Without != 0 ||
+		!slices.Equal(is.Files[0].Inside, []string{"parts.apiKey", "parts.bundleRef", "parts.keyboard.accessToken", "parts.KEY_ID"}) || is.Files[0].Left["sealed"] != "a secret" || is.Files[1].Records != 1 {
 		t.Errorf("the contents say %+v", is)
 	}
 	if want := []leftOut{{"letters", "draft", "one person's"}, {"letters", "letters_never", "this instance never stored any"}, {"stamps", "records", "it stores nothing"}}; !slices.Equal(is.Left, want) {
 		t.Errorf("left out: %+v", is.Left)
 	}
-	for _, says := range []string{exporting.NothingPersonal, exporting.NoUploads} {
+	for _, says := range []string{exporting.NothingPersonal, exporting.NoUploads, exporting.NoOtherAccounts} {
 		if !slices.Contains(is.NotHere, says) {
 			t.Errorf("the contents do not say %q", says)
 		}

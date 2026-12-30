@@ -106,7 +106,14 @@ func (p provider) instanceApps(ctx context.Context, args map[string]any) (any, e
 			return memql.ErrCapabilityNotHeld
 		}
 		l, check, held := p.engine.InstanceLicense()
-		out = instanceApps(l, check, held, time.Now())
+		var now time.Time
+		if held {
+			var err error
+			if now, err = p.now(ctx); err != nil {
+				return discovery.NotRead(err)
+			}
+		}
+		out = instanceApps(l, check, held, now)
 		if _, assistant := auth.AssistantSession(ctx); !assistant && discovery.InstanceOwnerIn(ctx, "self", person) {
 			out.Download = &download{ownersfile.Path, ownersfile.NotHere()}
 		}

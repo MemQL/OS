@@ -27,6 +27,7 @@ type stored struct {
 	app      string
 	fields   []string
 	secret   []string
+	objects  []string // that have fields of their own
 	personal bool
 }
 
@@ -59,6 +60,9 @@ func TestEveryRecordOfAnAppByLicenseIsInTheOwnersFileOrSaysWhyNot(t *testing.T) 
 		}
 		for field, says := range declared.Schemas.Definition.Properties {
 			one.fields = append(one.fields, field)
+			if hasFields(says) {
+				one.objects = append(one.objects, field)
+			}
 			if says["x-secret"] == true || says["x-secret-name"] == true {
 				one.secret = append(one.secret, field)
 			}
@@ -70,11 +74,11 @@ func TestEveryRecordOfAnAppByLicenseIsInTheOwnersFileOrSaysWhyNot(t *testing.T) 
 	}
 	// Whose a table is, is said where the apps say what becomes of a person's rows.
 	tables := map[string]stored{}
-	columns := columnsMadeIn(t, os.DirFS(repository))
+	columns, objects := columnsMadeIn(t, os.DirFS(repository))
 	for app, answer := range erasing.Answers() {
 		for table := range answer.Tables {
 			if auth.Bundles()[app] != "" {
-				tables[table] = stored{app: app, fields: columns[table]}
+				tables[table] = stored{app: app, fields: columns[table], objects: objects[table]}
 			}
 		}
 	}
@@ -86,10 +90,19 @@ func TestEveryRecordOfAnAppByLicenseIsInTheOwnersFileOrSaysWhyNot(t *testing.T) 
 	}
 }
 
-var (
-	namesASecret = regexp.MustCompile(`(?i)digest|hash|token|secret|fingerprint|credential|password|passcode`)
-	noAccount    = "deployables_access_events" // it has the name of the place instead
-)
+var namesASecret = regexp.MustCompile(`(?i)digest|hash|token|secret|fingerprint|credential|password|passcode`)
+
+// hasFields says of a declared type whether a value of it has fields of its own, or a list of it.
+func hasFields(declared map[string]any) bool {
+	for _, choice := range []string{"anyOf", "oneOf"} {
+		if kinds, _ := declared[choice].([]any); kinds != nil {
+			return slices.ContainsFunc(kinds, func(kind any) bool { one, _ := kind.(map[string]any); return hasFields(one) })
+		}
+	}
+	items, _ := declared["items"].(map[string]any)
+	kind, said := declared["type"]
+	return declared != nil && (!said || kind == "object" || items != nil && hasFields(items))
+}
 
 // notDecided names what an app stores and the file neither has nor leaves out, what it says of
 // something that is not there, and what looks like a secret and is in.
@@ -133,10 +146,23 @@ func notDecided(kinds, tables map[string]stored, answers map[string]exporting.An
 					}
 					continue
 				}
-				if all.tables && line.Account == "" && name != noAccount {
+				if all.tables && line.Account == "" {
 					add(name, "it does not say which column has the account")
 				}
+				for _, field := range is.objects {
+					if slices.Contains(line.In, field) && line.Whole[field] == "" {
+						add(name+"."+field, "it is an object and goes out whole, and nothing says why")
+					}
+				}
+				for _, field := range slices.Sorted(maps.Keys(line.Whole)) {
+					if !slices.Contains(line.In, field) || strings.TrimSpace(line.Whole[field]) == "" {
+						add(name+"."+field, "it is named as whole and is not in the file, or without a word")
+					}
+				}
 				for _, field := range line.In {
+					if why := exporting.Internal[field]; why != "" {
+						add(name+"."+field, "it is internal and in the file: "+why)
+					}
 					if namesASecret.MatchString(field) || slices.Contains(is.secret, field) {
 						add(name+"."+field, "it looks like a secret, and is in the file")
 					}
@@ -176,19 +202,23 @@ func notDecided(kinds, tables map[string]stored, answers map[string]exporting.An
 
 var (
 	addsColumns = regexp.MustCompile(`(?is)ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?((?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*)\s+(ADD\s+COLUMN[^;]*);`)
-	addsColumn  = regexp.MustCompile(`(?i)ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)`)
+	addsColumn  = regexp.MustCompile(`(?i)ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+([a-z]+)`)
 	noColumn    = regexp.MustCompile(`(?i)^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT|EXCLUDE|LIKE)\b`)
 	sqlComment  = regexp.MustCompile(`--[^\n]*`)
 )
 
-// columnsMadeIn are the columns of each table that a file of a program makes or adds to.
-func columnsMadeIn(t *testing.T, root fs.FS) map[string][]string {
+// columnsMadeIn are the columns of each table that a file of a program makes or adds to, and those
+// of them that hold JSON.
+func columnsMadeIn(t *testing.T, root fs.FS) (columns, objects map[string][]string) {
 	t.Helper()
-	columns := map[string][]string{}
-	add := func(table, column string) {
+	columns, objects = map[string][]string{}, map[string][]string{}
+	add := func(table, column, kind string) {
 		table = strings.TrimPrefix(table, "public.")
 		if !slices.Contains(columns[table], column) {
 			columns[table] = append(columns[table], column)
+			if strings.HasPrefix(strings.ToLower(kind), "json") {
+				objects[table] = append(objects[table], column)
+			}
 		}
 	}
 	if err := fs.WalkDir(root, ".", func(file string, entry fs.DirEntry, err error) error {
@@ -209,20 +239,20 @@ func columnsMadeIn(t *testing.T, root fs.FS) map[string][]string {
 		for _, at := range makesATable.FindAllStringSubmatchIndex(text, -1) {
 			for _, part := range partsOf(text[at[1]:]) {
 				if !noColumn.MatchString(part) {
-					add(text[at[2]:at[3]], strings.Trim(strings.Fields(part)[0], `"`))
+					add(text[at[2]:at[3]], strings.Trim(strings.Fields(part)[0], `"`), strings.Fields(part + " -")[1])
 				}
 			}
 		}
 		for _, alter := range addsColumns.FindAllStringSubmatch(text, -1) {
 			for _, one := range addsColumn.FindAllStringSubmatch(alter[2], -1) {
-				add(alter[1], one[1])
+				add(alter[1], one[1], one[2])
 			}
 		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return columns
+	return columns, objects
 }
 
 // partsOf are the parts between the commas of a list, up to the bracket that ends it.
@@ -250,10 +280,10 @@ func partsOf(text string) (parts []string) {
 }
 
 func TestWhatTheOwnersFileDoesNotDecideIsNamed(t *testing.T) {
-	kinds := map[string]stored{"v1:notes:note": {app: "fleet", fields: []string{"id", "text", "sealed"}, secret: []string{"sealed"}}}
+	kinds := map[string]stored{"v1:notes:note": {app: "fleet", fields: []string{"id", "text", "sealed", "parts", "image"}, secret: []string{"sealed"}, objects: []string{"parts"}}}
 	tables := map[string]stored{"notes_read": {app: "fleet", fields: []string{"account", "at"}}}
 	whole := func(change func(note, read *exporting.Line)) map[string]exporting.Answer {
-		note := exporting.Line{In: []string{"id", "text"}, Left: map[string]string{"sealed": "a secret"}}
+		note := exporting.Line{In: []string{"id", "text", "parts"}, Left: map[string]string{"sealed": "a secret", "image": "a program"}, Whole: map[string]string{"parts": "its pages"}}
 		read := exporting.Line{In: []string{"account", "at"}, Account: "account"}
 		change(&note, &read)
 		return map[string]exporting.Answer{"fleet": {Kinds: map[string]exporting.Line{"v1:notes:note": note}, Tables: map[string]exporting.Line{"notes_read": read}}}
@@ -262,13 +292,18 @@ func TestWhatTheOwnersFileDoesNotDecideIsNamed(t *testing.T) {
 		answers map[string]exporting.Answer
 		want    []string
 	}{
-		"everything is decided":  {whole(func(_, _ *exporting.Line) {}), nil},
-		"a new field":            {whole(func(note, _ *exporting.Line) { note.In = []string{"id"} }), []string{"v1:notes:note.text: the file neither"}},
-		"a secret is in":         {whole(func(note, _ *exporting.Line) { note.In, note.Left = []string{"id", "text", "sealed"}, nil }), []string{"v1:notes:note.sealed: it looks like a secret"}},
-		"a field that is not":    {whole(func(note, _ *exporting.Line) { note.In = append(note.In, "gone") }), []string{"v1:notes:note.gone: there is no such"}},
-		"a field without a word": {whole(func(note, _ *exporting.Line) { note.Left = map[string]string{"sealed": " "} }), []string{"v1:notes:note.sealed: it is left out without"}},
-		"no account":             {whole(func(_, read *exporting.Line) { read.Account = "" }), []string{"notes_read: it does not say which column"}},
-		"left out and named":     {whole(func(_, read *exporting.Line) { read.Out = "counts" }), []string{"notes_read: it is left out as a whole"}},
+		"everything is decided": {whole(func(_, _ *exporting.Line) {}), nil},
+		"a new field":           {whole(func(note, _ *exporting.Line) { note.In = []string{"id", "parts"} }), []string{"v1:notes:note.text: the file neither"}},
+		"a secret is in": {whole(func(note, _ *exporting.Line) {
+			note.In, note.Left = []string{"id", "text", "parts", "sealed"}, map[string]string{"image": "a program"}
+		}), []string{"v1:notes:note.sealed: it looks like a secret"}},
+		"a field that is not":      {whole(func(note, _ *exporting.Line) { note.In = append(note.In, "gone") }), []string{"v1:notes:note.gone: there is no such"}},
+		"a field without a word":   {whole(func(note, _ *exporting.Line) { note.Left = map[string]string{"sealed": " ", "image": "a program"} }), []string{"v1:notes:note.sealed: it is left out without"}},
+		"an object without a word": {whole(func(note, _ *exporting.Line) { note.Whole = nil }), []string{"v1:notes:note.parts: it is an object"}},
+		"whole and not in":         {whole(func(note, _ *exporting.Line) { note.Whole["image"] = "x" }), []string{"v1:notes:note.image: it is named as whole"}},
+		"something internal is in": {whole(func(note, _ *exporting.Line) { note.In = append(note.In, "image"); delete(note.Left, "image") }), []string{"v1:notes:note.image: it is internal"}},
+		"no account":               {whole(func(_, read *exporting.Line) { read.Account = "" }), []string{"notes_read: it does not say which column"}},
+		"left out and named":       {whole(func(_, read *exporting.Line) { read.Out = "counts" }), []string{"notes_read: it is left out as a whole"}},
 		"nothing is said": {map[string]exporting.Answer{"fleet": {}}, []string{"fleet: it names no record",
 			"v1:notes:note: no app says", "notes_read: no app says"}},
 	} {

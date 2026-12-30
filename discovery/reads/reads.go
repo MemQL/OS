@@ -17,6 +17,7 @@ import (
 	"github.com/MemQL/Engine/dsl"
 
 	"github.com/MemQL/OS/discovery"
+	"github.com/uptrace/bun"
 )
 
 //go:embed *.memql memql.toml
@@ -37,13 +38,26 @@ func init() {
 		if !ok {
 			return nil, errors.New("the discovery reads require the instance engine")
 		}
-		return provider{engine}, nil
+		return provider{engine, clockOf(p.BunDB)}, nil
 	})
 }
 
 // provider answers each read with discovery's answer for the signed-in
 // person, as one result row.
-type provider struct{ engine *memql.MemQLEngine }
+type provider struct {
+	engine *memql.MemQLEngine
+	// now is the time by the database's clock, which a license goes by.
+	now func(context.Context) (time.Time, error)
+}
+
+func clockOf(open func() *bun.DB) func(context.Context) (time.Time, error) {
+	return func(ctx context.Context) (now time.Time, err error) {
+		if open == nil || open() == nil {
+			return now, errors.New("this node has no database")
+		}
+		return now, open().QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&now)
+	}
+}
 
 func (provider) IntegrationName() string { return PluginName }
 

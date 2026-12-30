@@ -22,7 +22,6 @@ import (
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/internal/licensetest"
-	"github.com/MemQL/OS/internal/nodedb"
 )
 
 // asked answers as it is told, and keeps what was logged.
@@ -40,32 +39,30 @@ func (a *asked) stands(context.Context, *verifier.VerifiedClaims) error {
 	return a.standsNow
 }
 func (a *asked) touched(context.Context, *verifier.VerifiedClaims, time.Time) error { return a.fresh }
-func (a *asked) log(_ context.Context, person, bundle string) error {
+func (a *asked) log(ctx context.Context, action, person, bundle string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.logged == nil {
-		a.entries = append(a.entries, person+" "+bundle)
+	if a.logged == nil && ctx.Err() == nil {
+		a.entries = append(a.entries, person+" "+bundle+" "+action)
 	}
 	return a.logged
 }
 func (a *asked) set(err error) { a.mu.Lock(); a.standsNow = err; a.mu.Unlock() }
 
-// slow is a database that keeps each read waiting.
-type slow struct {
-	nodedb.DB
-	begun chan struct{}
-	wait  time.Duration
-}
+func (a *asked) logs() []string { a.mu.Lock(); defer a.mu.Unlock(); return slices.Clone(a.entries) }
 
-func (s slow) BeginTx(ctx context.Context, options *sql.TxOptions) (*sql.Tx, error) {
-	if s.begun != nil {
-		close(s.begun)
-	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-time.After(s.wait):
-		return s.DB.BeginTx(ctx, options)
+// opener gives a session of a database, after a while.
+type opener func(context.Context) (*sql.Conn, func(), error)
+
+func after(wait time.Duration, db *stored) opener {
+	return func(ctx context.Context) (*sql.Conn, func(), error) {
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		conn, err := sql.OpenDB(db).Conn(ctx)
+		return conn, func() { _ = conn.Close() }, err
 	}
 }
 
@@ -91,7 +88,17 @@ func served(t *testing.T, h *route, who *verifier.VerifiedClaims) string {
 
 func asks(t *testing.T, address string) (status int, code string, body []byte, err error) {
 	t.Helper()
-	answer, err := http.Post(address, "", nil)
+	return asksWith(t, address, http.Header{"Authorization": {"Bearer a.b.c"}})
+}
+
+func asksWith(t *testing.T, address string, head http.Header) (status int, code string, body []byte, err error) {
+	t.Helper()
+	request, err := http.NewRequest(http.MethodPost, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header = head
+	answer, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return 0, "", nil, err
 	}
@@ -104,8 +111,8 @@ func asks(t *testing.T, address string) (status int, code string, body []byte, e
 
 func campaigns() *stored { return &stored{rows: map[string][][2]string{}} }
 
-func quiet(a *asked, db nodedb.DB) *route {
-	return &route{ask: a, db: db, logger: slog.New(slog.DiscardHandler), look: 10 * time.Millisecond}
+func quiet(a *asked, open opener) *route {
+	return &route{ask: a, open: open, logger: slog.New(slog.DiscardHandler), look: 10 * time.Millisecond, most: time.Minute}
 }
 
 func TestTheOwnerGetsTheFileAlsoWhileTheAppIsOff(t *testing.T) {
@@ -113,14 +120,14 @@ func TestTheOwnerGetsTheFileAlsoWhileTheAppIsOff(t *testing.T) {
 	licensetest.Names(t)
 	a := &asked{}
 	// It takes longer than the node gives any other answer.
-	at := served(t, quiet(a, slow{DB: sql.OpenDB(campaigns()), wait: 300 * time.Millisecond}), &own)
+	at := served(t, quiet(a, after(300*time.Millisecond, campaigns())), &own)
 	status, _, body, err := asks(t, at+"deployables")
 	if err != nil || status != http.StatusOK || !strings.Contains(opened(t, body)["contents.json"], `"at"`) {
 		t.Errorf("%d, %v", status, err)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !slices.Equal(a.entries, []string{"olive deployables"}) || a.looks < 2 {
+	if !slices.Equal(a.entries, []string{"olive deployables " + LoggedAs, "olive deployables " + Whole}) || a.looks < 2 {
 		t.Errorf("logged %q, looked %d times", a.entries, a.looks)
 	}
 }
@@ -146,7 +153,7 @@ func TestNobodyElseGetsTheFileAndNothingIsLoggedOfThem(t *testing.T) {
 		"the log could not be written": {&own, &asked{logged: errors.New("away")}, "deployables", "unavailable", 503},
 	} {
 		a := tc.ask
-		status, code, body, err := asks(t, served(t, quiet(a, sql.OpenDB(campaigns())), tc.who)+tc.bundle)
+		status, code, body, err := asks(t, served(t, quiet(a, after(0, campaigns())), tc.who)+tc.bundle)
 		if err != nil || status != tc.status || code != tc.code || len(a.entries) > 0 || bytes.HasPrefix(body, []byte("PK")) {
 			t.Errorf("%s: %d %q, %v, logged %q", what, status, code, err, a.entries)
 		}
@@ -155,7 +162,7 @@ func TestNobodyElseGetsTheFileAndNothingIsLoggedOfThem(t *testing.T) {
 
 func TestADownloadEndsWithTheSessionAndOnlyOneRunsAtATime(t *testing.T) {
 	a, begun := &asked{}, make(chan struct{})
-	h := quiet(a, slow{sql.OpenDB(campaigns()), begun, time.Minute})
+	h := quiet(a, after(0, &stored{waits: begun}))
 	at := served(t, h, &own)
 	done := make(chan error)
 	go func() {
@@ -177,6 +184,9 @@ func TestADownloadEndsWithTheSessionAndOnlyOneRunsAtATime(t *testing.T) {
 	}
 	for range 100 {
 		if !h.busy.Load() {
+			if got := a.logs(); !slices.Equal(got, []string{"olive deployables " + LoggedAs, "olive deployables " + Broken}) {
+				t.Errorf("logged %q", got)
+			}
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -233,5 +243,59 @@ func TestTheInstanceKnowsTheOwnerByPlaceAndTouch(t *testing.T) {
 	who.SessionId = "none"
 	if err := i.stands(t.Context(), &who); !errors.Is(err, notSignedIn) {
 		t.Errorf("without a session: %v", err)
+	}
+}
+
+// The session has to be in the header. A cookie comes along with whatever a page asks for, and an
+// address is kept in logs.
+func TestTheFileTakesASessionInTheHeaderAlone(t *testing.T) {
+	for what, tc := range map[string]struct {
+		query string
+		head  http.Header
+	}{
+		"a cookie":                 {"", http.Header{"Cookie": {"memql_auth=a.b.c"}}},
+		"a cookie, and no session": {"", http.Header{"Cookie": {"memql_auth=a.b.c"}, "Authorization": {"Bearer"}}},
+		"another scheme":           {"", http.Header{"Cookie": {"memql_auth=a.b.c"}, "Authorization": {"Basic abc"}}},
+		"two headers":              {"", http.Header{"Authorization": {"Bearer a.b.c", "Bearer d.e.f"}}},
+		"the address":              {"?token=a.b.c", http.Header{}},
+	} {
+		a := &asked{}
+		status, code, _, err := asksWith(t, served(t, quiet(a, after(0, campaigns())), &own)+"deployables"+tc.query, tc.head)
+		if err != nil || status != 403 || code != auth.PersonSessionRequired || len(a.logs()) > 0 {
+			t.Errorf("%s: %d %q, %v, logged %q", what, status, code, err, a.logs())
+		}
+	}
+}
+
+// drip is somebody who takes a little at a time, for ever.
+type drip struct {
+	http.ResponseWriter
+	until []time.Time
+}
+
+func (d *drip) Write(part []byte) (int, error) {
+	time.Sleep(5 * time.Millisecond)
+	return len(part), nil
+}
+func (d *drip) SetWriteDeadline(at time.Time) error { d.until = append(d.until, at); return nil }
+
+func TestASlowReaderDoesNotStretchTheDownload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	end, _ := ctx.Deadline()
+	d := &drip{ResponseWriter: httptest.NewRecorder()}
+	p, began := &patient{d, http.NewResponseController(d), ctx}, time.Now()
+	for {
+		if _, err := p.Write([]byte("x")); err != nil {
+			break
+		}
+		if time.Since(began) > 5*time.Second {
+			t.Fatal("it goes on")
+		}
+	}
+	for _, at := range d.until {
+		if at.After(end) {
+			t.Fatalf("a part has until %v, and all of it until %v", at, end)
+		}
 	}
 }

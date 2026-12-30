@@ -19,7 +19,8 @@ func init() {
 				In: []string{"id", "accountId", "hostname", "ownerUserId", "siteId"},
 			},
 			"v1:campaigns:journey": {
-				In: []string{"id", "accountId", "activatedAt", "closedAt", "description", "lastError", "name", "ownerUserId", "retiredAt", "status", "steps", "trigger"},
+				In:    []string{"id", "accountId", "activatedAt", "closedAt", "description", "lastError", "name", "ownerUserId", "retiredAt", "status", "steps", "trigger"},
+				Whole: map[string]string{"steps": "the letters of the series and the waits between them", "trigger": "what begins it"},
 			},
 			"v1:campaigns:journeyEnrollment": {
 				In:   []string{"id", "accountId", "attempts", "completedAt", "enrolledAt", "exitReason", "journeyId", "lastError", "nextAt", "ownerUserId", "recipientId", "status", "stepId", "stepIndex", "triggeredAt"},
@@ -37,8 +38,9 @@ func init() {
 				Left: map[string]string{"emailDigest": "made from the address, which is in it"},
 			},
 			"v1:campaigns:recipient": {
-				In:   []string{"id", "accountId", "audienceId", "confirmedAt", "displayName", "email", "fields", "joinedAt", "ownerUserId", "source", "subscriptionStatus", "unsubscribedAt"},
-				Left: map[string]string{"emailDigest": "made from the address, which is in it"},
+				In:    []string{"id", "accountId", "audienceId", "confirmedAt", "displayName", "email", "fields", "joinedAt", "ownerUserId", "source", "subscriptionStatus", "unsubscribedAt"},
+				Whole: map[string]string{"fields": "what the organization wrote down about a reader"},
+				Left:  map[string]string{"emailDigest": "made from the address, which is in it"},
 			},
 			"v1:campaigns:senderIdentity": {
 				In: []string{"id", "accountId", "address", "fromName", "notes", "ownerUserId", "replyTo", "status"},

@@ -54,7 +54,9 @@ var inTheLog = map[string]happened{
 	"manager_named":            {says: "Became the Manager"},
 	"manager_stopped":          {says: "Ended somebody's time as the Manager"},
 
-	"app_records_downloaded": {says: "Downloaded the records of an app"},
+	"app_records_downloaded":      {says: "Began to download the records of an app"},
+	"app_records_download_whole":  {says: "Downloaded the records of an app to the end"},
+	"app_records_download_broken": {says: "A download of the records of an app broke off"},
 
 	"erasing_waits":   {says: "Erasing stopped and waits for the Owner"},
 	"erasing_goes_on": {says: "Let erasing go on"},

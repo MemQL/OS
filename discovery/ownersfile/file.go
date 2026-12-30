@@ -21,7 +21,6 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/internal/exporting"
-	"github.com/MemQL/OS/internal/nodedb"
 )
 
 // rowsAtATime is how many records are in memory together.
@@ -39,7 +38,9 @@ type (
 		File    string            `json:"file"`
 		App     string            `json:"app"`
 		Records int               `json:"records"`
-		Left    map[string]string `json:"leftOut"` // a field, and why
+		Without int               `json:"withoutAccount"` // how many of them name no account
+		Inside  []string          `json:"leftOutInside"`  // what is taken out of an object in a record, by its name
+		Left    map[string]string `json:"leftOut"`        // a field, and why
 	}
 	leftOut struct {
 		App string `json:"app"`
@@ -64,9 +65,14 @@ func appsOf(bundle string) (apps []string) {
 	return apps
 }
 
+// session is the one session of the database that a file is read in.
+type session interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
 // write writes the whole file from one snapshot of the database, a few records at a time. When it
 // fails the file has no end, so that no program opens it as a whole one.
-func write(ctx context.Context, to io.Writer, db nodedb.DB, apps []string, answers map[string]exporting.Answer, now time.Time) error {
+func write(ctx context.Context, to io.Writer, db session, apps []string, answers map[string]exporting.Answer, now time.Time) error {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return err
@@ -104,7 +110,7 @@ func write(ctx context.Context, to io.Writer, db nodedb.DB, apps []string, answe
 					is.Left = append(is.Left, leftOut{name, short, "this instance never stored any"})
 					continue
 				}
-				one := part{File: app + "/" + short + ".json", App: name, Left: line.Left}
+				one := part{File: app + "/" + short + ".json", App: name, Left: line.Left, Inside: []string{}}
 				if one.Left == nil {
 					one.Left = map[string]string{}
 				}
@@ -112,7 +118,7 @@ func write(ctx context.Context, to io.Writer, db nodedb.DB, apps []string, answe
 				if err != nil {
 					return err
 				}
-				if one.Records, err = from.write(ctx, entry, tx); err != nil {
+				if err = from.write(ctx, entry, tx, &one); err != nil {
 					return fmt.Errorf("the records of %s: %w", of, err)
 				}
 				if err := file.Flush(); err != nil {
@@ -153,8 +159,8 @@ func (s source) isThere(ctx context.Context, tx *sql.Tx) (there bool, err error)
 	return there, err
 }
 
-// write writes the records as one list, each on a line of its own, and counts them.
-func (s source) write(ctx context.Context, to io.Writer, tx *sql.Tx) (count int, err error) {
+// write writes the records as one list, each on a line of its own, and says in is what they were.
+func (s source) write(ctx context.Context, to io.Writer, tx *sql.Tx, is *part) error {
 	// The names of tables are the program's own (exporting.Register).
 	query, args := `SELECT '', to_jsonb(one) FROM `+s.name+` one`, []any{}
 	if !s.table {
@@ -162,42 +168,42 @@ func (s source) write(ctx context.Context, to io.Writer, tx *sql.Tx) (count int,
 		query, args = `SELECT DISTINCT ON (id) id, payload FROM "MemoryNodes" WHERE concept = $1 ORDER BY id, "createdAt" DESC`, []any{s.name}
 	}
 	if _, err := tx.ExecContext(ctx, "DECLARE owners_file NO SCROLL CURSOR FOR "+query, args...); err != nil {
-		return 0, err
+		return err
 	}
 	if _, err := io.WriteString(to, "["); err != nil {
-		return 0, err
+		return err
 	}
 	for {
-		records, read, err := s.next(ctx, tx)
+		records, read, err := s.next(ctx, tx, is)
 		if err != nil {
-			return count, err
+			return err
 		}
 		for _, record := range records {
 			between := ",\n"
-			if count == 0 {
+			if is.Records == 0 {
 				between = "\n"
 			}
 			if _, err := io.WriteString(to, between); err != nil {
-				return count, err
+				return err
 			}
 			if _, err := to.Write(record); err != nil {
-				return count, err
+				return err
 			}
-			count++
+			is.Records++
 		}
 		if read < rowsAtATime {
 			break
 		}
 	}
 	if _, err := tx.ExecContext(ctx, "CLOSE owners_file"); err != nil {
-		return count, err
+		return err
 	}
-	_, err = io.WriteString(to, "\n]\n")
-	return count, err
+	_, err := io.WriteString(to, "\n]\n")
+	return err
 }
 
 // next is what the file has of the next rows, and how many were read.
-func (s source) next(ctx context.Context, tx *sql.Tx) (records [][]byte, read int, err error) {
+func (s source) next(ctx context.Context, tx *sql.Tx, is *part) (records [][]byte, read int, err error) {
 	rows, err := tx.QueryContext(ctx, fmt.Sprintf("FETCH %d FROM owners_file", rowsAtATime))
 	if err != nil {
 		return nil, 0, err
@@ -210,7 +216,7 @@ func (s source) next(ctx context.Context, tx *sql.Tx) (records [][]byte, read in
 		if err := rows.Scan(&id, &data); err != nil {
 			return nil, read, err
 		}
-		record, err := s.taken(id, data)
+		record, err := s.taken(id, data, is)
 		if err != nil {
 			return nil, read, err
 		}
@@ -223,7 +229,7 @@ func (s source) next(ctx context.Context, tx *sql.Tx) (records [][]byte, read in
 
 // taken is a record as the file has it, and nil of one that it does not have: one person's own,
 // one of another account, or one that was deleted.
-func (s source) taken(id string, data []byte) ([]byte, error) {
+func (s source) taken(id string, data []byte, is *part) ([]byte, error) {
 	var row map[string]any
 	in := json.NewDecoder(bytes.NewReader(data))
 	in.UseNumber()
@@ -240,8 +246,16 @@ func (s source) taken(id string, data []byte) ([]byte, error) {
 			return nil, nil
 		}
 	}
-	if of, _ := row[account].(string); of != "" && of != "self" && of != "v1:accounts:account:self" {
-		return nil, nil
+	without := false
+	switch of := row[account].(type) {
+	case nil:
+		without = true
+	case string:
+		if without = of == ""; !without && of != "self" && of != "v1:accounts:account:self" {
+			return nil, nil
+		}
+	default:
+		return nil, nil // it names something, and nobody can tell what
 	}
 	var out bytes.Buffer
 	text := json.NewEncoder(&out)
@@ -251,6 +265,10 @@ func (s source) taken(id string, data []byte) ([]byte, error) {
 		if !has {
 			continue
 		}
+		if s.line.Whole[field] != "" {
+			value = parsed(value)
+		}
+		value = is.shown(field, value)
 		out.WriteString(map[bool]string{true: "{", false: ","}[out.Len() == 0])
 		for i, part := range []any{field, value} {
 			if err := text.Encode(part); err != nil {
@@ -266,5 +284,48 @@ func (s source) taken(id string, data []byte) ([]byte, error) {
 		return nil, nil
 	}
 	out.WriteByte('}')
+	if without {
+		is.Without++
+	}
 	return out.Bytes(), nil
+}
+
+// parsed is a text that has an object or a list in it as that, and any other value as it is.
+func parsed(value any) any {
+	text, ok := value.(string)
+	if !ok || !strings.HasPrefix(strings.TrimSpace(text), "{") && !strings.HasPrefix(strings.TrimSpace(text), "[") {
+		return value
+	}
+	var inside any
+	in := json.NewDecoder(strings.NewReader(text))
+	in.UseNumber()
+	if in.Decode(&inside) != nil || in.More() {
+		return value
+	}
+	return inside
+}
+
+// mostInside is how many names of a part contents.json has.
+const mostInside = 100
+
+// shown is a value without what has a hidden name in it, at any depth. The part keeps the name.
+func (p *part) shown(of string, value any) any {
+	switch value := value.(type) {
+	case []any:
+		for i := range value {
+			value[i] = p.shown(of, value[i])
+		}
+	case map[string]any:
+		for _, name := range slices.Sorted(maps.Keys(value)) {
+			if !exporting.Hidden(name) {
+				value[name] = p.shown(of+"."+name, value[name])
+				continue
+			}
+			delete(value, name)
+			if hidden := of + "." + name; len(p.Inside) < mostInside && !slices.Contains(p.Inside, hidden) {
+				p.Inside = append(p.Inside, hidden)
+			}
+		}
+	}
+	return value
 }

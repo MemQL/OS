@@ -18,7 +18,10 @@ fetch of the license went. The catalogue has it as the app Settings.
 The Owner also gets the records of an app by license as a file, from
 `discovery/ownersfile`, with a passkey touched just now. What is in it each
 app says in its `exporting.go`: a new kind, field, table or column needs a line
-there, and a gate in `node/` names the one that has none.
+there, and a gate in `node/` names the one that has none. An object in a
+record is written without what `exporting.Hidden` names, and `contents.json` says
+what that was. The route takes the session from the `Authorization` header alone,
+and the log says that a download began and how it ended.
 
 The server derives the subject and account from the verified session. A
 version names the wire format. A revision identifies a scoped answer.

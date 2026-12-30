@@ -9,6 +9,7 @@ func init() {
 				Account: "account",
 				In:      []string{"account", "settings"},
 				Left:    map[string]string{"next_ticket": "a counter", "revision": "a counter"},
+				Whole:   map[string]string{"settings": "what the organization chose for its computers"},
 			},
 			"fleet_call":     {Out: "what one person asked, and what a computer answered", Personal: true},
 			"fleet_cockpit":  {Out: "whether this version comes with MemQL Cockpit"},

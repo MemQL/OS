@@ -10,15 +10,21 @@ func init() {
 				Left: map[string]string{"failureDetail": "it can repeat that proof", "token": "the proof that the address is the organization's"},
 			},
 			"v1:deployables:package": {
-				In:   []string{"id", "accountId", "autoDeploy", "autoDeployChangedAt", "connectedBy", "connectionEnded", "connectionEndedAt", "connectionToldAt", "declares", "deployedVersion", "latestKnownVersion", "name", "ownerUserId", "repoRef", "repoUrl", "sourceKind", "status", "updateAvailable"},
-				Left: map[string]string{"credentialId": "the connection of one person"},
+				Whole: map[string]string{"declares": "the names and kinds of what the source has"},
+				In:    []string{"id", "accountId", "autoDeploy", "autoDeployChangedAt", "connectedBy", "connectionEnded", "connectionEndedAt", "connectionToldAt", "declares", "deployedVersion", "latestKnownVersion", "name", "ownerUserId", "repoRef", "repoUrl", "sourceKind", "status", "updateAvailable"},
+				Left:  map[string]string{"credentialId": "the connection of one person"},
 			},
 			"v1:deployables:packageDeployment": {
-				In:   []string{"id", "accountId", "automatic", "builtOn", "candidates", "deployables", "error", "finishedAt", "heartbeatAt", "nodeId", "ownerUserId", "packageId", "report", "requestedBy", "scopedTo", "sourceVersion", "startedAt", "status"},
-				Left: map[string]string{"buildLogTail": "what a build printed, which can be anything", "snapshotArtifactId": "where the instance keeps the source"},
+				In: []string{"id", "accountId", "automatic", "candidates", "deployables", "error", "finishedAt", "ownerUserId", "packageId", "report", "requestedBy", "scopedTo", "sourceVersion", "startedAt", "status"},
+				Left: map[string]string{"buildLogTail": "what a build printed, which can be anything", "builtOn": exporting.Internal["builtOn"],
+					"heartbeatAt": exporting.Internal["heartbeatAt"], "nodeId": exporting.Internal["nodeId"], "snapshotArtifactId": exporting.Internal["snapshotArtifactId"]},
+				Whole: map[string]string{"deployables": "what became of each website", "error": "why it failed, in words", "report": "what was found in the source, in words"},
 			},
 			"v1:deployables:site": {
-				In: []string{"id", "accountId", "archivedFrom", "binding", "bundleRef", "candidateArtifactId", "candidateRef", "deleted", "hostname", "kind", "ownerUserId", "packageDeployableName", "packageId", "previewBinding", "resolutionTail", "sandboxSettings", "settings", "shopperForms", "status", "storeSettings"},
+				In:   []string{"id", "accountId", "archivedFrom", "binding", "deleted", "hostname", "kind", "ownerUserId", "packageDeployableName", "packageId", "previewBinding", "resolutionTail", "sandboxSettings", "settings", "shopperForms", "status", "storeSettings"},
+				Left: map[string]string{"bundleRef": exporting.Internal["bundleRef"], "candidateArtifactId": exporting.Internal["candidateArtifactId"], "candidateRef": exporting.Internal["candidateRef"]},
+				Whole: map[string]string{"binding": "the store that it is for", "previewBinding": "the store that its sandbox is for", "sandboxSettings": "what the website itself shows to everybody",
+					"settings": "what the website itself shows to everybody", "storeSettings": "what the website itself shows to everybody"},
 			},
 			"v1:deployables:sitePreviewGrant": {Out: "a pass of one person to a sandbox, for some hours", Personal: true},
 			"v1:deployables:store": {
@@ -27,9 +33,7 @@ func init() {
 			},
 		},
 		Tables: map[string]exporting.Line{
-			"deployables_access_events": {
-				In: []string{"scope", "revision", "operator_id", "code_id", "action", "changed_at"},
-			},
+			"deployables_access_events":   {Out: "of every account, with a mark in the place of the website, so that nobody can tell whose a row is"},
 			"deployables_access_sessions": {Out: "passes of visitors to a closed website"},
 			"deployables_audience": {
 				Account: "account_id",
@@ -43,7 +47,8 @@ func init() {
 			"deployables_request_health": {
 				Account: "account_id",
 				In:      []string{"account_id", "site_id", "bucket", "requests", "snapshot"},
-				Left:    map[string]string{"writer": "the program that counted"},
+				Left:    map[string]string{"writer": exporting.Internal["writer"]},
+				Whole:   map[string]string{"snapshot": "counts of answers and how long they took"},
 			},
 			"deployables_site_access": {Out: "the codes of a closed website"},
 		},

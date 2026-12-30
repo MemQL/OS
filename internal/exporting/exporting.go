@@ -6,6 +6,7 @@ package exporting
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"sync"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -27,6 +28,10 @@ type Line struct {
 	In []string
 	// Left is each field that is left out, and why.
 	Left map[string]string
+	// Whole is each field of In that is an object, or a list or a text with objects in it, and why
+	// the Owner gets it as it is. What has the name of a secret or of something internal (Hidden) is
+	// taken out of it, and contents.json names it.
+	Whole map[string]string
 	// Account is the column of a table that says of which account a row is. A kind has accountId.
 	Account string
 }
@@ -36,8 +41,30 @@ type Line struct {
 const (
 	NothingPersonal = "What is one person's own is not in this file."
 	NoUploads       = "Uploaded files of websites and media are not in this file: those of a website are where it was built from, in its repository or folder, and media are in Branding."
-	NoOtherAccounts = "Records of another account than the organization's own are not in this file."
+	NoOtherAccounts = "Records of another account than the organization's own are not in this file; those that name no account are in it, and contents.json counts them."
 )
+
+// Internal are the fields that say how the instance keeps or makes something, and why none of them
+// is in the file, wherever it is.
+var Internal = map[string]string{
+	"bundleRef":           whereItIs,
+	"candidateRef":        whereItIs,
+	"candidateArtifactId": whereItIs,
+	"snapshotArtifactId":  whereItIs,
+	"archive":             whereItIs,
+	"image":               "the program that built",
+	"nodeId":              "the program that built",
+	"builtOn":             "the program that built",
+	"writer":              "the program that counted",
+	"heartbeatAt":         "a sign of life while it was built",
+}
+
+const whereItIs = "where the instance keeps it"
+
+var namesASecret = regexp.MustCompile(`(?i:token|secret|digest|hash|passw|passcode|credential|fingerprint)|[kK][eE][yY][sS]?(?:$|[^a-z])`)
+
+// Hidden says whether what is inside a record under this name is not written.
+func Hidden(name string) bool { return Internal[name] != "" || namesASecret.MatchString(name) }
 
 // IsPersonal says whether this record is one person's own. Whoever writes a record of an app into
 // a file for somebody else asks here first, and nowhere else.
