@@ -339,10 +339,12 @@ var notHere = map[string][]string{
 		"workAccount", "workMine", "workOne"},
 	"it is for the Owner, and nobody else is given it": {
 		"emailClearFeedbackReceiver", "emailSetFeedbackReceiver", "ownerFirstLook"},
+	"everybody on the team reads of themselves": {
+		"teamMine"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
 		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles",
-		"peopleSetRole", "peopleSetRoleSays", "teamBringBack", "teamBringBackSays", "teamErasingGoOn", "teamInvite", "teamInviteSays", "teamKeep", "teamKeepSays",
+		"peopleSetRole", "peopleSetRoleSays", "teamBringBack", "teamBringBackSays", "teamErasingGoOn", "teamInvite", "teamInviteSays", "teamKeep", "teamKeepSays", "teamLog",
 		"teamPeople", "teamPermissions", "teamPerson", "teamPersonPermissionsCheck", "teamPersonPermissionsSet", "teamPersonPermissionsSetSays", "teamPersonRolesCheck",
 		"teamPersonRolesSet", "teamPersonRolesSetSays", "teamRemove", "teamRemoveCheck", "teamRemoveSays", "teamRemoved", "teamRoleCheck", "teamRoleDelete",
 		"teamRoleDeleteSays", "teamRoleReset", "teamRoleResetSays", "teamRoleSave", "teamRoleSaveSays", "teamRoles", "teamSuspended"},

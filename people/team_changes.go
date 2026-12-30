@@ -381,20 +381,43 @@ func roleWords(change string) func(*provider, context.Context, *directory, map[s
 		if is.Invitations > 0 {
 			details = append(details, "Open invitations that bring it: "+strconv.Itoa(is.Invitations)+".")
 		}
-		details = append(details, forHowMany("Gained", is.People, func(e effect) []permissionSaid { return e.Gains })...)
-		least := 3 // the Engine's line, and what may follow
-		loses, ends := func(e effect) []permissionSaid { return e.Loses }, func(e effect) []permissionSaid { return e.Ends }
-		const forGood = "Ends for good, and does not come back with a role"
-		if named := slices.Concat(byWhom("Lost", is.People, loses), byWhom(forGood, is.People, ends)); least+len(details)+len(named) <= identity.MostApprovalLines {
-			details = append(details, named...)
-		} else {
-			details = slices.Concat(details, forHowMany("Lost", is.People, loses), forHowMany(forGood, is.People, ends))
-		}
+		details = append(details, whoChanges(is.People, identity.MostApprovalLines-len(details)-3)...) // the Engine's line, and what may follow
 		if len(is.People) == 0 && len(has) > 0 {
 			details = append(details, "What they can do stays the same.")
 		}
 		return says, slices.Concat(is.Approval, lines(details...)), nil
 	}
+}
+
+// whoChanges says what people gain and lose by one change, and names them. Without room for that in so
+// many lines it says how many they are instead, first of those who gain.
+func whoChanges(people []effect, room int) []string {
+	kinds := []struct {
+		before string
+		of     func(effect) []permissionSaid
+	}{
+		{"Gained", func(e effect) []permissionSaid { return e.Gains }},
+		{"Lost", func(e effect) []permissionSaid { return e.Loses }},
+		{"Ends for good, and does not come back with a role", func(e effect) []permissionSaid { return e.Ends }},
+	}
+	var details []string
+	for counted := range len(kinds) + 1 {
+		details = nil
+		if counted > 0 {
+			details = []string{"There is no room for all the names, so some lines say only how many people it is."}
+		}
+		for i, kind := range kinds {
+			if i < counted {
+				details = append(details, forHowMany(kind.before, people, kind.of)...)
+			} else {
+				details = append(details, byWhom(kind.before, people, kind.of)...)
+			}
+		}
+		if len(details) <= room {
+			break
+		}
+	}
+	return details
 }
 
 func peopleIn(count int) string {
@@ -464,6 +487,20 @@ func forHowMany(before string, people []effect, of func(effect) []permissionSaid
 	return permissionLines(before, all)
 }
 
+// settingCalled is what people call a setting that has an address in it. One of an app is named by
+// the app, which is its kind then.
+func settingCalled(kind, id string) string {
+	switch {
+	case kind == "v1:accounts:account":
+		return "the organization's own"
+	case kind == "v1:identity:clusterSettings":
+		return "how people sign in"
+	case !strings.Contains(kind, ":"):
+		return discovery.Quoted(id, 40) + " (" + appCalled(kind) + ")"
+	}
+	return discovery.Quoted(id, 40)
+}
+
 type goesOn struct{ App, Kind, ID, Name, Says string }
 
 func (p *provider) removeWords(ctx context.Context, d *directory, args map[string]any) (string, []string, error) {
@@ -497,9 +534,11 @@ func (p *provider) removeWords(ctx context.Context, d *directory, args map[strin
 	for _, says := range order {
 		details = append(details, told(strings.TrimSuffix(says, "."), by[says])...)
 	}
-	if count := len(is.NamedIn); count > 0 {
-		details = append(details, "Settings with an address of theirs, which stay as they are: "+strconv.Itoa(count)+".")
+	var settings []string
+	for _, one := range is.NamedIn {
+		settings = append(settings, settingCalled(one.Kind, one.ID))
 	}
+	details = append(details, told("Settings with an address of theirs, which stay as they are", settings)...)
 	details = append(details, fmt.Sprintf("They can be brought back for %d days. Then their data is erased for good, and their name stays.", is.DaysToBringBack))
 	return "Remove " + who + " from the team of " + d.company() + ".", details, nil
 }

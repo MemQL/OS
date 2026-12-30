@@ -71,7 +71,7 @@ func TestAManagerSetsMailUpLive(t *testing.T) {
 	for _, name := range []string{"EMAIL_LINK_KEY", "EMAIL_LINK_KEY_PREVIOUS", "EMAIL_ACS_FEEDBACK"} {
 		maker, record := manager.id, invited
 		if name == "EMAIL_ACS_FEEDBACK" {
-			maker, record = owner, owner
+			maker, record = owner, "owner@example.test"
 		}
 		var added []string
 		res, err := w.nodes[0].Engine().Execute(inside, "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))

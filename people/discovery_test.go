@@ -12,8 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
@@ -36,7 +38,7 @@ func testWhatIsOfferedToAnAssistant(t *testing.T) {
 	if auth.PlacesDecide() {
 		maps.Copy(want, map[string]string{"teamRoles.list": "read", "teamRoles.withoutRole": "read", "teamSuspended.list": "read", "teamPerson.look": "read", "teamInvite.invite": ", touch teamInviteSays",
 			"teamPermissions.list": "read", "teamRoleCheck.check": "read", "teamPersonRolesCheck.check": "read", "teamPersonPermissionsCheck.check": "read", "teamRemoveCheck.check": "read",
-			"teamRemoved.list": "read", "teamRemoved.leaving": "read", "teamRoleSave.save": ", touch teamRoleSaveSays", "teamRoleReset.reset": ", touch teamRoleResetSays", "teamRoleDelete.delete": ", touch teamRoleDeleteSays",
+			"teamRemoved.list": "read", "teamLog.list": "read", "teamMine.look": "read", "ownerFirstLook.look": "read", "teamRemoved.leaving": "read", "teamRoleSave.save": ", touch teamRoleSaveSays", "teamRoleReset.reset": ", touch teamRoleResetSays", "teamRoleDelete.delete": ", touch teamRoleDeleteSays",
 			"teamPersonRolesSet.set": ", touch teamPersonRolesSetSays", "teamPersonPermissionsSet.set": ", touch teamPersonPermissionsSetSays",
 			"teamRemove.remove": ", touch teamRemoveSays", "teamKeep.keep": ", touch teamKeepSays", "teamBringBack.bringBack": ", touch teamBringBackSays"})
 	}
@@ -225,7 +227,7 @@ func TestTheCatalogueOffersWhatTheRowsSay(t *testing.T) {
 }
 
 // Where places decide a role and a group give nobody anything, and the Engine changes neither.
-// So the app offers its lists, and to the Owner and a Manager to look at somebody, to invite with
+// So the app offers its lists and what somebody reads of themselves, and to the Owner and a Manager to look at somebody, to invite with
 // roles of the team and to call off an invitation, and no other change.
 func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
@@ -249,7 +251,7 @@ func TestNoRoleOrGroupIsOfferedWherePlacesDecide(t *testing.T) {
 			for _, task := range found.App.Tasks {
 				if task.Intent == "callOff" {
 					callsOff = true
-				} else if sees := role != auth.RoleMember && strings.HasPrefix(task.ID, "team"); task.Intent != "list" && !sees {
+				} else if sees := task.ID == "teamMine.look" || role != auth.RoleMember && strings.HasPrefix(task.ID, "team") || role == auth.RoleOwner && task.ID == "ownerFirstLook.look"; task.Intent != "list" && !sees {
 					t.Errorf("the %s is offered %s for %q", role, task.ID, record)
 				}
 			}
@@ -373,6 +375,23 @@ func TestTheFilesTheDoorsTestsReadAreThisAppsAnswers(t *testing.T) {
 	p, _ = aTeam(t, s, &approvals{}, whoWent()...)
 	keeps(p, "teamRemoveCheck", "teamRemoveCheck", map[string]any{"id": "vi"})
 	keeps(p, "teamRemoved", "teamRemoved", nil)
+	invites := entry{ID: "a1", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Action: "user_invitation_issued", ActorUserID: "olive", TargetEmail: "ana@example.test",
+		Detail: map[string]any{"roles": []any{map[string]any{"roleId": "guides", "name": "Guides"}}}}
+	log, err := logPage([]entry{invites}, reader{}, map[string]string{"olive": "Olive"})
+	answered, _ := json.Marshal(log)
+	if file, unread := os.ReadFile("testdata/assistant/teamLog.json"); err != nil || unread != nil || strings.TrimSpace(string(file)) != string(answered) {
+		t.Errorf("the file of teamLog does not hold what is answered (%v, %v):\n%s", err, unread, answered)
+	}
+	for operation, answers := range map[string]any{
+		"teamMine": ofOneself{Place: auth.PlaceMember, Roles: []heldRole{{named{"hosts", "Hosts"}, inWordsOfTheApps([]string{"settings/automations"})}}, Permissions: []allowance{}, Passkeys: 1,
+			WaysBack: []memql.WayBack{}, Waits: []waiting{}},
+		"ownerFirstLook": map[string]any{"members": []looked{{"vi", "Vi", "vi@example.test"}}, "elsewhere": []looked{}, "more": false, "manager": true},
+	} {
+		data, _ := json.Marshal(answers)
+		if file, err := os.ReadFile("testdata/assistant/" + operation + ".json"); err != nil || strings.TrimSpace(string(file)) != string(data) {
+			t.Errorf("the file of %s does not hold what is answered (%v):\n%s", operation, err, data)
+		}
+	}
 	discoverytest.RolesDecide(t)
 	p, _ = company(t, s)
 	keeps(p, "peopleGroups", "groups", nil)

@@ -51,7 +51,7 @@ var teamAsks = map[string]asked{
 var teamReads = map[string]func(*provider, context.Context, *directory, map[string]any) (any, error){
 	"teamRoles": (*provider).teamRoles, "teamPerson": (*provider).teamPerson,
 	"teamPermissions": (*provider).teamPermissions, "teamSuspended": (*provider).teamSuspended,
-	"teamRemoved": (*provider).teamRemoved,
+	"teamRemoved": (*provider).teamRemoved, "teamLog": (*provider).teamLog,
 }
 
 // onTeam is the company of the session for somebody who sees to the team: the Owner or a Manager,
@@ -234,15 +234,7 @@ func (p *provider) teamRoles(ctx context.Context, d *directory, args map[string]
 	}
 	rows := []row{}
 	for _, role := range roles {
-		says := map[string]string{}
-		for _, one := range memql.PermissionsInWords(role.Permissions) {
-			says[one["permission"].(string)], _ = one["says"].(string)
-		}
-		permissions := []allowance{}
-		for _, permission := range role.Permissions {
-			app, _, _ := strings.Cut(permission, "/")
-			permissions = append(permissions, allowance{permission, app, appCalled(app), says[permission], auth.GivenByARole(permission)})
-		}
+		permissions := inWordsOfTheApps(role.Permissions)
 		rows = append(rows, row{placeIn("", role.Name, role.ID), func() any {
 			return struct {
 				named

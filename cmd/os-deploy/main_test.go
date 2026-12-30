@@ -1087,6 +1087,8 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		{[]string{"person-role", "--person", "ana@example.test", "--role", "member"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
 		{[]string{"person-role", "--person", "ana", "--role", "member", "--let-money-end"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
 		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}, builtin myPermissions {}"},
+		{[]string{"person-remove", "--person", "ana", "--check"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-return", "--person", "ana", "--role", "Marketing"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
 		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},
 		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}, builtin myPermissions {}"},
 		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
@@ -1113,7 +1115,7 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-invite", "--email", "ana@example.test", "--role", "member", "--let-money-end"}, {"person-remove"}, {"person-link"},
+		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-invite", "--email", "ana@example.test", "--role", "member", "--let-money-end"}, {"person-remove"}, {"person-return", "--person", "ana"}, {"person-return", "--role", "Marketing"}, {"person-link"},
 		{"person-invite", "--email", "ana@example.test"}, {"person-invite", "--role", "member"}, {"my-access", "--account", "self"}, {"owner-access", "--person", "ana", "--state", "yes"}, {"people", "--person", "ana"},
 	} {
 		if _, err := parseCommand(args); err == nil {

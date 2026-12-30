@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,19 @@ func TestTheTeamThroughAnAgentProviderLive(t *testing.T) {
 		}
 		return is.Rows[0].Fields
 	}
+	// Of a recovery key the Owner's agent provider hears whether one is missing, and nobody else's does.
+	keyMissing := func(want bool) {
+		t.Helper()
+		if is := reads(owners, "teamMine.look", fm{})["recoveryKey"]; !reflect.DeepEqual(is, map[string]any{"missing": want}) {
+			t.Errorf("of the recovery key the Owner's agent provider hears %v, want missing %t", is, want)
+		}
+	}
+	keyMissing(true)
+	if is := reads(managers, "teamMine.look", fm{})["recoveryKey"]; is != nil {
+		t.Errorf("of the recovery key the Manager's agent provider hears %v", is)
+	}
+	asksForAKey(t, ctx, owner)
+	keyMissing(false)
 	person := func(id string) fm {
 		t.Helper()
 		return owner.mustRows(t, ctx, "teamPerson", call(t, "builtin teamPerson", fm{"id": id}))[0]

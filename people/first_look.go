@@ -50,6 +50,10 @@ FROM newest u WHERE u.concept = 'v1:identity:user' AND u.payload->>'active' = 't
 				SELECT min(a."createdAt") FROM "MemoryNodes" a WHERE a.concept = 'v1:accounts:account' AND a.id = 'v1:accounts:account:self' AND a."createdAt" >= handed.at)
 			ORDER BY m."createdAt" DESC LIMIT 1))`
 
+// hasManager says whether somebody is the Manager, suspended or not. Whoever was removed has no place.
+const hasManager = `SELECT EXISTS (SELECT FROM (SELECT DISTINCT ON (id) payload FROM "MemoryNodes" WHERE concept = 'v1:identity:user' ORDER BY id, "createdAt" DESC) newest
+	WHERE payload->>'place' = 'manager' AND payload->>'deleted' IS DISTINCT FROM 'true')`
+
 // mostShown is how many of each are answered, for a page that shows them at once.
 const mostShown = 200
 
@@ -59,10 +63,10 @@ type looked struct {
 	Email string `json:"email"`
 }
 
-// whoCameOver answers the Owner, in their own session, who came over and has not been seen to. The
+// whoCameOver answers the Owner who came over and has not been seen to. The
 // Engine says where each of them stands now.
 func (p *provider) whoCameOver(ctx context.Context, who caller, args map[string]any) (any, error) {
-	if _, err := auth.RequirePersonSession(ctx); err != nil || discovery.NeedsDataRight() || !discovery.InstanceOwnerIn(ctx, who.account, who.person) {
+	if auth.BadgeCredential(ctx) || discovery.NeedsDataRight() || !discovery.InstanceOwnerIn(ctx, who.account, who.person) {
 		return nil, memql.ErrCapabilityNotHeld
 	}
 	if len(args) > 0 {
@@ -114,5 +118,9 @@ func (p *provider) whoCameOver(ctx context.Context, who caller, args map[string]
 			*list, more = (*list)[:mostShown], true
 		}
 	}
-	return map[string]any{"members": members, "elsewhere": elsewhere, "more": more}, nil
+	var manager bool
+	if err := p.db.QueryRowContext(ctx, hasManager).Scan(&manager); err != nil {
+		return nil, discovery.NotRead(err)
+	}
+	return map[string]any{"members": members, "elsewhere": elsewhere, "more": more, "manager": manager}, nil
 }

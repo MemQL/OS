@@ -146,6 +146,24 @@ func (f *fakePeople) call(_ context.Context, op string, args map[string]any) ([]
 			}
 		}
 		return []map[string]any{{"ok": true, "roles": named, "rolesRevision": fmt.Sprint("r", f.revision), "gains": []any{map[string]any{"permission": "campaigns/see", "says": "See campaigns"}}, "loses": []any{}, "ends": f.ends}}, nil
+	case "builtin personRemoveCheck", "builtin personRemove":
+		if op == "builtin personRemove" {
+			if args["revision"] != fmt.Sprint("r", f.revision) {
+				return []map[string]any{{"ok": false, "code": "roles_look_again", "message": "Look again."}}, nil
+			}
+			f.changes = append(f.changes, fmt.Sprint("removed ", args["userId"]))
+		}
+		return []map[string]any{{"ok": true, "revision": fmt.Sprint("r", f.revision), "roles": []any{map[string]any{"roleId": "s1", "name": "Sales, north"}}, "permissions": []any{map[string]any{"permission": "commerce/sales", "says": "See the sales"}},
+			"goesOn": []any{map[string]any{"app": "campaigns", "name": "Welcome", "says": "These automations go on sending, as the organization."}}, "daysToBringBack": float64(30)}}, nil
+	case "builtin peopleRemoved":
+		return []map[string]any{{"ok": true, "people": []any{map[string]any{"userId": "gia", "name": "Gia", "address": "gia@example.test", "removedAt": "2026-01-02T03:04:05Z", "erasedAt": "2026-02-01T03:04:05Z", "revision": "g1"}},
+			"leaving": []any{map[string]any{"userId": "ana", "name": "Ana", "leavesAt": "2026-01-09T03:04:05Z"}}}}, nil
+	case "builtin personBringBack":
+		if args["revision"] != "g1" {
+			return []map[string]any{{"ok": false, "code": "return_look_again", "message": "Look again."}}, nil
+		}
+		f.changes = append(f.changes, fmt.Sprintf("back %s: %v", args["userId"], args["roleIds"]))
+		return []map[string]any{{"ok": true, "userId": args["userId"], "roles": []any{map[string]any{"roleId": "s1", "name": "Sales, north"}}}}, nil
 	case "mutation createUser":
 		roles, _ := args["roleIds"].([]string)
 		if !f.runs || f.places != (len(roles) > 0) {
@@ -281,7 +299,6 @@ func TestTheRolesOfTheTeamByCommand(t *testing.T) {
 			run  func() (map[string]any, error)
 			says error
 		}{
-			"person-remove":         {func() (map[string]any, error) { return PersonRemove(ctx, f.call, "", "ana") }, errNotRemovedHere},
 			"person-roles by group": {func() (map[string]any, error) { return PersonRoles(ctx, f.call, map[string]string{"email": "e"}) }, errNoAppGroups},
 			"owner-access on":       {func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "boss@example.test", true) }, errOwnerHasAll},
 			"owner-access off":      {func() (map[string]any, error) { return OwnerAccess(ctx, f.call, "ana@example.test", false) }, errOwnerHasAll},
@@ -298,7 +315,8 @@ func TestTheRolesOfTheTeamByCommand(t *testing.T) {
 		want := map[string]any{"accountId": "self", "organization": "Example Organization", "yourPlace": map[string]string{"owner": "owner", "admin": "manager"}[actor], "people": []map[string]any{
 			{"id": "boss", "name": "Boss", "email": "boss@example.test", "place": "owner"}, dev,
 			{"id": "ana", "name": "Ana", "email": "ana@example.test", "place": "member", "roles": []string{"Sales, north"}},
-		}}
+		}, "removed": []map[string]any{{"id": "gia", "name": "Gia", "email": "gia@example.test", "removedAt": "2026-01-02T03:04:05Z", "erasedAt": "2026-02-01T03:04:05Z"}},
+			"leaving": []map[string]any{{"id": "ana", "name": "Ana", "leavesAt": "2026-01-09T03:04:05Z"}}}
 		if err != nil || !reflect.DeepEqual(out, want) {
 			t.Errorf("people by the %s:\n%v\nwant\n%v (%v)", actor, out, want, err)
 		}
@@ -358,7 +376,7 @@ func TestTheRolesOfTheTeamByCommand(t *testing.T) {
 			_, gives := PersonRole(ctx, f.call, "", "dev", role, false)
 			_, invites := PersonInvite(ctx, f.call, "", "eve@example.test", "", role)
 			_, lists := People(ctx, f.call, "")
-			_, removes := PersonRemove(ctx, f.call, "", "dev")
+			_, removes := PersonRemove(ctx, f.call, "", "dev", false)
 			for what, err := range map[string]error{"gives": gives, "invites with": invites, "lists beside": lists, "removes beside": removes} {
 				if !errors.Is(err, errNotTheirTeam) || strings.Contains(err.Error(), "Admin") || strings.Contains(err.Error(), "Instance Owner") {
 					t.Errorf("a member %s %q: %v", what, role, err)
@@ -391,6 +409,49 @@ func TestTheTeamIsOfTheMainOrganizationAlone(t *testing.T) {
 				t.Errorf("in %s the %s changed %q", account, actor, f.changes)
 			}
 		}
+	}
+}
+
+// A member is taken off the team and brought back with roles, and a look changes nothing. Whoever
+// would take a Manager off it reads where the Owner does that.
+func TestSomebodyIsTakenOffTheTeamAndBack(t *testing.T) {
+	ctx := t.Context()
+	for _, actor := range []string{"owner", "admin"} {
+		f := aTeam(actor)
+		look, err := PersonRemove(ctx, f.call, "", "Ana@example.test", true)
+		if err != nil || look["removed"] != false || len(f.changes) != 0 {
+			t.Fatalf("a look by the %s: %v (%v) after %q", actor, look, err, f.changes)
+		}
+		if !reflect.DeepEqual(look["was"], []string{"Sales, north"}) || !reflect.DeepEqual(look["loses"], []string{"See the sales"}) ||
+			!reflect.DeepEqual(look["goesOn"], []string{"Welcome: These automations go on sending, as the organization."}) || look["daysToBringBack"] != float64(30) {
+			t.Errorf("a look says %v", look)
+		}
+		if done, err := PersonRemove(ctx, f.call, "", "ana", false); err != nil || done["removed"] != true || !slices.Equal(f.changes, []string{"removed ana"}) {
+			t.Errorf("by the %s: %v (%v) after %q", actor, done, err, f.changes)
+		}
+		f = aTeam(actor)
+		back, err := PersonReturn(ctx, f.call, "Gia@example.test", "Sales, north")
+		if err != nil || back["returned"] != true || !reflect.DeepEqual(back["roles"], []string{"Sales, north"}) || !slices.Equal(f.changes, []string{"back gia: [s1]"}) {
+			t.Errorf("back by the %s: %v (%v) after %q", actor, back, err, f.changes)
+		}
+		f = aTeam(actor)
+		_, nobody := PersonReturn(ctx, f.call, "ana", "Marketing")
+		_, noRole := PersonReturn(ctx, f.call, "gia", "Boss")
+		_, unknown := PersonRemove(ctx, f.call, "", "eve@example.test", false)
+		_, elsewhere := PersonRemove(ctx, f.call, "client-1", "ana", false)
+		if nobody == nil || noRole == nil || unknown == nil || !errors.Is(elsewhere, errOneTeam) || len(f.changes) != 0 {
+			t.Errorf("refused: %v, %v, %v, %v after %q", nobody, noRole, unknown, elsewhere, f.changes)
+		}
+	}
+	f := aTeam("owner")
+	f.user("dev").Role = "admin"
+	if _, err := PersonRemove(ctx, f.call, "", "dev", false); !errors.Is(err, errManagerByPasskey) || !strings.Contains(err.Error(), "/identity/manager") || len(f.changes) != 0 {
+		t.Errorf("a Manager: %v after %q", err, f.changes)
+	}
+	f = anOrganization()
+	_, looks := PersonRemove(ctx, f.call, "", "ana", true)
+	if _, back := PersonReturn(ctx, f.call, "ana", "viewer"); !errors.Is(back, errNobodyReturns) || !errors.Is(looks, errNoLook) || len(f.changes) != 0 {
+		t.Errorf("where roles decide: %v, %v after %q", back, looks, f.changes)
 	}
 }
 
@@ -500,13 +561,13 @@ func testPersonRoleRefusesInPlainWordsAndChangesNothing(t *testing.T) {
 
 func TestPersonRemoveTakesEverythingAway(t *testing.T) {
 	f := anOrganization()
-	out, err := PersonRemove(context.Background(), f.call, "", "ana@example.test")
+	out, err := PersonRemove(context.Background(), f.call, "", "ana@example.test", false)
 	if err != nil || out["was"] != "wholesale" || out["id"] != "ana" || f.user("ana").Role != "" || len(f.groups[1].UserIDs)+len(f.groups[4].UserIDs) != 0 {
 		t.Fatalf("%v, %v: left %v", out, err, f.groups)
 	}
 	for who, says := range map[string]string{"new": "is not in this organization", "boss": "your own role", "nobody": "is not among the people you see here"} {
 		f := anOrganization()
-		if _, err := PersonRemove(context.Background(), f.call, "", who); err == nil || !strings.Contains(err.Error(), says) || len(f.changes) != 0 {
+		if _, err := PersonRemove(context.Background(), f.call, "", who, false); err == nil || !strings.Contains(err.Error(), says) || len(f.changes) != 0 {
 			t.Errorf("%s: %v after %q, want %q", who, err, f.changes, says)
 		}
 	}

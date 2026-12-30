@@ -134,5 +134,11 @@
       "Developer",
       "developer"
     ]
+  },
+  "It is a word by which the Engine's log is read, and nobody reads it.": {
+    "people/team_log.go": [
+      "WHERE coalesce(payload->>'outcome', '') IN ('', 'success') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')",
+      "assistant"
+    ]
   }
 }

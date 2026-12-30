@@ -26,7 +26,7 @@ func TestUploadedFilesAreDeletedAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := []string{"spaces/a/one.pdf", "spaces/a/gone.pdf", "spaces/a/one.pdf/deeper", "spaces/a", "sites/shop/index.html",
-		"spaces/../sites/shop/index.html", "https://example.test/spaces/a/two.pdf", ""}
+		"https://example.test/spaces/a/two.pdf"}
 	// Once more is no error: the transaction around it can be taken back.
 	for range 2 {
 		if err := deleteFiles(dir, files); err != nil {
@@ -50,7 +50,18 @@ func TestUploadedFilesAreDeletedAndNothingElse(t *testing.T) {
 	if err := deleteFiles("", []string{"sites/shop/index.html"}); err != nil {
 		t.Errorf("without a file store and without an upload: %v", err)
 	}
-	if err := deleteFiles(t.TempDir(), []string{"spaces/a/two.pdf"}); err != nil {
-		t.Errorf("where nothing was ever uploaded: %v", err)
+	if err := deleteFiles(t.TempDir(), []string{"spaces/a/two.pdf"}); err == nil {
+		t.Error("the place for uploads is missing, and nobody hears of it")
+	}
+	if err := deleteFiles(t.TempDir(), []string{"sites/shop/index.html"}); err != nil {
+		t.Errorf("without a place for uploads and without an upload: %v", err)
+	}
+	for _, name := range []string{"spaces/../sites/shop/index.html", "spaces/a//two.pdf", "spaces/"} {
+		if err := deleteFiles(dir, []string{"spaces/a/two.pdf", name}); err == nil {
+			t.Errorf("%q can't be read, and nobody hears of it", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "spaces/a/two.pdf")); err != nil {
+		t.Errorf("a file was deleted though another name can't be read: %v", err)
 	}
 }

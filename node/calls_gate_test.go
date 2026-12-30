@@ -166,6 +166,8 @@ var clientCalls = map[string]string{
 	"people teamInviteSays":                       `@requiresCapability("execute", "app:people/manage")`,
 	"people teamKeep":                             `@requiresCapability("execute", "app:people/manage")`,
 	"people teamKeepSays":                         `@requiresCapability("execute", "app:people/manage")`,
+	"people teamLog":                              `@requiresCapability("execute", "app:people/manage")`,
+	"people teamMine":                             `@requiresCapability("read", "app:people")`,
 	"people teamPermissions":                      `@requiresCapability("execute", "app:people/manage")`,
 	"people teamPerson":                           `@requiresCapability("execute", "app:people/manage")`,
 	"people teamPersonPermissionsCheck":           `@requiresCapability("execute", "app:people/manage")`,

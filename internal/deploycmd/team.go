@@ -14,9 +14,11 @@ import (
 
 // Why a command that is for an instance with the older roles does nothing here.
 var (
-	errNotRemovedHere = errors.New("this command takes nobody off the team of this instance, and nothing was changed. person-role gives somebody other roles")
-	errNoAppGroups    = errors.New("no group opens an app on this instance, and nothing was changed. person-roles without a flag lists the roles that there are, and person-role gives them")
-	errOwnerHasAll    = errors.New("the Owner of this instance may do everything, so there is nothing to open or close, and nothing was changed")
+	errManagerByPasskey = errors.New("only the Owner removes a Manager, with their passkey, and nothing was changed. They do it on the page /identity/manager of this instance")
+	errNobodyReturns    = errors.New("nobody is brought back on this instance, and nothing was changed. person-role gives a role to somebody who is outside the organization")
+	errNoLook           = errors.New("--check is for an instance where the team has roles of its own, and nothing was changed")
+	errNoAppGroups      = errors.New("no group opens an app on this instance, and nothing was changed. person-roles without a flag lists the roles that there are, and person-role gives them")
+	errOwnerHasAll      = errors.New("the Owner of this instance may do everything, so there is nothing to open or close, and nothing was changed")
 
 	errNotTheirTeam = errors.New("only the Owner and the Managers of this instance see who is on the team and give roles, and nothing was changed")
 	errOneTeam      = errors.New("the team and its roles are those of the instance's main organization, so leave --account out. Nothing was changed")
@@ -130,7 +132,8 @@ func inWords(permissions any) []string {
 	return says
 }
 
-// teamPeople lists everybody with their place, and the members with their roles.
+// teamPeople lists everybody with their place, and the members with their roles. Beside them stand
+// those who were removed and can be brought back, and those who go because their Manager is gone.
 func teamPeople(ctx context.Context, c Call, r *roster) (map[string]any, error) {
 	roles, err := readTeamRoles(ctx, c)
 	if err != nil {
@@ -144,7 +147,18 @@ func teamPeople(ctx context.Context, c Call, r *roster) (map[string]any, error) 
 		}
 		people = append(people, is)
 	}
-	return map[string]any{"accountId": r.AccountID, "organization": r.AccountName, "yourPlace": place(r.ActorRole), "people": people}, nil
+	off, err := saved(single(ctx, c, "builtin peopleRemoved", nil))
+	if err != nil {
+		return nil, err
+	}
+	removed, leaving := []map[string]any{}, []map[string]any{}
+	for _, one := range records(off["people"]) {
+		removed = append(removed, map[string]any{"id": bareOf(col(one, "userId")), "name": col(one, "name"), "email": col(one, "address"), "removedAt": col(one, "removedAt"), "erasedAt": col(one, "erasedAt")})
+	}
+	for _, one := range records(off["leaving"]) {
+		leaving = append(leaving, map[string]any{"id": bareOf(col(one, "userId")), "name": col(one, "name"), "leavesAt": col(one, "leavesAt")})
+	}
+	return map[string]any{"accountId": r.AccountID, "organization": r.AccountName, "yourPlace": place(r.ActorRole), "people": people, "removed": removed, "leaving": leaving}, nil
 }
 
 // teamPersonRole gives somebody these roles in place of the ones that they had. The save carries
@@ -236,4 +250,82 @@ func teamRolesList(ctx context.Context, c Call) (map[string]any, error) {
 		without = append(without, orDefault(one.Name, one.ID))
 	}
 	return map[string]any{"roles": roles, "withoutRole": without}, nil
+}
+
+// teamRemove takes a member off the team, after a look at what that comes to, whose revision goes
+// with the change. looks says that it only looks.
+func teamRemove(ctx context.Context, c Call, r *roster, who string, looks bool) (map[string]any, error) {
+	p := r.find(strings.TrimSpace(who))
+	if p == nil {
+		return nil, notSeen(who)
+	}
+	if place(p.Role) == "manager" {
+		return nil, errManagerByPasskey
+	}
+	args := map[string]any{"userId": p.ID}
+	is, err := saved(single(ctx, c, "builtin personRemoveCheck", args))
+	if err != nil {
+		return nil, err
+	}
+	names, goesOn := []string{}, []string{}
+	for _, one := range records(is["roles"]) {
+		names = append(names, col(one, "name"))
+	}
+	for _, one := range records(is["goesOn"]) {
+		goesOn = append(goesOn, col(one, "name")+": "+col(one, "says"))
+	}
+	out := map[string]any{"id": p.ID, "name": p.Name, "email": p.Email, "was": names, "loses": inWords(is["permissions"]), "goesOn": goesOn, "removed": !looks,
+		"daysToBringBack": is["daysToBringBack"]}
+	if looks {
+		return out, nil
+	}
+	args["revision"] = is["revision"]
+	if _, err := saved(single(ctx, c, "builtin personRemove", args)); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PersonReturn brings somebody back who was taken off the team, as a member with these roles.
+func PersonReturn(ctx context.Context, c Call, who, role string) (map[string]any, error) {
+	if err := givesRoles(ctx, c); err == nil {
+		return nil, errNobodyReturns
+	} else if !errors.Is(err, errPermissions) {
+		return nil, err
+	}
+	row, err := saved(single(ctx, c, "builtin peopleRemoved", nil))
+	if err != nil {
+		return nil, err
+	}
+	who = strings.TrimSpace(who)
+	var found map[string]any
+	for _, one := range records(row["people"]) {
+		if bareOf(col(one, "userId")) != bareOf(who) && !strings.EqualFold(col(one, "address"), who) {
+			continue
+		}
+		if found != nil {
+			return nil, fmt.Errorf("two people who were taken off the team had the address %s, and nothing was changed. people lists the id of each", who)
+		}
+		found = one
+	}
+	if found == nil {
+		return nil, fmt.Errorf("%s is not among those who were taken off the team and can be brought back, and nothing was changed. people lists them", who)
+	}
+	roles, err := readTeamRoles(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := roles.named(role)
+	if err != nil {
+		return nil, err
+	}
+	done, err := saved(single(ctx, c, "builtin personBringBack", map[string]any{"userId": bareOf(col(found, "userId")), "roleIds": ids, "revision": found["revision"]}))
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, one := range records(done["roles"]) {
+		names = append(names, col(one, "name"))
+	}
+	return map[string]any{"id": bareOf(col(found, "userId")), "name": col(found, "name"), "email": col(found, "address"), "roles": names, "returned": true}, nil
 }

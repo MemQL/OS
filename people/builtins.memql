@@ -35,8 +35,15 @@ builtin peopleRoles {
 @executor("integration.people.firstLook")
 @args(profile="object")
 @requiresCapability("read", "app:people")
-@description("Who came over from the time when roles decided, for the Owner alone. members are on the team with nothing open, until they are given a role, a permission is ticked for them, or they are removed. elsewhere belong to other accounts alone, have no place on the team, and nothing can be ticked for them. more says that there are others besides.")
+@description("Who came over from the time when roles decided, for the Owner alone. members are on the team with nothing open, until they are given a role, a permission is ticked for them, or they are removed. elsewhere belong to other accounts alone, have no place on the team, and nothing can be ticked for them. more says that there are others besides. manager says whether the team has a Manager.")
 builtin ownerFirstLook {
+}
+
+@executor("integration.people.mine")
+@args(profile="object")
+@requiresCapability("read", "app:people")
+@description("What somebody on the team has themselves: place, roles with the permissions of each, permissions beside them, and passkeys, a number. For the Owner also offer, the open invitation to be the Manager, and recoveryKey: in their own session what myAccounts says of it, and through a connection only whether one is missing. For the Owner and the Manager waysBack, and waits: what stands still because its person left.")
+builtin teamMine {
 }
 
 @executor("integration.people.invite")
@@ -327,6 +334,15 @@ builtin teamInvite {
 builtin teamInviteSays {
   email string!
   roles string!
+}
+
+@executor("integration.people.teamLog")
+@args(profile="object")
+@requiresCapability("execute", "app:people/manage")
+@description("Say what happened with the people of the instance, the newest first and in words: who was invited, came, signed in, got or lost a role, or went. entries has by, about and says, with more in details, and role, the name of one that was made, changed or deleted. A Manager reads no address of the Owner's and nothing of recovery keys. from is the network address, for the Owner in their own session.")
+builtin teamLog {
+  /// The marker of the next page, from the page before it.
+  after string
 }
 
 @executor("integration.people.teamRemoveCheck")

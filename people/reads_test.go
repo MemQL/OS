@@ -413,7 +413,7 @@ func TestAddressesAreForWhoeverSeesToTheTeam(t *testing.T) {
 	company := directory{me: "mo", primary: true, people: []member{{ID: "mo", Name: "Mo", Email: "mo@example.test"}, {ID: "vi", Name: "Vi", Email: "vi@example.test"},
 		{ID: "tim", Name: "tim@example.test", Email: "tim@example.test"}}}
 	shown := func(d directory) string {
-		out, err := page("people", reads["list"].rows(&d), place{})
+		out, err := page("people", reads["list"].rows(&d), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

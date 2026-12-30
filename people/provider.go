@@ -63,7 +63,7 @@ func (p *provider) IntegrationName() string { return pluginName }
 const says = "Says"
 
 func (p *provider) Capabilities() []memql.IntegrationCapability {
-	methods := []string{firstLook}
+	methods := []string{firstLook, mine}
 	for method := range reads {
 		methods = append(methods, method)
 	}
@@ -116,6 +116,8 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 		data, err = p.askTheTeam(ctx, who, method, args)
 	} else if method == firstLook {
 		data, err = p.whoCameOver(ctx, who, args)
+	} else if method == mine {
+		data, err = p.teamMine(ctx, who, args)
 	} else {
 		err = memql.ErrCapabilityNotHeld
 	}

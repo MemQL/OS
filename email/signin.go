@@ -152,7 +152,7 @@ func (s *Service) deliver(ctx context.Context, endpoint, from, to, unsent, subje
 		"userEngagementTrackingDisabled": true,
 	})
 	if err == nil {
-		letter := memql.IdentityLetterID(ctx)
+		letter := s.letterID(ctx)
 		if letter == "" {
 			err = sender.post(ctx, id.NewShortId(), body)
 		} else {
@@ -163,6 +163,14 @@ func (s *Service) deliver(ctx context.Context, endpoint, from, to, unsent, subje
 		return s.unsent(unsent, subject, err.Error())
 	}
 	return nil
+}
+
+// letterID is the id of the letter that is being sent, and "" for one that nothing waits for.
+func (s *Service) letterID(ctx context.Context) string {
+	if s.goesUnder != nil {
+		return s.goesUnder()
+	}
+	return memql.IdentityLetterID(ctx)
 }
 
 // post sends a letter that something waits for, under the letter's own id. So a report about it
