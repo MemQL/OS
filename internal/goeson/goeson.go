@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -100,9 +102,11 @@ func spelled(people []string) []string {
 // service. Without them it stands still until somebody else connects it.
 const Connection = "connection"
 
-// Still is such a thing that stands still, and through whom it worked, by the bare id.
+// Still is such a thing that stands still, and through whom it worked, by the bare id. Concept is the
+// kind of its record: whoever is told of it may read that record.
 type Still struct {
-	Person string
+	Person  string
+	Concept string
 	memql.GoesOn
 }
 
@@ -139,6 +143,29 @@ func StandsStill(ctx context.Context, db Reader, gone []string) (all []Still, er
 		}
 	}
 	return all, nil
+}
+
+// Readable are those of the things whose record whoever asks can read. ask runs a statement as they
+// would themselves, so the Engine's rule for the kind decides here too, and there is no other.
+func Readable(ctx context.Context, ask func(context.Context, string) ([]map[string]any, error), things []Still) ([]Still, error) {
+	ids := map[string][]string{}
+	for _, one := range things {
+		ids[one.Concept] = append(ids[one.Concept], parser.QuoteString(one.Concept+":"+one.ID))
+	}
+	may := map[string]bool{}
+	for concept, all := range ids {
+		for some := range slices.Chunk(all, 100) {
+			rows, err := ask(ctx, "concept=="+concept+" && id in ["+strings.Join(some, ", ")+"]")
+			if err != nil {
+				return nil, fmt.Errorf("the records of %s: %w", concept, err)
+			}
+			for _, row := range rows {
+				id, _ := row["id"].(string)
+				may[concept+":"+memql.BareShortId(id)] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(things, func(one Still) bool { return !may[one.Concept+":"+one.ID] }), nil
 }
 
 // Register says how to read what of an app goes on. Read calls add for each thing and person.

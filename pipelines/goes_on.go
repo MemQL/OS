@@ -85,7 +85,7 @@ func standsStill(ctx context.Context, db goeson.Reader, gone []string) ([]goeson
 		if source.Text("status") != "active" || slices.ContainsFunc(all, func(one goeson.Still) bool { return one.ID == source.ID }) {
 			continue
 		}
-		all = append(all, goeson.Still{Person: through, GoesOn: memql.GoesOn{Kind: goeson.Connection, ID: source.ID, Name: called(source),
+		all = append(all, goeson.Still{Person: through, Concept: packageConcept, GoesOn: memql.GoesOn{Kind: goeson.Connection, ID: source.ID, Name: called(source),
 			Says: "This repository can't be read: " + why + ". The websites stay online, and nothing new is built until somebody connects it."}})
 	}
 	return all, nil

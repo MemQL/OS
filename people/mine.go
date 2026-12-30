@@ -2,7 +2,7 @@ package people
 
 // mine.go -- what somebody on the team reads of themselves: their roles with what each gives, what
 // they have beside them, and what is waiting for them. Nobody reads of anybody else here, but for
-// the Owner and the Manager of what waits for one of the two.
+// the Owner and the Manager of what waits for one of the two, as far as they can read it elsewhere.
 
 import (
 	"context"
@@ -167,6 +167,9 @@ func (p *provider) waits(ctx context.Context) ([]waiting, error) {
 		return nil, err
 	}
 	things, err := goeson.StandsStill(ctx, p.db, gone)
+	if err == nil {
+		things, err = goeson.Readable(ctx, p.ask, things)
+	}
 	if err != nil {
 		return nil, err
 	}
