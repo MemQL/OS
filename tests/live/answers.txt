@@ -2361,6 +2361,9 @@ effectiveCapabilitiesForActor |  | lacks read app:cluster/automations by name | 
 effectiveCapabilitiesForActor |  | lacks read app:fleet by name | a member, but not fleet/see+add+lend+manage, a member with the roles Developer and Marketing
 effectiveCapabilitiesForActor |  | lacks read app:pipelines by name | a member, but not pipelines, a member with deployables/build and pipelines/connect, a member with the roles Developer and Marketing
 effectiveCapabilitiesForActor |  | lacks read app:wholesale by name | a member, but not wholesale
+erasingGoOn |  | refused: capability_not_held (update principal) | a member
+erasingGoOn |  | says erasing_not_waiting | Owner
+erasingGoOn |  | says erasing_not_yours | Manager
 grantRevoke | the organization's | refused: under_permissions | everybody
 grantSet, a right given | any | refused: under_permissions | everybody
 grantSet, a right denied | any | refused: under_permissions | everybody
@@ -2418,7 +2421,7 @@ personRemove | theirs, another member's, a member's, a Manager's, a client's per
 personRemove | theirs | says removal_own | Owner, Manager
 personRemove | another member's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes identity: this one; changes personSet: the organization's; changes tick: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner, Manager
 personRemove | a member's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes groupMembership: this one; changes identity: this one; changes personSet: the organization's; changes tick: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner, Manager
-personRemove | a Manager's | changes account: the organization's; changes authCode: this one; changes connectTicket: this one; changes enrolmentToken: this one; changes identity: this one; changes personSet: the organization's; changes user: this one; ends authSession: this one; makes groupMembership: this one | Owner
+personRemove | a Manager's | says removal_by_passkey | Owner
 personRemove | a Manager's | says removal_manager | Manager
 personRemove | the Owner's | refused: capability_not_held (update principal) | everybody but Manager
 personRemove | the Owner's | says removal_owner | Manager
@@ -2426,7 +2429,7 @@ personRemove | a client's person's | says removal_not_on_team | Owner, Manager
 personRemoveCheck | theirs, another member's, a member's, a Manager's, a client's person's | refused: capability_not_held (read principal) | a member
 personRemoveCheck | theirs | says removal_own | Owner, Manager
 personRemoveCheck | another member's, a member's | is answered | Owner, Manager
-personRemoveCheck | a Manager's | is answered | Owner
+personRemoveCheck | a Manager's | says removal_by_passkey | Owner
 personRemoveCheck | a Manager's | says removal_manager | Manager
 personRemoveCheck | the Owner's | refused: capability_not_held (read principal) | everybody but Manager
 personRemoveCheck | the Owner's | says removal_owner | Manager
@@ -2770,7 +2773,7 @@ a member's website: a token from the browser's cookies |  | changes authSession:
 a member's website: a token from the browser's cookies |  | refused: invalid_grant | a suspended member
 a member's website: a token from the browser's cookies |  | changes authSession: theirs; the page cannot read the answer | a removed member, somebody of a client's alone
 the apps' own page: a passkey touched there |  | changes identity: theirs; makes authCode: theirs; the page can read the answer | Owner, Manager, a member
-the apps' own page: a passkey touched there |  | refused: 401 | a suspended member
+the apps' own page: a passkey touched there |  | refused: 403 | a suspended member
 the apps' own page: a passkey touched there |  | changes identity: theirs; makes authCode: theirs; the page can read the answer | a removed member, somebody of a client's alone
 the apps' own page: a call with the browser's cookies |  | refused: unauthenticated | everybody
 the apps' own page: a call with the browser's cookies |  | refused: unauthenticated | a removed member, somebody of a client's alone

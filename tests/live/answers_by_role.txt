@@ -4000,6 +4000,8 @@ effectiveCapabilitiesForActor |  | lacks execute app:campaigns/send, execute app
 effectiveCapabilitiesForActor |  | lacks read app:campaigns | everybody but Owner, Developer, a Member allowed Campaigns
 effectiveCapabilitiesForActor |  | lacks read construct | everybody but Admin
 effectiveCapabilitiesForActor |  | names: a client | Client, the Owner in Client[M], a Developer in Client
+erasingGoOn |  | refused: capability_not_held (update principal) | Member, Viewer, Client, Closed client
+erasingGoOn |  | refused: permissions_not_used | Owner, Developer, Admin
 grantRevoke | the organization's | refused: person_session_required | a badge of the Owner
 grantRevoke | the organization's | says grant_caller_not_permitted | everybody but Owner, Developer, Admin, a badge of the Owner
 grantRevoke | the organization's | says grant_capability_not_held | Developer, Admin

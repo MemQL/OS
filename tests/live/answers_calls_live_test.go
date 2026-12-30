@@ -288,6 +288,7 @@ var asked = map[string][]ask{
 	"peopleSetRoleSays":      {{args: fm{"id": "{person}", "role": "viewer"}}, {what: "a developer", args: fm{"id": "somemember", "role": "developer"}}},
 
 	// The roles of the team.
+	"erasingGoOn":                {{args: fm{"since": "2026-01-01T00:00:00Z"}}},
 	"teamInvite":                 {{args: fm{"email": "{word}@example.test", "roles": "shipped-marketing"}}},
 	"teamInviteSays":             {{args: fm{"email": "{word}@example.test", "roles": "shipped-marketing"}}},
 	"teamPerson":                 {{args: fm{"id": "{person}"}}},

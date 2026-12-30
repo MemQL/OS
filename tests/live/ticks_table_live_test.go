@@ -353,7 +353,7 @@ var notHere = map[string][]string{
 		"accessRequestById", "accountById", "accountTokenById", "accountTokensForAccount", "accounts", "archiveAccount", "auditEventsBrowse", "auditEventsByActor",
 		"auditEventsByTarget", "authActivityForSelf", "authSessionsForSelf", "authSessionsForSelfIncludingRevoked", "badgeIdentitiesForUser", "badgesForSelf",
 		"cancelMyScheduledDeletion", "cancelUserDeletion", "clearMyAvatar", "clusterSettingsCurrent", "configureSelfAccount", "createAccount", "createPATIdentity",
-		"createUser", "currentUser", "expiredAuditEvents", "groupArchive", "groupArchiveForAccount", "groupById", "groupCreate", "groupEnsureForAccount",
+		"createUser", "currentUser", "erasingGoOn", "expiredAuditEvents", "groupArchive", "groupArchiveForAccount", "groupById", "groupCreate", "groupEnsureForAccount",
 		"groupEnsureOperatorMembership", "groupMemberAdd", "groupMemberRemove", "groupPeople", "groupUpdate", "groupsAll", "groupsBrowse", "groupsForAccount",
 		"groupsForUser", "invitationById", "membersOfGroup", "nodeTokenIdentitiesAdmin", "passkeysForSelf", "patIdentitiesForSelf", "patIdentitiesForUser",
 		"patIdentityById", "pendingAccessRequests", "pendingEnrolmentLinks", "pendingUserInvitations", "personInvitationCallOff", "personInvite", "personInviteCheck",
