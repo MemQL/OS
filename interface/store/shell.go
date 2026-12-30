@@ -71,7 +71,8 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 // draws the screen the address names.
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true, "/deployables": true}
 
-// teamPaths are those about who has the instance, where one person owns it.
+// teamPaths are those about who has the instance, where one person owns it, on every instance.
+// Whoever serves the page at some addresses only takes them from here.
 var teamPaths = []string{"/identity/ownership", "/identity/manager", "/identity/leave", "/identity/way-back", "/identity/setup"}
 
 // asset is a file of the bundle as the page loads it, as it is and, from
@@ -133,7 +134,7 @@ func newShell(p shellPlace, reads beforeSignIn, source fs.FS, log *slog.Logger) 
 	oneOwner := discovery.ByPlace(func() bool { return false }, func() bool { return true })
 	if oneOwner {
 		for _, path := range teamPaths {
-			paths[path] = firstOwner || path != "/identity/ownership"
+			paths[path] = true
 		}
 		about = append(about, screens.TeamContents()...)
 	}

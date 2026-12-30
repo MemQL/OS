@@ -56,22 +56,24 @@ func TestGeneratedOwnershipScreens(t *testing.T) {
 
 // The pages about who has the instance have an address of their own where one person owns it.
 func TestTheTeamsPages(t *testing.T) {
-	t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", "invitation")
-	_, h := shellOf(t, nil)
 	want := map[bool]int{true: 200, false: 404}[oneOwner()]
-	for _, path := range teamPaths {
-		if path == "/identity/setup" {
-			continue
+	for _, mode := range []string{"", "invitation"} {
+		t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", mode)
+		_, h := shellOf(t, nil)
+		for _, path := range teamPaths {
+			if path == "/identity/setup" && mode != "" {
+				continue // the first owner is set up there too
+			}
+			if got := ask(t, h, "GET", path, nil).status; got != want {
+				t.Errorf("%q: %s answers %d, want %d", mode, path, got, want)
+			}
 		}
-		if got := ask(t, h, "GET", path, nil).status; got != want {
-			t.Errorf("%s answers %d, want %d", path, got, want)
-		}
-	}
-	for _, screen := range identity.TeamContents() {
-		got := ask(t, h, "GET", "/_interface/view?screen="+screen.Screen, nil)
-		var v view.View
-		if (got.status == 200) != oneOwner() || oneOwner() && (json.Unmarshal(got.body, &v) != nil || v.Screen != screen.Screen) {
-			t.Errorf("the view of %s answers %d", screen.Screen, got.status)
+		for _, screen := range identity.TeamContents() {
+			got := ask(t, h, "GET", "/_interface/view?screen="+screen.Screen, nil)
+			var v view.View
+			if (got.status == 200) != oneOwner() || oneOwner() && (json.Unmarshal(got.body, &v) != nil || v.Screen != screen.Screen) {
+				t.Errorf("%q: the view of %s answers %d", mode, screen.Screen, got.status)
+			}
 		}
 	}
 }
