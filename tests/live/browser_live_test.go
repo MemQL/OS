@@ -76,7 +76,8 @@ func startBrowser(t *testing.T, ctx context.Context, page string, hosts map[stri
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, chromium(t), "--headless", "--no-first-run", "--disable-background-networking", "--disable-component-update",
+	// A window behind others stays one that is seen, for only such a window asks for a passkey.
+	cmd := exec.CommandContext(ctx, chromium(t), "--headless", "--disable-backgrounding-occluded-windows", "--no-first-run", "--disable-background-networking", "--disable-component-update",
 		"--remote-debugging-pipe", "--user-data-dir="+t.TempDir(), "--ignore-certificate-errors",
 		"--host-resolver-rules=MAP * "+proxy.Listener.Addr().String(), "about:blank")
 	cmd.ExtraFiles = []*os.File{in, out} // 3 and 4, where Chromium reads and answers
@@ -212,6 +213,19 @@ func (p *inFront) must(method string, params map[string]any, into any) {
 	}
 	if err := p.b.call(p.window, method, params, into); err != nil {
 		p.t.Fatalf("%s: %s: %v", p.name, method, err)
+	}
+}
+
+// takesACopyOf puts the passkeys of somebody's device on this one.
+func (p *inFront) takesACopyOf(other *inFront) {
+	p.t.Helper()
+	var on struct{ Credentials []map[string]any }
+	other.must("WebAuthn.getCredentials", map[string]any{"authenticatorId": other.device}, &on)
+	if len(on.Credentials) == 0 {
+		p.t.Fatalf("%s has no passkey to copy", other.name)
+	}
+	for _, credential := range on.Credentials {
+		p.must("WebAuthn.addCredential", map[string]any{"authenticatorId": p.device, "credential": credential}, nil)
 	}
 }
 
