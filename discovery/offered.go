@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -312,8 +313,28 @@ func Registered(app string) (name, purpose string, ok bool) {
 	return a.Name, a.purpose(), ok
 }
 
+// appsWithoutScreens are what has permissions and may have no entry of its own in the catalogue.
+var appsWithoutScreens = map[string]string{"settings": "Settings", "accounts": "Accounts", "reviews": "Reviews", "interface": "Interface"}
+
+// AppName is what people call the app of a permission, and whether it has a name of its own here.
+func AppName(app string) (name string, known bool) {
+	if name, _, known = Registered(app); !known {
+		name, known = appsWithoutScreens[app]
+	}
+	return cmp.Or(name, app), known
+}
+
 // Ended answers whether this instance has had that app, and has it no more.
-func Ended(app string) bool { return auth.AppEnded(auth.AppOfResource(apps[app].Resource)) }
+func Ended(app string) bool { return auth.AppEnded(licensedAs(app)) }
+
+// licensedAs is the app that an app of the catalogue is by license: itself, whatever right its page
+// goes by, and the one of that right where it is none of its own.
+func licensedAs(app string) string {
+	if auth.Bundles()[app] != "" {
+		return app
+	}
+	return auth.AppOfResource(apps[app].Resource)
+}
 
 // RegisteredTask answers whether that app registered the task, by the name an assistant
 // has for it: its operation and its intent, or one of the other intents it is offered in.

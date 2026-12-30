@@ -331,7 +331,7 @@ var notHere = map[string][]string{
 	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
 		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
-		"campaignLinkKey", "emailSetConnection", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
+		"campaignLinkKey", "emailSetConnection", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer", "instanceApps",
 		"updateClientAccount, its name"},
 	"it takes fleet/add besides, for a machine of one's own": {
 		"fleetAsk, their own machines"},

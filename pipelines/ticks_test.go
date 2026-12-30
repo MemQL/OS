@@ -236,3 +236,19 @@ func TestAutomaticBuildsAreNotRefusedForWhatWasNotRead(t *testing.T) {
 		})
 	})
 }
+
+// Another write of the same repository in between, as after a website of it was published, is no
+// failure: what it goes by is read and judged again, and it is written then. It ends when that goes on.
+func TestAutomaticBuildsAreSwitchedBesideAnotherWrite(t *testing.T) {
+	for times, want := range map[int]int{0: 1, 1: 2, 2: 3, 9: 3} {
+		var asked []string
+		_, sources := ofTheTeam(t, "active", false, &asked)
+		calls := sources.Races(times)
+		capabilities := sources.Capabilities()
+		at := slices.IndexFunc(capabilities, func(c memql.IntegrationCapability) bool { return c.Name == "setAutoDeploy" })
+		_, err := capabilities[at].Handler(discoverytest.CallOf("connects", auth.RoleMember, "self", nil), map[string]any{"packageId": aPackage + ":shop", "autoDeploy": true}, 0)
+		if lost := times == 9; errors.Is(err, memql.ErrRowVersionChanged) != lost || !lost && err != nil || *calls != want {
+			t.Errorf("after %d other writes: %v, written %d times", times, err, *calls)
+		}
+	}
+}

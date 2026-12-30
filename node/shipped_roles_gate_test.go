@@ -10,13 +10,13 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 
-	"github.com/MemQL/OS/people"
+	"github.com/MemQL/OS/discovery"
 )
 
 // The page of the roles has each permission under the name of its app.
 func TestEveryAppWithAPermissionHasAName(t *testing.T) {
 	for _, app := range auth.Permissions() {
-		if name, known := people.AppName(app.App); !known {
+		if name, known := discovery.AppName(app.App); !known {
 			t.Errorf("%s has permissions, and is called %q", app.App, name)
 		}
 	}

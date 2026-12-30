@@ -136,7 +136,7 @@ func init() {
 		field("roles", "The id and the name of each of their roles."),
 		field("broughtInBy", "The id and the name of who brought them in, both empty when not known."),
 		field("suspended", "Whether they are suspended, and can do nothing until that ends."),
-		field("apps", "The permissions of each app: held when they can use it, from names the roles that give it, ticked when it is given to them alone."),
+		field("apps", "Each app's permissions: held when they can use it, from names the roles that give it, ticked when it is given to them alone; here is false while the app is off."),
 	}}, "place", "roles", "broughtInBy", "suspended", "apps")
 	onePerson.Shape, onePerson.RecordType, onePerson.RequiresRecord, onePerson.Inputs["id"] = "one", "person", true, discovery.Record
 	onePerson.Check = open("look")
@@ -145,7 +145,7 @@ func init() {
 		fields = append([]discovery.OfferedField{field("ok", "Whether the change would be made as it is asked for here; when false, the rest beside code and message is empty."),
 			field("code", "Why it would not be made, as a code, or empty."),
 			field("message", "Why it would not be made, for your person to read; when ok is true, a hint or empty."),
-			field(revision, "Send this as revision with the change itself, which is refused when something has changed since.")}, fields...)
+			field(revision, "Send this as revision with the change, which is refused when something changed since.")}, fields...)
 		outputs := []string{}
 		for _, one := range fields {
 			outputs = append(outputs, one.Name)
@@ -157,7 +157,7 @@ func init() {
 		}
 		return b
 	}
-	gains, loses := field("gains", "What they could do then and cannot now: each permission with its app and its words in says."), field("loses", "What they can do now and could not then, in the same form.")
+	gains, loses := field("gains", "What they would gain: each permission with its app and its words in says; here is false while its app is off."), field("loses", "What they would lose, in the same form.")
 	ends := field("ends", "The permissions for money that end for good with it.")
 	change := func(operation, subject, intent, effect string, affects []string, inputs ...string) discovery.Binding {
 		b := discovery.Binding{Channel: "builtin", Operation: operation, Endpoint: manages(operation), Subject: subject, Intent: intent, Effect: effect, Shape: "one", Confirm: true, OnTeam: true,
@@ -169,7 +169,7 @@ func init() {
 		return b
 	}
 	permissions := onTeam("teamPermissions", "permission", "list", "List every permission that there is, by its app.", discovery.OfferedRead{Fields: []discovery.OfferedField{
-		field("apps", "Each app with its permissions: says, needs, money, byRole when a role can have it, and mayGive when your person can give it."),
+		field("apps", "Each app with its permissions: says, needs, money, byRole: a role can have it, mayGive: your person can give it; here is false while the app is off."),
 	}}, "apps")
 	permissions.Shape = "one"
 	removedPeople := onTeam("teamRemoved", "removed person", "list", "List who was taken off the team and can be brought back.", discovery.OfferedRead{
@@ -257,8 +257,8 @@ func init() {
 			permissions,
 			check("teamRoleCheck", "role of the team", "See what saving, resetting or deleting a role would come to, for everybody who has it.", "revision",
 				[]string{"change", "id", "name", "permissions", "drop", "replacement"},
-				field("role", "The role as it would be, or the one to be deleted."),
-				field("people", "Who gains or loses something: each with gains, loses, and in ends the permissions for money that end for good."),
+				field("role", "The role as it would be, or the one to be deleted; here is false while an app is off."),
+				field("people", "Who gains or loses something: each with gains, loses, and in ends the money that ends for good."),
 				field("onlyThisRole", "With delete: who has no other role."),
 				field("needsReplacement", "With delete: whether a role has to be chosen for those, as replacement."),
 				field("invitations", "How many open invitations bring the role."),
@@ -273,9 +273,9 @@ func init() {
 			change("teamPersonPermissionsSet", "somebody's permissions", "set", "Say which permissions somebody has beside their roles, money too when the Owner does it.", thePerson, "id", "permissions", "revision"),
 			check("teamRemoveCheck", "somebody's removal", "See what taking somebody off the team would end, and what goes on without them.", "revision", []string{"id"},
 				field("name", "Their name."),
-				field("place", "What they are on this team: owner, manager or member."),
+				field("place", "Their place here: owner, manager or member."),
 				field("roles", "The roles that they would lose."),
-				field("permissions", "What they would lose beside their roles."),
+				field("permissions", "What they would lose beside their roles; here is false while its app is off."),
 				field("signInKeys", "How many ways to sign in end for good."),
 				field("sessions", "How many sign-ins end."),
 				field("connections", "How many connections and tokens end."),

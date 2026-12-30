@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/internal/goeson"
 )
 
 // Why a change of the team is not made. The Engine has a sentence of its own for each case, which the
@@ -131,10 +132,26 @@ func (p *provider) looksAt(ctx context.Context, check string, args map[string]an
 // permissionSaid is a permission in an answer of the Engine's.
 type permissionSaid struct {
 	Permission, App, Says string
+	Here                  bool   // whether the instance has its app now
+	waits                 string // that it waits for its app, where that is said
 	who                   string // whom it is about, where that is said
 }
 
-func (g permissionSaid) words() string { return g.Says + " (" + appCalled(g.App) + ")" + g.who }
+func (g permissionSaid) words() string {
+	return g.Says + " (" + appCalled(g.App) + g.waits + ")" + g.who
+}
+
+// whenGiven are permissions that somebody gets or has then. One whose app the instance does not have now
+// says that it waits for it. What is taken away does not come back with its app, so it says nothing.
+func whenGiven(permissions []permissionSaid) []permissionSaid {
+	out := slices.Clone(permissions)
+	for i, one := range out {
+		if !one.Here {
+			out[i].waits = ", counts once this instance has it"
+		}
+	}
+	return out
+}
 
 // isMoney says of a permission by its name whether it is money.
 func isMoney(permission string) bool {
@@ -228,7 +245,7 @@ func (p *provider) personRolesWords(ctx context.Context, d *directory, args map[
 		return "", nil, err
 	}
 	details := slices.Concat(is.Approval, d.notShownLine(is.ID), told("Their roles then", quotedNames(is.Roles)), told("Stays, and gives nothing here", is.Kept),
-		permissionLines("Gains", is.Gains), permissionLines("Loses", is.Loses), permissionLines("Ends for good, and does not come back with a role", is.Ends))
+		permissionLines("Gains", whenGiven(is.Gains)), permissionLines("Loses", is.Loses), permissionLines("Ends for good, and does not come back with a role", is.Ends))
 	if len(is.Gains)+len(is.Loses) == 0 {
 		details = append(details, "What they can do stays the same.")
 	}
@@ -250,14 +267,14 @@ func (p *provider) personPermissionsWords(ctx context.Context, d *directory, arg
 		name, _ := one.(string)
 		then = append(then, inItsWords(name))
 	}
-	details := slices.Concat(is.Approval, d.notShownLine(is.ID), permissionLines("Gains", is.Gains), permissionLines("Loses", is.Loses))
+	details := slices.Concat(is.Approval, d.notShownLine(is.ID), permissionLines("Gains", whenGiven(is.Gains)), permissionLines("Loses", is.Loses))
 	if len(is.Gains)+len(is.Loses) == 0 {
 		details = append(details, "What they can do stays the same.")
 	}
 	if len(then) == 0 {
 		details = append(details, "Then they have nothing beside their roles.")
 	}
-	return "Change what " + who + " may do on the team of " + d.company() + " beside their roles.", append(details, permissionLines("Beside their roles then", then)...), nil
+	return "Change what " + who + " may do on the team of " + d.company() + " beside their roles.", append(details, permissionLines("Beside their roles then", whenGiven(then))...), nil
 }
 
 // inItsWords is a permission by its name.
@@ -266,7 +283,7 @@ func inItsWords(name string) permissionSaid {
 	for _, of := range auth.Permissions() {
 		for _, one := range of.Permissions {
 			if of.App == app && one.ID == id {
-				return permissionSaid{Permission: name, App: app, Says: one.Says}
+				return permissionSaid{Permission: name, App: app, Says: one.Says, Here: auth.InstanceHas(app)}
 			}
 		}
 	}
@@ -342,7 +359,7 @@ func roleWords(change string) func(*provider, context.Context, *directory, map[s
 		}
 		name := discovery.Quoted(is.Role.Name, discovery.LongestGroup)
 		of := " on the team of " + d.company() + "."
-		says, details := "", permissionLines("It gives then", gives)
+		says, details := "", permissionLines("It gives then", whenGiven(gives))
 		switch {
 		case isNew:
 			return "Make the role " + name + of, append(slices.Concat(is.Approval, details), "Nobody has it yet."), nil
@@ -394,7 +411,7 @@ func whoChanges(people []effect, room int) []string {
 		before string
 		of     func(effect) []permissionSaid
 	}{
-		{"Gained", func(e effect) []permissionSaid { return e.Gains }},
+		{"Gained", func(e effect) []permissionSaid { return whenGiven(e.Gains) }},
 		{"Lost", func(e effect) []permissionSaid { return e.Loses }},
 		{"Ends for good, and does not come back with a role", func(e effect) []permissionSaid { return e.Ends }},
 	}
@@ -522,8 +539,12 @@ func (p *provider) removeWords(ctx context.Context, d *directory, args map[strin
 	details := append(is.Approval, "Their sign-ins, passkeys, connections, tokens, badges and open invitations end now and don't come back.")
 	details = append(details, told("They lose the roles", quotedNames(is.Roles))...)
 	details = append(details, permissionLines("They lose beside the roles", is.Permissions)...)
-	by, order := map[string][]string{}, []string{}
+	by, order, off := map[string][]string{}, []string{}, []string{}
 	for _, one := range is.GoesOn {
+		if one.Kind == goeson.Off { // its name is the app's
+			off = append(off, one.Name)
+			continue
+		}
 		if by[one.Says] == nil {
 			order = append(order, one.Says)
 		}
@@ -532,6 +553,7 @@ func (p *provider) removeWords(ctx context.Context, d *directory, args map[strin
 	for _, says := range order {
 		details = append(details, told(strings.TrimSuffix(says, "."), by[says])...)
 	}
+	details = append(details, told("Nothing is deleted now in these apps, which are off here", off)...)
 	var settings []string
 	for _, one := range is.NamedIn {
 		settings = append(settings, settingCalled(one.Kind, one.ID))

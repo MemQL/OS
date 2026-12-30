@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	signin "github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/identity/magiclink"
 )
 
@@ -101,6 +102,59 @@ func TestAnOwnerInvitationHasItsOwnLetter(t *testing.T) {
 	invitation.Link = "not a link"
 	if s.deliverInvitation(t.Context(), endpoint, invitation) == nil || len(sent) != 3 {
 		t.Error("an invitation went out without its link")
+	}
+}
+
+// The letter of the connect page lets whoever opens it add a passkey, and says so. The one of the
+// shell signs somebody in, in the words that it always had. The sign-in node says which it is.
+func TestALetterSaysWhatItsLinkIsFor(t *testing.T) {
+	const endpoint, origin, base = "https://mail.communication.azure.com", "https://os.example.org", "https://identity.example.org"
+	for name, value := range map[string]string{"PROVIDER": "acs", "ORIGIN": origin, "FROM": "login@example.org"} {
+		t.Setenv("MEMQL_IDENTITY_BROWSER_"+name, value)
+	}
+	var sent []string
+	s := Service{secret: func(_ context.Context, k string) (string, error) {
+		return map[string]string{EndpointSecret: endpoint, AccessKeySecret: base64.StdEncoding.EncodeToString(make([]byte, 32))}[k], nil
+	}}
+	s.transport = captureLogin(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Content struct{ Subject, PlainText, HTML string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		sent = []string{body.Content.Subject, body.Content.PlainText, body.Content.HTML}
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	_, mail, err := magiclink.BrowserMailWithDelivery(signin.Config{BaseURL: base, CORSAllowedOrigins: []string{origin}},
+		func(ctx context.Context, from, to, link string, lifetime time.Duration) error {
+			return s.deliverSignIn(ctx, endpoint, from, to, link, lifetime)
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell, connect := origin+"/look#signin="+strings.Repeat("a", 43), base+magiclink.ConnectLetterPath+"#signin="+strings.Repeat("b", 43)
+	for _, one := range []struct {
+		purpose                    magiclink.LetterPurpose
+		link                       string
+		subject, lead, label, note string
+	}{
+		{magiclink.ForSignIn, shell, "Sign in to MemQL",
+			"Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in 10 minutes.",
+			"Sign in to MemQL", "If you did not request this email, ignore it."},
+		{magiclink.ForPasskey, connect, "Add a passkey to your account",
+			"Open this link to add a passkey to your account. With that passkey you then approve what you began. The link itself approves nothing. In a different browser, choose Generate code and enter the code in the browser where you started. Whoever has this code can add a passkey to your account and sign in as you. Give it to nobody. The link works once and expires in 10 minutes.",
+			"Add a passkey", "If you did not request this email, ignore it."},
+	} {
+		sent = nil
+		if err := mail.SendMagicLink(t.Context(), magiclink.SendInput{Email: "reader@example.org", LinkURL: one.link, ExpiresIn: 10 * time.Minute, For: one.purpose}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{one.subject, one.lead + "\n\n" + one.link + "\n\n" + one.note,
+			"<p>" + one.lead + "</p><p><a href=\"" + one.link + "\">" + one.label + "</a></p><p>" + one.note + "</p>"}
+		if !slices.Equal(sent, want) {
+			t.Errorf("sent %q, want %q", sent, want)
+		}
 	}
 }
 

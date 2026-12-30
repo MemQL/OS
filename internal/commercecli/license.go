@@ -41,7 +41,8 @@ func (p *permit) ask(ctx context.Context, log io.Writer) {
 		return
 	}
 	p.next = now.Add(p.held.Settings().UntilNext(now))
-	text, err := license.Fetch(ctx, p.transport, p.held.Settings())
+	has, _ := p.held.License()
+	text, err := license.Fetch(ctx, p.transport, p.held.Settings(), has.Number)
 	at := time.Now()
 	reading := license.Reading{Now: at, Text: text, CheckedAt: at, Answered: err == nil || errors.Is(err, license.ErrRefused),
 		WithoutSince: license.AskingSince(p.last.WithoutSince, p.last.CheckedAt, at)}
@@ -50,6 +51,11 @@ func (p *permit) ask(ctx context.Context, log io.Writer) {
 	}
 	if p.last = reading; errors.Join(err, p.held.Take(reading)) != nil {
 		fmt.Fprintln(log, "The license could not be fetched.")
+	}
+	// A question without a number says that the instance goes by no license. After the first one that
+	// is not so, and the licensor hears it now and not in an hour.
+	if now, _ := p.held.License(); has.Number == 0 && now.Number > 0 {
+		_, _ = license.Fetch(ctx, p.transport, p.held.Settings(), now.Number)
 	}
 }
 

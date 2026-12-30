@@ -1,1 +1,1 @@
-{"about":[],"code":"","gains":[{"app":"settings","appName":"Settings","permission":"settings/automations","says":"See the automations"}],"id":"tim","loses":[],"message":"","name":"Tim","ok":true,"rolesRevision":"2e631c4ed3a9105912872fb6a47d6f4d01b7e28cadda39dc952cc94f0413982d"}
+{"about":[],"code":"","gains":[{"app":"settings","appName":"Settings","here":true,"permission":"settings/automations","says":"See the automations"}],"id":"tim","loses":[],"message":"","name":"Tim","ok":true,"rolesRevision":"2e631c4ed3a9105912872fb6a47d6f4d01b7e28cadda39dc952cc94f0413982d"}

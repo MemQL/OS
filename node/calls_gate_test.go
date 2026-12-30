@@ -99,6 +99,7 @@ var clientCalls = map[string]string{
 	"deployables siteSandboxAuthorizeBrowser":     `its handler: only an owner or a developer of the site's account, signed in themselves`,
 	"discovery appDiscoveryGaps":                  `@requiresCapability("execute", "app:interface")`,
 	"discovery appForMe":                          `@requiresCapability("read", "app:interface")`,
+	"discovery instanceApps":                      `@requiresCapability("read", "app:interface/instance")`,
 	"discovery myApps":                            `@requiresCapability("read", "app:interface")`,
 	"email emailClearFeedbackReceiver":            `@requiresCapability("execute", "app:email/connection")`,
 	"email emailOperationSweep":                   `its handler: only the schedule`,

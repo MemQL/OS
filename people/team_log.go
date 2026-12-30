@@ -26,6 +26,56 @@ type happened struct {
 	says string
 	// alone is what a Manager does not read: how the Owner comes back in, and to whom they hand on.
 	alone bool
+	// app is the one that registered it (RegisterLog), with what is told of it. Those here have none.
+	app     string
+	details []LogDetail
+}
+
+// LogReader is for whom the entries of an app are.
+type LogReader int
+
+const (
+	LogForOwner           LogReader = iota + 1 // the Owner alone
+	LogForOwnerAndManager                      // Managers too
+)
+
+type (
+	// LogWords are what the log calls one kind of entry of an app, by the action that the app writes.
+	LogWords struct {
+		Action  string
+		Says    string // such as "Changed a role"
+		For     LogReader
+		Details []LogDetail // what else is told of it; nothing that is not named here is
+	}
+	// LogDetail is a field in the detail of an entry, a text or a list of texts, and what stands
+	// before it. A field with a person's name would keep it after they were erased.
+	LogDetail struct{ Field, Label string }
+)
+
+// RegisterLog adds the entries of an app that is linked into the program, for its init. Each says for
+// whom it is. The program does not start with one that says so wrongly, or that is there already.
+func RegisterLog(app string, all ...LogWords) {
+	for _, one := range all {
+		_, there := inTheLog[one.Action]
+		wrong := app == "" || one.Action == "" || there || strings.TrimSpace(one.Says) == "" || strings.Contains(one.Says, "_") ||
+			one.For != LogForOwner && one.For != LogForOwnerAndManager ||
+			slices.ContainsFunc(one.Details, func(d LogDetail) bool { return d.Field == "" || d.Label == "" })
+		if wrong {
+			panic(fmt.Sprintf("invalid or duplicate entry %q of the log, from the app %q", one.Action, app))
+		}
+		inTheLog[one.Action] = happened{says: one.Says, alone: one.For == LogForOwner, app: app, details: slices.Clone(one.Details)}
+	}
+}
+
+// actionsFor are the entries that the Owner reads, or a Manager.
+func actionsFor(owner bool) []string {
+	actions := []string{}
+	for _, action := range slices.Sorted(maps.Keys(inTheLog)) {
+		if owner || !inTheLog[action].alone {
+			actions = append(actions, action)
+		}
+	}
+	return actions
 }
 
 var inTheLog = map[string]happened{
@@ -53,6 +103,10 @@ var inTheLog = map[string]happened{
 	"manager_invitation_ended": {says: "The invitation to be the Manager ended"},
 	"manager_named":            {says: "Became the Manager"},
 	"manager_stopped":          {says: "Ended somebody's time as the Manager"},
+
+	"app_records_downloaded":      {says: "Began to download the records of an app"},
+	"app_records_download_whole":  {says: "Downloaded the records of an app to the end"},
+	"app_records_download_broken": {says: "A download of the records of an app broke off"},
 
 	"erasing_waits":   {says: "Erasing stopped and waits for the Owner"},
 	"erasing_goes_on": {says: "Let erasing go on"},
@@ -93,12 +147,12 @@ const (
 )
 
 // theLog is a page of these entries, the newest first. A change that was refused or failed is left
-// out. The session of an agent provider goes with the entry of its connection.
+// out, and a download that broke off is not: part of the records left. The session of an agent provider goes with the entry of its connection.
 const theLog = `WITH entries AS (
 	SELECT DISTINCT ON (id) id, payload FROM "MemoryNodes"
 	WHERE concept = 'v1:identity:auditEvent' AND payload->>'action' IN (SELECT jsonb_array_elements_text($1::jsonb)) ORDER BY id, "createdAt" DESC)
 SELECT id, (payload->>'occurredAt')::timestamptz, payload FROM entries
-WHERE coalesce(payload->>'outcome', '') IN ('', 'success') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')
+WHERE (coalesce(payload->>'outcome', '') IN ('', 'success') OR payload->>'action' = 'app_records_download_broken') AND NOT (payload->>'action' = 'session_created' AND coalesce(payload->'detail'->>'source', '') = 'assistant')
 	AND ($2 = '' OR ((payload->>'occurredAt')::timestamptz, id) < (nullif($2, '')::timestamptz, $3))
 ORDER BY 2 DESC, 1 DESC LIMIT $4`
 
@@ -206,6 +260,19 @@ func (e entry) details(names map[string]string) []string {
 		}
 	}
 	text := func(name string) string { text, _ := e.Detail[name].(string); return text }
+	if is := inTheLog[e.Action]; is.app != "" {
+		for _, one := range is.details {
+			words := []string{text(one.Field)}
+			list, _ := e.Detail[one.Field].([]any)
+			for _, item := range list {
+				word, _ := item.(string)
+				words = append(words, word)
+			}
+			add(one.Label, words...)
+		}
+		add("Agent provider", text("assistant"))
+		return lines
+	}
 	if strings.HasPrefix(e.Action, "team_role_") {
 		add("Role", text("name"))
 		add("Was called", text("oldName"))
@@ -226,6 +293,7 @@ func (e entry) details(names map[string]string) []string {
 	add("Brought in by", names[memql.BareShortId(text("broughtInBy"))])
 	add("Named by", names[memql.BareShortId(text("namedBy"))])
 	add("Agent provider", text("assistant"))
+	add("App", text("app"))
 	for _, day := range []struct{ name, label string }{{"expiresAt", "Until"}, {"opensAt", "Opens on"}} {
 		if at, err := time.Parse(time.RFC3339, text(day.name)); err == nil {
 			add(day.label, at.UTC().Format("2 January 2006"))
@@ -302,13 +370,7 @@ func (p *provider) teamLog(ctx context.Context, d *directory, args map[string]an
 		return nil, discovery.NotRead(errors.New("people: no database"))
 	}
 	owner := d.role == auth.AccountOwner
-	actions := []string{}
-	for _, action := range slices.Sorted(maps.Keys(inTheLog)) {
-		if owner || !inTheLog[action].alone {
-			actions = append(actions, action)
-		}
-	}
-	entries, err := p.entries(ctx, actions, after)
+	entries, err := p.entries(ctx, actionsFor(owner), after)
 	if err != nil {
 		return nil, discovery.NotRead(err)
 	}

@@ -31,7 +31,9 @@ func answersFile() string {
 type told struct {
 	Question, About string
 	Facts           []fact
-	Sales           bool // it tells a sum of the stores (sales_test.go), in the answer or in a letter that came of it
+	App             string   // whose the question is, where it is of one app
+	Off             []string // of the facts, those of an app that the instance does not have (answers_without_apps_live_test.go)
+	Sales           bool     // it tells a sum of the stores (sales_test.go), in the answer or in a letter that came of it
 }
 
 // this is whose a record is that the question itself was about.

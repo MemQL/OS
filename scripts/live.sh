@@ -109,10 +109,12 @@ function stop_nodes() {
 # What everybody gets (tests/live/answers_live_test.go) is asked of some forty instances, each with
 # a database of its own. On a Mac every question to a database goes through Docker's own port,
 # which takes most of the time, so there the test runs in Linux, beside the database.
+# test_answers_live <test>
 function test_answers_live() {
+    local test=$1
     [[ -z "${ANSWERS_RAW:-}" ]] || ANSWERS_RAW="$(cd "$ANSWERS_RAW" && pwd -P)" # the test runs in another folder
     if [[ -z "$db" || "$(uname -s)" != Darwin ]]; then
-        "${GO:-go}" test -tags live -count=1 -timeout 60m -v -run '^TestAnswersLive$' ./tests/live
+        "${GO:-go}" test -tags live -count=1 -timeout 60m -v -run "^$test\$" ./tests/live
         return
     fi
     local name names=()
@@ -122,7 +124,7 @@ function test_answers_live() {
     docker run --rm --name "$db-answers" --network "container:$db" "${names[@]}" \
         --env MEMQL_DATABASE_DSN="postgres://memql:memql_dev@127.0.0.1:5432/memql?sslmode=disable" \
         --volume "$PWD:$PWD" --volume "$work:$work" --workdir "$PWD/tests/live" --entrypoint "$work/answers.test" "$IMAGE" \
-        -test.run '^TestAnswersLive$' -test.timeout 60m -test.v
+        -test.run "^$test\$" -test.timeout 60m -test.v
 }
 
 function main() {
@@ -155,7 +157,7 @@ function main() {
     if [[ "${1:-}" == answers ]]; then
         [[ "${MEMQL_PLACES:-}" == off ]] || export ANSWERS_WRITE=1
         export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
-        test_answers_live
+        test_answers_live TestAnswersLive
         return
     fi
 
@@ -164,7 +166,7 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetCockpitLive|TestFleetWorkstationPasskeyLive|TestFleetCockpitNotSwitchedOnLive|TestFleetDatabaseLive|TestWorkstationIdentitiesLive|TestWorkstationInstancesLive|TestWorkstationCounterLive|TestWorkstationAdapterLive|TestWorkstationProfilesLive|TestWorkstationImageLive|TestWorkstationApprovalLive|TestWorkstationClientLive|TestWorkstationRebuildLive|TestWorkstationPauseLockLive|TestWorkstationMissedStartLive|TestWorkstationResumeEnrollmentLive|TestWorkstationHandoffRaceLive|TestFleetErasesSomebodyLive|TestTheDatabaseStoodStillLive|TestFleetManyWaitingLive|TestFleetAccountsWaitApartLive|TestFleetLooksAtWhatIsOpenLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestDeploymentRunsLive|TestAbandonedRunsLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestCampaignRightsLive|TestWhoGetsThemLive|TestNewsletterSignupLive|TestJourneysLive|TestAppsEndAndComeBackLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestLostPasskeyLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive|TestAssistantApprovalLive|TestPeopleLive|TestFleetAndPeopleLive|TestMemberAndViewerLive|TestFleetWaitsForTheLetterLive|TestAWebsiteWaitsForTheLetterLive|TestAWebsiteWorksWithoutItsPersonLive|TestARepositoryOutlivesItsPersonLive|TestPeopleCommandLive|TestTeamRolesLive|TestTeamPagesLive|TestTheTeamThroughAnAgentProviderLive|TestPeopleComeAndGoLive|TestEveryTableSaysWhatBecomesOfItLive|TestNewslettersLive|TestEveryUseHasItsPermission|TestWhatGoesOnAfterItsAnswerIsNamed|TestATickIsEnoughLive|TestATickIsEnoughForEachStepLive|TestEachKindIsReadByItsPermissionLive|TestAManagerSetsMailUpLive|TestAnswersLive)$}"
+    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetCockpitLive|TestFleetWorkstationPasskeyLive|TestFleetCockpitNotSwitchedOnLive|TestFleetDatabaseLive|TestWorkstationIdentitiesLive|TestWorkstationInstancesLive|TestWorkstationCounterLive|TestWorkstationAdapterLive|TestWorkstationProfilesLive|TestWorkstationImageLive|TestWorkstationApprovalLive|TestWorkstationClientLive|TestWorkstationRebuildLive|TestWorkstationPauseLockLive|TestWorkstationMissedStartLive|TestWorkstationResumeEnrollmentLive|TestWorkstationHandoffRaceLive|TestFleetErasesSomebodyLive|TestTheDatabaseStoodStillLive|TestFleetManyWaitingLive|TestFleetAccountsWaitApartLive|TestFleetLooksAtWhatIsOpenLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestDeploymentRunsLive|TestAbandonedRunsLive|TestOwnerToolLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestCampaignRightsLive|TestWhoGetsThemLive|TestNewsletterSignupLive|TestJourneysLive|TestAppsEndAndComeBackLive|TestTheOwnersFileLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestLostPasskeyLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive|TestAssistantApprovalLive|TestPeopleLive|TestFleetAndPeopleLive|TestMemberAndViewerLive|TestFleetWaitsForTheLetterLive|TestAWebsiteWaitsForTheLetterLive|TestAWebsiteWorksWithoutItsPersonLive|TestARepositoryOutlivesItsPersonLive|TestPeopleCommandLive|TestTeamRolesLive|TestTeamPagesLive|TestTheTeamThroughAnAgentProviderLive|TestPeopleComeAndGoLive|TestEveryTableSaysWhatBecomesOfItLive|TestNewslettersLive|TestEveryUseHasItsPermission|TestWhatGoesOnAfterItsAnswerIsNamed|TestATickIsEnoughLive|TestATickIsEnoughForEachStepLive|TestEachKindIsReadByItsPermissionLive|TestAManagerSetsMailUpLive|TestAnswersLive|TestAnswersWithoutAppsLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))"
     export LIVE_SIGNIN_LOG="$work/identity.log" LIVE_API_LOG="$work/bff.log"
@@ -174,14 +176,17 @@ function main() {
     # together they take 20 to 40 minutes, the longer the busier the machine is.
     # Go gives a package ten.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -timeout 60m -v -skip "^(TestAnswersLive|TestATickIsEnoughLive|$BY_ROLE)\$" -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 60m -v -skip "^(TestAnswersLive|TestAnswersWithoutAppsLive|TestATickIsEnoughLive|$BY_ROLE)\$" -run "$pattern" ./tests/live || status=$?
     # This one changes one website more than thirty times a minute. The automation
     # that follows would be stopped as one that goes in circles, and a program
     # reads that limit when it starts.
     if "${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -cx TestATickIsEnoughLive >/dev/null; then
         MEMQL_MAX_AUTOMATION_EXECUTIONS_PER_ROW=1000 "${GO:-go}" test -tags live -count=1 -timeout 20m -v -run '^TestATickIsEnoughLive$' ./tests/live || status=$?
     fi
-    if "${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -cx TestAnswersLive >/dev/null; then test_answers_live || status=$?; fi
+    local answers
+    for answers in TestAnswersLive TestAnswersWithoutAppsLive; do
+        if "${GO:-go}" test -tags live -list "$pattern" ./tests/live | grep -cx "$answers" >/dev/null; then test_answers_live "$answers" || status=$?; fi
+    done
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?
