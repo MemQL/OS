@@ -31,8 +31,8 @@ type (
 		Email string `json:"email"`
 		Until string `json:"until"`
 	}
-	// waiting is something of an app that worked through somebody who has left, and that somebody
-	// else has to take over.
+	// waiting is something of an app that worked through somebody's connection and stands still, until
+	// somebody connects it again.
 	waiting struct {
 		App     string `json:"app"`
 		AppName string `json:"appName"`
@@ -64,8 +64,8 @@ const noKeyFetched = `SELECT NOT EXISTS (SELECT FROM (SELECT DISTINCT ON (id) pa
 	WHERE payload->>'identityType' = 'recovery_key' AND payload->>'active' = 'true' AND coalesce(payload->'credentials'->>'claimedAt', '') <> ''
 		AND coalesce(nullif(payload->'credentials'->>'boundOwnerUserId', ''), payload->>'userId') IN ($1, 'v1:identity:user:' || $1))`
 
-// whoLeft is everybody who is off the team, by the bare id and the name.
-const whoLeft = `SELECT regexp_replace(id, '^v1:identity:user:', ''), coalesce(payload->>'displayName', '') FROM (
+// whoLeft is everybody who is off the team, by the bare id.
+const whoLeft = `SELECT regexp_replace(id, '^v1:identity:user:', '') FROM (
 		SELECT DISTINCT ON (id) id, payload FROM "MemoryNodes" WHERE concept = 'v1:identity:user' ORDER BY id, "createdAt" DESC) newest
 	WHERE coalesce(payload->>'removedAt', '') <> '' OR coalesce(payload->>'erasedAt', '') <> '' ORDER BY 1`
 
@@ -159,36 +159,48 @@ func (p *provider) teamMine(ctx context.Context, who caller, args map[string]any
 	return out, nil
 }
 
-// waits is what of the apps waits for somebody else because its person is off the team.
+// waits is what of the apps stands still until somebody connects it again: because its person is off
+// the team, came back without the permission, or lost it, or because the connection itself ended.
 func (p *provider) waits(ctx context.Context) ([]waiting, error) {
+	gone, err := p.offNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	things, err := goeson.StandsStill(ctx, p.db, gone)
+	if err != nil {
+		return nil, err
+	}
+	people := []string{}
+	for _, one := range things {
+		people = append(people, one.Person)
+	}
+	names, err := p.namesNow(ctx, people)
+	if err != nil {
+		return nil, err
+	}
+	all := []waiting{}
+	for _, one := range things {
+		all = append(all, waiting{one.App, appCalled(one.App), one.Kind, one.ID, one.Name, one.Says, named{one.Person, names[one.Person]}})
+	}
+	slices.SortFunc(all, func(a, b waiting) int {
+		return slices.Compare([]string{a.App, strings.ToLower(a.Name), a.ID}, []string{b.App, strings.ToLower(b.Name), b.ID})
+	})
+	return all, nil
+}
+
+// offNow is everybody who is off the team.
+func (p *provider) offNow(ctx context.Context) (gone []string, err error) {
 	rows, err := p.db.QueryContext(ctx, whoLeft)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	people, names := []string{}, map[string]string{}
 	for rows.Next() {
-		var id, name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		people, names[id] = append(people, id), name
+		gone = append(gone, id)
 	}
-	if err := rows.Err(); err != nil || len(people) == 0 {
-		return []waiting{}, err
-	}
-	things, err := goeson.Waiting(ctx, p.db, people)
-	if err != nil {
-		return nil, err
-	}
-	all := []waiting{}
-	for _, person := range people {
-		for _, one := range things[person] {
-			all = append(all, waiting{one.App, appCalled(one.App), one.Kind, one.ID, one.Name, one.Says, named{person, names[person]}})
-		}
-	}
-	slices.SortStableFunc(all, func(a, b waiting) int {
-		return slices.Compare([]string{a.App, strings.ToLower(a.Name), a.ID}, []string{b.App, strings.ToLower(b.Name), b.ID})
-	})
-	return all, nil
+	return gone, rows.Err()
 }

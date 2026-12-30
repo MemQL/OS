@@ -46,8 +46,17 @@ func Rows(ctx context.Context, db Reader, kind string, people []string, fields .
 	for _, field := range fields {
 		in += fmt.Sprintf(" OR payload->>'%s' IN (SELECT jsonb_array_elements_text($2::jsonb))", field)
 	}
+	return rowsWhere(ctx, db, kind, in, kind, string(named))
+}
+
+// Marked are the records of a kind in which a field is not empty.
+func Marked(ctx context.Context, db Reader, kind, field string) ([]Row, error) {
+	return rowsWhere(ctx, db, kind, "coalesce(payload->>$2, '') <> ''", kind, field)
+}
+
+func rowsWhere(ctx context.Context, db Reader, kind, where string, args ...any) ([]Row, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, payload FROM (SELECT DISTINCT ON (id) id, payload FROM "MemoryNodes" WHERE concept = $1 ORDER BY id, "createdAt" DESC) newest
-		WHERE `+in+` ORDER BY id`, kind, string(named))
+		WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("the records of %s: %w", kind, err)
 	}
@@ -91,37 +100,53 @@ func spelled(people []string) []string {
 // service. Without them it stands still until somebody else connects it.
 const Connection = "connection"
 
+// Still is such a thing that stands still, and through whom it worked, by the bare id.
+type Still struct {
+	Person string
+	memql.GoesOn
+}
+
 var (
-	mu    sync.Mutex
-	reads = map[string]func(context.Context, Reader, []string) (map[string][]memql.GoesOn, error){}
+	mu     sync.Mutex
+	stands = map[string]func(context.Context, Reader, []string) ([]Still, error){}
 )
 
-// Waiting is what of every app stands still because its person has left, by their bare id.
-func Waiting(ctx context.Context, db Reader, people []string) (map[string][]memql.GoesOn, error) {
+// RegisterStill says how to read what of an app stands still, whoever it worked through and
+// whatever they lost. gone are those who are off the team, by the bare id: an app may not have
+// noticed yet.
+func RegisterStill(app string, read func(ctx context.Context, db Reader, gone []string) ([]Still, error)) {
 	mu.Lock()
-	all := maps.Clone(reads)
+	defer mu.Unlock()
+	if _, twice := stands[app]; twice {
+		panic(fmt.Sprintf("goeson.RegisterStill: %s has said so already", app))
+	}
+	stands[app] = read
+}
+
+// StandsStill is what of every app stands still now.
+func StandsStill(ctx context.Context, db Reader, gone []string) (all []Still, err error) {
+	mu.Lock()
+	reads := maps.Clone(stands)
 	mu.Unlock()
-	waits := map[string][]memql.GoesOn{}
-	for app, read := range all {
-		things, err := read(ctx, db, people)
+	for app, read := range reads {
+		some, err := read(ctx, db, gone)
 		if err != nil {
-			return nil, fmt.Errorf("what of %s waits: %w", app, err)
+			return nil, fmt.Errorf("what of %s stands still: %w", app, err)
 		}
-		for person, theirs := range things {
-			for _, thing := range theirs {
-				if thing.Kind == Connection {
-					thing.App = app
-					waits[person] = append(waits[person], thing)
-				}
-			}
+		for _, one := range some {
+			one.App = app
+			all = append(all, one)
 		}
 	}
-	return waits, nil
+	return all, nil
 }
 
 // Register says how to read what of an app goes on. Read calls add for each thing and person.
 func Register(app string, read func(ctx context.Context, db Reader, people []string, add func(person string, thing memql.GoesOn)) error) {
-	whole := func(ctx context.Context, db Reader, people []string) (map[string][]memql.GoesOn, error) {
+	memql.RegisterGoesOn(app, func(ctx context.Context, db *sql.DB, people []string) (map[string][]memql.GoesOn, error) {
+		if db == nil {
+			return nil, errors.New("this node has no database")
+		}
 		all := map[string][]memql.GoesOn{}
 		err := read(ctx, db, people, func(person string, thing memql.GoesOn) {
 			if slices.Contains(people, person) {
@@ -132,14 +157,5 @@ func Register(app string, read func(ctx context.Context, db Reader, people []str
 			return nil, err
 		}
 		return all, nil
-	}
-	memql.RegisterGoesOn(app, func(ctx context.Context, db *sql.DB, people []string) (map[string][]memql.GoesOn, error) {
-		if db == nil {
-			return nil, errors.New("this node has no database")
-		}
-		return whole(ctx, db, people)
 	})
-	mu.Lock()
-	defer mu.Unlock()
-	reads[app] = whole
 }

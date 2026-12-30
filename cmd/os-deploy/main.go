@@ -66,7 +66,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   people     [--account ID]
   person-invite --email ADDRESS --role ROLE [--name NAME] [--account ID]
   person-role --person ID|ADDRESS --role ROLE [--account ID] [--let-money-end]
-  person-remove --person ID|ADDRESS [--account ID] [--check]
+  person-remove --person ID|ADDRESS [--account ID] [--check] [--revision REVISION]
   person-return --person ID|ADDRESS --role ROLE
   person-link --person ID|ADDRESS [--account ID]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
@@ -308,7 +308,7 @@ var commands = map[string]specification{
 	"email-move":     {"account site file", ""},
 	"people":         {"", "account"},
 	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
-	"person-remove": {"person", "account"}, "person-return": {"person role", ""}, "person-link": {"person", "account"},
+	"person-remove": {"person", "account revision"}, "person-return": {"person role", ""}, "person-link": {"person", "account"},
 	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
@@ -614,7 +614,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "person-role":
 		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"], v["let-money-end"] != "")
 	case "person-remove":
-		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"], v["check"] != "")
+		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"], v["revision"], v["check"] != "")
 	case "person-return":
 		return deploycmd.PersonReturn(ctx, call, v["person"], v["role"])
 	case "person-link":

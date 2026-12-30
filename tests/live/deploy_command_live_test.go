@@ -316,8 +316,12 @@ func testDeployCommandLive(t *testing.T) {
 		if _, said := run(admin, false, "person-role", "--person", "developer-one", "--role", "marketing"); !strings.Contains(said, "only the Owner and the Managers of this instance") {
 			t.Errorf("person-role as a member says %q", said)
 		}
-		if _, said := run(owner, false, "person-remove", "--person", "admin-one"); !strings.Contains(said, "takes nobody off the team") {
+		// Nobody is removed without a look first, which says what it comes to and changes nothing.
+		if _, said := run(owner, false, "person-remove", "--person", "admin-one"); !strings.Contains(said, "--check first") {
 			t.Errorf("person-remove says %q", said)
+		}
+		if look, _ := run(owner, true, "person-remove", "--person", "admin-one", "--check"); look["removed"] != false || look["revision"] == nil || look["revision"] == "" || look["signIns"] == nil || look["namedIn"] == nil {
+			t.Errorf("a look at a removal says %v", look)
 		}
 	}
 	checkSandbox(t, ctx, public, draftHost, admin, false)

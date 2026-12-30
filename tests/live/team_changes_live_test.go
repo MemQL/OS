@@ -12,8 +12,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -104,6 +107,14 @@ func asksForAKey(t *testing.T, ctx context.Context, owner *livePerson) string {
 	return key
 }
 
+func namesIn(roles any) (names []string) {
+	list, _ := roles.([]any)
+	for _, one := range list {
+		names = append(names, fmt.Sprint(one.(map[string]any)["name"]))
+	}
+	return names
+}
+
 func TestPeopleComeAndGoLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
@@ -114,8 +125,8 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 	acs := &endToEndACS{key: key, next: http.DefaultTransport}
 	http.DefaultTransport = acs
 	t.Cleanup(func() { http.DefaultTransport = acs.next })
-	dsn := dbtest.EmptyDatabase(t, "people come and go")
-	for name, value := range map[string]string{auth.PlacesEnv: "on", "MEMQL_DATABASE_DSN": dsn, "MEMQL_FILE_STORAGE_DIR": t.TempDir(), "MEMQL_DOMAIN": "example.test", "MEMQL_FLEET": "on",
+	dsn, files := dbtest.EmptyDatabase(t, "people come and go"), t.TempDir()
+	for name, value := range map[string]string{auth.PlacesEnv: "on", "MEMQL_DATABASE_DSN": dsn, "MEMQL_FILE_STORAGE_DIR": files, "MEMQL_DOMAIN": "example.test", "MEMQL_FLEET": "on",
 		"MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS": shellOrigin, secret.EnvMasterKey: hex.EncodeToString(master)} {
 		t.Setenv(name, value)
 	}
@@ -129,7 +140,7 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 	}
 	node, first, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+first)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, web, api := startSourceTestNode(t, ctx, "bff")
 	_, sites, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, first)
 	owner.connect(t, ctx, api)
@@ -148,6 +159,9 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 		people[id] = enrolAs(t, ctx, first, by, id, "user")
 		people[id].connect(t, ctx, api)
 	}
+	// Her name is no part of her id, since the name stays.
+	exec(`UPDATE "MemoryNodes" SET payload = payload || '{"displayName": "Kim Example"}' WHERE id = 'v1:identity:user:cleo'`)
+	node.Engine().InvalidateCacheForConcept("v1:identity:user")
 	hosted := separateOwnerRoles(t, ctx, endpoint)
 
 	// on are the people on the team, for the Owner.
@@ -238,9 +252,18 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 	goes(1)
 	is("after the seven days", "ana", "cleo", "dan")
 
-	// Somebody is removed and brought back with a role.
+	// Somebody is removed and brought back with a role. They have that role again and nothing else:
+	// not what they had beside it, and no passkey, sign-in or connection of before.
+	mayToo(t, ctx, owner, "dan", "fleet/add")
 	takenOff(t, ctx, owner, "dan")
 	is("without Dan", "ana", "cleo")
+	oldSignIn := func(when string) {
+		t.Helper()
+		if status, _ := apiCall(t, ctx, web, people["dan"].token, "builtin teamMine()"); status != http.StatusUnauthorized {
+			t.Errorf("%s a sign-in of before is answered %d", when, status)
+		}
+	}
+	oldSignIn("without Dan")
 	var gone map[string]any
 	removed, _ := asks(owner, "teamRemoved", nil)["people"].([]any)
 	for _, one := range removed {
@@ -252,11 +275,54 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 		t.Fatalf("bringing Dan back: %v", done)
 	}
 	is("with Dan again", "ana", "cleo", "dan")
+	oldSignIn("with Dan again")
+	dan, held := asks(owner, "teamPerson", fm{"id": "dan"}), 0
+	for _, app := range dan["apps"].([]any) {
+		permissions, _ := app.(map[string]any)["permissions"].([]any)
+		for _, one := range permissions {
+			one := one.(map[string]any)
+			if one["held"] == true {
+				held++
+			}
+			if one["ticked"] == true {
+				t.Errorf("Dan has %v again, beside his role", one["permission"])
+			}
+		}
+	}
+	if held == 0 || !slices.Equal(namesIn(dan["roles"]), []string{"Marketing"}) {
+		t.Errorf("Dan has the roles %v again, and %d permissions", dan["roles"], held)
+	}
+	var works int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT DISTINCT ON (id) payload FROM "MemoryNodes" WHERE concept = 'v1:identity:identity' ORDER BY id, "createdAt" DESC) newest
+		WHERE payload->>'active' = 'true' AND payload->>'userId' IN ('dan', 'v1:identity:user:dan')`).Scan(&works); err != nil || works != 0 {
+		t.Errorf("%d keys of before let Dan in: %v", works, err)
+	}
+	browser := func(path string, session []*http.Cookie, body any) (shellAnswer, []*http.Cookie) {
+		t.Helper()
+		a := pageRequest{method: http.MethodPost, address: hosted, host: identityHost, path: path, origin: shellOrigin, cookies: session, body: body}.send(t, ctx)
+		return a, (&http.Response{Header: a.header}).Cookies()
+	}
+	_, asked := browser("/auth/email/request", nil, fm{"email": "dan@example.test", "path": "/"})
+	token := ""
+	for until := time.Now().Add(12 * time.Second); token == "" && time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		for _, mail := range acs.sent("dan@example.test") {
+			if _, link, has := strings.Cut(mail.Text, "#signin="); has {
+				token, _, _ = strings.Cut(link, "\n")
+			}
+		}
+	}
+	connectionSecret("letter's token", token)
+	_, session := browser("/auth/email/complete", asked, fm{"token": token})
+	if in, _ := browser("/auth/refresh", session, nil); in.status != http.StatusOK {
+		t.Errorf("a letter lets Dan in again: %s", said(in))
+	}
 
 	// Somebody leaves by themselves, with things of theirs in the tables of an app.
 	mayToo(t, ctx, owner, "cleo", "fleet/add")
 	pairMachine(t, ctx, people["cleo"], sites, "desk")
-	foretold(t, ctx, owner, "cleo", "fleet computer 1 computer")
+	hers := seedsOf(t, ctx, db, "cleo", files)
+	goesOnOfHers := []string{"campaigns automation Paused", "deployables website cleo-site.example.test", "fleet computer 1 computer"}
+	foretold(t, ctx, owner, "cleo", goesOnOfHers...)
 	// An address of hers is in a setting, and a Manager can change it. It leaves what the setting
 	// said earlier, too, when she is erased.
 	setting := func(address string) {
@@ -267,48 +333,22 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 		}
 	}
 	setting("cleo@example.test")
-	if in := fmt.Sprint(foretold(t, ctx, owner, "cleo", "fleet computer 1 computer")["namedIn"]); in != "[map[id:News kind:campaigns]]" {
+	if in := fmt.Sprint(foretold(t, ctx, owner, "cleo", goesOnOfHers...)["namedIn"]); in != "[map[id:News kind:campaigns]]" {
 		t.Errorf("before Cleo is removed one reads that her address is in %s", in)
 	}
 	setting("news@example.test")
 	left := people["cleo"].onThePage(t, ctx, hosted, "/auth/leave", fm{})
-	if goesOn, _ := left["goesOn"].([]any); len(goesOn) != 1 {
+	if goesOn, _ := left["goesOn"].([]any); len(goesOn) != len(goesOnOfHers) {
 		t.Errorf("before Cleo leaves she reads of %v", left["goesOn"])
 	}
 	is("without Cleo", "ana", "dan")
 
-	// names counts the rows of the database that have these words, by their table.
-	names := func(words string) (in []string) {
-		t.Helper()
-		rows, err := db.QueryContext(ctx, `SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1`)
-		if err != nil {
-			t.Fatal(err)
+	// All that is stored of her is there before, so that the look afterwards proves something.
+	had := whereNamed(t, ctx, db, "cleo", "cleo@example.test")
+	for _, place := range append(hers.goes, hers.stays...) {
+		if !slices.Contains(had, place) {
+			t.Errorf("before Cleo is erased nothing of her is in %s", place)
 		}
-		defer rows.Close()
-		var tables []string
-		for rows.Next() {
-			var table string
-			if err := rows.Scan(&table); err != nil {
-				t.Fatal(err)
-			}
-			tables = append(tables, table)
-		}
-		for _, table := range tables {
-			var count int
-			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` x WHERE position($1 IN replace(replace(x::text, '""', '"'), ' ', '')) > 0`, words).Scan(&count); err != nil {
-				t.Fatal(err)
-			}
-			if count > 0 {
-				in = append(in, table)
-			}
-		}
-		return in
-	}
-	if in := names("cleo@example.test"); len(in) == 0 {
-		t.Error("nothing has the address of Cleo before she is erased")
-	}
-	if in := names(`"Person":"cleo"`); !slices.Contains(in, "public.fleet_machine") {
-		t.Errorf("Cleo's computer is in %v", in)
 	}
 	erased := func(want int) {
 		t.Helper()
@@ -324,13 +364,16 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 			ELSE jsonb_set(payload, '{removedAt}', to_jsonb(to_char(((payload->>'removedAt')::timestamptz - interval '31 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))) END))).* FROM old`)
 	node.Engine().InvalidateCacheForConcept("v1:identity:user")
 	erased(1)
-	for _, words := range []string{"cleo@example.test", `"Person":"cleo"`} {
-		if in := names(words); len(in) > 0 {
-			t.Errorf("%s is still in %v after the thirty days", words, in)
+	for _, place := range whereNamed(t, ctx, db, "cleo", "cleo@example.test") {
+		if mayStay(place) == "" {
+			t.Errorf("after the thirty days Cleo is still in %s", place)
 		}
 	}
+	if _, err := os.Stat(hers.file); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file that Cleo uploaded: %v", err)
+	}
 	var name string
-	if err := db.QueryRowContext(ctx, `SELECT payload->>'displayName' FROM "MemoryNodes" WHERE id = 'v1:identity:user:cleo'`).Scan(&name); err != nil || name != "cleo" {
+	if err := db.QueryRowContext(ctx, `SELECT payload->>'displayName' FROM "MemoryNodes" WHERE id = 'v1:identity:user:cleo'`).Scan(&name); err != nil || name != "Kim Example" {
 		t.Errorf("of Cleo the name %q is left: %v", name, err)
 	}
 
@@ -411,7 +454,7 @@ func TestPeopleComeAndGoLive(t *testing.T) {
 	people["ana"].connect(t, ctx, api)
 	for who, p := range map[string]*livePerson{"the Owner": owner, "the Manager": people["ana"]} {
 		all := log(p)
-		for _, words := range []string{"Took somebody off the team", "Kept somebody on the team", "Brought somebody back dan", "cleo Left the team", "The data of somebody was erased cleo", "Signed in"} {
+		for _, words := range []string{"Took somebody off the team", "Kept somebody on the team", "Brought somebody back dan", "Kim Example Left the team", "The data of somebody was erased Kim Example", "Signed in"} {
 			if !strings.Contains(all, words) {
 				t.Errorf("%s does not read %q in\n%s", who, words, all)
 			}
