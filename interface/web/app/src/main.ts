@@ -51,8 +51,9 @@ async function readSettings(signal: AbortSignal): Promise<unknown> {
 // A mail client can reuse an open tab. A fragment-only navigation
 // otherwise skips startup, leaving the link visible and unhandled.
 // Re-enter through the same early fragment removal as a fresh tab.
+// The page about the people is MemQL OS's, which is loaded in the place of this one.
 window.addEventListener("hashchange", () => {
-  if (/^#(?:signin|invite|verify|handoff)=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
+  if (/^#(?:people|(?:signin|invite|verify|handoff|manager)=[a-zA-Z0-9_-]{43})$/.test(location.hash)) location.reload();
 });
 
 startPage(

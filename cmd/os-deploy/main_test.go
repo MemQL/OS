@@ -1088,7 +1088,7 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		{[]string{"person-role", "--person", "ana", "--role", "member", "--let-money-end"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
 		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}, builtin myPermissions {}"},
 		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},
-		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},
+		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}, builtin myPermissions {}"},
 		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
 		{[]string{"person-roles", "--wholesale", "g1"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, builtin grantSet {}"},
 		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},

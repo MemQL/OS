@@ -154,7 +154,8 @@ func TestApp(t *testing.T) {
 	t.Cleanup(func() { close(done) })
 
 	policy = build.Policy(openServer.URL, limitedServer.URL, closed)
-	config, err = json.Marshal(map[string]string{
+	config, err = json.Marshal(map[string]any{
+		"codes":   teamCodes(t),
 		"standin": openServer.URL,
 		"limited": limitedServer.URL,
 		"closed":  closed,

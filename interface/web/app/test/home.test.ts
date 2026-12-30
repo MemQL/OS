@@ -29,7 +29,7 @@ function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>
   const clock = fakePorts().clock;
   const ended: string[] = [];
   const about = owners ? { readOwnership: async () => owners, ownership: (v: Ownership) => void ended.push("ownership " + JSON.stringify(v)) } : {};
-  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
+  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), openPeople: () => ended.push("openPeople"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -56,8 +56,9 @@ test("home shows the person's name, account and role", async () => {
   same(primary.flow.state().facts, { name: "Instance Owner", account: "Example Organization", role: "auditor" }, "the primary account, a role with no word");
 
   await home.flow.act("openScreens");
+  await home.flow.act("openPeople");
   await home.flow.act("signOut");
-  same(home.ended, ["openScreens", "signOut"], "the ends");
+  same(home.ended, ["openScreens", "openPeople", "signOut"], "the ends");
 });
 
 test("home says what somebody is in a word, whatever they are", () => {
@@ -163,6 +164,15 @@ test("home says to its person and to the owners that a recovery key was used, an
   const unreadable = homeWith({ currentUser: USER, myAccounts: withRecovery({ opensAt: "soon", own: true, owns: "instance" }) });
   await settled();
   same([unreadable.flow.state().notice, unreadable.flow.state().facts?.recovery], [{ id: "recovery-own" }, undefined], "a time that cannot be read hides nothing else");
+});
+
+test("while the letter about a used recovery key has not gone out, home says when its day begins and what to do", async () => {
+  for (const opensAt of [undefined, ""]) {
+    const home = homeWith({ currentUser: USER, myAccounts: withRecovery({ opensAt, letterOwed: true, own: true, owns: "instance" }) });
+    await settled();
+    same([home.flow.state().step, home.flow.state().notice], ["home", { id: "recovery-own" }], "the notice");
+    same(home.flow.state().facts?.recovery, "A day after its letter goes out. It hasn’t yet: if none comes, tell whoever runs the instance.", "from when it works");
+  }
 });
 
 test("home says to the Instance Owner that they have no recovery key, and nothing where there is nothing to say", async () => {

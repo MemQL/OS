@@ -3,7 +3,7 @@
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
 import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
-import { drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, unstage } from "./fixtures";
+import { drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, teamView, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, IdentityPort, Result, Session } from "../src/ports";
 import type { Reply } from "../src/flow/ownership";
 import { plain } from "../src/draw/plain/plain";
@@ -73,6 +73,7 @@ function pageAt(
     ownership?: IdentityPort["ownership"];
     oneOwner?: boolean;
     loadOwnership?: SignedInDeps["loadOwnership"];
+    loadTeam?: SignedInDeps["loadTeam"];
   } = {},
 ) {
   const log: string[] = [];
@@ -84,7 +85,10 @@ function pageAt(
     return Promise.resolve(answers.shift() ?? NO_SESSION);
   };
   if (o.ownership) ports.identity.ownership = o.ownership;
-  if (o.oneOwner) ports.identity.oneOwner = true;
+  if (o.oneOwner) {
+    ports.identity.oneOwner = true;
+    ports.identity.team = (path, body, token) => (path === "ownership" ? o.ownership!(body, token) as Promise<Result<Record<string, unknown>>> : Promise.resolve({ ok: true, value: {} }));
+  }
   const reads: string[] = [];
   const left: string[] = [];
   const host = stage(1280);
@@ -97,7 +101,8 @@ function pageAt(
     ownHost: OWN,
     loadGenerated: o.loadGenerated,
     loadOwnership: o.loadOwnership,
-    ...(o.ownership ? { passkey: ports.passkey, views: { read: async () => ({ ok: true, value: ownerView("ownership") }) } } : {}),
+    loadTeam: o.loadTeam,
+    ...(o.ownership ? { passkey: ports.passkey, views: { read: async (screen: string) => ({ ok: true, value: o.oneOwner ? teamView(screen) : ownerView("ownership") }) } } : {}),
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
@@ -1306,7 +1311,8 @@ const pressAction = (host: HTMLElement, id: string) => own<HTMLButtonElement>(ho
 test("the one Owner invites the next although the token ran out while the form was open", async () => {
   let good = SESSION.accessToken;
   const calls: [unknown, string | undefined][] = [];
-  const page = pageAt("/", "", [{ ok: true, value: SESSION }, RENEWED], HOME, {
+  const people = rows({ people: [{ id: "me", name: "Olga", email: "olga@example.test", role: "owner", me: true }], next: "" });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }, RENEWED], () => fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, peopleList: people }), {
     oneOwner: true,
     ownership: async (body, token) => {
       calls.push([body.credential ? "confirm" : body.action, token]);
@@ -1326,9 +1332,14 @@ test("the one Owner invites the next although the token ran out while the form w
     box.value = "next@example.test";
     box.dispatchEvent(new Event("input", { bubbles: true }));
     good = "access-2";
+    page.ports.clock.advance(600);
+    pressAction(page.host, "next");
+    await until("what is signed is drawn", () => page.host.dataset.step === "confirm");
+    page.ports.clock.advance(600);
     pressAction(page.host, "send");
     await until("the invitation is pending", () => page.host.dataset.step === "pending");
-    same(calls, [["home", "access-1"], ["invite", "access-1"], ["invite", "access-2"], ["confirm", "access-2"]], "the calls and their tokens");
+    same(page.address.pathname, "/identity/ownership", "the address");
+    same(calls, [["home", "access-1"], ["read", "access-1"], ["invite", "access-1"], ["invite", "access-2"], ["confirm", "access-2"]], "the calls and their tokens");
     same(page.ports.calls.filter((c) => c === "identity.refresh").length, 2, "sessions asked for: at the start and once more");
   } finally {
     await page.stop();
@@ -1357,6 +1368,26 @@ test("an ownership call after the session has ended shows the signed-out screen,
     } finally {
       await page.stop();
     }
+  }
+});
+
+test("a page about who has the instance opens at its address, and says when it has not come", async () => {
+  const loads: string[] = [];
+  const page = pageAt("/identity/ownership", "", [{ ok: true, value: SESSION }], HOME, {
+    oneOwner: true,
+    ownership: async () => ({ ok: true, value: { instance: true } }),
+    loadTeam: (address) => (loads.push(address), loads.length === 1 ? Promise.reject(new Error("offline")) : import(address)),
+  });
+  try {
+    await until("a way to try again is there", () => page.host.textContent === "This page has not come. Try again");
+    page.host.querySelector("button")!.click();
+    await until("the page is drawn", () => page.host.dataset.step === "both");
+    ok(loads[0] !== loads[1] && loads.every((l) => l.startsWith("/team.js")), `the addresses: ${loads}`);
+    pressAction(page.host, "home");
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    same(page.address.pathname, "/", "the address");
+  } finally {
+    await page.stop();
   }
 });
 

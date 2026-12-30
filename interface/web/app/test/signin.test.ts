@@ -126,6 +126,8 @@ test("the flow and the screen name the same steps and notices", () => {
         ["sign_count_regression", "rejected"],
         ["challenge_expired", "expired"],
         ["challenge_not_found", "expired"],
+        ["account_not_active", "account-not-active"],
+        ["person_removed", "person-removed"],
         ["bad_request", "server"],
       ] as const
     ).map(([code, notice]): [Failure, string] => [{ kind: "refused", status: 400, code, reference: "" }, notice]),

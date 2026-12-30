@@ -74,6 +74,16 @@
               "text": "Too many tries. Wait a little, then try again."
             },
             {
+              "id": "account-not-active",
+              "tone": "problem",
+              "text": "Your account is not active. Ask an administrator to let you back in, then try again."
+            },
+            {
+              "id": "person-removed",
+              "tone": "problem",
+              "text": "You are no longer on the team here. Only the Owner or the Manager can bring you back."
+            },
+            {
               "id": "unreachable",
               "tone": "problem",
               "text": "Can't reach the sign-in service. Check your connection, then try again."
@@ -347,6 +357,16 @@
               "id": "busy",
               "tone": "problem",
               "text": "Too many tries. Wait a little, then try again."
+            },
+            {
+              "id": "account-not-active",
+              "tone": "problem",
+              "text": "Your account is not active. Ask an administrator to let you back in, then try again."
+            },
+            {
+              "id": "person-removed",
+              "tone": "problem",
+              "text": "You are no longer on the team here. Only the Owner or the Manager can bring you back."
             },
             {
               "id": "unreachable",
@@ -11714,6 +11734,16 @@
                 "id": "busy",
                 "tone": "problem",
                 "text": "Too many tries. Wait a little, then try again."
+              },
+              {
+                "id": "account-not-active",
+                "tone": "problem",
+                "text": "Your account is not active. Ask an administrator to let you back in, then try again."
+              },
+              {
+                "id": "person-removed",
+                "tone": "problem",
+                "text": "You are no longer on the team here. Only the Owner or the Manager can bring you back."
               },
               {
                 "id": "unreachable",

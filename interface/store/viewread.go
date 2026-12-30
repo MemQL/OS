@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
@@ -19,7 +20,7 @@ var ErrNotPublic = errors.New("not a screen shown before sign-in")
 // PublicView returns the view of a screen shown before sign-in, for the
 // primary account. It needs no session.
 func (s *service) PublicView(ctx context.Context, name string) (view.View, error) {
-	entry, ok := s.screens(name)
+	entry, ok := s.screen(name)
 	if !ok || !entry.Contents.BeforeSignIn {
 		return view.View{}, ErrNotPublic
 	}
@@ -33,7 +34,7 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 	if err != nil {
 		return view.View{}, err
 	}
-	entry, ok := s.screens(text(args, "screen"))
+	entry, ok := s.screen(text(args, "screen"))
 	if !ok {
 		return view.View{}, invalid("a screen of the catalogue, such as identity/sign-in")
 	}
@@ -94,4 +95,11 @@ func (s *service) shown(ctx context.Context, account string, shape screen.Shape)
 		return a, nil
 	}
 	return starters[0].Arrangement, nil
+}
+
+// screen is a screen of the catalogue in the words of this instance.
+func (s *service) screen(name string) (catalogue.Entry, bool) {
+	entry, ok := s.screens(name)
+	entry.Contents = identity.AsHere(entry.Contents)
+	return entry, ok
 }

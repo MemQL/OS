@@ -1112,7 +1112,7 @@ func testWorkOffersWhatItAnswers(t *testing.T) {
 	if offered := slices.Sorted(maps.Keys(marks)); !slices.Equal(offered, []string{"workMine", "workOne"}) {
 		t.Fatal("offered:", offered)
 	}
-	if name, purpose, ok := discovery.Registered("work"); !ok || name != "Work" || purpose != "See what was done for you, and through which assistant." {
+	if name, purpose, ok := discovery.Registered("work"); !ok || name != "Work" || purpose != "See what was done for you, and through which agent provider." {
 		t.Errorf("registered as %q, %q, %v", name, purpose, ok)
 	}
 	r, store, _, now := readers(t)

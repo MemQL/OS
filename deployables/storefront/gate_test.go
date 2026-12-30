@@ -148,7 +148,7 @@ func TestStorefrontGateChangesWithTheBindingWithoutRestart(t *testing.T) {
 		*cause = errors.New("sensitive technical details")
 		for _, p := range []string{"/", "/runtime-config.json", "/main.js"} {
 			logs.Reset()
-			w := request("GET", sandbox, p, 503, "Contact an administrator")
+			w := request("GET", sandbox, p, 503, "with this reference")
 			id := refPattern.FindString(w.Body.String())
 			if id == "" || seen[id] || strings.Count(logs.String(), id) != 1 || strings.Contains(logs.String(), "fixture-value") {
 				t.Fatal("expected a fresh reference matching one private entry")
@@ -163,5 +163,5 @@ func TestStorefrontGateChangesWithTheBindingWithoutRestart(t *testing.T) {
 	}
 	request("GET", sandbox, "/", 200, "bundle contents sites/sample/candidate/")
 	h.Runtime = nil
-	request("GET", sandbox, "/", 503, "Contact an administrator")
+	request("GET", sandbox, "/", 503, "Tell whoever runs this website")
 }

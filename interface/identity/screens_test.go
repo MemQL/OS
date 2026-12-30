@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/screen"
@@ -86,7 +87,7 @@ func TestSignInSteps(t *testing.T) {
 	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "finishing", "problem", "unsupported"}) {
 		t.Fatalf("steps = %v", got)
 	}
-	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "expired", "busy", "unreachable", "server"}) {
+	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "expired", "busy", "account-not-active", "person-removed", "unreachable", "server"}) {
 		t.Fatalf("problem's notices = %v", got)
 	}
 	start := step(t, c, "start")
@@ -137,7 +138,7 @@ func TestARefusedAccountSaysWhatToDoNext(t *testing.T) {
 		"account_check_unavailable": "try again",
 		"address_in_use":            "sign in",
 	} {
-		if words := identity.Refusal(code); !strings.Contains(words, next) || !strings.Contains(words, "administrator") {
+		if words := identity.Refusal(code); !strings.Contains(words, next) || !strings.Contains(words, "administrator") && !strings.Contains(words, "the Owner or the Manager") {
 			t.Errorf("%s: %q says no next step, or nobody who can help", code, words)
 		}
 	}
@@ -283,15 +284,23 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, older := range []string{"Instance Owner", "Organization Owner", "Viewer", "role", "assignments"} {
-				if strings.Contains(strings.ReplaceAll(string(raw), `"role":`, ""), older) {
+			for _, older := range []string{"Instance Owner", "Organization Owner", "Viewer", "owner role", "this role", "the role", "both roles", "assignments"} {
+				if strings.Contains(string(raw), older) {
 					t.Errorf("%s of %s speaks of %q: %s", id, contents.Screen, older, raw)
 				}
 			}
 		}
 	}
-	if got := stepIDs(give); !slices.Equal(got, []string{"both", "transfer-instance", "pending", "waiting", "problem"}) {
+	for _, contents := range identity.TeamContents() {
+		if err := contents.Check(); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := stepIDs(give); slices.Contains(got, "transfer-organization") || !slices.Contains(got, "team") || !slices.Contains(got, "waiting") {
 		t.Errorf("the page goes through %v", got)
+	}
+	if got := stepIDs(get); !slices.Contains(got, "reading") || !slices.Contains(got, "former") || !slices.Contains(got, "waiting") {
+		t.Errorf("whoever accepts goes through %v", got)
 	}
 	if done := step(t, setup, "done"); done.Title != "You’re the Owner" || done.Lead != "Your first passkey is saved. Sign in to open the workspace." {
 		t.Errorf("the setup ends with %+v", done)
@@ -300,7 +309,7 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 	if len(form.Fields) != 1 || form.Fields[0].ID != "email" || form.Title != "Hand over the instance" {
 		t.Errorf("the form is %+v", form)
 	}
-	for _, words := range []string{"You stay the Owner until the recipient accepts", "all of it is theirs at once", "a member with nothing ticked", "your recovery keys stop working"} {
+	for _, words := range []string{"You stay the Owner until they accept", "goes to them at once", "as the Manager, as a member or not at all"} {
 		if !strings.Contains(form.Lead, words) {
 			t.Errorf("the form does not say %q: %s", words, form.Lead)
 		}
@@ -309,5 +318,22 @@ func TestTheOneOwnerHandsOnEverything(t *testing.T) {
 		if action.Does == "business" || action.Does == "disable" || action.Does == "enable" {
 			t.Errorf("the page offers %q", action.Label)
 		}
+	}
+}
+
+// Whoever has a link for a passkey that is over reads who gives them another one, by who there is.
+func TestALinkThatIsOverSaysWhomToAsk(t *testing.T) {
+	want := discovery.ByPlace(func() bool { return false }, func() bool { return true })
+	c := identity.AsHere(get(t, "identity/add-passkey"))
+	for _, notice := range step(t, c, "refused").Notices {
+		if notice.ID == "link-invalid" && strings.Contains(notice.Text, "Ask the Owner or the Manager for a new one, or use your recovery key") != want {
+			t.Errorf("it says %q", notice.Text)
+		}
+	}
+	if err := c.Check(); err != nil {
+		t.Error(err)
+	}
+	if again := get(t, "identity/add-passkey"); strings.Contains(step(t, again, "refused").Notices[2].Text, "Manager") {
+		t.Error("the words of this instance reached the shared contents")
 	}
 }
