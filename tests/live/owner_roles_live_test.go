@@ -224,7 +224,11 @@ func testOwnerRolesLive(t *testing.T) {
 
 	// Everybody else keeps what they may do before the roles are separate.
 	others, before := map[string]*livePerson{}, map[string]map[string]error{}
-	for _, role := range []string{"developer", "admin", "user", "viewer"} {
+	roles := []string{"developer", "admin", "user", "viewer"}
+	if auth.PlacesDecide() { // a developer and an administrator are both a Manager there, and there is one
+		roles = roles[1:]
+	}
+	for _, role := range roles {
 		p := enrol(t, ctx, identity, owner, role)
 		p.connect(t, ctx, api)
 		mayReadSales(p)
