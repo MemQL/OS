@@ -525,7 +525,7 @@ func TestASignInSaysThatTheAccountIsRefused(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(answer))}, nil
 		})}}
 		_, err := id.SignIn(context.Background(), newPasskey(t, engineOrigin), func(*Passkey) error { return nil })
-		if want := "/auth/webauthn/login/begin: HTTP 403 (" + code + "). " + pages.Refusal(code); err == nil || err.Error() != want {
+		if want := pages.Refusal(code); err == nil || err.Error() != want {
 			t.Errorf("got %v, want %s", err, want)
 		}
 	}
@@ -668,7 +668,7 @@ func TestASavedPasskeyThatDoesNotWorkIsSaid(t *testing.T) {
 		"another instance's": {f, elsewhere, "the passkey at " + elsewhere + " is for " + engineOrigin + ", not " + f.URL + instead},
 		"no passkey file":    {f, broken, broken + " is not a passkey file this tool can use" + instead},
 		// These are not about the passkey, so another one changes nothing.
-		"an account that is switched off": {inactive, inactiveKey, finish + "HTTP 403 (account_not_active). " + pages.Refusal("account_not_active")},
+		"an account that is switched off": {inactive, inactiveKey, pages.Refusal("account_not_active")},
 		"an instance that cannot tell":    {busy, busyKey, finish + "HTTP 503 (challenge_unavailable)"},
 		"a tool the instance refuses":     {unregistered, unregisteredKey, "/oauth/token: HTTP 401 (invalid_client)"},
 	} {

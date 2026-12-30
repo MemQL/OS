@@ -216,7 +216,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	for _, fn := range node.Engine().Functions().Snapshot() {
 		domain, _, _ := strings.Cut(strings.TrimPrefix(fn.Origin, "unified:"), "/")
 		switch domain {
-		case "branding", "campaigns", "commerceapp", "deployables", "identity", "fleet", "pipelines", "wholesale", "work", "people", "email":
+		case "branding", "campaigns", "commerceapp", "deployables", "discovery", "identity", "fleet", "pipelines", "wholesale", "work", "people", "email":
 			if _, checked := directoryOps[domain]; checked && offered[fn.Name] {
 				if direct[fn.Name] != domain {
 					t.Errorf("unreviewed browser destination for %s", fn.Name)

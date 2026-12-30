@@ -56,7 +56,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
   email-apply --account ID --dir DIR
-  email-journey --id ID --state on|paused|archived [--short-waits]
+  email-journey --id ID --state on|paused|archived [--short-waits] [--goes-to N]
   email-retry --journey ID [--enrollment ID]
   email-status --account ID
   email-link-key [--rotate]
@@ -65,8 +65,9 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]
   people     [--account ID]
   person-invite --email ADDRESS --role ROLE [--name NAME] [--account ID]
-  person-role --person ID|ADDRESS --role ROLE [--account ID]
-  person-remove --person ID|ADDRESS [--account ID]
+  person-role --person ID|ADDRESS --role ROLE [--account ID] [--let-money-end]
+  person-remove --person ID|ADDRESS [--account ID] [--check] [--revision REVISION]
+  person-return --person ID|ADDRESS --role ROLE
   person-link --person ID|ADDRESS [--account ID]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID] [--confirm VALUE]
   owner-access --person ID|ADDRESS --state on|off
@@ -176,12 +177,30 @@ newsletter, one per line of the file, as that instance held them. The file
 must be readable by its owner alone. It prints counts only, and --dry-run
 writes nothing. Moving the same file again writes only what is missing.
 
-What somebody may do on an instance is ticked for each person, under their
-permissions, by the Owner or a Manager. No command here does that yet. People
-lists who is there and whether they are the owner, a manager or a member, and
-person-link gives a link. Person-role, person-remove, person-invite,
-person-roles and owner-access change nothing there and say so. They are for an
-instance where roles decide, as is what follows about roles.
+On an instance where the team has roles, somebody may do what their roles give
+and what is ticked for them alone. The Owner and the Managers run these there,
+signed in as themselves. People lists who is there, whether they are the owner,
+a manager or a member, and the roles of each member. Person-roles lists the
+roles, what each gives and who has it. Person-role gives a member these roles
+in place of the ones they had, and says what they gain and lose. ROLE is a role
+by its name or id, or several with commas between them. A member always has at
+least one, nobody changes their own, and a Manager gives only what they have.
+Money that was given to somebody alone can end with their old roles, and no
+role brings it back. Person-role changes nothing then and names it, and does it
+with --let-money-end. The answer has it under ends. Person-role and
+person-invite take no other --account than the main one there.
+Person-invite adds somebody new with the roles and prints the link that is
+described below. Person-link gives a link to somebody who lost their passkey.
+My-access says who you are there, your roles and what you may do.
+Person-remove takes a member off the team. All that lets them in ends at once
+and for good, and their data is erased after thirty days. With --check it only
+says what they lose and what goes on without them. Person-return brings them
+back until then, with the roles named, and people lists who was removed. A
+Manager is removed by the Owner alone, on the page /identity/manager of the
+instance. Owner-access, and person-roles with a flag, change nothing there and
+say so.
+
+What follows about roles is for an instance where the older ones decide.
 
 People lists who is in an organization and with which role, and who has a
 sign-in on the instance and is outside it. It and the commands after it work on
@@ -296,14 +315,14 @@ var commands = map[string]specification{
 	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
-	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"email-apply": {"account dir", ""}, "email-journey": {"id state", "goes-to"}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
 	"email-move":     {"account site file", ""},
 	"people":         {"", "account"},
 	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
-	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
+	"person-remove": {"person", "account revision"}, "person-return": {"person role", ""}, "person-link": {"person", "account"},
 	"person-roles": {"", "wholesale reviews email confirm"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
@@ -315,7 +334,7 @@ var commands = map[string]specification{
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track", "person-remove": "check", "person-role": "let-money-end"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -395,7 +414,7 @@ func parseCommand(args []string) (command, error) {
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
 	}
-	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
+	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" || c.name == "email-journey" && c.values["goes-to"] != "" && c.values["state"] != "on" {
 		return command{}, invalid
 	}
 	if (c.name == "newsletter" || c.name == "owner-access") && c.values["state"] != "on" && c.values["state"] != "off" {
@@ -464,12 +483,18 @@ func publicCallError(err error) error {
 	case errors.As(err, &closed):
 		reference = closed.Reason
 	}
+	if q != nil && q.ProtocolCode == "not_licensed" {
+		return errors.New("this instance does not have the app that this belongs to; the Owner or a Manager can say more")
+	}
 	err = errors.New("the instance could not complete the operation")
 	if publicerror.IsRef(reference) {
 		err = fmt.Errorf("the instance refused or could not complete the operation; reference %s", reference)
 	}
 	if q != nil && q.Code == "Internal" && q.ProtocolCode == "" {
 		return deploycmd.NoReason{Err: err}
+	}
+	if q != nil && q.ProtocolCode != "" {
+		return deploycmd.Refused{Code: q.ProtocolCode, Err: err}
 	}
 	return err
 }
@@ -579,7 +604,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		}
 		return deploycmd.EmailApply(ctx, call, v["account"], os.DirFS(v["dir"]))
 	case "email-journey":
-		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["short-waits"] != "")
+		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["goes-to"], v["short-waits"] != "")
 	case "email-retry":
 		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
 	case "email-status":
@@ -607,9 +632,11 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "person-invite":
 		return deploycmd.PersonInvite(ctx, call, v["account"], v["email"], v["name"], v["role"])
 	case "person-role":
-		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"])
+		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"], v["let-money-end"] != "")
 	case "person-remove":
-		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"])
+		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"], v["revision"], v["check"] != "")
+	case "person-return":
+		return deploycmd.PersonReturn(ctx, call, v["person"], v["role"])
 	case "person-link":
 		return deploycmd.PersonLink(ctx, call, v["account"], v["person"])
 	case "person-roles":

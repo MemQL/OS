@@ -34,8 +34,12 @@ const EndedNotToldLine = "pipelines: a source needs another GitHub connection, a
 const endedLetterLimit = 30 * time.Second
 
 // tellOfEnded writes about every source whose connection has ended and that does not say yet that
-// everybody was told. An error means that somebody was not told, and is about them alone.
+// everybody was told. An error means that somebody was not told, and is about them alone. While it is
+// not decided whether this app is there, nobody holds a right of it, and the letters wait.
 func (s *Sources) tellOfEnded(ctx context.Context) error {
+	if appNow() != auth.AppOn {
+		return nil
+	}
 	rows, err := s.query(ctx, "packagesTrackingRepos", nil)
 	if err != nil {
 		return err
@@ -95,7 +99,7 @@ func (s *Sources) tellOf(ctx context.Context, at string, sources []map[string]an
 			can, err := s.asPerson(ctx, value(person, "id"), func(ctx context.Context) (bool, error) {
 				account := value(source, "accountId")
 				if byPlace() { // the letter alone tells them of the repository
-					opens = opens && discovery.Permitted(ctx, discovery.Asks(s.capable), account, "deployables/see")
+					opens = opens && discovery.Permitted(ctx, discovery.Asks(s.may), account, "deployables/see")
 					return s.mayConnect(ctx, account) == nil, nil
 				}
 				shown, err := s.query(ctx, "packageById", map[string]any{"packageId": value(source, "id")})

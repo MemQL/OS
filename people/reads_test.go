@@ -67,7 +67,7 @@ func TestTheTeamIsListedByItsPlaces(t *testing.T) {
 				t.Errorf("%s may do %q with %s", c.name, one.May, one.ID)
 			}
 		}
-		if got := read(t, c.setting, p, "invitations").Invitations; len(got) != 1 || got[0].Role != "member" || !slices.Equal(got[0].May, []string{c.callsOff}) {
+		if got := read(t, c.setting, p, "invitations").Invitations; len(got) != 1 || got[0].Role != "member" || !slices.Equal(got[0].May, []string{c.callsOff, "invite"}) {
 			t.Errorf("%s sees the invitations %+v", c.name, got)
 		}
 		if got := read(t, c.setting, p, "roles").Roles; len(got) != 0 {
@@ -78,7 +78,12 @@ func TestTheTeamIsListedByItsPlaces(t *testing.T) {
 	p, _ := company(t, s)
 	for method, name := range map[string]string{"list": "people", "groups": "groups", "invitations": "invitations", "roles": "roles"} {
 		var got map[string][]any
-		if err := answer(t, s.assistant(), p, method, nil, &got); err != nil || got[name] == nil || len(got[name]) != 0 {
+		// Of the people, where places decide, they see themselves.
+		sees := 0
+		if method == "list" && auth.PlacesDecide() {
+			sees = 1
+		}
+		if err := answer(t, s.assistant(), p, method, nil, &got); err != nil || got[name] == nil || len(got[name]) != sees {
 			t.Errorf("a member is answered %s with %v, %v", method, got, err)
 		}
 	}
@@ -375,5 +380,55 @@ func testNoInvitationIsLeftOut(t *testing.T) {
 	// The stand-in for storage knows no next page, and gives the first one again.
 	if err := answer(t, s.assistant(), p, "invitations", nil, new(any)); !strings.HasPrefix(refusedAs(err), "failed: ") {
 		t.Errorf("the invitations, of which not all could be read: %v", err)
+	}
+}
+
+// A member reads their own row with their address, their roles and whether they see the sales, and
+// a client's person does not have one.
+func TestAMemberReadsTheirOwnRoles(t *testing.T) {
+	withSales(t)
+	s := inCompany(auth.RoleMember)
+	p, _ := aTeam(t, s, &approvals{}, append(hasTeamRoles(me, "guides", "hosts"), discoverytest.Ticked(me, "commerce/sales")...)...)
+	for who, ctx := range map[string]context.Context{"themselves": own(s), "through an agent provider": s.assistant()} {
+		var got struct {
+			People []struct {
+				ID, Name, Email, Role string
+				Me, SeesSales         bool
+				Roles                 []named
+				May                   []string
+			}
+		}
+		if err := answer(t, ctx, p, "list", nil, &got); err != nil || len(got.People) != 1 {
+			t.Fatalf("%s: %+v (%v)", who, got, err)
+		}
+		if me := got.People[0]; !me.Me || me.Email == "" || me.Name == "" || me.Role != "member" || !me.SeesSales || len(me.May) != 0 || !slices.Equal(me.Roles, []named{{"guides", "Guides"}, {"hosts", "Hosts"}}) {
+			t.Errorf("%s they read %+v", who, me)
+		}
+	}
+}
+
+// Whoever only sees who is on the team reads nobody's address but their own. Whoever sees to the
+// team, and everybody where roles decide, reads them as before.
+func TestAddressesAreForWhoeverSeesToTheTeam(t *testing.T) {
+	company := directory{me: "mo", primary: true, people: []member{{ID: "mo", Name: "Mo", Email: "mo@example.test"}, {ID: "vi", Name: "Vi", Email: "vi@example.test"},
+		{ID: "tim", Name: "tim@example.test", Email: "tim@example.test"}}}
+	shown := func(d directory) string {
+		out, err := page("people", reads["list"].rows(&d), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%s", out["people"])
+	}
+	seesTo := company
+	seesTo.admits = true
+	if all := shown(seesTo); !strings.Contains(all, "mo@") || !strings.Contains(all, "vi@") || !strings.Contains(all, "tim@") {
+		t.Errorf("a Manager reads %s", all)
+	}
+	if own := shown(company); !strings.Contains(own, "mo@") || strings.Contains(own, "vi@") || strings.Contains(own, "tim@") || !strings.Contains(own, `"Vi"`) {
+		t.Errorf("a member reads %s", own)
+	}
+	discoverytest.RolesDecide(t)
+	if all := shown(company); !strings.Contains(all, "vi@") || !strings.Contains(all, "tim@") {
+		t.Errorf("where roles decide they read %s", all)
 	}
 }

@@ -109,6 +109,15 @@ func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 	}
 }
 
+// What belongs to an app that the instance does not have is told in a sentence, and never in the
+// instance's own words.
+func TestAnAppThatIsNotThereIsSaid(t *testing.T) {
+	err := publicCallError(&client.QueryError{Code: "InvalidArgument", ProtocolCode: "not_licensed", Message: "private request"})
+	if says := err.Error(); !strings.Contains(says, "does not have the app") || strings.Contains(says, "private") || strings.Contains(says, "deleted") {
+		t.Error(says)
+	}
+}
+
 // A failure without a reason is what a call gets that the instance does not know.
 func TestAFailureWithoutAReasonIsTold(t *testing.T) {
 	for _, c := range []struct {
@@ -561,7 +570,7 @@ func TestEveryCommandNamedToPeopleExists(t *testing.T) {
 			}
 		}
 	}
-	for _, file := range []string{"interface/web/app/src/builtin/views.json"} {
+	for _, file := range []string{"interface/web/app/src/builtin/views.json", "interface/web/app/src/builtin/app.json"} {
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
@@ -636,6 +645,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 		{"email-journey", "--id", "j", "--state", "live"},
 		{"email-journey", "--id", "j", "--state", "ON"},
 		{"email-journey", "--id", "j"},
+		{"email-journey", "--id", "j", "--state", "paused", "--goes-to", "3"},
 		{"email-journey", "--state", "on"},
 		{"email-status", "--account", "self", "--short-waits"},
 		{"email-apply", "--account", "self", "--dir", "email", "--short-waits"},
@@ -649,6 +659,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
+		{"email-journey", "--id", "j", "--state", "on", "--goes-to", "3"},
 		{"email-apply", "--account", "self", "--dir", "email"},
 		{"email-retry", "--journey", "j"},
 		{"email-retry", "--journey", "j", "--enrollment", "e1"},
@@ -660,7 +671,7 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 	}
 	for _, line := range []string{
 		"email-apply --account ID --dir DIR",
-		"email-journey --id ID --state on|paused|archived [--short-waits]",
+		"email-journey --id ID --state on|paused|archived [--short-waits] [--goes-to N]",
 		"email-retry --journey ID [--enrollment ID]",
 		"email-status --account ID",
 	} {
@@ -1071,16 +1082,20 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		args []string
 		ops  string // what it asks the instance first
 	}{
-		{[]string{"people"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"people", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
-		{[]string{"person-role", "--person", "ana@example.test", "--role", "member"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
-		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
-		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
-		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"person-roles", "--wholesale", "g1"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"person-roles", "--email=g1", "--confirm", "0123456789abcdef"}, "query currentUser {}, builtin accountAccess {self}"},
-		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
+		{[]string{"people"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"people", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}, builtin myPermissions {}"},
+		{[]string{"person-role", "--person", "ana@example.test", "--role", "member"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-role", "--person", "ana", "--role", "member", "--let-money-end"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}, builtin myPermissions {}"},
+		{[]string{"person-remove", "--person", "ana", "--check"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-remove", "--person", "ana", "--revision", "r1"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-return", "--person", "ana", "--role", "Marketing"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},
+		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}, builtin myPermissions {}"},
+		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-roles", "--wholesale", "g1"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"person-roles", "--email=g1", "--confirm", "0123456789abcdef"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}"},
+		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query currentUser {}, builtin accountAccess {self}, builtin myPermissions {}, query searchUsers {}"},
 		{[]string{"my-access"}, "query currentUser {}, builtin myAccounts {}"},
 	} {
 		c, err := parseCommand(tc.args)
@@ -1102,7 +1117,7 @@ func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-remove"}, {"person-link"},
+		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-invite", "--email", "ana@example.test", "--role", "member", "--let-money-end"}, {"person-remove"}, {"person-return", "--person", "ana"}, {"person-return", "--role", "Marketing"}, {"person-link"},
 		{"person-invite", "--email", "ana@example.test"}, {"person-invite", "--role", "member"}, {"my-access", "--account", "self"}, {"owner-access", "--person", "ana", "--state", "yes"}, {"people", "--person", "ana"},
 	} {
 		if _, err := parseCommand(args); err == nil {

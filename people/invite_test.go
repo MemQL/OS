@@ -331,6 +331,7 @@ func TestWhyTheEngineInvitedNobody(t *testing.T) {
 		"invitation_page_missing":         "people_inviting_no_page",
 		"role_not_by_link":                "people_role_not_by_link",
 		"address_in_use":                  "people_address_in_use",
+		"address_invited":                 "people_address_invited",
 		"account_suspended":               "people_address_suspended",
 		"address_not_possible":            "people_address_not_possible",
 		"address_not_shown":               "people_own_address_not_shown",

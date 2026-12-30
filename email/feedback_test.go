@@ -771,6 +771,49 @@ func TestFeedbackSetsAsideAReportItCanNeverMatch(t *testing.T) {
 	}
 }
 
+// A letter of the sign-in node has no receipt: it is posted under its own id. The Engine hears
+// that it did not arrive, once and of that alone, and is told again when it could not be.
+func TestFeedbackTellsOfALetterThatCameBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		status string
+		engine back
+		code   int
+		heard  bool
+		aside  bool
+	}{
+		"it bounced":               {"Bounced", back{knows: true}, http.StatusNoContent, true, false},
+		"it was suppressed":        {"Suppressed", back{knows: true}, http.StatusNoContent, true, false},
+		"it was taken for spam":    {"FilteredSpam", back{knows: true}, http.StatusNoContent, true, false},
+		"it failed":                {"Failed", back{knows: true}, http.StatusNoContent, true, false},
+		"it arrived":               {"Delivered", back{knows: true}, http.StatusNoContent, false, true},
+		"it is no such letter":     {"Bounced", back{}, http.StatusNoContent, true, true},
+		"the Engine can't be told": {"Bounced", back{broken: errors.New("the database is unreachable")}, http.StatusServiceUnavailable, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFeedbackFixture(t)
+			delete(f.store.rows, feedbackKey)
+			f.service.letters = &c.engine
+			answer := f.post(t, notification(), batch(t, deliveryEvent(c.status, feedbackNow)))
+			if answer.Code != c.code {
+				t.Errorf("answered %d, want %d", answer.Code, c.code)
+			}
+			if heard := slices.Equal(c.engine.heard, []string{feedbackMessage}); heard != c.heard || !heard && len(c.engine.heard) != 0 {
+				t.Errorf("the Engine heard of %v", c.engine.heard)
+			}
+			if aside := strings.Contains(f.logs.String(), "receipt_missing"); aside != c.aside || strings.Contains(f.logs.String(), feedbackMessage) {
+				t.Errorf("logged %s", f.logs.String())
+			}
+			f.untouched(t, name)
+		})
+	}
+	// Of a message that has a receipt the Engine hears nothing.
+	f, engine := newFeedbackFixture(t), &back{knows: true}
+	f.service.letters = engine
+	if answer := f.post(t, notification(), batch(t, deliveryEvent("Bounced", feedbackNow))); answer.Code != http.StatusNoContent || len(engine.heard) != 0 {
+		t.Errorf("answered %d, and the Engine heard of %v", answer.Code, engine.heard)
+	}
+}
+
 // TestFeedbackRetriesWhenItCannotSearchReceipts: a search for the receipts
 // that fails may succeed later: the report is answered 503 with Retry-After:
 // 15, and nothing is applied or written.

@@ -18,7 +18,7 @@ func constructErrorClass(err error) string {
 		return "busy"
 	case errors.Is(err, memql.ErrWriteGateLost):
 		return "lost"
-	case errors.Is(err, memql.ErrCapabilityNotHeld), errors.Is(err, memql.ErrInvalidArgument):
+	case errors.Is(err, memql.ErrCapabilityNotHeld), errors.Is(err, memql.ErrNotLicensed), errors.Is(err, memql.ErrInvalidArgument):
 		return "refused"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "ended"

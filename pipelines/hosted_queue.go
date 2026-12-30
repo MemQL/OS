@@ -136,6 +136,16 @@ func (t HostedTarget) args() []any {
 	return []any{t.Deployment, t.Account, t.Package, t.Owner, t.Revision, t.Image, t.Steps, t.Archive}
 }
 
+// installed reports whether the instance has the table of the queue, which is
+// optional. Whoever asks needs no setting that says so.
+func (q HostedQueue) installed(ctx context.Context) (there bool, err error) {
+	if q.DB == nil {
+		return false, errQueueChange
+	}
+	err = q.DB.QueryRowContext(ctx, "SELECT to_regclass('public.hosted_pipeline_attempts') IS NOT NULL").Scan(&there)
+	return there, err
+}
+
 // Busy is a scheduling hint. The unique index enforces exclusion even if
 // the package becomes busy between displaying the action and confirmation.
 func (q HostedQueue) Busy(ctx context.Context, packageID string) (bool, error) {
@@ -258,6 +268,17 @@ func (q HostedQueue) Claim(ctx context.Context, t HostedTarget, expected HostedS
 		return HostedStatus{}, errQueueChange
 	}
 	return q.transition(ctx, t, expected, "running", expected.Reused, 0)
+}
+
+// CloseQueued cancels every attempt that no worker has claimed. What a worker has begun is its own
+// to end.
+func (q HostedQueue) CloseQueued(ctx context.Context) error {
+	if there, err := q.installed(ctx); err != nil || !there {
+		return err
+	}
+	_, err := q.DB.ExecContext(ctx, `UPDATE public.hosted_pipeline_attempts
+ SET state='cancelled', version=DEFAULT, updated_at=now() WHERE state='queued'`)
+	return err
 }
 
 // Report requires an explicit stop acknowledgement after cancellation.

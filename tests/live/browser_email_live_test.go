@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,11 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
-	identitystore "github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/secret"
-	"github.com/MemQL/Engine/core/id"
 )
 
 // refusedAddress is one the provider takes no letter for.
@@ -91,13 +87,10 @@ func TestBrowserEmailLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_BROWSER_ORIGIN", origin)
 	t.Setenv("MEMQL_IDENTITY_BROWSER_FROM", "login@example.test")
 	t.Setenv("MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT", endpoint)
-	n, identity, _ := startSourceTestNode(t, ctx, "identity")
+	_, identity, _ = startSourceTestNode(t, ctx, "identity")
 	// Leave the fixture owner passkey-only. The readers have no passkey.
-	store := &identitystore.Store{Engine: n.Engine(), Logger: slog.Default()}
 	for name, address := range map[string]string{"reader": "reader@example.test", "refused": refusedAddress} {
-		if err := store.CreateUserOnFirstLogin(auth.ContextWithInternalOrigin(identitystore.ContextWithSystemCredentialActor(ctx)), "v1:identity:user:"+id.NewShortId(), "Reader", address, name, false, identitystore.UserProfileSeed{}); err != nil {
-			t.Fatal(err)
-		}
+		createsUser(t, ctx, owner, name, "Reader", address, "viewer")
 	}
 	send := func(op string, args map[string]string, cookie *http.Cookie, want int) []*http.Cookie {
 		t.Helper()

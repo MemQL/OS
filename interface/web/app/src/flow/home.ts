@@ -90,10 +90,12 @@ function recoveryOf(mine: Loose[]): Recovery | undefined {
   const said = mine[0]?.["recoveryKey"];
   if (!isObject(said)) return undefined;
   if (said["missing"] === true) return { notice: { id: "recovery-missing" }, waits: false };
-  if (!text(said["opensAt"])) return undefined;
+  // The day begins with the letter about it, so until that is out there is no time.
+  const owed = said["letterOwed"] === true;
+  if (!owed && !text(said["opensAt"])) return undefined;
   const opens = new Date(text(said["opensAt"]));
   const whose = said["own"] === true ? "own" : text(said["owns"]) ? "owner" : "other";
-  return { notice: { id: `recovery-${whose}` }, waits: true, ...(Number.isNaN(opens.getTime()) ? {} : { from: opens.toLocaleString() }) };
+  return { notice: { id: `recovery-${whose}` }, waits: true, ...(owed ? { from: "A day after its letter goes out. It hasn’t yet: if none comes, tell whoever runs the instance." } : Number.isNaN(opens.getTime()) ? {} : { from: opens.toLocaleString() }) };
 }
 
 /**
@@ -116,7 +118,7 @@ function recoveryOf(mine: Loose[]): Recovery | undefined {
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openPeople?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { oneOwner?: boolean | undefined; examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
@@ -216,6 +218,7 @@ export function homeFlow(
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does==="openOwnership" && home && owners && ends.ownership) callEnd(()=>ends.ownership!(owners!));
       if (does === "openApp" && at === "home" && appAllowed && ends.openApp) callEnd(ends.openApp);
+      if (does === "openPeople" && at === "home" && ends.openPeople) callEnd(ends.openPeople);
       if (does === "openScreens" && home) callEnd(() => ends.openScreens());
       if (does === "openLook" && home) callEnd(() => ends.openLook());
       if (does === "startPicking" && CARDS.includes(at) && person && ends.startPicking) {

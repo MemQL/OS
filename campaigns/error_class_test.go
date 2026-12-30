@@ -40,6 +40,7 @@ func TestErrorClassNamesTheKindOfFailure(t *testing.T) {
 		{"a lost gate", memql.ErrWriteGateLost, "lost"},
 		{"no link key", errNoLinkKey, "no_link_key"},
 		{"a capability not held", memql.ErrCapabilityNotHeld, "refused"},
+		{"an app that the instance does not have", memql.ErrNotLicensed, "refused"},
 		{"the guard's denial", denied, "refused"},
 		{"the guard's refusal of a move", invalid("campaigns rows cannot move between organizations"), "refused"},
 		{"an argument the Engine refused", fmt.Errorf("%w: recipientId %q", memql.ErrInvalidArgument, "r1"), "refused"},

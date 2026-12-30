@@ -37,7 +37,7 @@ The [OS node](node/main.go) includes ten MemQL Headless Apps.
 | [People](people/) | Shows a company's people, groups and open invitations, and lets those who manage them change roles and groups. |
 | [Pipelines](pipelines/) | Registers package sources, manages repository access, checks upstream revisions and coordinates [reviewed pipeline attempts](pipelines/hosted.md). |
 | [Wholesale](wholesale/) | Configures application forms, accepts submissions, tells a store's team of each new one and controls access to sealed fields. |
-| [Work](work/) | Records what was done for a person, through which assistant, and how it ended. |
+| [Work](work/) | Records what was done for a person, through which agent provider, and how it ended. |
 
 For example, Pipelines checks for a new revision. Deployables stages the
 result for preview and publishes a selected version. When a visitor joins

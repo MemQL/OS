@@ -810,7 +810,7 @@ func TestJourneyOnRefusesShortWaits(t *testing.T) {
 
 	mark := len(instance.calls)
 	want := "journey " + joinID + " waits 30 minutes at step soon; a wait under one hour needs --short-waits"
-	if out, err := EmailJourney(t.Context(), instance.call, joinID, "on", false); err == nil || err.Error() != want {
+	if out, err := EmailJourney(t.Context(), instance.call, joinID, "on", "", false); err == nil || err.Error() != want {
 		t.Errorf("on with a wait of 30 minutes: %v, %v; want %q", out, err, want)
 	}
 	if calls := instance.since(mark); len(calls) != 1 || calls[0].op != "query journeyById" || emailText(calls[0].args, "journeyId") != joinID {
@@ -827,7 +827,7 @@ func TestJourneyOnRefusesShortWaits(t *testing.T) {
 		{"archived", "archive", "archived", false},
 	} {
 		mark := len(instance.calls)
-		out, err := EmailJourney(t.Context(), instance.call, joinID, tc.state, tc.shortWaits)
+		out, err := EmailJourney(t.Context(), instance.call, joinID, tc.state, "", tc.shortWaits)
 		calls := instance.since(mark)
 		if err != nil || len(calls) != 2 {
 			t.Fatalf("%s: %v, %v; asked %v", tc.state, out, err, calls)
@@ -841,8 +841,25 @@ func TestJourneyOnRefusesShortWaits(t *testing.T) {
 		}
 	}
 
+	// A newsletter that says first how many it still goes to is not on yet.
+	asked := func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		if op == "query journeyById" {
+			return []map[string]any{{"id": joinID, "createdAt": "2026-01-02T03:04:05Z", "steps": []any{}}}, nil
+		}
+		if args["goesTo"] == "3" {
+			return []map[string]any{{"status": "active", "revision": "2026-01-02T03:04:06Z"}}, nil
+		}
+		return []map[string]any{{"status": "paused", "revision": "2026-01-02T03:04:05Z", "goesTo": "3"}}, nil
+	}
+	if out, err := EmailJourney(t.Context(), asked, joinID, "on", "", false); err != nil || out["status"] != "paused" || out["goesTo"] != "3" || !strings.Contains(out["next"].(string), "--goes-to 3") {
+		t.Errorf("a newsletter asks first: %v, %v", out, err)
+	}
+	if out, err := EmailJourney(t.Context(), asked, joinID, "on", "3", false); err != nil || out["status"] != "active" || out["next"] != nil {
+		t.Errorf("a newsletter that was told: %v, %v", out, err)
+	}
+
 	for id, waits := range map[string][]map[string]any{hourlyID: {{"step": "rest", "minutes": 60}}, directID: {}} {
-		out, err := EmailJourney(t.Context(), instance.call, id, "on", false)
+		out, err := EmailJourney(t.Context(), instance.call, id, "on", "", false)
 		if err != nil || out["status"] != "active" || !reflect.DeepEqual(out["waits"], waits) {
 			t.Errorf("on for %s: %v, %v; want it active with the waits %v", id, out, err, waits)
 		}
@@ -850,7 +867,7 @@ func TestJourneyOnRefusesShortWaits(t *testing.T) {
 
 	for _, tc := range []struct{ id, state string }{{stableID("self", "journey", "nobody"), "on"}, {joinID, "live"}, {"", "paused"}} {
 		mark := len(instance.calls)
-		if out, err := EmailJourney(t.Context(), instance.call, tc.id, tc.state, true); err == nil || len(emailBuiltins(instance.since(mark))) != 0 {
+		if out, err := EmailJourney(t.Context(), instance.call, tc.id, tc.state, "", true); err == nil || len(emailBuiltins(instance.since(mark))) != 0 {
 			t.Errorf("%q %s: %v, %v, and called %v", tc.id, tc.state, out, err, emailBuiltins(instance.since(mark)))
 		}
 	}

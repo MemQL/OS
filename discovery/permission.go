@@ -48,12 +48,30 @@ func Permitted(ctx context.Context, e Asker, account, permission string) bool {
 	return false
 }
 
+// notThere is whether an app is by license and this instance has not got it. Then it is no
+// question of permissions, and nobody there has it.
+func notThere(app string) bool {
+	return auth.LicensorNamed() && auth.Bundles()[app] != "" && !auth.InstanceHas(app)
+}
+
+// NotThere is the refusal of an app that this instance has not got, and nil of any other. Whoever
+// refuses for a right of an app, in words of their own, asks this first.
+func NotThere(app string) error {
+	if notThere(app) {
+		return memql.NotLicensed(app)
+	}
+	return nil
+}
+
 // NotPermitted refuses with the permission that somebody lacks, by the name it has where it is
-// given.
+// given, or because the instance does not have the app.
 func NotPermitted(permission string) error {
 	for _, a := range auth.Permissions() {
 		for _, p := range a.Permissions {
 			if a.App+"/"+p.ID == permission {
+				if err := NotThere(a.App); err != nil {
+					return err
+				}
 				return fmt.Errorf("%w: this takes the permission %q", memql.ErrCapabilityNotHeld, p.Says)
 			}
 		}

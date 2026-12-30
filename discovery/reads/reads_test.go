@@ -44,10 +44,11 @@ func loaded(t *testing.T) *memql.MemQLEngine {
 // behind the grant it asked for in the interface's domain.
 func TestTheReadsAreBuiltinsOfTheirOwnDomain(t *testing.T) {
 	e := loaded(t)
-	for _, c := range []struct{ name, verb string }{
-		{"myApps", "read"},
-		{"appForMe", "read"},
-		{"appDiscoveryGaps", "execute"},
+	for _, c := range []struct{ name, verb, resource string }{
+		{"myApps", "read", "app:interface"},
+		{"appForMe", "read", "app:interface"},
+		{"appDiscoveryGaps", "execute", "app:interface"},
+		{"instanceApps", "read", "app:interface/instance"},
 	} {
 		f, ok := e.Functions().Lookup(c.name)
 		if !ok || f == nil || !f.IsBuiltin() || !f.Enabled || f.ServerOnly {
@@ -60,8 +61,8 @@ func TestTheReadsAreBuiltinsOfTheirOwnDomain(t *testing.T) {
 		if want := "integration.discovery." + c.name; f.Executor != want {
 			t.Errorf("%s runs on %s, want %s", c.name, f.Executor, want)
 		}
-		if f.RequiresCapability.Verb != c.verb || f.RequiresCapability.Resource != "app:interface" {
-			t.Errorf("%s requires %q on %q, want %q on app:interface", c.name, f.RequiresCapability.Verb, f.RequiresCapability.Resource, c.verb)
+		if f.RequiresCapability.Verb != c.verb || f.RequiresCapability.Resource != c.resource {
+			t.Errorf("%s requires %q on %q, want %q on %q", c.name, f.RequiresCapability.Verb, f.RequiresCapability.Resource, c.verb, c.resource)
 		}
 	}
 }
@@ -75,8 +76,10 @@ func TestTheGrantsMovedWithTheReads(t *testing.T) {
 		"cap-admin-read-app-interface admin read app:interface true",
 		"cap-developer-execute-app-interface developer execute app:interface true",
 		"cap-developer-read-app-interface developer read app:interface true",
+		"cap-developer-read-app-interface-instance developer read app:interface/instance true",
 		"cap-owner-execute-app-interface owner execute app:interface true",
 		"cap-owner-read-app-interface owner read app:interface true",
+		"cap-owner-read-app-interface-instance owner read app:interface/instance true",
 		"cap-user-execute-app-interface user execute app:interface true",
 		"cap-user-read-app-interface user read app:interface true",
 		"cap-viewer-execute-app-interface viewer execute app:interface true",
@@ -152,8 +155,8 @@ func plugIn(t *testing.T) memql.IntegrationProvider {
 	return nil
 }
 
-// The plug-in discovery runs the three reads and nothing else.
-func TestThePlugInRunsTheThreeReads(t *testing.T) {
+// The plug-in discovery runs the four reads and nothing else.
+func TestThePlugInRunsTheFourReads(t *testing.T) {
 	p := plugIn(t)
 	if p.IntegrationName() != "discovery" {
 		t.Errorf("the plug-in calls itself %s", p.IntegrationName())
@@ -163,7 +166,7 @@ func TestThePlugInRunsTheThreeReads(t *testing.T) {
 		names = append(names, c.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"appDiscoveryGaps", "appForMe", "myApps"}; !slices.Equal(names, want) {
+	if want := []string{"appDiscoveryGaps", "appForMe", "instanceApps", "myApps"}; !slices.Equal(names, want) {
 		t.Fatalf("capabilities %v, want %v", names, want)
 	}
 }
@@ -187,6 +190,8 @@ func TestEachCapabilityIsTheReadOfItsName(t *testing.T) {
 		{"appForMe", nil, memql.ErrInvalidArgument},
 		{"appDiscoveryGaps", nil, memql.ErrCapabilityNotHeld},
 		{"appDiscoveryGaps", app, memql.ErrInvalidArgument},
+		{"instanceApps", nil, memql.ErrCapabilityNotHeld},
+		{"instanceApps", app, memql.ErrInvalidArgument},
 	} {
 		capability, ok := capabilities[c.name]
 		if !ok {

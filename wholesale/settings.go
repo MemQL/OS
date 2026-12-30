@@ -232,6 +232,9 @@ func (p *Provider) storeSite(ctx context.Context, siteID, storeID, permission st
 			return err
 		}
 		if account := trimmed(found["accountId"]); account == "" || !p.permitted(ctx, account, permission) {
+			if err := discovery.NotThere("wholesale"); err != nil {
+				return err
+			}
 			return fmt.Errorf("%w: wholesale: site %q is not readable by this caller", memql.ErrCapabilityNotHeld, siteID)
 		}
 		if !servesStore(found, storeID) {

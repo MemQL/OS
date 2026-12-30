@@ -106,6 +106,9 @@ func testPagesHoldWhilePeopleComeAndGo(t *testing.T) {
 	s := inCompany(auth.RoleOwner)
 	p, _ := company(t, s, crowd(300)...)
 	first, next := pageOf(t, s, p, "list", "")
+	if says, err := base64.RawURLEncoding.DecodeString(next); err != nil || strings.Contains(strings.ToLower(string(says)), "a a00") || strings.Contains(string(says), "@") {
+		t.Errorf("the marker says %q, %v", says, err)
+	}
 	last := first[len(first)-1]
 	gone := placed("self", "acct-self", last, "member")
 	gone.Fields["status"] = "removed"
@@ -178,7 +181,7 @@ func TestTheNextPageIsOffered(t *testing.T) {
 			continue
 		}
 		next, after := "next", "after"
-		if m.Operation == "peopleRoles" {
+		if m.Operation == "peopleRoles" || m.Operation == "teamPermissions" || m.Intent != "list" {
 			next, after = "", ""
 		}
 		if m.Offered.Read.Next != next || m.Offered.Read.After != after {

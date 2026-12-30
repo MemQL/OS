@@ -3,6 +3,7 @@ package pipelines
 import (
 	"context"
 	"database/sql/driver"
+	"fmt"
 	"io"
 	"strings"
 
@@ -90,4 +91,29 @@ type hearing struct {
 func (h hearing) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
 	h.heard(statement)
 	return h.MemQLEngine.Execute(ctx, statement)
+}
+
+// racing is an engine on which somebody else writes the repository first, so many times.
+type racing struct {
+	*memql.MemQLEngine
+	first *int
+	calls *int
+}
+
+func (r racing) Execute(ctx context.Context, call string) (*memql.ExecuteResult, error) {
+	if strings.HasPrefix(call, "mutation setPackageAutoDeploy(") {
+		if *r.calls++; *r.first > 0 {
+			*r.first--
+			return nil, fmt.Errorf("node error %w", memql.ErrRowVersionChanged)
+		}
+	}
+	return r.MemQLEngine.Execute(ctx, call)
+}
+
+// Races has the switch for automatic builds lose against another write so many times. It answers how
+// often it was written.
+func (s *Sources) Races(times int) (calls *int) {
+	calls = new(int)
+	s.engine = racing{s.engine.(*memql.MemQLEngine), &times, calls}
+	return calls
 }

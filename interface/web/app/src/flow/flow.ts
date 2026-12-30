@@ -46,7 +46,7 @@ export function show(
     const current = flow.state();
     const step = view.contents.steps.find(s => s.id === current.step);
     if (item === undefined && step?.fields?.length && submission(step)?.does === does) {
-      const issues = formProblems(step.fields, values, current.options, current.heldFields);
+      const issues = formProblems(step.fields.filter(f => !current.off?.includes("field." + f.id)), values, current.options, current.heldFields);
       if (issues.size) {
         drawing.fieldErrors?.(issues);
         return;

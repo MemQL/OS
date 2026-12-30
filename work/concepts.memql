@@ -13,15 +13,15 @@
 
 use accounts.concepts.{ account }
 
-/// What a person asked for, as the assistant passed it on.
+/// What a person asked for, as the agent provider passed it on.
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner)
 @belongsTo(account, stated)
 concept workGoal {
-  statement     string!  @description("What the person asked for, as the assistant passed it on, at most 2,000 characters.")
+  statement     string!  @description("What the person asked for, as the agent provider passed it on, at most 2,000 characters.")
   origin        enum("user", "responsibility", "system")!  @description("Who the work came from.")
   requestedVia  enum("assistant")!  @description("How the request reached the instance.")
-  client        string!  @description("The label of the assistant, from the person's session.")
+  client        string!  @description("The label of the agent provider, from the person's session.")
   surface       enum("chat", "page")!  @description("Whether it was asked in a conversation or by pressing something on a page.")
   status        enum("open", "active", "closed")!
   startedAt     datetime!

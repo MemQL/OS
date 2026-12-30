@@ -22,3 +22,10 @@ builtin appForMe {
 @executor("integration.discovery.appDiscoveryGaps")
 @requiresCapability("execute", "app:interface")
 builtin appDiscoveryGaps { }
+
+/// Which apps this instance has now, and what its license changes next.
+@sdk
+@executor("integration.discovery.instanceApps")
+@args(profile="object")
+@requiresCapability("read", "app:interface/instance")
+builtin instanceApps { }

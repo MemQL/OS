@@ -15,5 +15,8 @@ func init() {
 	auth.RegisterPermissions("interface", auth.Core,
 		auth.Permission{ID: "use", Says: "Use the apps", For: auth.ForEverybody, Money: auth.NotMoney,
 			Opens: slices.Concat(opens(auth.VerbRead, "app:interface"), opens(auth.VerbExecute, "app:interface"))},
+		auth.Permission{ID: "instance", Says: "See which apps this instance has", For: auth.ForOwnerAndManager, Money: auth.NotMoney,
+			Opens: opens(auth.VerbRead, instanceResource)},
 	)
+	auth.RegisterAppFolder("interface", "discovery")
 }

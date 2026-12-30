@@ -220,8 +220,23 @@ func (p *provider) authority(ctx context.Context, a queue.Actor) (queue.Access, 
 	// Use an explicit decision for every verb. Never let a role default
 	// override a denial returned by the account hierarchy.
 	access := queue.Access{Role: "user", PersonGrants: map[queue.Area]bool{}}
+	// While it is open whether this app is there, the Engine gives nobody a right of it. Then it
+	// goes by what they were given, so that no machine loses its work, or a try at it, to that.
+	var place *auth.Standing
+	if auth.AppNow("fleet") == auth.AppUndecided && !discovery.NeedsDataRight() {
+		standing, err := e.StandingOf(ctx, a.Person)
+		if err != nil {
+			return queue.Access{}, err
+		}
+		place = &standing
+	}
 	for _, area := range []queue.Area{queue.Read, queue.Machines, queue.Inference, queue.Manage, queue.Lend} {
 		verb, _ := areaVerb(area)
+		if place != nil {
+			app, permission, ok := auth.PermissionThatOpens(verb, string(area))
+			access.PersonGrants[area] = ok && place.GivenPermission(app, permission.ID)
+			continue
+		}
 		access.PersonGrants[area] = e.OrganizationCapable(ctx, a.Account, verb, string(area))
 	}
 	for _, g := range e.ResolveAccessGrant(ctx).Groups {

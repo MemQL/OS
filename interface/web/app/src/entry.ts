@@ -3,12 +3,16 @@
 // of an enrolment link and a sandbox's link leave the address before anything
 // is read.
 import { httpIdentity, type HttpIdentity } from "./http/identity";
-import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./shell";
+import { sayAsHere, startShell, type ShellEnds, type ShellPlace, type Says, type ShellPorts } from "./shell";
 
 /** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
 export interface Settings {
   firstOwner?: boolean;
   oneOwner?: boolean;
+  /** Whether MemQL OS is at this address, with the page about the people. */
+  people?: boolean;
+  /** What the built-in screens say in other words here. */
+  says?: Says;
   identity: string;
   api: string;
 }
@@ -34,7 +38,7 @@ function settingsIn(answer: unknown): Settings {
   if (typeof read !== "object" || read === null || Array.isArray(read) || typeof read.identity !== "string" || typeof read.api !== "string") {
     throw new Error("the page's settings are not {\"identity\", \"api\"}");
   }
-  return { ...(read.firstOwner === true ? { firstOwner: true } : {}), ...(read.oneOwner === true ? { oneOwner: true } : {}), identity: read.identity, api: read.api };
+  return { ...read, identity: read.identity, api: read.api };
 }
 
 /** The settings as read within the time, or the fallback, the error reported once. */
@@ -92,7 +96,8 @@ export async function startPage(
     replace: (path) => address.replace(path),
   };
   const settings = await readWithin(readSettings, timeoutMs);
-  if (path === "/identity/setup" && !settings.firstOwner) {
+  sayAsHere(settings.says, settings.people);
+  if (path === "/identity/setup" && !settings.firstOwner && !settings.oneOwner) {
     host.textContent = "Setup unavailable. Reopen your link to try again.";
     return { stop() {} };
   }
