@@ -59,7 +59,9 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
   /** Ends the wait for the next look. */
   let look: (() => void) | undefined;
   const way = (of: Kind) => ways.find((one) => one.kind === of);
-  const justAsked = (one: Way) => !one.letterAt && Math.abs(ports.clock.now() - Date.parse(one.askedAt ?? "")) < ON_ITS_WAY;
+  /** When the answer came that a way back was started, by this browser's clock, which may differ from Identity's. */
+  const started: Partial<Record<Kind, number>> = {};
+  const justAsked = (one: Way) => !one.letterAt && ports.clock.now() - (started[one.kind] ?? -Infinity) < ON_ITS_WAY;
   const letter = (one: Way) => {
     if (one.letterAt) return one.kind === "instance" && one.letterOwed ? "The next letter is due and has not gone out" : `Went out on ${time(one.letterAt)}`;
     return justAsked(one) ? "Goes out now" : "Has not gone out yet. Nothing goes on before it does.";
@@ -128,11 +130,13 @@ export function wayBackFlow(ports: Omit<TeamPorts<Ways>, "roles">, home: () => v
         if (!live()) return;
         if (!answer.ok) return refused(answer.failure, body.action !== "read" && answer.failure.kind !== "refused");
         ways = answer.value.waysBack ?? [];
+        if (body.action === "start") started.link = ports.clock.now();
         open(core, then());
       });
     const touched = (act: "start" | "finish", then: () => string) =>
       touch(core, ports, refused, { action: act, kind: "instance" }, (done) => {
         ways = done.waysBack ?? [];
+        if (act === "start") started.instance = ports.clock.now();
         if (act === "finish" && !done.taken) return refuse(core, WAY_BACK_REFUSALS, undefined, true);
         open(core, then());
       }, (answer) => act === "start" && !!answer.waysBack?.some((one) => one.kind === "instance")); // started in another window

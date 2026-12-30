@@ -55,6 +55,18 @@ export const LOADING_DELAY_MS = 1000;
 /** The views built into the page, by screen name, for when one cannot be read. */
 const BUILTIN = builtinViews as Record<string, unknown>;
 
+/** By screen, the text of a notice or a word, by its id. */
+export type Says = Record<string, Record<string, string>>;
+let says: Says | undefined;
+/** Has the built-in views say this instance's own words, as the views that it answers do. */
+export const sayAsHere = (here?: Says): void => void (says = here);
+
+/** The built-in view of a screen, in this instance's words. */
+function builtinOf(screen: string): unknown {
+  const here = says?.[screen];
+  return here ? JSON.parse(JSON.stringify(BUILTIN[screen]), (id, v) => (typeof v === "string" ? here[id] ?? v : v?.text && here[v.id] ? { ...v, text: here[v.id] } : v)) : BUILTIN[screen];
+}
+
 /** Sets the page's title. */
 export function pageTitle(text: string): void {
   document.title = text;
@@ -114,7 +126,7 @@ function drawable(way: WayToDraw, view: View): View {
  * flow goes to; with an arrangement the way can draw.
  */
 export function viewFor(way: WayToDraw, screen: string, steps: readonly string[], json?: unknown): View {
-  return viewIn(way, screen, steps, json) ?? drawable(way, parseView(BUILTIN[screen]).view);
+  return viewIn(way, screen, steps, json) ?? drawable(way, parseView(builtinOf(screen)).view);
 }
 
 /**

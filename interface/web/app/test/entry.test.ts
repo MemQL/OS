@@ -6,7 +6,7 @@ import { SESSION, fakePorts, later, refused, settled } from "./fakes";
 import { ownerView, primaries, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
-import type { ShellPorts } from "../src/shell";
+import { sayAsHere, viewFor, type ShellPorts } from "../src/shell";
 import { identityOf, startPage, type PageAddress, type Settings } from "../src/entry";
 
 /** An address at the path and hash, whose replace is listed in the log, as history would change it. */
@@ -307,4 +307,22 @@ test("entry: the sign-in node takes calls about the owners only where the settin
   ok(invites.ownership && invites.firstOwner, "no calls about the owners");
   const plain = identityOf(settings);
   ok(!plain.ownership && !plain.firstOwner, "calls about the owners with the setting off");
+});
+
+test("entry: a built-in screen says what the settings say it says here", async () => {
+  const start = (says?: Settings["says"]) =>
+    startPage(stage(1280), addressAt("/signed-out", "", []), () => Promise.resolve({ identity: "", api: "", ...(says ? { says } : {}) }), entryPorts([]).portsFor, { signedIn() {} });
+  const notice = () => viewFor(plain, "identity/sign-in", []).contents.steps.flatMap((s) => s.notices ?? []).find((n) => n.id === "account-not-active")!.text;
+  const word = () => viewFor(plain, "os/home", []).contents.words!["role-both"];
+  const [ran, called] = [notice(), word()];
+  try {
+    const page = await start({ "identity/sign-in": { "account-not-active": "Ask the Owner." }, "os/home": { "role-both": "Owner" } });
+    same([notice(), word()], ["Ask the Owner.", "Owner"], "with words of its own");
+    page.stop();
+    (await start()).stop();
+    same([notice(), word()], [ran, called], "with none");
+  } finally {
+    sayAsHere();
+    unstage();
+  }
 });

@@ -115,7 +115,8 @@ test("a letter that goes out just now is no alarm, and the page reads again by i
   let ways: Way[] = [];
   const { flow, asked, clock, press } = await looking("manager", () => stand(...ways));
   await press("link");
-  ways = [{ kind: "link", askedAt: new Date(clock.now()).toISOString(), letterOwed: true }];
+  // This browser's clock is an hour off.
+  ways = [{ kind: "link", askedAt: new Date(clock.now() - 3_600_000).toISOString(), letterOwed: true }];
   same((await press("startLink")).facts?.letter, "Goes out now", "at once");
   ways = [LINK];
   clock.advance(5_000);

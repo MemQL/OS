@@ -962,28 +962,26 @@
       ]
     }
   ],
-  "notices": {
-    "identity/sign-in": [
-      {
-        "id": "account-not-active",
-        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
-      }
-    ],
-    "identity/email-sign-in": [
-      {
-        "id": "account-not-active",
-        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
-      }
-    ],
-    "identity/add-passkey": [
-      {
-        "id": "link-invalid",
-        "text": "This link isn’t valid any more. Ask the Manager for a new one, or use your recovery key."
-      },
-      {
-        "id": "account-not-active",
-        "text": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
-      }
-    ]
+  "says": {
+    "identity/sign-in": {
+      "account-not-active": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
+    },
+    "identity/email-sign-in": {
+      "account-not-active": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again."
+    },
+    "identity/add-passkey": {
+      "link-invalid": "This link isn’t valid any more. Ask the Owner or the Manager for a new one, or use your recovery key.",
+      "account-not-active": "Your access is suspended. Ask the Owner or the Manager to let you back in, then try again.",
+      "account-check-unavailable": "Your account couldn’t be checked just now. Wait a moment, then try again. If it keeps failing, tell the Owner or the Manager."
+    },
+    "os/home": {
+      "recovery-owner": "The Owner’s recovery key was used. Ask them about it: if that wasn’t them, a sign-in of theirs before it works stops it.",
+      "role-instance-owner": "Owner",
+      "role-organization-owner": "Owner",
+      "role-both": "Owner",
+      "role-developer": "Member",
+      "role-admin": "Member",
+      "role-viewer": "Member"
+    }
   }
 }

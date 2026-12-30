@@ -3,6 +3,7 @@ package identity
 import (
 	"embed"
 	"encoding/json"
+	"os"
 	"slices"
 
 	"github.com/MemQL/OS/discovery"
@@ -62,29 +63,49 @@ func TeamContents() []screen.Contents {
 
 type oneOwnersSteps struct {
 	Setup, Ownership, Accept []screen.Step
-	Notices                  map[string][]screen.Notice // by screen, in the place of those of the same id
+	Says                     map[string]map[string]string // by screen: a notice's text or a word, by its id
 }
 
-// AsHere is the contents of a screen that is shown before sign-in with the words of this
-// instance: where places decide, whoever is refused reads that the Owner or the Manager helps.
-func AsHere(c screen.Contents) screen.Contents {
+// Says is what the screens of the catalogue say in other words where places decide, by the screen
+// and the id of the notice or the word. Elsewhere it is empty.
+func Says() map[string]map[string]string {
 	if !discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
-		return c
+		return nil
 	}
 	var said oneOwnersSteps
 	if err := json.Unmarshal(oneOwner, &said); err != nil {
 		panic(err)
 	}
-	notices := said.Notices[c.Screen]
-	if len(notices) == 0 {
+	return said.Says
+}
+
+// AsHere is the contents of a screen of the catalogue in the words of this instance: where places
+// decide, whoever is refused reads that the Owner or the Manager helps, and Home leads to the page
+// about the people where MemQL OS has one.
+func AsHere(c screen.Contents) screen.Contents {
+	says := Says()[c.Screen]
+	if len(says) == 0 {
 		return c
 	}
 	c = clone(c)
-	for _, step := range c.Steps {
-		for i, notice := range step.Notices {
-			for _, one := range notices {
-				if one.ID == notice.ID {
-					step.Notices[i].Text = one.Text
+	for id, text := range says {
+		if _, ok := c.Words[id]; ok {
+			c.Words[id] = text
+		}
+		for _, step := range c.Steps {
+			for i := range step.Notices {
+				if step.Notices[i].ID == id {
+					step.Notices[i].Text = text
+				}
+			}
+		}
+	}
+	if c.Screen == "os/home" && os.Getenv("MEMQL_OS_PAGE") == "on" {
+		// A step has room for five, and MemQL OS has the deployables too.
+		for _, step := range c.Steps {
+			for i := range step.Actions {
+				if step.Actions[i].Does == "openApp" {
+					step.Actions[i] = screen.Action{ID: "people", Label: "People", Weight: "secondary", Does: "openPeople"}
 				}
 			}
 		}

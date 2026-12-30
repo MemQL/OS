@@ -607,7 +607,7 @@ export function startSignedIn(
             : homeFlow(
                 api,
                 { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:deps.identity.team?goTo("/identity/ownership"):openOwnership}:{}),
-                  openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
+                  openApp: goTo(apps[0]!.path), openPeople: when(() => deps.leave("/#people")), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, oneOwner: deps.identity.oneOwner, ...(deps.welcome ? { examples } : {}) },
               );
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } = { flow, screen, lookChanged };

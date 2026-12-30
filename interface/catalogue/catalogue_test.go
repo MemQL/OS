@@ -1,12 +1,14 @@
 package catalogue
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
 )
@@ -470,4 +472,33 @@ func TestGeneratedActionForms(t *testing.T) {
 		return
 	}
 	t.Fatal("missing declared action form")
+}
+
+// Home leads to the page about the people only where places decide and MemQL OS is at its address.
+func TestHomeLeadsToThePeopleWhereThereIsAPage(t *testing.T) {
+	t.Setenv(auth.PlacesEnv, "")
+	leads := func() (actions []string) {
+		home, _ := Screen("os/home")
+		for _, s := range identity.AsHere(home.Contents).Steps {
+			for _, a := range s.Actions {
+				if a.Does == "openPeople" {
+					actions = append(actions, s.ID+" "+a.Label)
+				}
+			}
+		}
+		return actions
+	}
+	for _, tc := range []struct {
+		places bool
+		page   string
+		want   []string
+	}{{true, "on", []string{"home People"}}, {true, "", nil}, {false, "on", nil}} {
+		t.Run(fmt.Sprint(tc.places, tc.page), func(t *testing.T) {
+			t.Cleanup(auth.SetPlacesDecide(tc.places))
+			t.Setenv("MEMQL_OS_PAGE", tc.page)
+			if got := leads(); !slices.Equal(got, tc.want) {
+				t.Errorf("it leads by %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

@@ -84,7 +84,7 @@ type roster struct {
 // errPermissions refuses what goes by the older roles on an instance where the team has roles of its own.
 var errPermissions = errors.New("the older roles give nobody anything on this instance, and nothing was changed")
 
-const refused = "only somebody who manages this organization sees and changes its people: the Owner or a Manager, and where roles decide its Owner or an Admin, or the Instance Owner"
+const refused = "only somebody who manages this organization sees and changes its people: its Owner or an Admin, or the Instance Owner"
 
 // byPermissions says that the instance goes by the permissions of each person. It shows its people
 // to the Owner and the Managers then, and lets nobody change them this way.
@@ -538,7 +538,7 @@ func PersonLink(ctx context.Context, c Call, account, who string) (map[string]an
 	if p == nil {
 		var err error
 		if p, err = signIns(ctx, c, who); err != nil {
-			return nil, fmt.Errorf("%w. "+givesLinks, err, who)
+			return nil, fmt.Errorf("%w. %s", err, givesLinks(ctx, c, who))
 		}
 	}
 	if p == nil {
@@ -557,16 +557,23 @@ func PersonLink(ctx context.Context, c Call, account, who string) (map[string]an
 func issueLink(ctx context.Context, c Call, p *rosterPerson, seconds int) (string, error) {
 	row, err := single(ctx, c, "identity issueEnrolmentLink", map[string]any{"userId": p.ID, "ttlSeconds": seconds})
 	if err != nil {
-		return "", noLink(orDefault(p.Email, p.ID), err)
+		return "", noLink(ctx, c, orDefault(p.Email, p.ID), err)
 	}
 	return col(row, "link"), nil
 }
 
-// givesLinks says who runs person-link when somebody cannot.
-const givesLinks = "The Owner or a Manager runs, and where roles decide the Instance Owner: person-link --person %s"
+// givesLinks says who runs person-link when somebody cannot. The instance answers what somebody may
+// do by their roles only where it goes by them.
+func givesLinks(ctx context.Context, c Call, who string) string {
+	runs := "The Instance Owner runs"
+	if _, err := single(ctx, c, "builtin myPermissions", nil); err == nil {
+		runs = "The Owner or a Manager runs"
+	}
+	return runs + ": person-link --person " + who
+}
 
-func noLink(who string, err error) error {
-	return fmt.Errorf("the instance gives a passkey link only to somebody who runs it, for a person below them. "+givesLinks+" (%w)", who, err)
+func noLink(ctx context.Context, c Call, who string, err error) error {
+	return fmt.Errorf("the instance gives a passkey link only to somebody who runs it, for a person below them. %s (%w)", givesLinks(ctx, c, who), err)
 }
 
 // PersonRoles sets up the roles that open one app: their groups, which somebody

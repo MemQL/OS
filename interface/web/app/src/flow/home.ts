@@ -118,7 +118,7 @@ function recoveryOf(mine: Loose[]): Recovery | undefined {
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openPeople?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { oneOwner?: boolean | undefined; examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
@@ -218,6 +218,7 @@ export function homeFlow(
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does==="openOwnership" && home && owners && ends.ownership) callEnd(()=>ends.ownership!(owners!));
       if (does === "openApp" && at === "home" && appAllowed && ends.openApp) callEnd(ends.openApp);
+      if (does === "openPeople" && at === "home" && ends.openPeople) callEnd(ends.openPeople);
       if (does === "openScreens" && home) callEnd(() => ends.openScreens());
       if (does === "openLook" && home) callEnd(() => ends.openLook());
       if (does === "startPicking" && CARDS.includes(at) && person && ends.startPicking) {

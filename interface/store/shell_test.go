@@ -13,6 +13,7 @@ import (
 
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/interface/identity"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
@@ -227,7 +228,11 @@ func theSettings(t *testing.T) {
 	}
 	want := `{"identity":"https://identity.example.test","api":"https://api.example.test"}`
 	if discovery.ByPlace(func() bool { return false }, func() bool { return true }) {
-		want = strings.Replace(want, "{", `{"oneOwner":true,`, 1)
+		says, err := json.Marshal(identity.Says())
+		if err != nil || !strings.Contains(string(says), "Ask the Owner or the Manager") {
+			t.Fatalf("the words of this instance: %s, %v", says, err)
+		}
+		want = strings.Replace(want, "{", `{"oneOwner":true,"says":`+string(says)+",", 1)
 	}
 	if string(a.body) != want {
 		t.Errorf("settings %s, want %s", a.body, want)

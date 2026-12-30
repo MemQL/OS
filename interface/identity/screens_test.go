@@ -326,7 +326,7 @@ func TestALinkThatIsOverSaysWhomToAsk(t *testing.T) {
 	want := discovery.ByPlace(func() bool { return false }, func() bool { return true })
 	c := identity.AsHere(get(t, "identity/add-passkey"))
 	for _, notice := range step(t, c, "refused").Notices {
-		if notice.ID == "link-invalid" && strings.Contains(notice.Text, "Ask the Manager for a new one, or use your recovery key") != want {
+		if notice.ID == "link-invalid" && strings.Contains(notice.Text, "Ask the Owner or the Manager for a new one, or use your recovery key") != want {
 			t.Errorf("it says %q", notice.Text)
 		}
 	}

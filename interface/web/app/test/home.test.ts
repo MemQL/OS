@@ -29,7 +29,7 @@ function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>
   const clock = fakePorts().clock;
   const ended: string[] = [];
   const about = owners ? { readOwnership: async () => owners, ownership: (v: Ownership) => void ended.push("ownership " + JSON.stringify(v)) } : {};
-  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
+  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), openPeople: () => ended.push("openPeople"), signOut: () => ended.push("signOut") }, { clock, words: WORDS, oneOwner });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -56,8 +56,9 @@ test("home shows the person's name, account and role", async () => {
   same(primary.flow.state().facts, { name: "Instance Owner", account: "Example Organization", role: "auditor" }, "the primary account, a role with no word");
 
   await home.flow.act("openScreens");
+  await home.flow.act("openPeople");
   await home.flow.act("signOut");
-  same(home.ended, ["openScreens", "signOut"], "the ends");
+  same(home.ended, ["openScreens", "openPeople", "signOut"], "the ends");
 });
 
 test("home says what somebody is in a word, whatever they are", () => {
