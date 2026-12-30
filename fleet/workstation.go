@@ -2,7 +2,6 @@ package fleet
 
 import (
 	"context"
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -37,6 +36,11 @@ type wsRow struct {
 	Arch                     string     `json:"arch"`
 	ProfileID                string     `json:"profileId"`
 	Revision                 int        `json:"revision"`
+	Network                  ws.Network `json:"network"`
+	BackupMode               string     `json:"backupMode"`
+	CanResumeEnrollment      bool       `json:"canResumeEnrollment,omitempty"`
+	EnrollmentOnly           bool       `json:"enrollmentOnly,omitempty"`
+	resumeRequest            string
 	Generation               int        `json:"generation"`
 	State                    string     `json:"state"`
 	CreatedAt                time.Time  `json:"createdAt"`
@@ -144,7 +148,7 @@ func (p *provider) workstation(ctx context.Context, a queue.Actor, name string, 
 		}
 		switch name {
 		case "workstations":
-			result, err = s.listWorkstations(ctx, a, p.media.verifier)
+			result, err = s.listWorkstations(ctx, a, p.media, ready)
 			if err == nil && !ready {
 				result.Platforms[0].Available = false
 				result.Platforms[0].Reason = "Device approval is unavailable."
@@ -170,13 +174,20 @@ func (p *provider) workstation(ctx context.Context, a queue.Actor, name string, 
 				// never an effect of reading the list or requesting file bytes.
 				if r.State == "expired" && r.MachineID == "" {
 					result, err = s.renewWorkstation(ctx, a, r, p.media.sha)
+				} else if (r.State == "pending" || r.State == "rebuilding") && r.release != p.media.sha {
+					result = wsProblem("releaseChanged")
 				} else if !s.allowMedia(a, r, p.media) {
 					result = wsProblem("notPending")
 				} else {
 					result = wsChanged(r)
 				}
 			case "workstationRebuild":
-				result, err = s.prepareRebuild(ctx, a, r, text(args, "requestId"), wsInt(args["generation"]), p.media)
+				resume, valid := args["resumeEnrollment"].(bool)
+				if _, present := args["resumeEnrollment"]; present && !valid {
+					result = wsProblem("invalidRequest")
+					return nil
+				}
+				result, err = s.prepareRebuild(ctx, a, r, text(args, "requestId"), wsInt(args["generation"]), resume, p.media)
 			}
 		default:
 			return denied
@@ -247,7 +258,7 @@ func (s *session) saveProfile(ctx context.Context, args map[string]any) (wsResul
 	return wsResult{OK: true, Profile: &p, Workstations: []wsRow{}}, nil
 }
 
-const wsSelect = `SELECT id,account,person,hostname,platform,arch,profile,generation,state,created_at,expires_at,COALESCE(machine_id,''),release_sha,active_generation,proof,baseline,scope,progress,last_good,install_started,
+const wsSelect = `SELECT id,account,person,hostname,platform,arch,profile,generation,state,created_at,expires_at,COALESCE(machine_id,''),release_sha,active_generation,proof,baseline,scope,progress,last_good,install_started,resume_request,
  COALESCE((SELECT generation FROM fleet_device d WHERE d.id=fleet_workstation.machine_id AND d.account=fleet_workstation.account AND d.digest IS NOT NULL),-1)
  FROM fleet_workstation `
 
@@ -255,7 +266,7 @@ func (s *session) readWorkstation(row interface{ Scan(...any) error }) (*wsRow, 
 	r := &wsRow{Blockers: []string{}, Backup: wsHealth{State: "never"}}
 	var proof, progress []byte
 	var raw []byte
-	err := row.Scan(&r.ID, &r.account, &r.person, &r.Hostname, &r.Platform, &r.Arch, &raw, &r.Generation, &r.State, &r.CreatedAt, &r.ExpiresAt, &r.MachineID, &r.release, &r.active, &proof, &r.baseline, &r.scope, &progress, &r.lastGood, &r.StartedAt, &r.epoch)
+	err := row.Scan(&r.ID, &r.account, &r.person, &r.Hostname, &r.Platform, &r.Arch, &raw, &r.Generation, &r.State, &r.CreatedAt, &r.ExpiresAt, &r.MachineID, &r.release, &r.active, &proof, &r.baseline, &r.scope, &progress, &r.lastGood, &r.StartedAt, &r.resumeRequest, &r.epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -273,6 +284,8 @@ func (s *session) readWorkstation(row interface{ Scan(...any) error }) (*wsRow, 
 		return nil, unavailable
 	}
 	r.profile, r.ProfileID, r.Revision = p, p.ID, p.Revision
+	r.Network, r.BackupMode = p.Network, p.Backup.Mode
+	r.EnrollmentOnly = r.resumeRequest != ""
 	r.CreatedAt, r.ExpiresAt = r.CreatedAt.UTC(), r.ExpiresAt.UTC()
 	if r.State == "rebuilding" && r.receipt != nil {
 		until := r.receipt.Receipt.CreatedAt.Add(ws.FinalLife)
@@ -289,7 +302,7 @@ func (s *session) readWorkstation(row interface{ Scan(...any) error }) (*wsRow, 
 func (s *session) ownWorkstation(ctx context.Context, a queue.Actor, id string) (*wsRow, error) {
 	return s.readWorkstation(s.tx.QueryRowContext(ctx, wsSelect+"WHERE account=$1 AND person=$2 AND id=$3", a.Account, a.Person, id))
 }
-func (s *session) listWorkstations(ctx context.Context, a queue.Actor, verifier ed25519.PublicKey) (wsResult, error) {
+func (s *session) listWorkstations(ctx context.Context, a queue.Actor, media *workstationRelease, ready bool) (wsResult, error) {
 	view := wsOverview(true)
 	var err error
 	if view.Profiles, err = s.profiles(ctx); err != nil {
@@ -306,7 +319,8 @@ func (s *session) listWorkstations(ctx context.Context, a queue.Actor, verifier 
 		if err != nil {
 			return wsResult{}, err
 		}
-		s.wsReadiness(a, r, verifier)
+		s.wsReadiness(a, r, media.verifier)
+		r.CanResumeEnrollment = ready && s.mayResumeEnrollment(a, r, media)
 		view.Workstations = append(view.Workstations, *r)
 	}
 	return view, rows.Err()
@@ -443,13 +457,16 @@ func (s *session) allocateHostname(ctx context.Context, platform, arch string) (
 }
 
 func (s *session) allowMedia(a queue.Actor, r *wsRow, media *workstationRelease) bool {
+	if media == nil || r.EnrollmentOnly {
+		return false
+	}
 	if r.State == "rebuilding" {
 		s.wsReadiness(a, r, media.verifier)
 		if len(r.Blockers) > 0 {
 			return false
 		}
 	}
-	return media != nil && (r.State == "pending" || r.State == "rebuilding") && r.release == media.sha
+	return (r.State == "pending" || r.State == "rebuilding") && r.release == media.sha
 }
 
 // A slow install can finish after the short start window. Validate freshness
@@ -473,12 +490,16 @@ func (s *session) cancelWorkstation(ctx context.Context, r *wsRow) (wsResult, er
 	if r.State == "paired" {
 		return wsProblem("notPending"), nil
 	}
-	r.StartedAt, r.InstallBy = nil, nil
+	// Remember a real handoff for a possible approval-only recovery.
+	// The cancelled generation cannot be used until its owner reopens it.
+	r.InstallBy = nil
+	r.resumeRequest = ""
+	r.EnrollmentOnly = false
 	r.State = "cancelled"
 	if r.MachineID != "" {
 		r.State = "paired"
 	}
-	if _, err := s.tx.ExecContext(ctx, "UPDATE fleet_workstation SET state=$2,install_started=NULL WHERE id=$1", r.ID, r.State); err != nil {
+	if _, err := s.tx.ExecContext(ctx, "UPDATE fleet_workstation SET state=$2,resume_request='' WHERE id=$1", r.ID, r.State); err != nil {
 		return wsResult{}, unavailable
 	}
 	if _, err := s.tx.ExecContext(ctx, "DELETE FROM fleet_ws_download WHERE workstation=$1", r.ID); err != nil {

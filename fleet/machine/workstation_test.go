@@ -25,6 +25,11 @@ func TestWorkstationFlow(t *testing.T) {
 			t.Error("key in public request")
 		}
 		switch path {
+		case "workstation/continuation":
+			if v["id"] != target.ID {
+				t.Fatal("continuation target")
+			}
+			return 200, `{"ok":true}`
 		case "workstation/check":
 			return 200, `{"hostname":"lnx-x64-001","storage":"none","backup":{"mode":"none","required":false},"tools":[]}`
 		case "workstation/request":
@@ -48,6 +53,9 @@ func TestWorkstationFlow(t *testing.T) {
 	ctx := t.Context()
 	if preview, e := s.c.WorkstationCheck(ctx, target); e != nil || preview.Hostname != target.Hostname {
 		t.Fatal(e)
+	}
+	if err := s.c.WorkstationContinuation(ctx, target); err != nil {
+		t.Fatal(err)
 	}
 	ch, e := s.c.WorkstationRequest(ctx, target, key)
 	if e != nil || ch.URL != approveAt || ch.Expires.Sub(ch.Asked) <= time.Second {

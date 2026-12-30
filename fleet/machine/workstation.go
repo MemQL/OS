@@ -24,7 +24,7 @@ func NewWorkstationKey() string {
 
 func workstationPublic(path string) bool {
 	switch path {
-	case "workstation/check", "workstation/begin", "workstation/request", "workstation/claim":
+	case "workstation/check", "workstation/begin", "workstation/continuation", "workstation/request", "workstation/claim":
 		return true
 	}
 	return false
@@ -91,6 +91,12 @@ func (c *Client) WorkstationContext(ctx context.Context, key string) (ws.Device,
 
 func (c *Client) WorkstationBegin(ctx context.Context, target ws.Target) error {
 	return c.workstationReport(ctx, "", "begin", target)
+}
+
+// WorkstationContinuation checks whether the owner has reopened enrollment
+// of an already installed replacement. It grants no right to boot or reinstall.
+func (c *Client) WorkstationContinuation(ctx context.Context, target ws.Target) error {
+	return c.workstationReport(ctx, "", "continuation", target)
 }
 
 func (c *Client) WorkstationBackup(ctx context.Context, key string, proof ws.Proof) error {

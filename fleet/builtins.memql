@@ -250,9 +250,10 @@ builtin fleetWorkstationCancel {
 @executor("integration.fleet.workstationRebuild")
 @args(profile="object")
 @requiresCapability("execute", "app:fleet/machines")
-@description("Prepare replacement media only after a verified final backup. This cannot erase a machine.")
+@description("Prepare replacement media after a verified final backup, or reopen enrollment only for an installed replacement. This cannot erase a machine.")
 builtin fleetWorkstationRebuild {
   id string!
   generation int!
   requestId string!
+  resumeEnrollment bool
 }

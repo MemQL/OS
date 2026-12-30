@@ -193,6 +193,21 @@ func TestWorkstationInstancesLive(t *testing.T) {
 	if left == nil || right == nil || left.ID == right.ID || left.Hostname != "lnx-x64-001" || left.Hostname != right.Hostname {
 		t.Fatal("instance identifiers or sequence")
 	}
+	updated := ws.Default()
+	updated.Revision = 2
+	if !wsCall(t, p, a, "workstationProfile", map[string]any{"profile": updated, "revision": 2}).OK {
+		t.Fatal("update profile")
+	}
+	listed := wsCall(t, p, a, "workstations", nil).Workstations
+	if len(listed) != 1 {
+		t.Fatal("expected one reservation")
+	}
+	for _, r := range []*wsRow{left, &listed[0]} {
+		v, _ := wsField(t, r, "network").(map[string]any)
+		if v["mode"] != "wifi" || v["ssid"] != "Office" || wsField(t, r, "backupMode") != "restic" || wsField(t, r, "storage") != nil {
+			t.Fatal("missing or excessive pinned settings")
+		}
+	}
 	x, y := p.media.bootstrap(left), q.media.bootstrap(right)
 	if x.Origin != testOrigin || y.Origin != "https://second.example.test" || x.Network != profile.Network || y.Network != ws.Default().Network {
 		t.Fatal("setup details crossed stores")

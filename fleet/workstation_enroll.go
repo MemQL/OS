@@ -16,12 +16,17 @@ import (
 	"github.com/MemQL/OS/fleet/queue"
 )
 
-func workstationDigest(origin, proof string, asked time.Time, t ws.Target) string {
+func workstationDigest(origin, proof string, asked time.Time, t ws.Target, window string) string {
 	raw, _ := json.Marshal(struct {
 		Origin, Proof string
 		Asked         int64
 		Target        ws.Target
 	}{origin, proof, asked.UnixMicro(), t})
+	if window != "" {
+		// A cancelled or expired challenge cannot cross an enrollment window,
+		// even if clocks on two different nodes disagree.
+		return digest("fleet.workstation.continuation.1\n" + window + "\n" + string(raw))
+	}
 	return digest("fleet.workstation.1\n" + string(raw))
 }
 
@@ -90,6 +95,20 @@ func (p *provider) workstationHTTP(r *http.Request, path string, body []byte) (a
 		return nil, notHere
 	}
 	switch path {
+	case "workstation/continuation":
+		// Only the installed client needs this after local slot expiry.
+		// This cannot reopen a window, grant approval or refresh a disk.
+		var t ws.Target
+		if !ws.Strict(body, &t) {
+			return nil, denied
+		}
+		err := p.onTarget(ctx, t, "", true, func(_ *session, _ queue.Actor, r *wsRow) error {
+			if !r.EnrollmentOnly || r.State != "rebuilding" {
+				return denied
+			}
+			return nil
+		})
+		return done, err
 	case "workstation/begin":
 		// This simply records a locally confirmed handoff to Ubuntu. It
 		// cannot start a disk operation or grant a machine credential.
@@ -140,9 +159,11 @@ func (p *provider) workstationHTTP(r *http.Request, path string, body []byte) (a
 
 func (p *provider) askWorkstation(ctx context.Context, req ws.Ask) (any, error) {
 	what := "Add"
+	var window string
 	err := p.onTarget(ctx, req.Target, "", true, func(_ *session, _ queue.Actor, row *wsRow) error {
 		if row.State == "rebuilding" {
 			what = "Replace"
+			window = row.resumeRequest
 		}
 		return nil
 	})
@@ -157,7 +178,7 @@ func (p *provider) askWorkstation(ctx context.Context, req ws.Ask) (any, error) 
 	question, err := p.approvals.AskAnyone(ctx, app.ApprovalAsk{
 		Says:    what + " " + req.Target.Hostname + " in Fleet",
 		Details: []string{fmt.Sprintf("Ubuntu, x64, %d GB of memory", req.Target.Memory), "Only approve the number shown on the workstation you are setting up."},
-		Digest:  workstationDigest(p.media.origin, req.Proof, now, req.Target), Subject: "fleet.fleetWorkstationReserve", Number: number,
+		Digest:  workstationDigest(p.media.origin, req.Proof, now, req.Target, window), Subject: "fleet.fleetWorkstationReserve", Number: number,
 	})
 	if err != nil {
 		return nil, unavailable
@@ -166,14 +187,22 @@ func (p *provider) askWorkstation(ctx context.Context, req ws.Ask) (any, error) 
 }
 
 func (p *provider) claimWorkstation(ctx context.Context, c ws.Claim) (any, error) {
-	state, by, err := p.approvals.TakeAnyone(ctx, c.Request, workstationDigest(p.media.origin, digest(c.Key), c.Asked, c.Target))
+	var window string
+	err := p.onTarget(ctx, c.Target, "", true, func(_ *session, _ queue.Actor, r *wsRow) error {
+		if r.EnrollmentOnly && c.Asked.Before(r.ExpiresAt.Add(-setupLife)) {
+			return denied
+		}
+		window = r.resumeRequest
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	state, by, err := p.approvals.TakeAnyone(ctx, c.Request, workstationDigest(p.media.origin, digest(c.Key), c.Asked, c.Target, window))
 	if err != nil {
 		return nil, unavailable
 	}
 	if state != app.ApprovalApproved {
-		if err := p.onTarget(ctx, c.Target, "", true, func(*session, queue.Actor, *wsRow) error { return nil }); err != nil {
-			return nil, err
-		}
 		return ws.Added{State: string(state)}, nil
 	}
 	person := memql.BareShortId(by)
@@ -182,7 +211,7 @@ func (p *provider) claimWorkstation(ctx context.Context, c ws.Claim) (any, error
 	}
 	var result ws.Added
 	err = p.onTarget(ctx, c.Target, person, true, func(s *session, a queue.Actor, r *wsRow) error {
-		if c.Asked.Before(r.CreatedAt) || c.Asked.After(s.now) {
+		if r.resumeRequest != window || c.Asked.Before(r.CreatedAt) || c.Asked.After(s.now) {
 			return denied
 		}
 		id, err := s.activateWorkstation(ctx, a, r, c.Target.Memory, digest(c.Key))
@@ -236,7 +265,7 @@ func (s *session) activateWorkstation(ctx context.Context, a queue.Actor, r *wsR
 		}
 		recoverFrom = string(raw)
 	}
-	if _, err := s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET state='paired',machine_id=$2,active_generation=generation,proof='',progress='',last_good=NULL,install_started=NULL,restore_from=$3 WHERE id=$1`, r.ID, id.ID, recoverFrom); err != nil {
+	if _, err := s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET state='paired',machine_id=$2,active_generation=generation,proof='',progress='',last_good=NULL,install_started=NULL,resume_request='',restore_from=$3 WHERE id=$1`, r.ID, id.ID, recoverFrom); err != nil {
 		return "", unavailable
 	}
 	if _, err := s.tx.ExecContext(ctx, "DELETE FROM fleet_ws_download WHERE workstation=$1", r.ID); err != nil {

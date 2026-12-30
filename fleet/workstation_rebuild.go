@@ -12,6 +12,32 @@ import (
 	"github.com/MemQL/OS/fleet/queue"
 )
 
+// A rebuild is prepared only from a paused device. Hide Resume until
+// cancellation, claim, or the applicable deadline. The catalogue and the
+// mutation both use this read, without ever starting a queue in discovery.
+func workstationLocked(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id queue.Agent, now time.Time) (bool, error) {
+	var started bool
+	var raw []byte
+	err := db.QueryRowContext(ctx, `SELECT install_started IS NOT NULL,proof FROM fleet_workstation
+ WHERE account=$1 AND machine_id=$2 AND state='rebuilding' AND expires_at>$3`, id.Account, id.ID, now).Scan(&started, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if started {
+		return true, nil
+	}
+	var proof ws.Proof
+	if err := json.Unmarshal(raw, &proof); err != nil {
+		return false, err
+	}
+	return now.Before(proof.Receipt.CreatedAt.Add(ws.FinalLife)), nil
+}
+
 type wsHealth struct {
 	State      string     `json:"state"`
 	UpdatedAt  *time.Time `json:"updatedAt,omitempty"`
@@ -84,7 +110,7 @@ func (p *provider) backupProgress(ctx context.Context, hash string, body []byte)
 			return denied
 		}
 		payload, _ := json.Marshal(wsAttempt{event, s.now})
-		if _, err := s.tx.ExecContext(ctx, "UPDATE fleet_workstation SET progress=$2 WHERE id=$1", r.ID, string(payload)); err != nil {
+		if _, err := s.tx.ExecContext(ctx, "UPDATE fleet_workstation SET progress=$2,install_started=NULL WHERE id=$1", r.ID, string(payload)); err != nil {
 			return unavailable
 		}
 		return nil
@@ -116,7 +142,7 @@ func (p *provider) backupReport(ctx context.Context, hash string, body []byte) (
 			r.lastGood = &rec.CheckedAt
 		}
 		data, _ := json.Marshal(proof)
-		if _, err := s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET proof=$2,baseline=$3,scope=$4,progress='',last_good=$5 WHERE id=$1`, r.ID, string(data), r.baseline, r.scope, r.lastGood); err != nil {
+		if _, err := s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET proof=$2,baseline=$3,scope=$4,progress='',last_good=$5,install_started=NULL WHERE id=$1`, r.ID, string(data), r.baseline, r.scope, r.lastGood); err != nil {
 			return unavailable
 		}
 		return nil
@@ -187,15 +213,32 @@ func (s *session) checkRecovery(a queue.Actor, r *wsRow, verifier ed25519.Public
 	}
 }
 
-func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, request string, generation int, media *workstationRelease) (wsResult, error) {
+// Only the owner may reopen an interrupted enrollment after the handoff.
+// Recheck its exact proof at that handoff, not as permission to wipe now.
+// A later backup attempt clears the handoff, and any resume of the old
+// computer invalidates the proof by changing its device epoch.
+func (s *session) mayResumeEnrollment(a queue.Actor, r *wsRow, media *workstationRelease) bool {
+	if r.StartedAt == nil || r.MachineID == "" || r.Generation <= r.active || (r.State != "expired" && r.State != "paired") {
+		return false
+	}
+	// Keep today's backup health visible on the original row.
+	candidate := *r
+	candidate.State = "rebuilding"
+	return s.allowPairing(a, &candidate, media)
+}
+
+func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, request string, generation int, resume bool, media *workstationRelease) (wsResult, error) {
 	if !validRequest(request) || generation <= 0 {
 		return wsProblem("invalidRequest"), nil
 	}
 	var prior string
 	var started int
-	err := s.tx.QueryRowContext(ctx, `SELECT workstation,generation FROM fleet_ws_rebuild WHERE account=$1 AND person=$2 AND request_id=$3`, a.Account, a.Person, request).Scan(&prior, &started)
+	var wasResume bool
+	err := s.tx.QueryRowContext(ctx, `SELECT workstation,generation,enrollment_only FROM fleet_ws_rebuild WHERE account=$1 AND person=$2 AND request_id=$3`, a.Account, a.Person, request).Scan(&prior, &started, &wasResume)
 	if err == nil {
-		if prior == r.ID && generation == started && r.Generation == started+1 && r.State == "rebuilding" {
+		same := !resume && !r.EnrollmentOnly && r.Generation == started+1 ||
+			resume && r.Generation == started && r.resumeRequest == request
+		if prior == r.ID && generation == started && resume == wasResume && same && r.State == "rebuilding" {
 			return wsChanged(r), nil
 		}
 		return wsProblem("requestConflict"), nil
@@ -203,20 +246,36 @@ func (s *session) prepareRebuild(ctx context.Context, a queue.Actor, r *wsRow, r
 	if !errors.Is(err, sql.ErrNoRows) {
 		return wsResult{}, unavailable
 	}
-	if r.Generation != generation || r.State != "paired" || r.MachineID == "" {
+	if r.Generation != generation || r.MachineID == "" {
 		return wsProblem("notPaired"), nil
 	}
-	s.wsReadiness(a, r, media.verifier)
-	if len(r.Blockers) > 0 {
-		v := wsProblem("blocked")
-		v.Workstation = r
-		return v, nil
+	if resume {
+		if !s.mayResumeEnrollment(a, r, media) {
+			return wsProblem("blocked"), nil
+		}
+	} else {
+		if r.State != "paired" {
+			return wsProblem("notPaired"), nil
+		}
+		s.wsReadiness(a, r, media.verifier)
+		if len(r.Blockers) > 0 {
+			v := wsProblem("blocked")
+			v.Workstation = r
+			return v, nil
+		}
 	}
-	if _, err = s.tx.ExecContext(ctx, `INSERT INTO fleet_ws_rebuild(account,person,request_id,workstation,generation) VALUES($1,$2,$3,$4,$5)`, a.Account, a.Person, request, r.ID, r.Generation); err != nil {
+	if _, err = s.tx.ExecContext(ctx, `INSERT INTO fleet_ws_rebuild(account,person,request_id,workstation,generation,enrollment_only) VALUES($1,$2,$3,$4,$5,$6)`, a.Account, a.Person, request, r.ID, r.Generation, resume); err != nil {
 		return wsResult{}, unavailable
 	}
 	until := s.now.Add(setupLife)
-	if _, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET generation=generation+1,state='rebuilding',expires_at=$2,release_sha=$3,install_started=NULL WHERE id=$1`, r.ID, until, media.sha); err != nil {
+	if resume {
+		// Keep the existing signed installation and generation. No new image
+		// can be issued and the old one cannot start a second installation.
+		_, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET state='rebuilding',expires_at=$2,resume_request=$3 WHERE id=$1`, r.ID, until, request)
+	} else {
+		_, err = s.tx.ExecContext(ctx, `UPDATE fleet_workstation SET generation=generation+1,state='rebuilding',expires_at=$2,release_sha=$3,install_started=NULL,resume_request='' WHERE id=$1`, r.ID, until, media.sha)
+	}
+	if err != nil {
 		return wsResult{}, unavailable
 	}
 	updated, err := s.ownWorkstation(ctx, a, r.ID)

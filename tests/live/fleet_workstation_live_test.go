@@ -174,5 +174,14 @@ func TestFleetWorkstationPasskeyLive(t *testing.T) {
 	if len(rows) != 1 || rows[0].(fm)["machineId"] != d.Machine || rows[0].(fm)["state"] != "paired" {
 		t.Fatal("enrollment not visible")
 	}
+	for _, input := range []fm{
+		{"id": d.ID, "generation": 1, "requestId": "00000000-0000-4000-8000-000000000006"},
+		{"id": d.ID, "generation": 1, "requestId": "00000000-0000-4000-8000-000000000008", "resumeEnrollment": true},
+	} {
+		result, err := owner.queries.ExecuteNamed(ctx, "fleetWorkstationRebuild", call(t, "builtin fleetWorkstationRebuild", input))
+		if err != nil || len(result.Rows()) != 1 || result.Rows()[0]["ok"] != false || result.Rows()[0]["code"] != "blocked" {
+			t.Fatal("unverified replacement or request to finish enrollment did not return blocked")
+		}
+	}
 	nothingLogged(t, nodeLogPaths(t)...)
 }

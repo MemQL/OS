@@ -23,6 +23,12 @@ func TestWorkstationImageLive(t *testing.T) {
 	a := queue.Actor{Account: "one", Person: "owner"}
 	r := wsCall(t, p, a, "workstationReserve", newReservation(77)).Workstation
 	args := map[string]any{"id": r.ID, "generation": 1}
+	original := p.media.sha
+	p.media.sha = fmt.Sprintf("%064d", 0)
+	if stale := wsCall(t, p, a, "workstationDownload", args); stale.OK || stale.Code != "releaseChanged" {
+		t.Errorf("different release %q", stale.Code)
+	}
+	p.media.sha = original
 	d := wsCall(t, p, a, "workstationDownload", args).Download
 	if d == nil || d.Size <= 0 || d.Filename != "lnx-x64-001.iso" {
 		t.Fatal(d)

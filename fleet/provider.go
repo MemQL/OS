@@ -86,7 +86,7 @@ var takes = map[string][]string{
 	"workstationReserve":  {"requestId", "platform", "arch", "profileId", "revision"},
 	"workstationDownload": {"id", "generation"},
 	"workstationCancel":   {"id", "generation"},
-	"workstationRebuild":  {"id", "generation", "requestId"},
+	"workstationRebuild":  {"id", "generation", "requestId", "resumeEnrollment"},
 
 	"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"},
 	"ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"},
@@ -409,7 +409,19 @@ func (p *provider) transact(ctx context.Context, a queue.Actor, area queue.Area,
 			ok = q.Rename(a, id, text(args, "name"))
 		case "pause":
 			paused, valid := args["paused"].(bool)
-			changes := q.Enabled(id) == paused
+			enabled := q.Enabled(id)
+			// The replacement proof belongs to this pause. Check again under
+			// the same account lock as preparation, even for a direct call.
+			if !enabled {
+				locked, err := workstationLocked(ctx, s.tx, id, s.now)
+				if err != nil {
+					return unavailable
+				}
+				if locked {
+					return denied
+				}
+			}
+			changes := enabled == paused
 			ok = valid && q.Pause(a, id, paused)
 			// This ends the machine's open request for work, and a machine that
 			// is turned away asks again only minutes later.

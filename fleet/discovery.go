@@ -104,7 +104,7 @@ func init() {
 				Effect: "Cancel pending media without removing the enrolled machine.", Check: fleetArea(queue.Machines), Inputs: map[string]string{"id": discovery.Person, "generation": discovery.Person},
 				Outputs: []string{"ok", "code", "workstation"}, Affects: []string{"fleetWorkstations"}},
 			{Channel: "builtin", Operation: "fleetWorkstationRebuild", Subject: "workstation", Intent: "prepare", Shape: "one",
-				Effect: "Prepare replacement media only after a verified final backup. This cannot erase a machine.", Check: fleetArea(queue.Machines), Inputs: map[string]string{"id": discovery.Person, "generation": discovery.Person, "requestId": discovery.Person},
+				Effect: "Prepare replacement media after a verified final backup, or reopen enrollment only for an installed replacement. This cannot erase a machine.", Check: fleetArea(queue.Machines), Inputs: map[string]string{"id": discovery.Person, "generation": discovery.Person, "requestId": discovery.Person, "resumeEnrollment": discovery.Person},
 				Outputs: []string{"ok", "code", "workstation"}, Affects: []string{"fleetWorkstations"}},
 			{Channel: "builtin", Operation: "fleetExpect", Subject: "machine", Intent: "add", Effect: "Let one machine join your fleet here in the next 30 minutes. It joins once you approve it with your passkey.", Shape: "one",
 				Inputs: map[string]string{"name": discovery.Person}, Outputs: []string{"ok"}, Affects: []string{"fleetExpected"}, Check: fleetArea(queue.Machines),
@@ -174,10 +174,18 @@ func inspectMachine(ctx context.Context, r discovery.Request) any {
 	if machine.Agent != (queue.Agent{Account: a.Account, ID: r.Target.ID}) || machine.Revoked {
 		return nil
 	}
-	return machineChoices{own: machine.Owner == a, lend: access.Allows(queue.Lend), manage: access.Allows(queue.Manage), paused: machine.Paused}
+	m := machineChoices{own: machine.Owner == a, lend: access.Allows(queue.Lend), manage: access.Allows(queue.Manage), paused: machine.Paused}
+	if m.own && m.paused {
+		m.rebuilding, err = workstationLocked(ctx, p.db, machine.Agent, p.now())
+		discovery.NoteReadFailure(ctx, err)
+		if err != nil {
+			return nil
+		}
+	}
+	return m
 }
 
-type machineChoices struct{ own, lend, manage, paused bool }
+type machineChoices struct{ own, lend, manage, paused, rebuilding bool }
 
 func ownsMachine(_ context.Context, r discovery.Request) bool {
 	m, _ := r.Facts.(machineChoices)
@@ -195,7 +203,7 @@ var resume = discovery.OfferedIntent{Intent: "resume", Effect: "Allow this machi
 
 func pauseChoice(_ context.Context, r discovery.Request) []discovery.Variant {
 	m, _ := r.Facts.(machineChoices)
-	if !m.own {
+	if !m.own || m.rebuilding {
 		return nil
 	}
 	v := discovery.Variant{Fixed: map[string]any{"paused": !m.paused}}

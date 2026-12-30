@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS fleet_workstation (
  FOREIGN KEY(account,machine_id) REFERENCES fleet_device(account,id)
 );
 ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS install_started timestamptz;
+ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS resume_request text NOT NULL DEFAULT '';
 ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS last_good timestamptz;
 ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS progress text NOT NULL DEFAULT '';
 ALTER TABLE fleet_workstation ADD COLUMN IF NOT EXISTS restore_from text NOT NULL DEFAULT '';
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS fleet_ws_rebuild (
  workstation text NOT NULL REFERENCES fleet_workstation, generation integer NOT NULL,
  PRIMARY KEY(account,person,request_id)
 );
+ALTER TABLE fleet_ws_rebuild ADD COLUMN IF NOT EXISTS enrollment_only boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS fleet_ws_download (
  digest text PRIMARY KEY, workstation text NOT NULL REFERENCES fleet_workstation,
  generation integer NOT NULL, expires_at timestamptz NOT NULL,
