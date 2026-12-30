@@ -45,6 +45,16 @@ func connectionCalls() map[string]map[string]any {
 func TestTheConnectionGoesByItsPermission(t *testing.T) {
 	t.Cleanup(auth.SetPlacesDecide(true))
 	for capability, args := range connectionCalls() {
+		// Whoever hears what became of a letter is set by the Owner alone.
+		by, role := "manager-1", auth.RoleManager
+		if capability != "setConnection" {
+			f := newConnectionFixture(t)
+			f.service.rights = rights(connects)
+			if reply, err := f.runReceiver(t, signedIn(by, role, "", nil), capability, args); reply != nil || !errors.Is(err, errReportsAreTheOwners) || len(f.events) != 0 {
+				t.Errorf("%s by a Manager: %v, %v, after %v", capability, reply, err, f.events)
+			}
+			by, role = "owner-1", auth.RoleOwner
+		}
 		f := newConnectionFixture(t)
 		f.found = map[string][]string{FeedbackSecret: {"receiver-row"}}
 		f.service.rights = rights(connects)
@@ -59,17 +69,17 @@ func TestTheConnectionGoesByItsPermission(t *testing.T) {
 		}
 		call := f.service.call
 		f.service.call = func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-			if by := auth.ActorFromContext(ctx); by != "manager-1" {
-				t.Errorf("%s: %s is on record for %q", capability, op, by)
+			if actor := auth.ActorFromContext(ctx); actor != by {
+				t.Errorf("%s: %s is on record for %q", capability, op, actor)
 			}
 			return call(ctx, op, args)
 		}
-		reply, err := f.runReceiver(t, signedIn("manager-1", auth.RoleManager, "", nil), capability, args)
+		reply, err := f.runReceiver(t, signedIn(by, role, "", nil), capability, args)
 		if err != nil || reply["reason"] != "ok" || len(f.written) == 0 {
-			t.Fatalf("%s by a Manager answered %v, %v after %d writes", capability, reply, err, len(f.written))
+			t.Fatalf("%s by %s answered %v, %v after %d writes", capability, by, reply, err, len(f.written))
 		}
 		for i, written := range f.written {
-			if f.writers[i] != "system:email:connection" || written["addedBy"] != "manager-1" {
+			if f.writers[i] != "system:email:connection" || written["addedBy"] != by {
 				t.Errorf("%s was written as %s, added by %v", capability, f.writers[i], written["addedBy"])
 			}
 		}

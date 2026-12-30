@@ -1,0 +1,1 @@
+{"place":"member","roles":[{"id":"hosts","name":"Hosts","permissions":[{"permission":"settings/automations","app":"settings","appName":"Settings","says":"See the automations","gives":true}]}],"permissions":[],"passkeys":1,"offer":null,"recoveryKey":null,"waysBack":[],"waits":[]}

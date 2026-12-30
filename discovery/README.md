@@ -1,7 +1,7 @@
 # App discovery
 
 Linked providers register semantic task bindings at startup. The package
-[`reads`](reads/) serves three reads through the existing signed-in API, with
+[`reads`](reads/) serves four reads through the existing signed-in API, with
 or without an interface. This requires an Engine with DSL field metadata,
 scoped discovery and ownership offers.
 
@@ -10,6 +10,18 @@ scoped discovery and ownership offers.
 | `myApps` | None | Available registered apps in the active account, sorted by ID |
 | `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
 | `appDiscoveryGaps` | None | Bound operation names plus exclusions, intended audiences and related workflows for primary-account developers or owners with construct creation authority and Interface execution access |
+
+The fourth, `instanceApps`, is for the Owner and Managers: which apps by
+license the instance has, what changes next and on which day, and how the last
+fetch of the license went. The catalogue has it as the app Settings.
+
+The Owner also gets the records of an app by license as a file, from
+`discovery/ownersfile`, with a passkey touched just now. What is in it each
+app says in its `exporting.go`: a new kind, field, table or column needs a line
+there, and a gate in `node/` names the one that has none. An object in a
+record is written without what `exporting.Hidden` names, and `contents.json` says
+what that was. The route takes the session from the `Authorization` header alone,
+and the log says that a download began and how it ended.
 
 The server derives the subject and account from the verified session. A
 version names the wire format. A revision identifies a scoped answer.
@@ -67,7 +79,7 @@ arguments of the change itself, so its handler has these to keep:
   nothing.
 * It answers one record. `says` is one or two sentences of at most 300
   characters: who gets what, or what is gone afterwards. `details` is a list of
-  at most four lines of at most 120 characters. The door cuts nothing, because
+  at most 60 lines of at most 120 characters. The door cuts nothing, because
   what is cut could be what matters: it fails when they are longer. So the
   handler shortens a name that somebody chose, and puts it in quotation marks so
   that it reads as one. `Quoted` does both, by one rule for every app, and the

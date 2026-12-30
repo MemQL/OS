@@ -7,7 +7,7 @@
 // its step and its brand in the page's title.
 import type { Ports, Session, SetupCall } from "./ports";
 import type { FlowState } from "./state";
-import { fallbackArrangement, parseView, type View } from "./view";
+import { fallbackArrangement, parseView, type Action, type View } from "./view";
 import type { Drawing, Mode, WayToDraw } from "./draw/way";
 import type { ViewPort, Wear } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
@@ -35,6 +35,9 @@ export interface ShellPorts extends Ports {
   welcome?: WelcomePort;
   /** The module of the pages about the owners, loaded on demand from this same origin. */
   loadOwnership?: LoadOwnership;
+  loadTeam?: LoadTeam;
+  /** Leaves for the sign-in node's page on which a person removes a passkey. */
+  openPasskeys?(): void;
 }
 
 /**
@@ -54,6 +57,22 @@ export const LOADING_DELAY_MS = 1000;
 /** The views built into the page, by screen name, for when one cannot be read. */
 const BUILTIN = builtinViews as Record<string, unknown>;
 
+/** By screen, the text of a notice or a word, by its id. */
+export type Says = Record<string, Record<string, string>>;
+let says: Says | undefined;
+let people: boolean | undefined;
+/** Has the built-in views say this instance's own words, as the views that it answers do, and home lead to MemQL OS's page about the people. */
+export function sayAsHere(here?: Says, leads?: boolean): void {
+  says = here;
+  people = leads;
+}
+
+/** The built-in view of a screen, in this instance's words. */
+function builtinOf(screen: string): unknown {
+  const here = says?.[screen];
+  return here ? JSON.parse(JSON.stringify(BUILTIN[screen]), (id, v) => (typeof v === "string" ? here[id] ?? v : v?.text && here[v.id] ? { ...v, text: here[v.id] } : v)) : BUILTIN[screen];
+}
+
 /** Sets the page's title. */
 export function pageTitle(text: string): void {
   document.title = text;
@@ -68,20 +87,43 @@ export const piecesCome = (): Promise<void> => loadPieces().then(() => {}, () =>
 
 type OwnershipModule = typeof import("./flow/ownership");
 export type LoadOwnership = (address: string) => Promise<OwnershipModule>;
+/** The pages about who has the instance where one person owns it. */
+export type TeamModule = typeof import("./flow/team");
+export type LoadTeam = (address: string) => Promise<TeamModule>;
 
-/** The loads of the ownership module that failed. A browser keeps a failed import, so the next one asks at a fresh address. */
-let ownershipFailures = 0;
+/** The loads of each module that failed. A browser keeps a failed import, so the next one asks at a fresh address. */
+const failures: Record<string, number> = {};
 
-/** The pages about the owners are loaded only when a person needs them. */
-export function loadOwnership(load: LoadOwnership = (address) => import(address)): Promise<OwnershipModule> {
-  return load(ownershipFailures ? "/ownership.js?retry=" + ownershipFailures : "/ownership.js").catch((e: unknown) => {
-    ownershipFailures++;
+function loadModule<M>(address: string, load: (address: string) => Promise<M>): Promise<M> {
+  const failed = failures[address] ?? 0;
+  return load(failed ? `${address}?retry=${failed}` : address).catch((e: unknown) => {
+    failures[address] = failed + 1;
     throw e;
   });
 }
 
-/** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
+/** The pages about the owners are loaded only when a person needs them. */
+export const loadOwnership = (load: LoadOwnership = (address) => import(address)): Promise<OwnershipModule> => loadModule("/ownership.js", load);
+export const loadTeam = (load: LoadTeam = (address) => import(address)): Promise<TeamModule> => loadModule("/team.js", load);
+
+/** Says in the host that a page has not come, beside a way to try again. */
+export function notCome(host: HTMLElement, words: string, retry: () => void): void {
+  const again = document.createElement("button");
+  again.textContent = "Try again";
+  again.onclick = () => {
+    again.disabled = true;
+    retry();
+  };
+  host.replaceChildren(words + " ", again);
+}
+
+/**
+ * The view with an arrangement the way to draw can draw: its own, or the built-in one. Where
+ * MemQL OS has the page about the people, home leads there in the place of the deployables, which
+ * it has as well: a step has room for five actions.
+ */
 function drawable(way: WayToDraw, view: View): View {
+  if (people) view = withActions(view, (all) => all.map((a) => (a.does === "openApp" ? { ...a, id: "people", label: "People", does: "openPeople" } : a)));
   const a = view.arrangement;
   const can =
     way.frames.includes(a.frame) &&
@@ -95,7 +137,7 @@ function drawable(way: WayToDraw, view: View): View {
  * flow goes to; with an arrangement the way can draw.
  */
 export function viewFor(way: WayToDraw, screen: string, steps: readonly string[], json?: unknown): View {
-  return viewIn(way, screen, steps, json) ?? drawable(way, parseView(BUILTIN[screen]).view);
+  return viewIn(way, screen, steps, json) ?? drawable(way, parseView(builtinOf(screen)).view);
 }
 
 /**
@@ -145,11 +187,14 @@ export function firstShown(o: { first: boolean; session: boolean; entry: Kept["s
   return o.first && o.entry === "none" && o.welcome ? "welcome" : "signIn";
 }
 
-/** The view with only the actions that keep keeps. */
-function offering(view: View, keep: (does: string) => boolean): View {
-  const steps = view.contents.steps.map((step) => ({ ...step, actions: step.actions?.filter((a) => keep(a.does)) }));
+/** The view with the actions of each step as change makes them. */
+function withActions(view: View, change: (all: Action[]) => Action[]): View {
+  const steps = view.contents.steps.map((step) => ({ ...step, actions: step.actions && change(step.actions) }));
   return { ...view, contents: { ...view.contents, steps } };
 }
+
+/** The view with only the actions that keep keeps. */
+const offering = (view: View, keep: (does: string) => boolean): View => withActions(view, (all) => all.filter((a) => keep(a.does)));
 
 /** A flow that stays at the state: a screen with nothing to do. */
 export function still(state: FlowState): Flow {
@@ -253,20 +298,16 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
    * one has not, the words say so beside a way to try again, which keeps what
    * the link held: it has left the address by then.
    */
-  const ownerPage = async (mine: number, screen: string, words: string, steps: (m: OwnershipModule) => readonly string[], flow: (m: OwnershipModule) => Flow): Promise<void> => {
-    const loaded = await Promise.all([loadOwnership(ports.loadOwnership), ports.views.read(screen)]).catch(reportError);
+  const ownerPage = async <M>(mine: number, screen: string, words: string, load: () => Promise<M>, steps: (m: M) => readonly string[], flow: (m: M) => Flow): Promise<void> => {
+    const loaded = await Promise.all([load(), ports.views.read(screen)]).catch(reportError);
     if (!live(mine)) return;
     const view = loaded?.[1].ok ? viewIn(ports.way, screen, steps(loaded[0]), loaded[1].value) : undefined;
     if (loaded && view) return mount(view, flow(loaded[0]));
     clear();
-    const again = document.createElement("button");
-    again.textContent = "Try again";
-    again.onclick = () => {
-      again.disabled = true;
-      void ownerPage(mine, screen, words, steps, flow).catch(reportError);
-    };
-    host.replaceChildren(words + " ", again);
+    notCome(host, words, () => void ownerPage(mine, screen, words, load, steps, flow).catch(reportError));
   };
+  const ofOwners = () => loadOwnership(ports.loadOwnership);
+  const ofTeam = () => loadTeam(ports.loadTeam);
 
   /** Shows the setup of the first owner at the state Identity names, with what the link holds. */
   const settingUp = (mine: number, setup: SetupCall, state: string, link = new URLSearchParams()) => {
@@ -275,7 +316,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     let first = state === "claimed" || NO_OWNER.includes(state) ? state : "error";
     if (first === "locked" && invite) first = "invite";
     if (proof && !["claimed", "finishing", "verified", "error"].includes(first)) first = first === "sent" ? "verify" : "expired";
-    return ownerPage(mine, "identity/first-owner", "Setup unavailable. Reload this page to try again.", (m) => m.OWNER_STEPS,
+    return ownerPage(mine, "identity/first-owner", "Setup unavailable. Reload this page to try again.", ofOwners, (m) => m.OWNER_STEPS,
       (m) => m.firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
   };
 
@@ -283,16 +324,25 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   const ROUTES: Record<string, (mine: number) => Promise<void>> = {
     /** Where the emails and the installer send an owner: an invitation to accept, or the setup of the first owner. */
     async "/identity/setup"(mine) {
-      const { firstOwner, ownership } = ports.identity;
-      if (!firstOwner) return signIn(mine, false);
+      const { firstOwner, ownership, team } = ports.identity;
       const link = new URLSearchParams(place.hash.slice(1));
       const proof = link.get("handoff");
-      if (proof && ownership) {
-        return ownerPage(mine, "identity/accept-owner", "Invitation unavailable. Reopen your link to try again.", (m) => m.ACCEPT_STEPS,
-          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home, ports.identity.oneOwner));
+      const manager = link.get("manager");
+      const words = "Invitation unavailable. Reopen your link to try again.";
+      const state = manager || proof || !firstOwner ? "claimed" : await firstOwner("status");
+      if (!live(mine)) return;
+      if (team && state === "claimed" && !link.has("invite") && !link.has("verify")) {
+        const on = (path: string) => ({ clock: ports.clock, passkey: ports.passkey, call: (body: Record<string, unknown>) => team(path, body) });
+        return manager
+          ? ownerPage(mine, "identity/accept-manager", words, ofTeam, (m) => m.TAKE_PLACE_STEPS, (m) => m.takePlaceFlow(on("manager"), manager, home))
+          : ownerPage(mine, "identity/accept-owner", words, ofTeam, (m) => m.TAKE_ON_STEPS, (m) => m.takeOnFlow(on("ownership"), proof ?? "", home));
       }
-      const state = await firstOwner("status");
-      if (live(mine)) await settingUp(mine, firstOwner, state, link);
+      if (!firstOwner) return signIn(mine, false);
+      if (proof && ownership) {
+        return ownerPage(mine, "identity/accept-owner", words, ofOwners, (m) => m.ACCEPT_STEPS,
+          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home));
+      }
+      await settingUp(mine, firstOwner, state, link);
     },
 
     async "/identity/enroll"(mine) {
@@ -306,7 +356,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         mount(view, still({ step: "refused", busy: false, held: false, values: {}, notice: { id: "link-invalid" } }));
         return;
       }
-      mount(view, addPasskeyFlow(ports, code, { goSignIn: home }));
+      mount(view, addPasskeyFlow(ports, code, { goSignIn: home, openPasskeys: () => ports.openPasskeys?.() }));
     },
 
     async "/signed-out"(mine) {

@@ -63,7 +63,7 @@ func (p *provider) IntegrationName() string { return pluginName }
 const says = "Says"
 
 func (p *provider) Capabilities() []memql.IntegrationCapability {
-	methods := []string{firstLook}
+	methods := []string{firstLook, mine}
 	for method := range reads {
 		methods = append(methods, method)
 	}
@@ -71,6 +71,15 @@ func (p *provider) Capabilities() []memql.IntegrationCapability {
 		methods = append(methods, method)
 	}
 	for method := range touched {
+		methods = append(methods, method+says)
+	}
+	for method := range teamReads {
+		methods = append(methods, method)
+	}
+	for method := range teamAsks {
+		methods = append(methods, method)
+	}
+	for method := range teamWords {
 		methods = append(methods, method+says)
 	}
 	var capabilities []memql.IntegrationCapability
@@ -94,10 +103,21 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 		data, err = p.list(ctx, who, of, args)
 	} else if worded, isWords := strings.CutSuffix(method, says); isWords && touched[worded] {
 		data, err = p.words(ctx, who, changes[worded], args)
+	} else if isWords && teamWords[worded] != nil {
+		data, err = p.wordsOfTeam(ctx, who, worded, args)
 	} else if judge, isChange := changes[method]; isChange {
 		data, err = p.change(ctx, who, judge, args)
+	} else if read, ofTeam := teamReads[method]; ofTeam {
+		var d *directory
+		if d, err = p.onTeam(ctx, who); err == nil {
+			data, err = read(p, ctx, d, args)
+		}
+	} else if _, ofTeam := teamAsks[method]; ofTeam {
+		data, err = p.askTheTeam(ctx, who, method, args)
 	} else if method == firstLook {
 		data, err = p.whoCameOver(ctx, who, args)
+	} else if method == mine {
+		data, err = p.teamMine(ctx, who, args)
 	} else {
 		err = memql.ErrCapabilityNotHeld
 	}
@@ -114,16 +134,24 @@ func (p *provider) run(ctx context.Context, method string, args map[string]any) 
 }
 
 func (p *provider) list(ctx context.Context, who caller, of list, args map[string]any) (any, error) {
-	var after place
-	if marker, sent := args["after"]; sent && of.pages && len(args) == 1 {
-		var err error
-		if after, err = placeOf(marker); err != nil {
-			return nil, err
-		}
-	} else if len(args) > 0 {
+	if !of.pages && len(args) > 0 {
 		return nil, invalid("an input that this list does not take")
 	}
-	d, err := p.look(ctx, who, auth.VerbRead, resource)
+	after, err := pageAfter(args)
+	if err != nil {
+		return nil, err
+	}
+	d, err := p.lookOver(ctx, who, auth.VerbRead, resource)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case of.name != "people":
+	case d.teamRoles != nil:
+		d.sales, err = p.seesSales(ctx, d)
+	case d.onlyLooks() && memql.BareShortId(who.account) == ownAccount:
+		err = p.themselves(ctx, d)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +162,7 @@ func (p *provider) list(ctx context.Context, who caller, of list, args map[strin
 // what that refuses. Where the Engine can say beforehand what it would refuse, it is
 // asked, so that nobody approves something for nothing.
 func (p *provider) words(ctx context.Context, who caller, judge judge, args map[string]any) (any, error) {
-	d, err := p.look(ctx, who, auth.VerbExecute, manageResource)
+	d, err := p.lookOver(ctx, who, auth.VerbExecute, manageResource)
 	if err != nil {
 		return nil, err
 	}
@@ -143,11 +171,17 @@ func (p *provider) words(ctx context.Context, who caller, judge judge, args map[
 		return nil, err
 	}
 	if c.checks != "" {
-		if _, err := p.call(ctx, "builtin "+c.checks, c.ask); err != nil {
+		rows, err := p.call(ctx, "builtin "+c.checks, c.ask)
+		if err != nil {
 			return nil, uninvited(err)
 		}
+		if c.brings {
+			if c.details, err = approvalOf(rows, c.details); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return map[string]any{"says": c.says, "details": c.details}, nil
+	return map[string]any{"says": c.says, "details": discovery.Lines(c.details)}, nil
 }
 
 // attempts is how often a change is tried while others change the same company.
@@ -159,7 +193,7 @@ const attempts = 3
 // changed it since, the Engine changes nothing, and it is looked at and judged anew.
 func (p *provider) change(ctx context.Context, who caller, judge judge, args map[string]any) (any, error) {
 	for range attempts {
-		d, err := p.look(ctx, who, auth.VerbExecute, manageResource)
+		d, err := p.lookOver(ctx, who, auth.VerbExecute, manageResource)
 		if err != nil {
 			return nil, err
 		}

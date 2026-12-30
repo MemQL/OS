@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -91,5 +92,35 @@ func TestHostedSiteRecheck(t *testing.T) {
 			t.Errorf("accepted changed site %s", k)
 		}
 		site[k] = old
+	}
+}
+
+// A source is not built beside an attempt of the hosted worker, whichever node builds it: none needs
+// a setting of the queue to know of one. It costs the version no attempt of its own.
+func TestABuildWaitsForAHostedAttempt(t *testing.T) {
+	for name, c := range map[string]struct{ queue, busy, waits bool }{
+		"no queue":                {false, false, false},
+		"nothing is under way":    {true, false, false},
+		"an attempt is under way": {true, true, true},
+	} {
+		e, s, _ := sourceOf(t) // which has the setting empty
+		e.before = func(string) error { return nil }
+		wrote := 0
+		s.SetPublisher(e.publishes(t, s, &wrote))
+		var statements []string
+		db := sql.OpenDB(changedInSQL{queue: &c.queue, busy: c.busy, statements: &statements})
+		t.Cleanup(func() { db.Close() })
+		s.hostedDB = func() *sql.DB { return db }
+		err := e.check(t, s)
+		if waits := err != nil && wrote == 0 && len(e.runs) == 1; waits != c.waits || !waits && wrote != 1 {
+			t.Errorf("%s: %v, %d runs, %d websites written", name, err, len(e.runs), wrote)
+		}
+	}
+}
+
+// What cannot be read is no leave to build.
+func TestABuildWaitsWhileTheQueueCannotBeRead(t *testing.T) {
+	if (&Sources{}).checkHostedIdle(t.Context(), packageConcept+":p1") == nil {
+		t.Error("it goes on without a database")
 	}
 }

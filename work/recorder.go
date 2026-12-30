@@ -34,7 +34,7 @@ type Origin struct {
 	Person, Account string // who the work is for, from the verified session
 	Client          string // the assistant's label, from the verified session
 	Surface         string // "chat" or "page"
-	Statement       string // what was asked for, as the assistant passed it on, at most 2,000 characters
+	Statement       string // what was asked for, as the agent provider passed it on, at most 2,000 characters
 	Goal, Run       string // ids to carry on with, or ""
 }
 

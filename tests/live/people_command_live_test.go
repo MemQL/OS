@@ -429,7 +429,7 @@ func TestPeopleCommandLive(t *testing.T) {
 	// the link, it works once, and it signs in as that person alone.
 	again(first, hosted)
 	for _, p := range []*livePerson{next, first, second} {
-		refuses(p, "where roles decide the Instance Owner: person-link --person", "person-link", "--person", bea)
+		refuses(p, "The Instance Owner runs: person-link --person", "person-link", "--person", bea)
 	}
 	lost := *second
 	out := runs(owner, "person-link", "--person", bea)

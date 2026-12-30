@@ -29,12 +29,39 @@ and unsupported devices.
 
 An instance has one Owner, who has everything in it. They hand it on under
 **Settings · Ownership**, all of it at once: until the recipient accepts nothing
-changes, and then the Owner before them is a member with nothing ticked, whose
-recovery keys have ended. If `MEMQL_IDENTITY_ORGANIZATION_OWNER_EMAIL` names
+changes. The Owner can say who is their own team, for the case that they become
+the Manager. Whoever accepts says what becomes of the former Owner (the Manager,
+a member with roles, or not on the team any more) and of the Manager, and who of
+the people that a Manager brought in stays. No answer is chosen beforehand, and
+the last page shows everything that the passkey signs. The former Owner's
+recovery keys end. If `MEMQL_IDENTITY_ORGANIZATION_OWNER_EMAIL` names
 somebody, their address is filled in and can be changed. `one_owner.json` has the
 steps that say this, in place of those of the same name in `ownership.json` and
 `accept_owner.json`. The Engine's `component/identity/FIRST_OWNER.md` has what
 follows from a handover, under the same title.
+
+These pages have addresses of their own and come from `team.js`, which the
+browser loads when somebody opens one: `/identity/ownership` for handing on, and
+`/identity/manager` for the one Manager. There the Owner chooses somebody of the
+team or enters an address, reads in five lines what a Manager can and can't do,
+and confirms with a passkey. Whoever is invited reads the same five lines at
+`/identity/setup#manager=KEY`, the link of the letter. The Owner takes an open
+invitation back on that page, and ends it there: the Manager becomes a member
+with roles or leaves the team, and the Owner says who of the people that they
+brought in stays. `manager.json` and `accept_manager.json` have the screens.
+
+At `/identity/leave` anybody but the Owner leaves the team by themselves. The
+page says what ends, what goes on in the apps through them, who can bring them
+back and when their data is erased, and a passkey confirms exactly that. Whoever
+has none reads whom to ask. `leave.json` has the screen.
+
+At `/identity/way-back` the Manager starts a link for an Owner who can't sign
+in, or asks for the instance when the Owner is gone. The page says on which day
+what happens and what stops it, and that nothing goes on while a letter that is
+due has not gone out. The Owner reads the same there, and either of the two ends
+it. Once the days have counted the Manager takes the instance with a passkey.
+The link itself goes to the Owner alone and opens `/identity/enroll`.
+`way_back.json` has the screen.
 
 The next two parts are how it is with `MEMQL_PLACES=off`, where one person can
 own the instance and another one its organization. In the parts after them the
@@ -167,7 +194,10 @@ With the recovery key they come back in on the page `/recover` of the sign-in
 address. It adds a new passkey, and ends every passkey, sign-in and connection
 that they had. The key opens at once when they have no other way in. The
 instance cannot know that a passkey is lost, so with one on record the key
-opens nothing for a day. The same holds while sign-in emails reach them. Both
+opens nothing for a day. The day begins when the letter about it has gone out,
+and Home says so while it has not. If no letter goes out at all, whoever runs
+the instance repairs what sends them. The same holds while sign-in emails reach
+them. Both
 owners hear of it by email and at Home. After the day they open the page again
 with the same key. A key works once, so whoever used theirs gets another one.
 

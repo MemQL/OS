@@ -2,6 +2,10 @@
 
 Fleet is the optional MemQL Headless App for structured inference. It routes text and a closed schema to one eligible machine. It has no model runtime, browser, shell or file access for jobs. OS links the service into the instance through the existing Engine plug-in contract. Deploying the service, pairing a machine and enabling an interface caller are separate decisions.
 
+## Without the app
+
+While the instance does not have Fleet, its machines stay paired. They get no work, ask again, and go on by themselves once Fleet is back. No machine can be added. An instance that has just started may not know yet which apps it has. Until it does, the machines go on as before, and that costs no job one of its attempts.
+
 ## Isolated instance
 
 The service starts disabled. Set `MEMQL_FLEET=on` on the API and sites nodes of an isolated instance with the same PostgreSQL database. Leave `MEMQL_FLEET_PREVIEW` unset. The API serves the signed-in operations. Only the sites node mounts the machine routes under the interface host. Keep the database private to the instance. Allow the migration role to create the Fleet tables and indexes in the instance schema. On startup, nodes serialize installation with a transaction-scoped database lock and reject unknown storage revisions.

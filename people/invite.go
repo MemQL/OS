@@ -65,7 +65,8 @@ var (
 // whyNobody are the Engine's own reasons for these.
 var whyNobody = map[string]discovery.OfferedRefusal{
 	"malformed_email": notAnAddress, "domain_not_allowed": notAdmitted, "role_not_by_link": notByLink, "invitation_page_missing": noPage,
-	"address_in_use": inUse, "account_suspended": isSuspended, "address_not_possible": notPossible,
+	"address_in_use": inUse, "address_invited": isInvited, "account_suspended": isSuspended, "address_not_possible": notPossible,
+	"role_missing": noRoles, "role_unknown": roleGone, "role_not_yours_to_give": roleNotTheirs,
 	addressNotShown:                   ownAddress,
 	"invitation_delivery_unavailable": noWay, "identity_base_url_unusable": noWay,
 	"invitation_not_delivered": notInvited, "approval_ended": notInvited,
@@ -73,7 +74,10 @@ var whyNobody = map[string]discovery.OfferedRefusal{
 }
 
 // ours are the reasons of the Engine that would be a mistake of this app or of the door.
-var ours = []string{"approval_required", "approval_for_another", "connection_in_another_account"}
+var ours = []string{"approval_required", readAnother, "connection_in_another_account"}
+
+// readAnother is the Engine's code when the approval does not say what is done.
+const readAnother = "approval_for_another"
 
 func invite(d *directory, args map[string]any) (change, error) {
 	needed := maps.Clone(args)
@@ -181,6 +185,10 @@ func uninvited(err error) error {
 	var its *memql.BuiltinRefusal
 	if !errors.As(err, &its) {
 		return errors.New("people: the Engine did not say whether somebody is invited")
+	}
+	// The roles of an invitation changed after its person had read them.
+	if its.Code == readAnother && !discovery.NeedsDataRight() {
+		return refusal(changedMeanwhile)
 	}
 	if own, known := whyNobody[its.Code]; known {
 		return refusal(own)

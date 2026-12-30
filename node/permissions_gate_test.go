@@ -88,7 +88,8 @@ func TestEveryAppSaysItsPermissions(t *testing.T) {
 		permission("lend", "Lend own computers", team, notMoney, "see", execute("app:fleet/lend")),
 		permission("manage", "Look after everybody's computers", team, notMoney, "see", execute("app:fleet/manage")))
 	says("interface", auth.Core,
-		permission("use", "Use the apps", everybody, notMoney, "", read("app:interface"), execute("app:interface")))
+		permission("use", "Use the apps", everybody, notMoney, "", read("app:interface"), execute("app:interface")),
+		permission("instance", "See which apps this instance has", ownerAndManager, notMoney, "", read("app:interface/instance")))
 	says("people", auth.Core,
 		permission("see", "See who is on the team", everybody, notMoney, "", read("app:people")),
 		permission("manage", "Add, change and remove people", ownerAndManager, notMoney, "see", execute("app:people/manage")))
@@ -133,7 +134,7 @@ func TestEveryAppSaysItsPermissions(t *testing.T) {
 	for what, c := range map[string]struct{ got, want []string }{
 		"money": {ids(func(p auth.Permission) bool { return p.Money == money }), []string{"commerce/sales"}},
 		"never the team's but the Owner's and Manager's": {ids(func(p auth.Permission) bool { return p.For == ownerAndManager }),
-			[]string{"campaigns/link-key", "email/connection", "people/manage", "settings/language"}},
+			[]string{"campaigns/link-key", "email/connection", "interface/instance", "people/manage", "settings/language"}},
 		"licensed apps": {licensed, []string{"campaigns", "commerce", "deployables", "fleet", "pipelines", "reviews", "wholesale"}},
 	} {
 		if !slices.Equal(c.got, c.want) {

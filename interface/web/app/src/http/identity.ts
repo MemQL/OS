@@ -147,15 +147,17 @@ export function httpIdentity(
     return { ok: true, value: { accessToken, expiresIn, ...(earlierAccessEndedAt ? { earlierAccessEndedAt } : {}), ...(person ? { person } : {}) } };
   }
 
+  const team = async (path: string, body: Record<string, unknown>, token?: string): Promise<Result<Body>> => {
+    const result = await post("/auth/" + path, body, token ? "Bearer " + token : undefined);
+    if (!result.ok) return result;
+    return result.value ? { ok: true, value: result.value } : server(200);
+  };
+
   return {
-    ...(options?.oneOwner ? { oneOwner: true } : {}),
+    ...(options?.oneOwner ? { oneOwner: true, team } : {}),
     ...(options?.firstOwner
       ? {
-          ownership: async (body: Record<string, unknown>, token?: string) => {
-            const result = await post("/auth/ownership", body, token ? "Bearer " + token : undefined);
-            if (!result.ok) return result;
-            return result.value ? { ok: true, value: result.value } : server(200);
-          },
+          ownership: (body: Record<string, unknown>, token?: string) => team("ownership", body, token),
           firstOwner: async (op: string, body: Record<string, string> = {}) => {
             const r = await post("/setup/first/" + op, body);
             if (r.ok) return text(r.value?.["state"]) || "error";

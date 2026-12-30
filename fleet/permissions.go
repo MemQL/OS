@@ -22,4 +22,5 @@ func init() {
 		auth.Permission{ID: "manage", Says: "Look after everybody's computers", For: auth.ForTeam, Money: auth.NotMoney, Needs: "see",
 			Opens: opens(auth.VerbExecute, string(queue.Manage))},
 	)
+	auth.RegisterBundle("fleet", "fleet")
 }

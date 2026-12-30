@@ -558,11 +558,12 @@ mutation journey setJourneyStatus {
  journeyId string!
  status enum("draft", "active", "paused", "archived")!
  activatedAt datetime
+ closedAt datetime
  lastError string
  versionTime datetime!
  }
  update {
- accept { status, activatedAt, lastError }
+ accept { status, activatedAt, closedAt, lastError }
  stamp { id: args.journeyId, createdAt: args.versionTime }
  }
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/view"
 )
@@ -37,6 +38,7 @@ func sameView(t *testing.T, got, want view.View) {
 func freshView(t *testing.T, name string) view.View {
 	t.Helper()
 	e, _ := catalogue.Screen(name)
+	e.Contents = identity.AsHere(e.Contents)
 	quiet, _ := look.ByID("quiet")
 	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName, Kit: "neutral"}, look.Neutral(), "plain", "")
 	if err != nil {

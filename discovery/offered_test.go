@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 // emptyRegistry gives one test a registry of its own.
@@ -70,6 +72,9 @@ func TestRegisterRefusesAnOfferItCannotKeep(t *testing.T) {
 		}},
 		{"two values of one name", `its value "label" is named twice`, func(_ *App, b *Binding) {
 			b.Offered.Read.Fields = append(b.Offered.Read.Fields, OfferedField{"note", "Where it is."}, OfferedField{"label", "What it is for."})
+		}},
+		{"a value of the team's of that name", `its value "label" is named twice`, func(_ *App, b *Binding) {
+			b.Offered.Read.OnTeam = []OfferedField{{"label", "What it is for."}}
 		}},
 		{"rows without a key", "key", func(_ *App, b *Binding) { b.Offered.Read.Key = "" }},
 		{"a next page nobody can ask for", "next page", func(_ *App, b *Binding) { b.Offered.Read.After = "" }},
@@ -218,6 +223,38 @@ func TestMarksKeepTheirOrderAndNameTheirRecords(t *testing.T) {
 		if want := "zeta/zetaList/ zeta/zetaThing/thing alpha/alphaShelf/shelf"; strings.Join(got, " ") != want {
 			t.Fatalf("got %s, want %s", strings.Join(got, " "), want)
 		}
+	}
+}
+
+// What there is only where places decide is in no mark elsewhere, a whole task or one value.
+func TestWhatGoesByPlacesIsOfferedWhereTheyDecide(t *testing.T) {
+	for _, places := range []bool{true, false} {
+		t.Run(fmt.Sprint("places decide: ", places), func(t *testing.T) {
+			t.Cleanup(auth.SetPlacesDecide(places))
+			emptyRegistry(t)
+			a := offeringApp()
+			a.Tasks[0].Offered.Read.OnTeam = []OfferedField{{"team", "Which team it is for."}}
+			more := offeringApp().Tasks[0]
+			more.Operation, more.OnTeam = "demoTeam", true
+			a.Tasks = append(a.Tasks, more)
+			Register(a)
+			var got []string
+			for _, m := range Marks() {
+				for _, field := range m.Offered.Read.Fields {
+					got = append(got, m.Operation+"."+field.Name)
+				}
+				if m.Offered.Read.OnTeam != nil {
+					t.Errorf("%s hands on what holds elsewhere", m.Operation)
+				}
+			}
+			want := []string{"demoThings.label", "demoThings.team", "demoTeam.label"}
+			if !places {
+				want = want[:1]
+			}
+			if !slices.Equal(got, want) || len(apps["demo"].Tasks[0].Offered.Read.Fields) != 1 {
+				t.Errorf("offered is %q, want %q", got, want)
+			}
+		})
 	}
 }
 

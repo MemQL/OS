@@ -284,8 +284,9 @@ concept journey {
   trigger      object!  @description("{kind: 'joined'|'confirmed'|'newsletter', audienceId}. A newsletter is one email sent once, to the people it was confirmed for: campaignSendNewsletter alone writes one.")
   steps        []object!  @description("[{id, kind: 'send'|'confirm'|'wait', templateId?, senderIdentityId?, days?, hours?, minutes?, timeoutDays?, templateRevision?, sentAs?}]. The last two are a newsletter's: the email's revision and the sender as they were confirmed.")
   status       enum("draft", "active", "paused", "archived")!
-  activatedAt  datetime  @description("The first activation; enrollment starts from here.")
+  activatedAt  datetime  @description("The first activation, or the one after closedAt; enrollment starts from here.")
   retiredAt    datetime  @description("When archiving finished exiting every open enrollment.")
+  closedAt     datetime  @description("When this stopped because the instance no longer had this app. Turned on again, the waits in it move by the time since then, and this is cleared.")
   lastError    string
   @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
   @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")

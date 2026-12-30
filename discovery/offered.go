@@ -1,11 +1,14 @@
 package discovery
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/MemQL/Engine/component/auth"
 )
 
 // Offered opens one task to assistants, the programs a person has connected to
@@ -29,6 +32,8 @@ type OfferedRead struct {
 	ReadAgainSeconds int            // how soon a page reads again; 0 means 30
 	// ByPlace is what some of the fields say instead where places decide, by their names.
 	ByPlace map[string]string `json:"-"`
+	// OnTeam are the values that there are only where places decide, beside Fields.
+	OnTeam []OfferedField `json:"-"`
 }
 
 // OfferedField is one of those values, by its name in the answer. Says is what
@@ -56,7 +61,7 @@ type OfferedAction struct {
 	// Touch names the builtin that says what they approve. It takes the inputs of
 	// the task's operation, refuses what that would refuse, changes nothing, and
 	// answers one record: says, one or two sentences of at most 300 characters, and
-	// details, at most four lines of at most 120 each. They name each value that the
+	// details, at most 60 lines of at most 120 each. They name each value that the
 	// person or their assistant sent, and what one that was left out comes to: nothing
 	// here can see that one is missing. Nothing in them changes by itself, because they
 	// are asked for again as the change is made and have to be the same.
@@ -128,7 +133,7 @@ func unkept(a App, b Binding) string {
 			return "its next page is asked for with " + strconv.Quote(read.After) + ", which is no input that comes from " + strconv.Quote(Cursor)
 		}
 		named := map[string]bool{}
-		for _, field := range read.Fields {
+		for _, field := range slices.Concat(read.Fields, read.OnTeam) {
 			if named[field.Name] {
 				return "its value " + strconv.Quote(field.Name) + " is named twice"
 			}
@@ -239,13 +244,13 @@ type Mark struct {
 
 // Marks is every offered binding of every registered app, in the order the
 // apps registered. Each call answers copies of its own, in the words that hold here
-// (OfferedRead.ByPlace).
+// (OfferedRead.ByPlace), and without what there is only where places decide, if they do not.
 func Marks() []Mark {
 	var marks []Mark
 	for _, id := range order {
 		a := apps[id]
 		for _, b := range a.Tasks {
-			if b.Offered == nil {
+			if b.Offered == nil || b.OnTeam && NeedsDataRight() {
 				continue
 			}
 			m := Mark{
@@ -269,11 +274,14 @@ func Marks() []Mark {
 func (o Offered) clone() Offered {
 	if o.Read != nil {
 		read := *o.Read
-		read.Fields, read.ByPlace = slices.Clone(read.Fields), nil
+		read.Fields, read.ByPlace, read.OnTeam = slices.Clone(read.Fields), nil, nil
 		for i, field := range read.Fields {
 			if says := o.Read.ByPlace[field.Name]; says != "" && !NeedsDataRight() {
 				read.Fields[i].Says = says
 			}
+		}
+		if !NeedsDataRight() {
+			read.Fields = append(read.Fields, o.Read.OnTeam...)
 		}
 		o.Read = &read
 	}
@@ -302,7 +310,30 @@ func Operations() []string {
 // and the purpose it gave.
 func Registered(app string) (name, purpose string, ok bool) {
 	a, ok := apps[app]
-	return a.Name, a.Purpose, ok
+	return a.Name, a.purpose(), ok
+}
+
+// appsWithoutScreens are what has permissions and may have no entry of its own in the catalogue.
+var appsWithoutScreens = map[string]string{"settings": "Settings", "accounts": "Accounts", "reviews": "Reviews", "interface": "Interface"}
+
+// AppName is what people call the app of a permission, and whether it has a name of its own here.
+func AppName(app string) (name string, known bool) {
+	if name, _, known = Registered(app); !known {
+		name, known = appsWithoutScreens[app]
+	}
+	return cmp.Or(name, app), known
+}
+
+// Ended answers whether this instance has had that app, and has it no more.
+func Ended(app string) bool { return auth.AppEnded(licensedAs(app)) }
+
+// licensedAs is the app that an app of the catalogue is by license: itself, whatever right its page
+// goes by, and the one of that right where it is none of its own.
+func licensedAs(app string) string {
+	if auth.Bundles()[app] != "" {
+		return app
+	}
+	return auth.AppOfResource(apps[app].Resource)
 }
 
 // RegisteredTask answers whether that app registered the task, by the name an assistant

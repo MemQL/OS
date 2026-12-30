@@ -61,7 +61,7 @@ func (s *Sources) connectionStands(ctx context.Context, source map[string]any) e
 		return nil
 	}
 	holds, err := s.asPerson(ctx, ReadBy(source), func(ctx context.Context) (bool, error) {
-		return s.capable(ctx, value(source, "accountId"), "execute", "app:pipelines/repositories"), nil
+		return s.may(ctx, value(source, "accountId"), "execute", "app:pipelines/repositories"), nil
 	})
 	if err != nil {
 		return fmt.Errorf("it cannot be read now whether the connection of this source may be used: %w", err)

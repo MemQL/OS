@@ -520,7 +520,7 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 		return func(ctx context.Context, _ map[string]any) (any, error) {
 			// Newsletters last: an automation's email never waits behind one.
 			ids, newsletters := []string{}, []string{}
-			err := w.scanPages(ctx, op, nil, journeyDuePages, func(row map[string]any) error {
+			note := func(row map[string]any) error {
 				key := op + ":" + bare(str(row, "id"))
 				scanned[key] = row
 				if isNewsletter(row) {
@@ -529,7 +529,11 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 					ids = append(ids, key)
 				}
 				return nil
-			})
+			}
+			err := w.scanPages(ctx, op, nil, journeyDuePages, note)
+			if err == nil && op == "activeJourneys" && auth.AppNow(appName) == auth.AppOff {
+				err = w.scanPages(ctx, "journeysToClose", nil, journeyDuePages, note)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -586,8 +590,14 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 // node says so once. A step that started is handed a context the pass's end
 // does not cancel, and runs on to its own stepPhaseCeiling: cut mid-send, its
 // email would be left in doubt.
+//
+// When the instance no longer has this app the automation is paused instead
+// (closeJourney), and a pass that is under way starts no further step.
 func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 	id := bare(str(scanned, "id"))
+	if auth.AppNow(appName) == auth.AppOff {
+		return w.closeJourney(ctx, id)
+	}
 	if w.hold == nil {
 		return errors.New("campaigns: write coordination is unavailable, so no automation is run")
 	}
@@ -609,6 +619,9 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if auth.AppNow(appName) == auth.AppOff {
+			return errAppEnded
+		}
 		err := w.advanceEnrollment(context.WithoutCancel(ctx), id, row)
 		if errors.Is(err, errCampaignRateLimited) {
 			return err
@@ -624,6 +637,9 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 		}
 		return nil
 	}
+	if errors.Is(err, errAppEnded) {
+		return nil
+	}
 	if err != nil && ctx.Err() != nil {
 		if w.logger != nil {
 			w.logger.Warn("campaigns: this pass's time is up; the automation's other due runs wait for the next pass", "journey", id)
@@ -631,6 +647,93 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 		return nil
 	}
 	return err
+}
+
+// errAppEnded ends the due runs of a pass during which the instance lost this app.
+var errAppEnded = errors.New("campaigns: the instance no longer has this app")
+
+// journeyClosed is why such an automation is paused, for whoever looks at it.
+const journeyClosed = "This was paused because the instance no longer had Campaigns. Turn it on again to go on from then."
+
+// closeJourney pauses an automation that is on, under its key, when the
+// instance no longer has this app, and notes when. On one that a person had
+// paused it notes that alone. Its people stay where they are in it, and whoever
+// joined since the last pass is enrolled first: later only those who join from
+// then on are. Only somebody who may send turns it on again (setJourneyState).
+func (w *Worker) closeJourney(ctx context.Context, id string) error {
+	if w.hold == nil {
+		return errors.New("campaigns: write coordination is unavailable, so no automation is paused")
+	}
+	hold, err := w.hold(context.WithoutCancel(ctx), journeyLock(id))
+	if err != nil {
+		return err
+	}
+	defer hold.Release()
+	if _, err := w.enrollJourney(ctx, hold, id); err != nil {
+		return err
+	}
+	row, err := w.journeyByID(ctx, id)
+	if err != nil || row == nil {
+		return err
+	}
+	now := w.nowUTC()
+	values := map[string]any{
+		"journeyId": id, "status": "paused", "closedAt": now.Format(time.RFC3339Nano),
+		"versionTime": memql.VersionTimeAfter(templateTime(row["createdAt"]), now).Format(time.RFC3339Nano),
+	}
+	switch status := str(row, "status"); {
+	case status == "active":
+		values["lastError"] = journeyClosed
+	case status != "paused" || !templateTime(row["closedAt"]).IsZero():
+		return nil
+	}
+	return w.journeyWrite(ctx, hold, "setJourneyStatus", bare(str(row, "accountId")), values)
+}
+
+// moveWaits moves the waits of the automation j, under its key, which hold
+// holds, once it is on again after the instance had not this app: by the time
+// from j.ClosedAt until then, so that each goes on where it was and nobody is
+// sent at once what became due meanwhile. A run that was written since it
+// closed is moved already, or is due when somebody said so. The first page is
+// read again and again, since a run that is moved is the newest. Then nothing
+// is left to move, and j no longer says when it closed.
+func (w *Worker) moveWaits(ctx context.Context, hold gateHold, j journeyRow) error {
+	pause := j.ActivatedAt.Sub(j.ClosedAt)
+	for moved := true; moved; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		open, _, err := w.store.serverPage(ctx, "openEnrollmentsForJourney", map[string]any{"journeyId": j.ID}, "")
+		if err != nil {
+			return err
+		}
+		moved = false
+		for _, scanned := range open {
+			enrollment := bare(str(scanned, "id"))
+			runs, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": enrollment})
+			if err != nil {
+				return err
+			}
+			if len(runs) == 0 || str(runs[0], "status") != "active" && str(runs[0], "status") != "waiting" {
+				continue
+			}
+			version, due := templateTime(runs[0]["createdAt"]), templateTime(runs[0]["nextAt"])
+			if !version.Before(j.ClosedAt) || due.IsZero() {
+				continue
+			}
+			if err := w.lockedWrite(ctx, hold, "nudgeJourneyEnrollment", enrollment, j.AccountID, map[string]any{
+				"enrollmentId": enrollment, "nextAt": due.Add(pause).UTC().Format(time.RFC3339Nano),
+				"versionTime": memql.VersionTimeAfter(version, w.nowUTC()).Format(time.RFC3339Nano),
+			}); err != nil {
+				return err
+			}
+			moved = true
+		}
+	}
+	return w.journeyWrite(ctx, hold, "setJourneyStatus", j.AccountID, map[string]any{
+		"journeyId": j.ID, "status": "active", "closedAt": nil,
+		"versionTime": memql.VersionTimeAfter(j.Revision, w.nowUTC()).Format(time.RFC3339Nano),
+	})
 }
 
 // enrollJourney enrolls the new people of the automation id, under its key,
@@ -665,6 +768,17 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 	// their sends, name the owner.
 	if j.Status != "active" || len(j.Steps) == 0 || j.OwnerUserID == "" || j.ActivatedAt.IsZero() {
 		return false, nil
+	}
+	if !j.ClosedAt.IsZero() {
+		if err := w.moveWaits(ctx, hold, j); err != nil {
+			return false, err
+		}
+		if row, err = w.journeyByID(ctx, id); err != nil || row == nil {
+			return false, err
+		}
+		if j, err = journeyFromRow(row); err != nil {
+			return false, err
+		}
 	}
 	actor := memql.ContextWithFreshRead(forOrganization(ctx, "journeys", str(row, "ownerUserId"), j.AccountID))
 	if err := w.requireJourneyOrganization(actor, j.AccountID); err != nil {

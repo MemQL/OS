@@ -42,9 +42,9 @@ const loginFinish = "/auth/webauthn/login/finish"
 
 var errorCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-// refusal is an answer of the service that is not the one asked for. It holds
-// the HTTP status and the service's error code, with the words of the pages
-// when the code is about the person's account. It never holds what was sent or
+// refusal is an answer of the service that is not the one asked for. It says the
+// words of the pages when the code is about the person's account, and otherwise
+// the HTTP status and the service's error code. It never holds what was sent or
 // the rest of the answer.
 type refusal struct {
 	path   string
@@ -53,12 +53,12 @@ type refusal struct {
 }
 
 func (r *refusal) Error() string {
+	if words := pages.Refusal(r.code); words != "" {
+		return words
+	}
 	said := fmt.Sprintf("%s: HTTP %d", r.path, r.status)
 	if r.code != "" {
 		said += " (" + r.code + ")"
-	}
-	if words := pages.Refusal(r.code); words != "" {
-		said += ". " + words
 	}
 	return said
 }

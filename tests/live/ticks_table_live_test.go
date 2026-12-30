@@ -328,7 +328,7 @@ var notHere = map[string][]string{
 	"the record is of Deployables and the action of repositories. packageRegisterSource and packageSetAutoDeploy do it for whoever has the permission": {
 		"createPackage", "setPackageAutoDeploy"},
 	"it is for the Owner and the Manager, and nobody else is given it": {
-		"campaignLinkKey", "emailClearFeedbackReceiver", "emailSetConnection", "emailSetFeedbackReceiver", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer",
+		"campaignLinkKey", "emailSetConnection", "deployableChange, reviewSettings: exportReviews", "deployableChange, reviews, one: eraseReviewer", "instanceApps",
 		"updateClientAccount, its name"},
 	"it is for the Owner, the Manager and whoever is named for it, and nobody else is given it": {
 		"deployableChange, reviewPolicy: setApprover"},
@@ -344,11 +344,16 @@ var notHere = map[string][]string{
 	"everybody sees what was done for them, and the Owner and the Manager what was done for everybody": {
 		"workAccount", "workMine", "workOne"},
 	"it is for the Owner, and nobody else is given it": {
-		"ownerFirstLook"},
+		"emailClearFeedbackReceiver", "emailSetFeedbackReceiver", "ownerFirstLook"},
+	"everybody on the team reads of themselves": {
+		"teamMine"},
 	"everybody sees who is on the team, and only the Owner and the Manager change that": {
 		"peopleCallOff", "peopleGroupAdd", "peopleGroupAddSays", "peopleGroupArchive", "peopleGroupArchiveSays", "peopleGroupCreate", "peopleGroupRemove",
-		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles", "peopleSetRole",
-		"peopleSetRoleSays", "teamPeople"},
+		"peopleGroupRename", "peopleGroupRenameSays", "peopleGroups", "peopleInvitations", "peopleInvite", "peopleInviteSays", "peopleList", "peopleRoles",
+		"peopleSetRole", "peopleSetRoleSays", "teamBringBack", "teamBringBackSays", "teamErasingGoOn", "teamInvite", "teamInviteSays", "teamKeep", "teamKeepSays", "teamLog",
+		"teamPeople", "teamPermissions", "teamPerson", "teamPersonPermissionsCheck", "teamPersonPermissionsSet", "teamPersonPermissionsSetSays", "teamPersonRolesCheck",
+		"teamPersonRolesSet", "teamPersonRolesSetSays", "teamRemove", "teamRemoveCheck", "teamRemoveSays", "teamRemoved", "teamRoleCheck", "teamRoleDelete",
+		"teamRoleDeleteSays", "teamRoleReset", "teamRoleResetSays", "teamRoleSave", "teamRoleSaveSays", "teamRoles", "teamSuspended"},
 	"it is about accounts and who is in them, which goes by the place somebody has there": {
 		"accountAccess", "accountAccessUpdate", "accountAssignmentStatus", "accountConflictLeaveOut", "accountInventory", "accountMoves", "accountNoticesSend",
 		"accountOwnerChangePreview", "accountRows", "accountRowsMove", "accountSwitch", "accountUnplaced", "accountlessPeople", "accountlessPlace", "archiveClientAccount",
@@ -358,7 +363,7 @@ var notHere = map[string][]string{
 		"accessRequestById", "accountById", "accountTokenById", "accountTokensForAccount", "accounts", "archiveAccount", "auditEventsBrowse", "auditEventsByActor",
 		"auditEventsByTarget", "authActivityForSelf", "authSessionsForSelf", "authSessionsForSelfIncludingRevoked", "badgeIdentitiesForUser", "badgesForSelf",
 		"cancelMyScheduledDeletion", "cancelUserDeletion", "clearMyAvatar", "clusterSettingsCurrent", "configureSelfAccount", "createAccount", "createPATIdentity",
-		"createUser", "currentUser", "expiredAuditEvents", "groupArchive", "groupArchiveForAccount", "groupById", "groupCreate", "groupEnsureForAccount",
+		"createUser", "currentUser", "erasingGoOn", "expiredAuditEvents", "groupArchive", "groupArchiveForAccount", "groupById", "groupCreate", "groupEnsureForAccount",
 		"groupEnsureOperatorMembership", "groupMemberAdd", "groupMemberRemove", "groupPeople", "groupUpdate", "groupsAll", "groupsBrowse", "groupsForAccount",
 		"groupsForUser", "invitationById", "membersOfGroup", "nodeTokenIdentitiesAdmin", "passkeysForSelf", "patIdentitiesForSelf", "patIdentitiesForUser",
 		"patIdentityById", "pendingAccessRequests", "pendingEnrolmentLinks", "pendingUserInvitations", "personInvitationCallOff", "personInvite", "personInviteCheck",
@@ -368,7 +373,8 @@ var notHere = map[string][]string{
 	"it is about rights themselves, which no permission of an app gives": {
 		"activeCapabilities", "activeRoles", "capabilitiesForResourceType", "capabilitiesForRole", "capabilityGrant", "effectiveAccessForSubject",
 		"effectiveCapabilitiesForActor", "governanceCanCreatePrincipal", "governanceCanManagePrincipal", "grantById", "grantRevoke", "grantSet", "grantsForResource",
-		"grantsForSubject", "myPermissions", "permissionsOffered", "personPermissions", "personPermissionsSet", "rbacCanCreatePrincipal", "rbacGovernPrincipal",
+		"grantsForSubject", "myPermissions", "peopleKeep", "peopleRemoved", "permissionsOffered", "personBringBack", "personPermissions", "personPermissionsCheck", "personPermissionsSet", "personRemove", "personRemoveCheck", "personRolesCheck", "personRolesSet",
+		"roleCheck", "roleDelete", "roleReset", "roleSave", "rolesList", "rbacCanCreatePrincipal", "rbacGovernPrincipal",
 		"roleBySlug", "roleCreate", "roleDeactivate", "roleUpdate"},
 	"it is about the instance and its nodes, and no permission of an app opens it": {
 		"bootstrapCluster", "clusterInfraRefresh", "clusterNodeTypes", "clusterNodes", "clusterSpawnEvents", "createDatabase", "createIdentityProvider", "createNode",

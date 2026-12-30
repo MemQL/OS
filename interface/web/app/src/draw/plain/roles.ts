@@ -91,7 +91,7 @@ function notices({ step, state, contents }: RoleInput): HTMLElement | null {
   const box = marked("notices", el("div"));
   const n = el("div", "mi-notice");
   n.dataset.tone = notice.tone;
-  n.setAttribute("role", notice.tone === "problem" ? "alert" : "status");
+  n.setAttribute("role", /^(problem|refusal)$/.test(notice.tone) ? "alert" : "status");
   n.append(el("p", undefined, notice.text));
   const reference = state.notice?.reference;
   if (reference) {

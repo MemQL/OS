@@ -2,18 +2,31 @@
 
 The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants. Whoever came in by the link of an invitation confirms no change until they have signed in once by email or through the directory. A change can make an access code, which goes on without its person.
 
-## People and permissions
+## The team and its roles
 
-What somebody may do is ticked for each person, under their permissions, by the Owner or a Manager. There is one organization, with one Owner. No command gives or takes a permission. These two work for the Owner and the Managers:
+There is one organization, with one Owner. The Owner and the Managers may do everything but what is the Owner's alone. A member has at least one role, and may do what their roles give and what is ticked for them alone. The Owner and the Managers run these commands, signed in as themselves:
 
-* `people` lists everybody with their place: owner, manager or member.
-* `person-link --person ADDRESS` prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey).
+| Command | What it does |
+| --- | --- |
+| `people` | Lists everybody with their place: owner, manager or member. A member has their roles beside it. `removed` are those who can still be brought back, and `leaving` those who go because their Manager is gone. |
+| `person-roles` | Lists the roles: what each gives, and who has it. |
+| `person-role --person ADDRESS --role ROLES` | Gives a member these roles in place of the ones they had, and says what they gain and lose. When money that was given to them alone would end for good, it names that and changes nothing, unless `--let-money-end` is there. |
+| `person-invite --email ADDRESS --role ROLES` | Adds somebody new with these roles, and prints a link for their first passkey. |
+| `person-remove --person ADDRESS --check` | Changes nothing. It says what a member loses, what goes on without them, which settings keep their address, and how many sign-ins, connections and open invitations of theirs end. It prints the `revision` for the next command. |
+| `person-remove --person ADDRESS --revision REVISION` | Takes the member off the team. All that lets them in ends at once and for good. When something has changed since the look, it removes nobody, so look again. |
+| `person-return --person ADDRESS --role ROLES` | Brings somebody back within thirty days, with these roles. When a role lets them connect repositories, automatic builds that are read with their GitHub connection go on again. |
+| `person-link --person ADDRESS` | Prints a link for another passkey, for [somebody who lost theirs](#when-somebody-loses-their-passkey). |
+| `my-access` | Says who you are on the team, your roles and what you may do. Anybody runs it. |
 
-`person-role`, `person-remove`, `person-invite`, `person-roles` and `owner-access` change nothing on such an instance, and say so. They are for one where roles decide.
+`ROLES` is a role by its name or its id, or several with commas between them, as in `--role "Developer,Marketing"`. Nobody changes their own roles, and a Manager gives only what they have. The roles themselves are made and changed in People.
+
+A Manager is removed by the Owner alone, with a passkey, on the page `/identity/manager` of the instance.
+
+`owner-access`, and `person-roles` with a flag, change nothing on such an instance, and say so. They are for one where the older roles decide.
 
 ## People and roles
 
-This part is for an instance where roles decide, with `MEMQL_PLACES=off`.
+This part is for an instance where the older roles decide, with `MEMQL_PLACES=off`.
 
 Every step works by command, for the person it belongs to. Anybody with a sign-in runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. It says who signed in before the command runs, and the instance decides what that person may do. The commands work on the instance's main organization. `--account ID` names a client's.
 
@@ -233,6 +246,19 @@ Both check lists require the same access as decisions. They filter each page of 
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
 
+## What a website's forms answer
+
+A website posts a form of an app to `/_memql/forms/`, such as `/_memql/forms/campaigns/subscribe`. The visitor is sent to a page of the website: a thank-you page, or its `problem` page with the reason in the address, such as `/newsletter/problem?reason=closed`. The website writes the words for each.
+
+| Reason | What it means |
+| --- | --- |
+| `invalid` | A field is missing, or what it holds is not allowed. |
+| `too_large` | More was sent than a form takes. |
+| `closed` | The instance does not have the app that the form belongs to. Trying again does not help. The website stays as it is, so give this reason a sentence of its own. |
+| `failed` | It did not work. The visitor can try again later. |
+
+A form can have more reasons of its own. For a reason that the page does not know, show the words for `failed`.
+
 ## Send a newsletter
 
 A newsletter is one published email, sent once to the people of one audience who confirmed their address. It is run by command, and there is no screen for it.
@@ -251,6 +277,8 @@ A newsletter is one published email, sent once to the people of one audience who
 | Cancel the rest for good | `os-deploy email-journey --id ID --state archived` |
 | Send it again to those it failed for | `os-deploy email-retry --journey ID` |
 | See what became of every email | `os-deploy email-report --account ID` |
+
+When the instance does not have Campaigns any more, newsletters and automations stop. Nothing of them is deleted. Once Campaigns is back, somebody has to turn each on again. For a newsletter the command first says to how many people it still goes, and changes nothing. Run it again with `--goes-to` and that number. The waits of an automation go on where they were. Whoever joined its list in the meantime does not get it.
 
 An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
 

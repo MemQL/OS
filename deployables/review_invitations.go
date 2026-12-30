@@ -321,7 +321,7 @@ func (s *reviewInvitations) Reconcile(ctx context.Context, _ reviewdue.Scope, ke
 	return reviewdue.Receipt{Key: key, State: state}, err
 }
 
-// sendInvitations runs one pass, for the schedule alone. Without the switches,
+// sendInvitations runs one pass, for the schedule alone. Without the switches or the app,
 // or with no website of the store inviting, it sends and reads nothing. A link
 // that expired is forgotten either way.
 func (p *publisher) sendInvitations(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -337,7 +337,9 @@ func (p *publisher) sendInvitations(ctx context.Context, _ map[string]any, _ int
 		return nil, err
 	}
 	store, pinned := commerce.PaidStore(os.Getenv(commerce.PaidOrdersPin))
-	if os.Getenv("MEMQL_REVIEW_INVITATIONS") != "on" || !pinned || p.invites == nil {
+	// Without this app in the instance no buyer is invited any more, nor without Campaigns, which
+	// whoever turns the invitations on needs too.
+	if os.Getenv("MEMQL_REVIEW_INVITATIONS") != "on" || !pinned || p.invites == nil || auth.AppNow("reviews") == auth.AppOff || auth.AppNow("campaigns") == auth.AppOff {
 		return packageResult(reviewdue.Result{})
 	}
 	scope := reviewdue.Scope{Account: "v1:accounts:account:" + store.Account, Store: store.ID}

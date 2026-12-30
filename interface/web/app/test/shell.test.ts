@@ -4,7 +4,7 @@
 // place made by the test.
 import { test, ok, same } from "./harness";
 import { SESSION, fakePorts, later, refused, settled, unreachable, type FakeClock, type Script } from "./fakes";
-import { contentsOf, drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, unstage } from "./fixtures";
+import { contentsOf, drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, teamView, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
@@ -467,6 +467,52 @@ test("an owner's invitation opens with the token of its link, and nothing is acc
     ok(!page.host.innerHTML.includes("proof"), "the token is on the page");
   } finally {
     page.stop();
+  }
+});
+
+test("where one person owns the instance its link opens the questions of whoever accepts", async () => {
+  const ports = ownerPorts(async () => "claimed", NO_SESSION, (screen) => ({ ok: true, value: teamView(screen) }));
+  ports.identity.oneOwner = true;
+  ports.identity.team = async () => ({ ok: true, value: { former: { userId: "olga", name: "Olga" }, revision: "r1" } });
+  const page = run(placeAt("/identity/setup", "#handoff=proof", ports.calls), ports);
+  try {
+    await until("what they get is drawn", () => page.host.dataset.step === "offer");
+    same(title(page.host), "Become the Owner", "the title");
+    ok(!page.host.innerHTML.includes("proof"), "the token is on the page");
+  } finally {
+    page.stop();
+  }
+});
+
+test("where one person owns the instance the letter to a Manager opens what one can do, also with no setup by invitation", async () => {
+  const ports = ownerPorts(async () => "claimed", NO_SESSION, (screen) => ({ ok: true, value: teamView(screen) }));
+  delete ports.identity.firstOwner;
+  const asked: unknown[] = [];
+  ports.identity.oneOwner = true;
+  ports.identity.team = async (path, body) => (asked.push([path, body]), { ok: true, value: { new: true, revision: "r1" } });
+  const page = run(placeAt("/identity/setup", "#manager=the-key", ports.calls), ports);
+  try {
+    await until("the question is drawn", () => page.host.dataset.step === "new");
+    same([title(page.host), asked], ["Become the Manager?", [["manager", { action: "accept", key: "the-key" }]]], "the page and the call");
+    ok(!page.host.innerHTML.includes("the-key"), "the key is on the page");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page of a letter that was reloaded says to open the link of the letter again", async () => {
+  for (const byInvitation of [true, false]) {
+    const ports = ownerPorts(async () => "claimed", NO_SESSION, (screen) => ({ ok: true, value: teamView(screen) }));
+    if (!byInvitation) delete ports.identity.firstOwner;
+    ports.identity.oneOwner = true;
+    ports.identity.team = async () => ({ ok: false, failure: { kind: "unreachable" } });
+    const page = run(placeAt("/identity/setup", "", ports.calls), ports);
+    try {
+      await until("the page is drawn", () => page.host.dataset.step === "again");
+      same(title(page.host), "Open the link of the letter again", "the title");
+    } finally {
+      page.stop();
+    }
   }
 });
 

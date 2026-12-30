@@ -32,4 +32,6 @@ func init() {
 		auth.Permission{ID: "decide", Says: "See and decide about reviews", For: auth.ForTeam, Money: auth.NotMoney,
 			Opens: opens(auth.VerbExecute, partPrefix+"reviews")},
 	)
+	auth.RegisterBundle("deployables", "deployables")
+	auth.RegisterBundle("commerce", "reviews")
 }

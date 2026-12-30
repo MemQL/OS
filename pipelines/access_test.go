@@ -18,6 +18,8 @@ import (
 	_ "github.com/MemQL/OS/deployables"
 	"github.com/MemQL/OS/discovery/discoverytest"
 	"github.com/MemQL/OS/pipelines"
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
 )
 
 // Before a source's connection is replaced or its pipeline is queued, what the
@@ -431,16 +433,18 @@ func sampleRepositories(t *testing.T, used func(string)) (token func(id, person 
 	}
 }
 
-// sourcesOf gives the instance the operations of this package, with every lock free.
+// sourcesOf gives the instance the operations of this package, with every lock free and no queue
+// for a hosted worker.
 func sourcesOf(t *testing.T, e *memql.MemQLEngine) *pipelines.Sources {
 	t.Helper()
 	gates := sql.OpenDB(pipelines.FreeLocks{})
 	t.Cleanup(func() { gates.Close() })
+	tables := bun.NewDB(gates, pgdialect.New())
 	for _, p := range memql.RegisteredPlugins() {
 		if p.Name != "pipelines" {
 			continue
 		}
-		provider, err := p.Factory(memql.PluginContext{Engine: e, Logger: e.Logger, GateDB: func() *sql.DB { return gates }})
+		provider, err := p.Factory(memql.PluginContext{Engine: e, Logger: e.Logger, GateDB: func() *sql.DB { return gates }, BunDB: func() *bun.DB { return tables }})
 		if err != nil {
 			t.Fatal(err)
 		}

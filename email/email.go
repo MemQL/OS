@@ -46,6 +46,10 @@ func init() {
 		}
 		hold := poolHold(p.GateDB)
 		rights, _ := p.Engine.(discovery.Asker)
+		letters, ok := p.Engine.(lettersBack)
+		if !ok {
+			return nil, errors.New("email: this engine does not hear of a letter that came back")
+		}
 		return &Service{
 			call: call,
 			hold: hold,
@@ -58,6 +62,7 @@ func init() {
 			},
 			receipts: &storedACSOperations{call: call, hold: hold, now: time.Now, logger: p.Logger},
 			rights:   rights,
+			letters:  letters,
 			now:      time.Now,
 			logger:   p.Logger,
 		}, nil
@@ -89,6 +94,8 @@ type Service struct {
 	secret    func(ctx context.Context, name string) (string, error) // set by the wiring; nil: no connection
 	transport http.RoundTripper                                      // nil: http.DefaultTransport, read at each request
 	rights    discovery.Asker                                        // what whoever acts holds; nil: nothing
+	letters   lettersBack                                            // nil: nobody hears of a letter that came back
+	goesUnder func() string                                          // a test's own id of the letter that is sent
 	now       func() time.Time
 	passLimit time.Duration // how long one pass of the sweep may run; 0: sweepPassLimit
 	logger    *slog.Logger  // nil: nothing is logged

@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 func TestTheSalesGoByTheirPermission(t *testing.T) {
@@ -87,4 +88,31 @@ func TestTheSalesGoByTheirPermission(t *testing.T) {
 			return err
 		})
 	})
+}
+
+// Its page stands on that of a website, and it is by license as itself: without it nobody has it, and
+// with it whoever lacks its permission is told of that, also where Deployables is not there.
+func TestWhoLacksTheSalesIsToldOfTheirPermission(t *testing.T) {
+	t.Cleanup(auth.SetPlacesDecide(true))
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", discoverytest.OnTheTeam("listed", auth.PlaceMember, "deployables/see")...)
+	discoverytest.Plugin(t, engine, "packages")
+	if err := engine.RegisterIntegration(&provider{engine}); err != nil {
+		t.Fatal(err)
+	}
+	license := licensetest.Names(t)
+	for _, c := range []struct {
+		has  []string
+		want error
+	}{{nil, memql.ErrNotLicensed}, {[]string{"deployables"}, memql.ErrNotLicensed}, {[]string{"commerce"}, memql.ErrCapabilityNotHeld}} {
+		license.Change(c.has...)
+		if _, err := discovery.Read(discoverytest.CallOf("listed", auth.RoleMember, "self", nil), engine, "appForMe", map[string]any{"app": "commerce"}); !errors.Is(err, c.want) {
+			t.Errorf("with %v: %v", c.has, err)
+		}
+		if discovery.Ended("commerce") {
+			t.Errorf("with %v it ended", c.has)
+		}
+	}
+	if license.Change("deployables"); !discovery.Ended("commerce") {
+		t.Error("it did not end with its bundle")
+	}
 }

@@ -142,6 +142,8 @@ func everybody(s setting) []discoverytest.Row {
 		switch row.ID {
 		case "sam":
 			row.Fields["active"], row.Fields["suspendedAt"] = false, "2026-01-01T00:00:00Z"
+		case "vi":
+			row.Fields["broughtInBy"] = "mo"
 		case "old":
 			row.Fields["status"] = "archived"
 		}

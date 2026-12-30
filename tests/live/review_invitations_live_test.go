@@ -27,6 +27,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	commerce "github.com/MemQL/OS/commerceapp"
+	"github.com/MemQL/OS/internal/licensetest"
 )
 
 // paidShop is a development shop's Admin API: one JSON object for each order.
@@ -170,6 +171,13 @@ func checkReviewInvitations(t *testing.T, ctx context.Context, db *sql.DB, key [
 	pass()
 	mailed("with the instance's switch off", buyer, 0)
 	t.Setenv("MEMQL_REVIEW_INVITATIONS", "on")
+	for _, has := range []string{"campaigns", "commerce"} {
+		t.Run("with "+has+" alone", func(t *testing.T) {
+			licensetest.Names(t, has)
+			pass()
+			mailed("with "+has+" alone", buyer, 0)
+		})
+	}
 
 	// The buyer whose order is due gets one email, and only one.
 	pass()
