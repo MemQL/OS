@@ -78,6 +78,7 @@ var withoutTheApp = map[string]line{
 	"route deployables/sites_wiring.go": {"deployables", goesOn, liveWebsite + "; its sandbox asks who may build"},
 	"route fleet/cockpit_http.go":       {"fleet", closes, ""},
 	"route fleet/provider.go":           {"fleet", closes, ""},
+	"route fleet/provider.go, again":    {"fleet", closes, ""},
 
 	"component deployables/health_wiring.go": {"deployables", goesOn, "it counts the visits of live websites"},
 	"component fleet/provider.go":            {"fleet", goesOn, "it clears up and tells pages of changes"},
