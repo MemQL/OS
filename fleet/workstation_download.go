@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -271,5 +272,47 @@ func (p *provider) serveWorkstation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+row.Hostname+`.iso"`)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("ETag", strconv.Quote(sum))
+	if r.Method == http.MethodGet {
+		w = &workstationWriter{ResponseWriter: w}
+	}
 	http.ServeContent(w, r, row.Hostname+".iso", time.Time{}, stream)
+}
+
+// The ordinary server deadline is short enough to cut off a multi-gigabyte
+// installer. Extend it only while sending an authorized image or range. A
+// stopped reader must release its slot, and one response has a hard limit.
+// Each subsequent request, including a resume, still needs a current ticket.
+type workstationWriter struct {
+	http.ResponseWriter
+	stop, deadline time.Time
+}
+
+func (w *workstationWriter) WriteHeader(code int) {
+	if code == http.StatusOK || code == http.StatusPartialContent {
+		w.stop = time.Now().Add(time.Hour)
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *workstationWriter) Write(b []byte) (int, error) {
+	if w.stop.IsZero() {
+		return w.ResponseWriter.Write(b)
+	}
+	now := time.Now()
+	if !now.Before(w.stop) || (!w.deadline.IsZero() && !now.Before(w.deadline)) {
+		return 0, context.DeadlineExceeded
+	}
+	// Refresh at most once every 15 seconds while a reader makes progress.
+	if w.deadline.Before(w.stop) && w.deadline.Sub(now) <= 45*time.Second {
+		until := now.Add(time.Minute)
+		if until.After(w.stop) {
+			until = w.stop
+		}
+		err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(until)
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return 0, err
+		}
+		w.deadline = until
+	}
+	return w.ResponseWriter.Write(b)
 }

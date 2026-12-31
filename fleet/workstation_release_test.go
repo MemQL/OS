@@ -15,10 +15,75 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	ws "github.com/MemQL/OS/fleet/machine/workstation"
 )
+
+type imageDeadlines struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
+
+func (d *imageDeadlines) SetWriteDeadline(t time.Time) error {
+	d.until = t
+	return nil
+}
+
+func TestWorkstationTransferLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		for _, status := range []int{200, 206, 304, 412, 416} {
+			sink := &imageDeadlines{ResponseRecorder: httptest.NewRecorder()}
+			transfer := &workstationWriter{ResponseWriter: sink}
+			transfer.WriteHeader(status)
+			if status != http.StatusNotModified {
+				if _, err := transfer.Write([]byte{1}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if status != 200 && status != 206 {
+				if !sink.until.IsZero() {
+					t.Errorf("extended timeout on status %d", status)
+				}
+				continue
+			}
+			if sink.until != start.Add(time.Minute) {
+				t.Errorf("initial deadline for status %d is %v", status, sink.until)
+			}
+		}
+
+		sink := &imageDeadlines{ResponseRecorder: httptest.NewRecorder()}
+		transfer := &workstationWriter{ResponseWriter: sink}
+		transfer.WriteHeader(http.StatusOK)
+		stalled := &workstationWriter{ResponseWriter: &imageDeadlines{ResponseRecorder: httptest.NewRecorder()}}
+		stalled.WriteHeader(http.StatusPartialContent)
+		if _, err := stalled.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+
+		// An active transfer can continue past the ticket lifetime, up to
+		// the hard limit. A stalled one cannot be revived.
+		for n := 0; n < 120; n++ {
+			if n == 2 {
+				if count, err := stalled.Write([]byte{1}); count != 0 || err == nil {
+					t.Fatal("stalled connection renewed")
+				}
+			}
+			if _, err := transfer.Write([]byte{1}); err != nil {
+				t.Fatal(err)
+			}
+			if left := time.Until(sink.until); left < 30*time.Second || left > time.Minute || sink.until.After(start.Add(time.Hour)) {
+				t.Fatalf("unexpected time left on chunk %d: %v", n, left)
+			}
+			time.Sleep(30 * time.Second)
+		}
+		if n, err := transfer.Write([]byte{1}); n != 0 || err == nil || sink.Body.Len() != 120 {
+			t.Fatal("connection outlived the transfer limit")
+		}
+	})
+}
 
 func TestWorkstationNeedsVerifiedApprovalPage(t *testing.T) {
 	now := time.Now()

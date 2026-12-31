@@ -7,9 +7,11 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,40 @@ func TestWorkstationImageLive(t *testing.T) {
 	if !bytes.Equal(get(d.URL, "bytes=65530-65542", 206), b[65530:65543]) {
 		t.Fatal("range mismatch")
 	}
+	t.Run("a slow client receives the whole response", func(t *testing.T) {
+		// Model a server with a short write timeout. The first network write
+		// stalls long enough to outlast it, well within a healthy download.
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			p2.serveWorkstation(&slowImageWriter{ResponseWriter: w}, req)
+		}))
+		server.Config.WriteTimeout = 500 * time.Millisecond
+		server.Start()
+		defer server.Close()
+		client := server.Client()
+		client.Timeout = 8 * time.Second
+		url := server.URL + strings.TrimPrefix(d.URL, testOrigin)
+		for _, part := range []string{"", "bytes=65530-131065"} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+			if err != nil {
+				t.Fatal("download request")
+			}
+			want, code := b, http.StatusOK
+			if part != "" {
+				req.Header.Set("Range", part)
+				want, code = b[65530:131066], http.StatusPartialContent
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Errorf("interrupted download before status %d", code)
+				continue
+			}
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != code || !bytes.Equal(body, want) {
+				t.Errorf("interrupted download for status %d after %d of %d bytes", code, len(body), len(want))
+			}
+		}
+	})
 	v, err := ws.Verify(b[65536:65536+ws.SlotSize], p.media.signer.Public().(ed25519.PublicKey), *clock)
 	if err != nil || !v.Matches(bytes.NewReader(b)) || v.ID != r.ID || v.Origin != testOrigin || v.Hostname != r.Hostname {
 		t.Fatal("personalization", err)
@@ -80,4 +116,20 @@ func TestWorkstationImageLive(t *testing.T) {
 	if v, e := p.workstation(t.Context(), a, "workstationDownload", args); e == nil && v.OK {
 		t.Fatal("changed file")
 	}
+}
+
+// The server's ResponseController must reach the connection through middleware.
+type slowImageWriter struct {
+	http.ResponseWriter
+	waited bool
+}
+
+func (w *slowImageWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *slowImageWriter) Write(b []byte) (int, error) {
+	if !w.waited {
+		w.waited = true
+		time.Sleep(750 * time.Millisecond)
+	}
+	return w.ResponseWriter.Write(b)
 }
