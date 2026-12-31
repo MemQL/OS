@@ -94,6 +94,42 @@ func wsField(t *testing.T, r *wsRow, field string) any {
 	return m[field]
 }
 
+func (h handoff) removalWarning(t *testing.T, want bool) {
+	t.Helper()
+	// A manager may see the consequence, but cannot approve the owner's
+	// replacement. Even a temporary approval outage must preserve the warning.
+	people, resolve, approvals := h.p.people, h.p.resolve, h.p.approvals
+	defer func() { h.p.people, h.p.resolve, h.p.approvals = people, resolve, approvals }()
+	h.p.people = &twoPeople{}
+	h.p.resolve = roles(map[string]string{"u1": "user", "u5": "owner", "u2": "developer"})
+	args := map[string]any{"id": h.row.MachineID}
+	for i := range 2 {
+		if i == 1 {
+			h.p.approvals = nil
+		}
+		for _, person := range []string{h.a.Person, "u5", "u2"} {
+			a := queue.Actor{Account: h.a.Account, Person: person}
+			answer, err := h.p.removeSays(t.Context(), a, args)
+			if person == "u2" {
+				if err == nil || answer != nil {
+					t.Fatal("an outsider saw removal details")
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal("removal details", person, err)
+			}
+			details := strings.Join(answer.(words).Details, "\n")
+			if strings.Contains(details, "Removing it also ends its rebuild.") != want {
+				t.Errorf("removal warning for %s with approvals %t, want %t", person, i == 0, want)
+			}
+			if strings.Contains(details, h.row.ID) || strings.Contains(details, h.row.receipt.Receipt.Snapshot) {
+				t.Fatal("removal disclosed recovery data")
+			}
+		}
+	}
+}
+
 func TestWorkstationPauseLockLive(t *testing.T) {
 	h := handoffReady(t)
 	ctx := callOf("v1:identity:user:u1", nil)
@@ -104,6 +140,7 @@ func TestWorkstationPauseLockLive(t *testing.T) {
 		}
 		return len(pauseChoice(ctx, discovery.Request{Facts: facts})) > 0
 	}
+	h.removalWarning(t, true)
 	if offered() {
 		t.Error("resume offered during replacement")
 	}
@@ -120,17 +157,20 @@ func TestWorkstationPauseLockLive(t *testing.T) {
 	if offered() || change(false) == nil {
 		t.Fatal("lost protection during a slow install")
 	}
+	h.removalWarning(t, true)
 	if !wsCall(t, h.p, h.a, "workstationCancel", h.current()).OK || !offered() || change(false) != nil {
 		t.Fatal("old machine cannot resume after cancellation")
 	}
 	if h.reopen(t, 3).OK {
 		t.Fatal("a different epoch resumed enrollment")
 	}
+	h.removalWarning(t, false)
 }
 
 func TestWorkstationMissedStartLive(t *testing.T) {
 	h := handoffReady(t)
 	*h.now = h.now.Add(ws.FinalLife)
+	h.removalWarning(t, false)
 	if h.reopen(t, 3).OK {
 		t.Fatal("no handoff took place")
 	}
@@ -299,9 +339,11 @@ func TestWorkstationResumeEnrollmentLive(t *testing.T) {
 		}
 	}
 	wantResume(true)
+	h.removalWarning(t, true)
 	verify := h.p.media.verifier
 	h.p.media.verifier = nil
 	wantResume(false)
+	h.removalWarning(t, false)
 	if h.reopen(t, 5).OK {
 		t.Fatal("no verifier")
 	}
@@ -313,6 +355,7 @@ func TestWorkstationResumeEnrollmentLive(t *testing.T) {
 		t.Fatal("changed release")
 	}
 	h.p.media.sha = sha
+	h.removalWarning(t, true)
 	opened := h.reopen(t, 5)
 	if !opened.OK || opened.Workstation.Generation != 2 || opened.Workstation.StartedAt == nil || wsField(t, opened.Workstation, "enrollmentOnly") != true {
 		t.Fatal("no enrollment-only window", opened.Code)
@@ -361,6 +404,7 @@ func TestWorkstationResumeEnrollmentLive(t *testing.T) {
 	wsPost(t, h.p, "workstation/context", h.key, struct{}{}, 401, nil)
 	wsPost(t, h.p, "workstation/continuation", "", h.target, 401, nil)
 	wantResume(false)
+	h.removalWarning(t, false)
 	if h.reopen(t, 7).OK {
 		t.Fatal("already claimed")
 	}

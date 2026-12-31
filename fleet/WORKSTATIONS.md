@@ -74,6 +74,8 @@ A normal proof remains healthy for 25 hours. `backup.state` distinguishes `never
 
 Pause the enrolled computer, drain all assignments, freeze writers and take a fresh final backup. Check the independent evidence and recovery-key custody. Prepare replacement, download, confirm the disk locally and reach the Ubuntu handoff before `installBy`, 30 minutes from the snapshot. Once `startedAt` is recorded, enrollment may finish by `expiresAt`, 24 hours from preparation. A slow install cannot extend the deadline to start another one. Pairing still requires the correct generation, current authorization, a drained pause, unchanged proof, pinned release and fresh human approval. Keep the machine quiescent through handoff.
 
+Before removing a paused machine, consult `removeSays`. Its details warn the owner and authorized managers if removal would end an active rebuild or prevent finishing an interrupted installation. The warning remains during a temporary approval outage. It provides no approval or recovery credentials.
+
 During an active replacement Fleet withholds the pause control and rejects both pause and resume under the account lock. An orderly shutdown cannot change the proof epoch of a paused computer. Cancellation, missed start, expiration or successful claim lifts the restriction. The prior credential remains paused until the owner resumes it or the replacement is approved.
 
 ### Finishing an interrupted installation

@@ -18,7 +18,20 @@ func (p *provider) removeSays(ctx context.Context, a queue.Actor, args map[strin
 			return denied
 		}
 		about, err = s.about(ctx, a, machine)
-		return err
+		if err != nil || !machine.Paused {
+			return err
+		}
+		// A manager needs to know the consequence too. Check the owner's
+		// ability to finish, independent of today's approval service.
+		r, err := s.readWorkstation(s.tx.QueryRowContext(ctx, wsSelect+
+			"WHERE account=$1 AND person=$2 AND machine_id=$3", a.Account, machine.Owner.Person, machine.Agent.ID))
+		if err != nil {
+			return err
+		}
+		if r != nil && (r.State == "rebuilding" || s.mayResumeEnrollment(machine.Owner, r, p.media)) {
+			about = append(about, "Removing it also ends its rebuild.")
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
