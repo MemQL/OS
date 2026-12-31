@@ -2,11 +2,13 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,11 +26,61 @@ import (
 type imageDeadlines struct {
 	*httptest.ResponseRecorder
 	until time.Time
+	err   error
 }
 
 func (d *imageDeadlines) SetWriteDeadline(t time.Time) error {
 	d.until = t
-	return nil
+	return d.err
+}
+
+func TestWorkstationStartupStorageDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var migration context.Context
+		if err := startupStorage(func(ctx context.Context) error {
+			migration = ctx
+			time.Sleep(2 * time.Second)
+			return ctx.Err()
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if migration.Err() != context.Canceled {
+			t.Fatal("migration context still active")
+		}
+
+		// A publisher may have to read several gigabytes before it can
+		// register the installed program with the other nodes.
+		time.Sleep(35 * time.Second)
+		err := startupStorage(func(ctx context.Context) error {
+			until, ok := ctx.Deadline()
+			if !ok || time.Until(until) != 15*time.Second || ctx.Err() != nil {
+				t.Fatal("image verification used the publisher's database budget")
+			}
+			time.Sleep(16 * time.Second)
+			return ctx.Err()
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal("storage timeout not preserved", err)
+		}
+	})
+}
+
+func TestWorkstationTransferDeadlineSupport(t *testing.T) {
+	// A response copied into a file can expose SetWriteDeadline without
+	// supporting network deadlines. Do not silently truncate that copy.
+	for _, cause := range []error{http.ErrNotSupported, os.ErrNoDeadline, os.ErrClosed} {
+		sink := &imageDeadlines{ResponseRecorder: httptest.NewRecorder(), err: cause}
+		transfer := &workstationWriter{ResponseWriter: sink}
+		transfer.WriteHeader(http.StatusOK)
+		n, err := transfer.Write([]byte("image"))
+		if cause == os.ErrClosed {
+			if n != 0 || err != cause || sink.Body.Len() != 0 {
+				t.Fatal("ignored a closed writer")
+			}
+		} else if err != nil || n != 5 || sink.Body.String() != "image" {
+			t.Errorf("failed to write when deadlines unavailable: %v", err)
+		}
+	}
 }
 
 func TestWorkstationTransferLimits(t *testing.T) {

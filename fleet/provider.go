@@ -132,6 +132,18 @@ func validateAreas(ops map[string]queue.Area) error {
 	}
 	return nil
 }
+
+// Each database operation during startup has its own deadline. Reading and
+// verifying a multi-gigabyte image between them can take longer than either.
+func startupStorage(step func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := step(ctx); err != nil {
+		return fmt.Errorf("fleet storage: %w", err)
+	}
+	return nil
+}
+
 func wire(w *app.Wiring) error {
 	p, ok := w.Plugin("fleet").(*provider)
 	if !ok {
@@ -149,10 +161,8 @@ func wire(w *app.Wiring) error {
 		return unavailable
 	}
 	p.db = db
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := p.install(ctx); err != nil {
-		return fmt.Errorf("fleet storage: %w", err)
+	if err := startupStorage(p.install); err != nil {
+		return err
 	}
 	home, err := url.Parse(identity.ShellHomeURL("", os.Getenv("MEMQL_IDENTITY_BASE_URL")))
 	if os.Getenv("MEMQL_WORKSTATION_IMAGE") != "" {
@@ -190,8 +200,10 @@ func wire(w *app.Wiring) error {
 		return err
 	}
 	p.noProgram = func(context.Context) bool { return !cockpit.Included() }
-	if err = p.writeCockpit(ctx, cockpit.Included()); err != nil {
-		return fmt.Errorf("fleet storage: %w", err)
+	if err = startupStorage(func(ctx context.Context) error {
+		return p.writeCockpit(ctx, cockpit.Included())
+	}); err != nil {
+		return err
 	}
 	if p.media != nil {
 		if err = w.Handle(app.Route{Pattern: "GET " + home.Hostname() + downloadPrefix, Surface: app.Public, Handler: http.HandlerFunc(p.serveWorkstation)}); err != nil {

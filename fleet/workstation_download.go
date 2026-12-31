@@ -309,7 +309,7 @@ func (w *workstationWriter) Write(b []byte) (int, error) {
 			until = w.stop
 		}
 		err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(until)
-		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		if err != nil && !errors.Is(err, http.ErrNotSupported) && !errors.Is(err, os.ErrNoDeadline) {
 			return 0, err
 		}
 		w.deadline = until
