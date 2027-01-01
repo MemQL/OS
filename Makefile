@@ -42,7 +42,7 @@ test-fleet:
 fleet-client:
 	$(GO) build -trimpath -o bin/memql-fleet ./cmd/memql-fleet
 
-## Build MemQL Cockpit, the program people add their Macs with, into fleet/cockpit/program. Every node program built after it hands it out. Needs a Mac.
+## Build all six MemQL Cockpit programs and their release stamp on a Mac for nodes to embed.
 cockpit:
 	@GO="$(GO)" bash -p scripts/build-cockpit.sh
 

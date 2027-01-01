@@ -2,8 +2,14 @@ package cockpit
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,11 +19,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
+
+	"github.com/MemQL/OS/fleet/machine/contract"
 )
 
 // theProgram stands in for MemQL Cockpit: it writes down how it was started and
 // what it was given to read.
 const theProgram = `#!/bin/sh
+[ "$1" != help ] || exit 0
 printf '%s\n' "$*" >> "$HOME/started"
 cat >> "$HOME/read"
 echo "connecting"
@@ -29,11 +39,16 @@ type visitor struct {
 	t      *testing.T
 	home   string
 	tools  string
+	system string // contract.Mac, or Linux
 	origin string
 	env    []string
 	mu     sync.Mutex // its requests come from another process
 	asked  []string
+	told   []string // what the instance was told of trouble
+	deaf   bool     // it cannot be told
 }
+
+const aReference = "ERR-0123456789abcdef0123456789abcdef"
 
 // heard is what it has asked for since the last time.
 func (v *visitor) heard() []string {
@@ -44,7 +59,20 @@ func (v *visitor) heard() []string {
 	return asked
 }
 
-func aVisitor(t *testing.T, program []byte) *visitor {
+// packed are the programs of a node, all of them this one.
+func packed(program string) fs.FS {
+	all := fstest.MapFS{}
+	for _, build := range builds {
+		var b bytes.Buffer
+		w := gzip.NewWriter(&b)
+		_, _ = io.WriteString(w, program)
+		_ = w.Close()
+		all[file(build)] = &fstest.MapFile{Data: b.Bytes()}
+	}
+	return all
+}
+
+func aVisitor(t *testing.T, program string) *visitor {
 	t.Helper()
 	for _, tool := range []string{"curl", "shasum"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -54,20 +82,32 @@ func aVisitor(t *testing.T, program []byte) *visitor {
 	v := &visitor{t: t, home: t.TempDir(), tools: t.TempDir()}
 	var handler http.Handler
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
 		v.mu.Lock()
 		v.asked = append(v.asked, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/fleet/v1/trouble" {
+			v.told = append(v.told, string(body))
+		}
+		deaf := v.deaf
 		v.mu.Unlock()
-		handler.ServeHTTP(w, r)
+		switch {
+		case r.URL.Path != "/fleet/v1/trouble":
+			handler.ServeHTTP(w, r)
+		case deaf:
+			w.WriteHeader(503)
+		default:
+			io.WriteString(w, `{"reference":"`+aReference+`"}`)
+		}
 	}))
 	t.Cleanup(server.Close)
 	v.origin = strings.Replace(server.URL, "127.0.0.1", "localhost", 1)
 	var err error
-	if handler, err = Handler(v.origin, program); err != nil {
+	if handler, err = BundleHandler(v.origin, packed(program)); err != nil {
 		t.Fatal(err)
 	}
 	// The test's certificate is for example.com and 127.0.0.1.
 	v.origin = server.URL
-	if handler, err = Handler(v.origin, program); err != nil {
+	if handler, err = BundleHandler(v.origin, packed(program)); err != nil {
 		t.Fatal(err)
 	}
 	roots := filepath.Join(t.TempDir(), "roots.pem")
@@ -75,7 +115,7 @@ func aVisitor(t *testing.T, program []byte) *visitor {
 		t.Fatal(err)
 	}
 	v.env = []string{"HOME=" + v.home, "PATH=" + v.tools + ":" + os.Getenv("PATH"), "CURL_CA_BUNDLE=" + roots, "TMPDIR=" + os.TempDir()}
-	v.tool("uname", "echo Darwin")
+	v.isA(contract.Mac, "arm64")
 	v.tool("sysctl", "echo 1")
 	v.tool("sw_vers", "echo 26.1")
 	v.tool("sudo", `echo "$*" >> "$HOME/sudo"`)
@@ -83,7 +123,14 @@ func aVisitor(t *testing.T, program []byte) *visitor {
 	return v
 }
 
-// tool replaces a command of this Mac.
+// isA has the visitor sit at a machine of this system and processor.
+func (v *visitor) isA(system, processor string) {
+	v.system = system
+	says := map[string]string{contract.Mac: "Darwin", contract.Linux: "Linux"}[system]
+	v.tool("uname", `case $1 in -s) echo `+says+`;; -m) echo `+processor+`;; -r) echo 6.14.0-37-generic;; esac`)
+}
+
+// tool replaces a command of this machine.
 func (v *visitor) tool(name, does string) {
 	v.t.Helper()
 	if err := os.WriteFile(filepath.Join(v.tools, name), []byte("#!/bin/sh\n"+does+"\n"), 0755); err != nil {
@@ -93,7 +140,7 @@ func (v *visitor) tool(name, does string) {
 
 // types is the command of the page, with whatever is added to it.
 func (v *visitor) types(more string) (string, error) {
-	cmd := exec.Command("/bin/sh", "-c", Command(v.origin)+more)
+	cmd := exec.Command("/bin/sh", "-c", CommandFor(v.origin, v.system)+more)
 	cmd.Env = v.env
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -123,7 +170,7 @@ func (v *visitor) has() (files []string) {
 }
 
 func TestOneCommandInstallsAndConnects(t *testing.T) {
-	v := aVisitor(t, []byte(theProgram))
+	v := aVisitor(t, theProgram)
 	said, err := v.types("")
 	want := "Getting MemQL Cockpit from " + strings.TrimPrefix(v.origin, "https://") + "\nInstalled in ~/.memql-cockpit, for you only.\n\nconnecting\n"
 	if err != nil || said != want {
@@ -168,7 +215,7 @@ func TestOneCommandInstallsAndConnects(t *testing.T) {
 // Only this folder is the script's. The older Cockpit, memql-fleet and the Mac
 // app keep what they have.
 func TestTheInstallerTouchesNothingElse(t *testing.T) {
-	v := aVisitor(t, []byte(theProgram))
+	v := aVisitor(t, theProgram)
 	others := []string{".memql/config", ".local/bin/memql", ".local/bin/memql-cockpit", ".local/bin/memql-fleet", ".zshrc", ".zprofile",
 		"Library/LaunchAgents/io.memql.fleet.abc.plist", "Library/Application Support/MemQL/Fleet/key", "Applications/MemQL Cockpit.app/Contents/Info.plist"}
 	for _, name := range others {
@@ -193,24 +240,28 @@ func TestTheInstallerTouchesNothingElse(t *testing.T) {
 	}
 }
 
-func TestAMacThatCannotIsTold(t *testing.T) {
+func TestAMachineThatCannotIsTold(t *testing.T) {
 	for what, c := range map[string]struct{ tool, does, says string }{
-		"another system":   {"uname", "echo Linux", "MemQL Cockpit runs on a Mac."},
-		"an Intel Mac":     {"sysctl", "exit 1", "needs a Mac with Apple Silicon."},
-		"an old macOS":     {"sw_vers", "echo 12.7.6", "needs macOS 13 or later. This Mac has macOS 12.7.6."},
-		"an odd macOS":     {"sw_vers", "echo unknown", "does not say which macOS it has."},
-		"an administrator": {"id", "echo 0", "without sudo."},
-		"a broken line":    {"curl.program", "", "The download did not arrive."},
-		"another download": {"curl.other", "", "is not the program that"},
+		"another system":            {"uname", "echo FreeBSD", "MemQL Cockpit runs on a Mac, on Windows and on Linux."},
+		"a shell on Windows":        {"uname", "echo MINGW64_NT-10.0-26100", "This is Windows. Open PowerShell"},
+		"a Linux inside Windows":    {"uname", "case $1 in -r) echo 6.6.87.2-microsoft-standard-WSL2;; *) echo Linux;; esac", "This is a Linux inside Windows. Open PowerShell"},
+		"a processor of long ago":   {"uname", "case $1 in -m) echo i686;; -r) echo 6.1.0;; *) echo Linux;; esac", "needs a 64-bit processor"},
+		"an old macOS":              {"sw_vers", "echo 12.7.6", "needs macOS 13 or later. This Mac has macOS 12.7.6."},
+		"an odd macOS":              {"sw_vers", "echo unknown", "does not say which macOS it has."},
+		"an administrator":          {"id", "echo 0", "without sudo."},
+		"a broken line":             {"curl.program", "exit 6", "The download did not arrive."},
+		"a line that breaks":        {"curl.program", "echo half; exit 18", "The download did not arrive."},
+		"another download":          {"curl.other", "", "is not the program that"},
+		"a disk that takes nothing": {"mktemp", "exit 1", "This cannot write to "},
 	} {
-		v := aVisitor(t, []byte(theProgram))
+		v := aVisitor(t, theProgram)
 		curl, _ := exec.LookPath("curl")
-		script := `for last; do :; done; case $last in */program) %s;; *) exec ` + curl + ` "$@";; esac`
+		script := `for last; do :; done; case $last in */program/*) %s;; *) exec ` + curl + ` "$@";; esac`
 		switch c.tool {
 		case "curl.program":
-			v.tool("curl", strings.Replace(script, "%s", "exit 18", 1))
+			v.tool("curl", strings.Replace(script, "%s", c.does, 1))
 		case "curl.other":
-			v.tool("curl", strings.Replace(script, "%s", `while [ "$1" != -o ]; do shift; done; echo other > "$2"`, 1))
+			v.tool("curl", strings.Replace(script, "%s", "echo other", 1))
 		default:
 			v.tool(c.tool, c.does)
 		}
@@ -227,9 +278,100 @@ func TestAMacThatCannotIsTold(t *testing.T) {
 	}
 }
 
+// Every machine gets the program of its own system and processor.
+func TestEachMachineGetsItsOwnProgram(t *testing.T) {
+	for _, c := range []struct{ system, processor, tool, does, gets string }{
+		{contract.Mac, "arm64", "", "", "darwin-arm64"},
+		{contract.Mac, "x86_64", "", "", "darwin-arm64"},              // a shell under Rosetta
+		{contract.Mac, "arm64", "sysctl", "exit 127", "darwin-arm64"}, // a window that does not find the system's tools
+		{contract.Mac, "x86_64", "sysctl", "exit 1", "darwin-amd64"},
+		{contract.Linux, "x86_64", "", "", "linux-amd64"},
+		{contract.Linux, "aarch64", "", "", "linux-arm64"},
+	} {
+		v := aVisitor(t, theProgram)
+		v.isA(c.system, c.processor)
+		if c.tool != "" {
+			v.tool(c.tool, c.does)
+		}
+		said, err := v.types("")
+		if asked := v.heard(); err != nil || !slices.Equal(asked, []string{"GET /fleet/cockpit", "GET /fleet/cockpit/program/" + c.gets}) || v.read("started") == "" {
+			t.Errorf("%s: %v %q, and it asked for %q", c.gets, err, said, asked)
+		}
+	}
+}
+
+// Some ways to install curl on Linux keep it out of folders whose names begin with a
+// dot, also where something else has opened the file for it.
+func TestACurlThatIsKeptOutOfHiddenFolders(t *testing.T) {
+	v := aVisitor(t, theProgram)
+	curl, _ := exec.LookPath("curl")
+	v.tool("curl", `for a; do case $a in -o | --output) exit 23;; esac; done; [ ! -f /dev/stdout ] || exit 23; exec `+curl+` "$@"`)
+	if said, err := v.types(""); err != nil || !strings.HasSuffix(said, "Installed in ~/.memql-cockpit, for you only.\n\nconnecting\n") {
+		t.Error(err, said)
+	}
+}
+
+// A Linux without curl has wget, and one without shasum has sha256sum.
+func TestALinuxWithOtherTools(t *testing.T) {
+	wget, err := exec.LookPath("wget")
+	if err != nil {
+		t.Skip("needs wget")
+	}
+	v := aVisitor(t, theProgram)
+	v.isA(contract.Linux, "x86_64")
+	// Only what is named here is there.
+	for _, tool := range []string{"sh", "id", "mkdir", "chmod", "mktemp", "mv", "rm", "cat", "tr", "awk", "sed", "test"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(v.tools, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shasum, _ := exec.LookPath("shasum")
+	v.tool("sha256sum", `exec `+shasum+` -a 256 "$@"`)
+	v.tool("wget", `exec `+wget+` --no-check-certificate "$@"`)
+	for i, setting := range v.env {
+		if strings.HasPrefix(setting, "PATH=") {
+			v.env[i] = "PATH=" + v.tools
+		}
+	}
+	if said, err := v.types(""); err != nil || !strings.HasSuffix(said, "Installed in ~/.memql-cockpit, for you only.\n\nconnecting\n") {
+		t.Error(err, said)
+	}
+}
+
+// What nobody expected goes to the instance, and the person sees the reference to
+// it and nothing else.
+func TestTroubleOfTheScriptHasAReference(t *testing.T) {
+	broken := "#!/bin/sh\necho \"$0: cannot 'execute' \\\"binary\\\"\" >&2\nexit 126\n"
+	v := aVisitor(t, broken)
+	said, err := v.types("")
+	site := strings.TrimPrefix(v.origin, "https://")
+	want := "Getting MemQL Cockpit from " + site + "\nSomething went wrong on this Mac. Nothing was installed.\nContact an administrator of " + site + " with this reference:\n  " + aReference + "\n"
+	if err == nil || said != want {
+		t.Errorf("%v\n%s\nwant\n%s", err, said, want)
+	}
+	var report contract.Report
+	if len(v.told) != 1 || json.Unmarshal([]byte(v.told[0]), &report) != nil || !report.Plain() || report.Step != contract.StepScript || report.System != contract.Mac ||
+		!strings.HasPrefix(report.Detail, "darwin-arm64: HOME/.memql-cockpit/.download.") || !strings.Contains(report.Detail, "cannot execute binary") || strings.Contains(report.Detail, v.home) {
+		t.Errorf("the instance was told %q", v.told)
+	}
+	if left := v.has(); !slices.Equal(left, []string{".memql-cockpit", ".memql-cockpit/bin"}) {
+		t.Error("it left", left)
+	}
+	v.mu.Lock()
+	v.deaf = true
+	v.mu.Unlock()
+	if said, err := v.types(""); err == nil || !strings.HasSuffix(said, "Something went wrong on this Mac. Nothing was installed.\n"+site+" could not be told of it. Run the command again in a while.\n") {
+		t.Errorf("%v %s", err, said)
+	}
+}
+
 // A script that arrives in part does nothing at all, wherever it breaks off.
 func TestADownloadThatBreaksOffDoesNothing(t *testing.T) {
-	v := aVisitor(t, []byte(theProgram))
+	v := aVisitor(t, theProgram)
 	whole := v.script()
 	end := strings.LastIndex(whole, "main \"$@\"")
 	if end < 0 || strings.TrimSpace(whole[end:]) != `main "$@"` {
@@ -260,7 +402,7 @@ func TestADownloadThatBreaksOffDoesNothing(t *testing.T) {
 }
 func (v *visitor) script() string {
 	v.t.Helper()
-	handler, err := Handler(v.origin, []byte(theProgram))
+	handler, err := BundleHandler(v.origin, packed(theProgram))
 	if err != nil {
 		v.t.Fatal(err)
 	}
@@ -270,8 +412,8 @@ func (v *visitor) script() string {
 }
 
 func TestWhatIsHandedOut(t *testing.T) {
-	program := bytes.Repeat([]byte("program"), 1000)
-	handler, err := Handler("https://os.example.test", program)
+	program := strings.Repeat("program", 1000)
+	handler, err := BundleHandler("https://os.example.test", packed(program))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,47 +422,85 @@ func TestWhatIsHandedOut(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest(method, "https://os.example.test"+path, nil))
 		return w.Result()
 	}
-	script := get("GET", "/fleet/cockpit")
-	text, _ := io.ReadAll(script.Body)
-	if script.StatusCode != 200 || script.Header.Get("Content-Type") != "text/plain; charset=utf-8" || script.Header.Get("Cache-Control") != "no-store" ||
-		!bytes.HasPrefix(text, []byte("#!/bin/sh\n")) || bytes.Contains(text, []byte("@")) && strings.Contains(strings.ReplaceAll(string(text), `"$@"`, ""), "@") || !bytes.Contains(text, []byte("origin='https://os.example.test'\n")) {
-		t.Errorf("the script: %d %v\n%s", script.StatusCode, script.Header, text)
+	if len(Paths()) != 8 {
+		t.Error("it answers", Paths())
 	}
-	got := get("GET", "/fleet/cockpit/program")
-	if b, _ := io.ReadAll(got.Body); got.StatusCode != 200 || !bytes.Equal(b, program) || got.Header.Get("Content-Type") != "application/octet-stream" {
-		t.Error("the program:", got.StatusCode, len(b))
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(program)))
+	for _, path := range Paths() {
+		got := get("GET", path)
+		body, _ := io.ReadAll(got.Body)
+		if got.StatusCode != 200 || got.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %v", path, got.StatusCode, got.Header)
+		}
+		if !Script(path) {
+			if string(body) != program || got.Header.Get("Content-Type") != "application/octet-stream" || got.Header.Get("Content-Length") != "7000" {
+				t.Errorf("%s: %d bytes, %v", path, len(body), got.Header)
+			}
+			continue
+		}
+		// Every blank is filled in.
+		text := strings.NewReplacer(`"$@"`, "", "@{ ", "", "@args", "").Replace(string(body))
+		if got.Header.Get("Content-Type") != "text/plain; charset=utf-8" || strings.Contains(text, "@") || !strings.Contains(text, "origin = 'https://os.example.test'\n") && !strings.Contains(text, "origin='https://os.example.test'\n") || !strings.Contains(text, sum) {
+			t.Errorf("%s:\n%s", path, text)
+		}
 	}
-	for path, method := range map[string]string{"/fleet/cockpit/": "GET", "/fleet/cockpit/other": "GET", "/fleet/cockpit": "POST"} {
+	for path, method := range map[string]string{"/fleet/cockpit/": "GET", "/fleet/cockpit/other": "GET", "/fleet/cockpit/program": "GET", "/fleet/cockpit/program/beos-amd64": "GET", "/fleet/cockpit": "POST"} {
 		if r := get(method, path); r.StatusCode < 400 {
 			t.Error(method, path, r.StatusCode)
 		}
 	}
-	if got := Command("https://os.example.test"); got != "curl -fsSL https://os.example.test/fleet/cockpit | sh" {
-		t.Error(got)
+	for system, want := range map[string]string{
+		contract.Mac:     "curl -fsSL https://os.example.test/fleet/cockpit | sh",
+		contract.Windows: "irm https://os.example.test/fleet/cockpit/windows | iex",
+		contract.Linux:   "(curl -fsSL https://os.example.test/fleet/cockpit || wget -qO- https://os.example.test/fleet/cockpit) | sh",
+	} {
+		if got := CommandFor("https://os.example.test", system); got != want {
+			t.Error(got)
+		}
 	}
 	// An address that could end the quotation it is written into is refused.
 	for _, origin := range []string{"", "http://os.example.test", "https://os.example.test/", "https://os.example.test'; rm -rf ~; '", "https://os.example.test\n", "https://$(id)"} {
-		if _, err := Handler(origin, program); err == nil {
+		if _, err := BundleHandler(origin, packed(program)); err == nil {
 			t.Errorf("a script for %q", origin)
 		}
 	}
-	if _, err := Handler("https://os.example.test", nil); err == nil {
-		t.Error("a script without a program")
+	// A node has the program for every machine or hands out none.
+	some := packed(program).(fstest.MapFS)
+	delete(some, file("linux-arm64"))
+	for _, in := range []fs.FS{nil, fstest.MapFS{}, some} {
+		if _, err := BundleHandler("https://os.example.test", in); err == nil {
+			t.Error("a script without a program")
+		}
 	}
 }
 
-// What a node was built with is a program for the Macs it is meant for, and
+// What a node was built with are programs for the machines they are meant for, and
 // nothing else. A checkout has none, and then nothing is handed out.
-func TestTheIncludedProgramIsForAMac(t *testing.T) {
-	program := Program()
-	if Included() != (len(program) > 0) {
-		t.Fatal("whether a program is included")
+func TestTheIncludedProgramsAreForTheirMachines(t *testing.T) {
+	in := Programs()
+	if in == nil {
+		t.Skip("this checkout has no programs: make cockpit builds them")
 	}
-	if program == nil {
-		t.Skip("this checkout has no program: make cockpit builds one")
-	}
-	if !bytes.HasPrefix(program, []byte{0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1}) {
-		t.Errorf("it begins with % x, and is no program for Apple Silicon", program[:8])
+	for build, begins := range map[string]string{
+		"darwin-amd64": "\xcf\xfa\xed\xfe\x07\x00\x00\x01", "darwin-arm64": "\xcf\xfa\xed\xfe\x0c\x00\x00\x01",
+		"linux-amd64": "\x7fELF\x02\x01", "linux-arm64": "\x7fELF\x02\x01", "windows-amd64": "MZ", "windows-arm64": "MZ",
+	} {
+		var program bytes.Buffer
+		if _, err := unpack(&program, in, build); err != nil || !strings.HasPrefix(program.String(), begins) {
+			t.Errorf("%s: %v, and it begins with % x", build, err, program.Bytes()[:min(8, program.Len())])
+			continue
+		}
+		b := program.Bytes()
+		var kind uint16
+		switch {
+		case strings.HasPrefix(build, "linux"):
+			kind = binary.LittleEndian.Uint16(b[18:])
+		case strings.HasPrefix(build, "windows"):
+			kind = binary.LittleEndian.Uint16(b[binary.LittleEndian.Uint32(b[0x3c:])+4:])
+		}
+		if want := map[string]uint16{"linux-amd64": 62, "linux-arm64": 183, "windows-amd64": 0x8664, "windows-arm64": 0xaa64}[build]; kind != want {
+			t.Errorf("%s is for the processor %#x", build, kind)
+		}
 	}
 }
 
@@ -331,5 +511,37 @@ func TestTheScriptIsClean(t *testing.T) {
 	}
 	if out, err := exec.Command(check, "-s", "sh", "install.sh").CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// The same script takes MemQL Cockpit away, also where its program is broken or gone.
+func TestTheScriptRemovesToo(t *testing.T) {
+	v := aVisitor(t, theProgram)
+	if said, err := v.types(" -s -- remove"); err != nil || !strings.Contains(said, "There is nothing to remove.") || len(v.has()) != 0 {
+		t.Errorf("where it is not: %v %s, and the home has %v", err, said, v.has())
+	}
+	if _, err := v.types(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, broken := range []bool{false, true} {
+		for _, does := range []string{"remove", "remove --keep-data"} {
+			if broken {
+				if err := os.WriteFile(filepath.Join(v.home, ".memql-cockpit/bin/memql-cockpit"), []byte("broken"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if said, err := v.types(" -s -- " + does); err != nil || !strings.HasSuffix(v.read("started"), "\n"+does+"\n") {
+				t.Errorf("%s: %v %s, and it started %q", does, err, said, v.read("started"))
+			}
+		}
+	}
+	for system, want := range map[string]string{
+		contract.Mac:     "curl -fsSL https://os.example.test/fleet/cockpit | sh -s -- remove",
+		contract.Windows: "& ([scriptblock]::Create((irm https://os.example.test/fleet/cockpit/windows))) remove",
+	} {
+		command := CommandFor("https://os.example.test", system)
+		if got := Remove(command, system, false); got != want || Remove(command, system, true) != want+" --keep-data" {
+			t.Error(system, got)
+		}
 	}
 }

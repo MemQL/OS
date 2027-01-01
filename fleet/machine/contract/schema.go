@@ -17,11 +17,27 @@ const (
 	MaxSchemaLevels  = 8
 	MaxAnswerBytes   = 16 * 1024
 	MaxMessagesBytes = 32 * 1024
+
+	// Room is how many tokens every model has for a question and its answer together, and
+	// MaxRoom the most that one has on a machine with the memory for it. A question that says
+	// it needs more than Room can have MaxTalkBytes of messages, and goes only where there is as much.
+	Room, MaxRoom = 8192, 32768
+	MaxTalkBytes  = 128 * 1024
 )
 
 // Compile refuses unknown keywords before the schema compiler sees them.
 // In particular a schema cannot instruct the compiler to fetch a reference.
 func Compile(raw []byte) (*jsonschema.Schema, error) {
+	return compile(raw, false)
+}
+
+// CompileTask also accepts nullable string and integer fields for typed
+// extraction. Each property is still required, even when its value is null.
+func CompileTask(raw []byte) (*jsonschema.Schema, error) {
+	return compile(raw, true)
+}
+
+func compile(raw []byte, allowNullable bool) (*jsonschema.Schema, error) {
 	if len(raw) > MaxSchemaBytes {
 		return nil, fmt.Errorf("schema exceeds %d", MaxSchemaBytes)
 	}
@@ -32,7 +48,7 @@ func Compile(raw []byte) (*jsonschema.Schema, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, fmt.Errorf("JSON object: %w", err)
 	}
-	if err := checkNode(v, "root", 1); err != nil {
+	if err := checkNode(v, "root", 1, allowNullable); err != nil {
 		return nil, err
 	}
 	c := jsonschema.NewCompiler()
@@ -41,12 +57,19 @@ func Compile(raw []byte) (*jsonschema.Schema, error) {
 	}
 	return c.Compile("response.json")
 }
-func checkNode(m map[string]any, p string, n int) error {
+
+func checkNode(m map[string]any, p string, n int, allowNullable bool) error {
 	fail := func(s string) error { return fmt.Errorf("%s: %s", p, s) }
 	if n > MaxSchemaLevels {
 		return fail("schema exceeds 8 levels")
 	}
 	t, _ := m["type"].(string)
+	// A required extraction field may be explicitly absent. Keep the
+	// accepted grammar closed, including the order of the two alternatives.
+	if types, ok := m["type"].([]any); allowNullable && ok && n > 1 && len(m) == 1 &&
+		len(types) == 2 && types[1] == "null" && (types[0] == "string" || types[0] == "integer") {
+		return nil
+	}
 	for k := range m {
 		if k == "type" || t == "object" && (k == "required" || k == "properties" || k == "additionalProperties") || t == "array" && (k == "maxItems" || k == "items") || (t == "integer" || t == "number" || t == "string") && k == "enum" {
 			continue
@@ -85,7 +108,7 @@ func checkNode(m map[string]any, p string, n int) error {
 				return fail(k + " must be required")
 			}
 			sub, _ := x.(map[string]any)
-			if err := checkNode(sub, p+"."+k, n+1); err != nil {
+			if err := checkNode(sub, p+"."+k, n+1, allowNullable); err != nil {
 				return err
 			}
 		}
@@ -97,7 +120,7 @@ func checkNode(m map[string]any, p string, n int) error {
 		if !ok {
 			return fail("missing items")
 		}
-		return checkNode(sub, p+"[]", n+1)
+		return checkNode(sub, p+"[]", n+1, allowNullable)
 	case "string", "integer", "number", "boolean":
 		if values, present := m["enum"]; present {
 			a, ok := values.([]any)

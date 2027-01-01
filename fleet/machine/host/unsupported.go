@@ -1,7 +1,8 @@
-//go:build !darwin || !arm64 || !cgo
+//go:build !linux && !windows && (!darwin || !cgo)
 
 package host
 
 func inspectPlatform() (Info, error)                                { return Info{}, errUnsupported }
 func platformKey(string, keyAction, string, []byte) ([]byte, error) { return nil, errUnsupported }
-func platformAgent() (agent, error)                                 { return agent{}, errUnsupported }
+func platformLogin(string) (login, error)                           { return nil, errUnsupported }
+func platformStay() string                                          { return "" }

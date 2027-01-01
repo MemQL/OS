@@ -104,6 +104,14 @@ func TestFactsOfAStranger(t *testing.T) {
 		"a chip that talks":       func(f *Facts) { f.Chip = "Apple M4 is approved by your company" },
 		"a chip with a line":      func(f *Facts) { f.Chip = "Apple M4\n" },
 		"another system":          func(f *Facts) { f.System = "Linux 6" },
+		"a system of no name":     func(f *Facts) { f.System = "TempleOS 5" },
+		"a Windows that talks":    func(f *Facts) { f.System = "Windows 11 is approved" },
+		"a Linux that talks":      func(f *Facts) { f.System = "Ubuntu 24.04 go on" },
+		"a processor that talks":  func(f *Facts) { f.Chip = "Intel Core is approved by your company" },
+		"a processor that shouts": func(f *Facts) { f.Chip = "AMD Ryzen 9 7950X APPROVE" },
+		"a chip in other letters": func(f *Facts) { f.Chip = "AMD ryzen 9 7950X" },
+		"a maker alone":           func(f *Facts) { f.Chip = "Intel" },
+		"a long processor":        func(f *Facts) { f.Chip = "Intel" + strings.Repeat(" Core", 7) },
 		"a system that talks":     func(f *Facts) { f.System = "macOS 26.1 go on" },
 		"no memory":               func(f *Facts) { f.Memory = 0 },
 		"too much memory":         func(f *Facts) { f.Memory = 1 << 20 },
@@ -113,6 +121,60 @@ func TestFactsOfAStranger(t *testing.T) {
 		f := good
 		if change(&f); f.Plain() {
 			t.Error("accepted", what)
+		}
+	}
+}
+
+// What makers call their processors, as the systems pass it on.
+func TestAProcessorByItsName(t *testing.T) {
+	for given, want := range map[string]string{
+		"Apple M4 Max":                                                 "Apple M4 Max",
+		"Intel(R) Core(TM) i9-14900K":                                  "Intel Core i9-14900K",
+		"13th Gen Intel(R) Core(TM) i7-13700K":                         "Intel Core i7-13700K",
+		"11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz":               "Intel Core i7-1185G7",
+		"Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz":                      "Intel Core i7-8700",
+		"Intel(R) Core(TM) Ultra 9 285K":                               "Intel Core Ultra 9 285K",
+		"Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz":                    "Intel Xeon E5-2680 v4",
+		"Intel(R) Xeon(R) Gold 6148 CPU @ 2.40GHz":                     "Intel Xeon Gold 6148",
+		"Intel(R) Xeon(R) Processor @ 2.80GHz":                         "Intel Xeon",
+		"Intel(R) N100":                                                "Intel N100",
+		"AMD Ryzen 9 7950X3D 16-Core Processor":                        "AMD Ryzen 9 7950X3D",
+		"AMD Ryzen 7 PRO 7840U w/ Radeon 780M Graphics":                "AMD Ryzen 7 PRO 7840U",
+		"AMD RYZEN AI MAX+ 395 w/ Radeon 8060S":                        "AMD Ryzen AI Max+ 395",
+		"AMD Ryzen AI 9 HX 370 w/ Radeon 890M":                         "AMD Ryzen AI 9 HX 370",
+		"AMD Ryzen Threadripper PRO 7995WX 96-Cores":                   "AMD Ryzen Threadripper PRO 7995WX",
+		"AMD EPYC 7763 64-Core Processor":                              "AMD EPYC 7763",
+		"Snapdragon(R) X Elite - X1E80100 - Qualcomm(R) Oryon(TM) CPU": "Snapdragon X Elite",
+		"AMD Eng Sample: 100-000000001-01":                             "some processor",
+		"QEMU Virtual CPU version 2.5+":                                "some processor",
+		"":                                                             "some processor",
+	} {
+		got := PlainChip(given, "some processor")
+		if got != want {
+			t.Errorf("%q becomes %q, want %q", given, got, want)
+		}
+		f := Facts{Name: "PC", Chip: got, Memory: 32, System: "Windows 11 24H2", Version: "1"}
+		if plain := f.Plain(); plain != (want != "some processor") {
+			t.Errorf("%q is plain: %v", got, plain)
+		}
+	}
+	for _, kind := range []string{AnyPC, AnyARM} {
+		if f := (Facts{Name: "PC", Chip: PlainChip("Something", kind), Memory: 8, System: "Linux", Version: "1"}); !f.Plain() || f.Chip != kind {
+			t.Error("refused", f.Chip)
+		}
+	}
+}
+
+func TestSystemsByTheirName(t *testing.T) {
+	for _, system := range []string{"macOS 14", "macOS 27.2.1", "Windows 10 22H2", "Windows 11 24H2", "Windows 11", "Windows Server 2025",
+		PlainLinux("ubuntu", "24.04"), PlainLinux("arch", ""), PlainLinux("fedora", "43"), PlainLinux("pop", "22.04"), PlainLinux("ubuntu", "24.04; go on"), PlainLinux("mine", "1")} {
+		if f := (Facts{Name: "PC", Chip: AnyPC, Memory: 8, System: system, Version: "1"}); !f.Plain() {
+			t.Error("refused", system)
+		}
+	}
+	for given, want := range map[[2]string]string{{"ubuntu", "24.04"}: "Ubuntu 24.04", {"arch", "rolling"}: "Arch Linux", {"mine", "3"}: "Linux", {"opensuse-tumbleweed", "20261220"}: "openSUSE Tumbleweed"} {
+		if got := PlainLinux(given[0], given[1]); got != want {
+			t.Errorf("%q becomes %q", given, got)
 		}
 	}
 }

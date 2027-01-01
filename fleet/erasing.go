@@ -12,6 +12,7 @@ import (
 func init() {
 	erasing.Register("fleet", erasing.Answer{
 		Tables: map[string]string{
+			"fleet_ability":  "goes: what their computers reported about setup and versions",
 			"fleet_account":  "settings of the organization, and names nobody",
 			"fleet_call":     "goes: what they asked, and what their computers answered",
 			"fleet_cockpit":  "a setting, and names nobody",
@@ -40,6 +41,7 @@ func erases(ctx context.Context, tx *sql.Tx, person string, _ []string) error {
 	for what, stmt := range []string{
 		`DELETE FROM fleet_call c WHERE payload::jsonb->'actor'->>'Person' = $1
 			OR EXISTS (SELECT 1 FROM ` + theirs + ` m WHERE m.account = c.account AND m.id = c.payload::jsonb->'machine'->>'ID')`,
+		`DELETE FROM fleet_ability WHERE (account, id) IN ` + theirs,
 		`DELETE FROM fleet_presence WHERE (account, id) IN ` + theirs,
 		`DELETE FROM fleet_device WHERE (account, id) IN ` + theirs,
 		`DELETE FROM fleet_machine WHERE (account, id) IN ` + theirs,

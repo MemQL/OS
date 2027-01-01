@@ -249,7 +249,7 @@ func TestReadDataReturnsOnlyMarkedFields(t *testing.T) {
 	got, run := readOne(t, readMark(t, "fleetMachines"), providersAnswer(t, "fleetMachines"), nil)
 	wantAnswer(t, got, `{"value":{"rows":[{"id":"m1","fields":{"name":"studio","state":"needs_model","online":true,"available":false,
 		"paused":false,"seen":"2026-01-02T03:04:04Z","mine":true,"owner":"Ana Diaz","chip":"Example M1","memory":64,"system":"macOS 26.1",
-		"version":"1.2.0","models":[{"name":"small-model","sizes":[]}],"capabilities":[
+		"version":"1.2.0","uses":null,"models":[{"name":"small-model","sizes":[]}],"capabilities":[
 			{"id":"inference","name":"Inference","exists":true,"shareable":true,"shares":[{"kind":"person","id":"u2","name":"Cleo Park"}],"note":"No app uses shared machines yet."},
 			{"id":"workbench","name":"Workbench","exists":false,"shareable":true,"shares":[],"note":null},
 			{"id":"commands","name":"Commands","exists":false,"shareable":false,"shares":[],"note":null},

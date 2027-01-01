@@ -32,6 +32,7 @@ var readAt = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 // what one that was committed made of it is in changed. reads has the answers to
 // further queries, by how a query begins: the row it finds, or its error.
 type oneMachine struct {
+	can, running, published  string
 	opened, ended            int
 	shut                     bool // the machine's key opens nothing any more
 	stored, written, changed []byte
@@ -77,6 +78,10 @@ func (q machineQuery) Exec(args []driver.Value) (driver.Result, error) {
 		q.settings = args[2].(string)
 	case strings.Contains(q.query, "SET generation=generation+1"):
 		q.ended++
+	case strings.HasPrefix(q.query, "INSERT INTO fleet_ability("):
+		q.can, q.running = args[2].(string), args[3].(string)
+	case strings.HasPrefix(q.query, "DELETE FROM fleet_ability"):
+		q.can, q.running = "", ""
 	case strings.HasPrefix(q.query, "INSERT INTO fleet_device("):
 		q.device = args[3].(string)
 	case strings.HasPrefix(q.query, "UPDATE fleet_device SET digest=NULL"):
@@ -120,6 +125,11 @@ func (q machineQuery) Query([]driver.Value) (driver.Rows, error) {
 			*rows = append(*rows, []driver.Value{stored, nil})
 		}
 		return rows, nil
+	case strings.HasPrefix(q.query, "SELECT id,payload,cockpit_version,"):
+		if q.can == "" {
+			return &storedRows{}, nil
+		}
+		return &storedRows{{"m1", q.can, q.running, q.published}}, nil
 	case strings.HasPrefix(q.query, "SELECT id,hardware FROM fleet_device"):
 		return &storedRows{{"m1", `{"chip":"Example M1","memory":64,"system":"macOS 26.1","version":"1.2.0","added":"2025-11-20T23:30:00Z"}`}}, nil
 	}

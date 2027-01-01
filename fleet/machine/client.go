@@ -22,12 +22,15 @@ import (
 	"github.com/MemQL/OS/fleet/machine/host"
 )
 
-const Version = "1"
+const Version = "2"
 const Recommended = "qwen3.5:4b-q4_K_M"
 const DefaultRuntime = "http://127.0.0.1:11434"
 
 var (
 	ErrRefused = errors.New("instance refused access (check pause, grants and revocation)")
+	// ErrPaused and ErrGone are what the person did on the instance's page.
+	ErrPaused  = errors.New("paused on the instance")
+	ErrGone    = errors.New("removed on the instance")
 	ErrOffline = errors.New("instance unreachable")
 	ErrNotHere = errors.New("no machine can be added there") // nobody can approve one
 	// ErrBusy is also ErrOffline: a machine that is asking already goes on.
@@ -65,10 +68,62 @@ type Client struct {
 	origin, runtime string
 	remote, local   *http.Client
 	inspect         func() (host.Info, error)
+	// Cockpit identifies the running Cockpit program on its work polls.
+	// Set it before starting the worker. Other Fleet clients leave it false.
+	Cockpit bool
+	// ExtensionAgents lets Cockpit report installed headless agents. A lease
+	// from the paired instance is required separately for each invocation.
+	ExtensionAgents bool
+	extensions      extensionHost
 	// Keep is told the tested models of a machine that offers any, whenever they
 	// change.
 	Keep   func([]Model)
-	failed map[string]bool // digests of models that failed the test since the start
+	failed map[string]failure // models that failed the test since the start, by their digest
+	// At is where the runtime answers right now, or "" when there is none yet. Without
+	// it the runtime is always at the address that New was given.
+	At func() string
+	// Can is what this machine can do besides, or nil when nobody knows it yet. A
+	// machine that has it stays in touch with its instance without any model.
+	Can func() *contract.Ability
+	// Glance is the same while a model is being tested, which takes minutes: the instance
+	// goes on hearing how far this machine is. Without it, it hears nothing meanwhile.
+	Glance func() *contract.Ability
+	// Bench runs one command of a job in a workbench of its own, for at most this long. An
+	// error is of the workbench. Without it this machine takes no jobs.
+	Bench func(ctx context.Context, files []byte, step contract.Step, limit time.Duration) (contract.Done, error)
+	// Rest is told when the instance has paused or removed this machine, and when it goes
+	// on, so that nothing else goes on meanwhile.
+	Rest    func(bool)
+	resting bool
+	// Report tells the instance of trouble with a model that does not answer as it
+	// should, and returns the reference to it.
+	Report    func(step string, err error) string
+	reference string          // of that
+	again     bool            // the person has done something about it
+	busy      bool            // a model was not tested, as other programs use the memory
+	more      bool            // a model was not tested, as its turn is still to come
+	own       map[string]bool // the models that the runtime has loaded for this program
+	last      string          // where the runtime answered last
+	older     time.Time       // when the instance last did not understand what Can says
+	jobless   time.Time       // when it last did not understand that there are jobs
+}
+
+// loopback is whether an address is one of this machine that nobody else reaches.
+func loopback(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Hostname() == "127.0.0.1" && u.Port() != "" && address == "http://"+u.Host
+}
+
+// where the runtime answers.
+func (c *Client) where() (string, error) {
+	if c.At == nil {
+		return c.runtime, nil
+	}
+	if at := c.At(); loopback(at) {
+		c.last = at
+		return at, nil
+	}
+	return "", errRuntime
 }
 
 func direct(roots *x509.CertPool) *http.Client {
@@ -85,14 +140,13 @@ func New(instance, runtime string, roots *x509.CertPool, inspect func() (host.In
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.TrimSuffix(instance, "/") != "https://"+u.Host || strings.ContainsAny(u.Host, "%\\") || len(instance) > 384 {
 		return nil, errors.New("supply the HTTPS origin of the instance without a path")
 	}
-	v, err := url.Parse(runtime)
-	if err != nil || v.Hostname() != "127.0.0.1" || v.Port() == "" || runtime != "http://"+v.Host {
+	if !loopback(runtime) {
 		return nil, errRuntime
 	}
 	if inspect == nil {
 		inspect = host.Inspect
 	}
-	return &Client{origin: "https://" + u.Host, runtime: runtime, remote: direct(roots), local: direct(nil), inspect: inspect}, nil
+	return &Client{origin: "https://" + u.Host, runtime: runtime, remote: direct(roots), local: direct(nil), inspect: inspect, own: map[string]bool{}, failed: map[string]failure{}}, nil
 }
 
 func (c *Client) Close() {
@@ -111,61 +165,98 @@ func decode(r io.Reader, limit int64, out any, strict bool) bool {
 	return d.Decode(out) == nil
 }
 func (c *Client) post(ctx context.Context, path, key string, data, out any) error {
-	timeout := 8 * time.Second
-	switch path {
-	case "work":
+	timeout, limit := 8*time.Second, 64<<10
+	switch {
+	case strings.HasPrefix(path, "jobs/") && strings.HasSuffix(path, "/done"):
+		timeout, limit = 30*time.Second, 1<<20 // with what the commands wrote
+	case path == "work":
 		timeout = 35 * time.Second
-	case "joined":
+	case path == "joined":
 		// Longer than the instance takes at most: its answer may hold the key, and
 		// is given once.
 		timeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	res, err := c.send(ctx, path, key, data, limit)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if decode(res.Body, 64<<10, out, true) {
+		return nil
+	}
+	return errProtocol
+}
+
+// send asks the instance, and returns its answer if it is one. Whoever gets that closes it.
+func (c *Client) send(ctx context.Context, path, key string, data any, limit int) (*http.Response, error) {
 	b, err := json.Marshal(data)
-	if err != nil || len(b) > 64<<10 {
-		return errProtocol
+	if err != nil || len(b) > limit {
+		return nil, errProtocol
 	}
 	r, err := http.NewRequestWithContext(ctx, "POST", c.origin+"/fleet/v1/"+path, bytes.NewReader(b))
 	if err != nil {
-		return errProtocol
+		return nil, errProtocol
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", "memql-fleet/"+Version)
-	// A machine without a key is one that asks to be added.
-	if path != "pair" && path != "join" && path != "joined" {
+	// A machine without a key is one that asks to be added, or that has trouble with
+	// that.
+	if path != "pair" && path != "join" && path != "joined" && (path != "trouble" || key != "") {
 		if !validKey.MatchString(key) {
-			return ErrRefused
+			return nil, ErrRefused
 		}
 		r.Header.Set("Authorization", "Bearer "+key)
+		if path == "work" && c.Cockpit {
+			r.Header.Set(contract.CockpitVersionHeader, contract.CockpitVersion)
+		}
 	}
 	res, err := c.remote.Do(r)
 	if err != nil {
-		return ErrOffline
+		return nil, ErrOffline
+	}
+	if res.StatusCode == 200 {
+		return res, nil
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 401, 403:
-		return ErrRefused
+		return nil, ErrRefused
+	case http.StatusGone:
+		return nil, ErrGone
+	case http.StatusLocked:
+		return nil, ErrPaused
 	case 409:
-		return errStale
+		return nil, errStale
 	case 426:
-		return errUpgrade
+		return nil, errUpgrade
 	case 501:
-		return ErrNotHere
-	case 200:
-		if decode(res.Body, 64<<10, out, true) {
-			return nil
-		}
-	default:
-		if res.StatusCode == 429 && (path == "join" || path == "joined") {
-			return ErrBusy
-		}
-		if res.StatusCode >= 500 || res.StatusCode == 429 {
-			return ErrOffline
-		}
+		return nil, ErrNotHere
 	}
-	return errProtocol
+	if res.StatusCode == 429 && (path == "join" || path == "joined") {
+		return nil, ErrBusy
+	}
+	if res.StatusCode >= 500 || res.StatusCode == 429 {
+		return nil, ErrOffline
+	}
+	return nil, errProtocol
+}
+
+// Origin is the address of the instance.
+func (c *Client) Origin() string { return c.origin }
+
+// Tell writes trouble into the instance's log, and returns the reference to it. A
+// machine without a key can do that too.
+func (c *Client) Tell(ctx context.Context, key string, r contract.Report) (string, error) {
+	var answer struct{ Reference string }
+	if err := c.post(ctx, "trouble", key, r, &answer); err != nil {
+		return "", err
+	}
+	if !contract.IsReference(answer.Reference) {
+		return "", errProtocol
+	}
+	return answer.Reference, nil
 }
 
 func (c *Client) Bye(ctx context.Context, key string) error {
@@ -189,7 +280,7 @@ func (c *Client) Setup(ctx context.Context, name string, names []string, battery
 	if len(names) == 0 || len(names) > 100 {
 		return empty, "", errModels
 	}
-	h, err := c.checkHost(battery)
+	h, err := c.checkHost(ctx, battery)
 	if err != nil {
 		return empty, "", err
 	}
@@ -208,7 +299,7 @@ func (c *Client) Setup(ctx context.Context, name string, names []string, battery
 		s.Models = append(s.Models, m)
 	}
 	for i, m := range s.Models {
-		if err := c.available(ctx, m, battery); err != nil {
+		if err := c.available(ctx, m, battery, true); err != nil {
 			return empty, "", err
 		}
 		speed, err := c.selfTest(ctx, m.Name)

@@ -191,7 +191,7 @@ func withAYard(t *testing.T) (*provider, *yard, *touches) {
 		}
 		return queue.Access{Role: "user"}, nil
 	}
-	p.noPage, p.command = func(context.Context) bool { return false }, theCommand
+	p.noPage, p.commands = func(context.Context) bool { return false }, theCommands
 	p.noProgram = func(context.Context) bool { return true }
 	p.names = func(_ context.Context, account, _ string) (string, string) {
 		return map[string]string{"self": "Example Bakery", "a2": "Example Garden"}[account], "Jo Baker"
@@ -200,8 +200,15 @@ func withAYard(t *testing.T) (*provider, *yard, *touches) {
 	return p, y, page
 }
 
-// theCommand is what a person types where the interface is os.example.test.
+// theCommands are what a person types where the interface is os.example.test, and
+// theCommand is the one for a Mac.
 const theCommand = "curl -fsSL https://os.example.test/fleet/cockpit | sh"
+
+var theCommands = map[string]string{
+	"mac":     theCommand,
+	"windows": "irm https://os.example.test/fleet/cockpit/windows | iex",
+	"linux":   "(curl -fsSL https://os.example.test/fleet/cockpit || wget -qO- https://os.example.test/fleet/cockpit) | sh",
+}
 
 func handsOut(p *provider) { p.noProgram = func(context.Context) bool { return false } }
 

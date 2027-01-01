@@ -26,7 +26,7 @@ func TestNoMachineIsAddedWithoutTheApp(t *testing.T) {
 	if len(page.asked) != 0 {
 		t.Error("somebody was asked", page.asked)
 	}
-	handler, err := p.handOut("https://os.example.test", []byte("a program"))
+	handler, err := p.handOut("https://os.example.test", allPrograms())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,16 +35,22 @@ func TestNoMachineIsAddedWithoutTheApp(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest("GET", "https://os.example.test"+path, nil))
 		return w
 	}
-	if w := get(cockpit.Path); !strings.Contains(w.Body.String(), noFleet) || strings.Contains(w.Body.String(), "origin=") {
-		t.Error("the command is handed out")
+	for _, path := range []string{cockpit.Path, cockpit.Path + "/windows"} {
+		if w := get(path); !strings.Contains(w.Body.String(), noFleet) || strings.Contains(w.Body.String(), "https://os.example.test") || strings.Contains(w.Body.String(), "origin=") {
+			t.Error("the command is handed out", path)
+		}
 	}
-	if w := get(cockpit.Path + "/program"); w.Code != 404 {
-		t.Error("the program is handed out", w.Code)
+	for _, path := range []string{aProgram, cockpit.Path + "/program"} {
+		if w := get(path); w.Code != 404 {
+			t.Error("the program is handed out", path, w.Code)
+		}
 	}
 
 	license.Undecided()
-	if w := get(cockpit.Path + "/program"); w.Code != 200 {
-		t.Error("while nothing is decided", w.Code)
+	for _, path := range []string{aProgram, cockpit.Path + "/program"} {
+		if w := get(path); w.Code != 200 {
+			t.Error("while nothing is decided", path, w.Code)
+		}
 	}
 	license.Change("fleet")
 	if code, _ := mac.tell(p, "join", map[string]any{"proof": digest(mac.secret)}); code != 200 || len(page.asked) != 1 {

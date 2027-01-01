@@ -2,12 +2,15 @@ package fleet
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/MemQL/OS/fleet/cockpit"
@@ -17,8 +20,8 @@ import (
 // get a 404, which the shell would pass over in silence.
 func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 	const origin = "https://os.example.test"
-	get := func(p *provider, program []byte, path string) *httptest.ResponseRecorder {
-		handler, err := p.handOut(origin, program)
+	get := func(p *provider, programs fs.FS, path string) *httptest.ResponseRecorder {
+		handler, err := p.handOut(origin, programs)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -26,18 +29,20 @@ func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest("GET", origin+path, nil))
 		return w
 	}
-	program := []byte("a program")
 	for _, c := range []struct {
-		program []byte
-		noPage  bool
-		why     string
-	}{{program, true, notSwitchedOn}, {nil, false, noCockpit}} {
+		programs fs.FS
+		noPage   bool
+		why      string
+	}{{allPrograms(), true, notSwitchedOn}, {nil, false, noCockpit}} {
 		p, _, _ := withAYard(t)
 		p.noPage = func(context.Context) bool { return c.noPage }
-		p.noProgram = func(context.Context) bool { return c.program == nil }
-		w := get(p, c.program, cockpit.Path)
+		p.noProgram = func(context.Context) bool { return c.programs == nil }
+		w := get(p, c.programs, cockpit.Path)
 		if w.Code != 200 || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal(w.Code, w.Header())
+		}
+		if w := get(p, c.programs, cockpit.Path+"/windows"); w.Code != 200 || w.Body.String() != "Write-Host '"+c.why+" Nothing was installed.'\n" {
+			t.Errorf("on Windows it says %q", w.Body)
 		}
 		cmd := exec.Command("/bin/sh")
 		cmd.Stdin, cmd.Env = w.Body, []string{"HOME=" + t.TempDir()}
@@ -46,18 +51,45 @@ func TestTheCommandSaysWhyNothingIsAdded(t *testing.T) {
 		if err := cmd.Run(); err == nil || said.String() != c.why+" Nothing was installed.\n" || out.Len() != 0 {
 			t.Errorf("%v: %q %q", err, said.String(), out.String())
 		}
-		if w := get(p, c.program, cockpit.Path+"/program"); w.Code != 404 {
-			t.Error("a program is handed out", w.Code)
+		for _, path := range []string{cockpit.Path + "/program", aProgram} {
+			if w := get(p, c.programs, path); w.Code != 404 {
+				t.Error("a program is handed out", path, w.Code)
+			}
 		}
 	}
 	p, _, _ := withAYard(t)
 	handsOut(p)
-	if w := get(p, program, cockpit.Path); w.Code != 200 || !strings.Contains(w.Body.String(), "origin='"+origin+"'") {
+	programs := allPrograms()
+	if w := get(p, programs, cockpit.Path); w.Code != 200 || !strings.Contains(w.Body.String(), "origin='"+origin+"'") {
 		t.Error("the script", w.Code)
 	}
-	if w := get(p, program, cockpit.Path+"/program"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), program) {
-		t.Error("the program", w.Code)
+	// The original installer only ran on Apple Silicon. Its curl does not follow redirects.
+	if w := get(p, programs, cockpit.Path+"/program"); w.Code != 200 || w.Body.String() != cockpit.Path+"/program/darwin-arm64" || w.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Error("the original Mac download", w.Code, w.Body)
 	}
+	for _, path := range cockpit.Paths() {
+		if w := get(p, programs, path); w.Code != 200 || cockpit.Script(path) != strings.Contains(w.Body.String(), "'"+origin+"'") || !cockpit.Script(path) && w.Body.String() != path {
+			t.Error(path, w.Code, w.Body)
+		}
+	}
+}
+
+// aProgram is where one of the programs is.
+const aProgram = cockpit.Path + "/program/linux-arm64"
+
+// allPrograms are what a node can hand out. Each holds its own address.
+func allPrograms() fs.FS {
+	all := fstest.MapFS{}
+	for _, path := range cockpit.Paths() {
+		if name, ok := strings.CutPrefix(path, cockpit.Path+"/program/"); ok {
+			var packed bytes.Buffer
+			w := gzip.NewWriter(&packed)
+			_, _ = w.Write([]byte(path))
+			_ = w.Close()
+			all["program/"+name+".gz"] = &fstest.MapFile{Data: packed.Bytes()}
+		}
+	}
+	return all
 }
 
 // The program is a few megabytes, and anybody can ask for it. A visitor gets it
@@ -66,7 +98,7 @@ func TestTheProgramIsHandedOutWithALimit(t *testing.T) {
 	const origin = "https://os.example.test"
 	p, _, _ := withAYard(t)
 	handsOut(p)
-	handler, err := p.handOut(origin, []byte("a program"))
+	handler, err := p.handOut(origin, allPrograms())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,18 +110,22 @@ func TestTheProgramIsHandedOutWithALimit(t *testing.T) {
 		return w.Code
 	}
 	for i := range programsPerMinute {
-		if code := get(cockpit.Path+"/program", "203.0.113.7"); code != 200 {
+		if code := get(aProgram, "203.0.113.7"); code != 200 {
 			t.Fatal(i, code)
 		}
 	}
-	if code := get(cockpit.Path+"/program", "203.0.113.7"); code != 429 {
-		t.Error("one more", code)
+	for _, path := range []string{aProgram, cockpit.Path + "/program", cockpit.Path + "/program/windows-amd64"} {
+		if code := get(path, "203.0.113.7"); code != 429 {
+			t.Error("one more", path, code)
+		}
+		if code := get(path, "198.51.100.4"); code != 200 {
+			t.Error("another visitor", path, code)
+		}
 	}
-	if code := get(cockpit.Path+"/program", "198.51.100.4"); code != 200 {
-		t.Error("another visitor", code)
-	}
-	if code := get(cockpit.Path, "203.0.113.7"); code != 200 {
-		t.Error("the script", code)
+	for _, path := range []string{cockpit.Path, cockpit.Path + "/windows"} {
+		if code := get(path, "203.0.113.7"); code != 200 {
+			t.Error("the script", path, code)
+		}
 	}
 }
 

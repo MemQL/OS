@@ -21,6 +21,10 @@ import (
 // in it fits the schema. Anything else fails the call, as the refusal would
 // have.
 
+// ErrSchemaMismatch identifies an answer that failed schema validation.
+// Runtime errors and failures delivering a validated answer are separate.
+var ErrSchemaMismatch = errors.New("ollama: this runner does not implement structured output, and the model's answer does not match the requested schema")
+
 // ollamaSchemaRefused reports the runtime refusing the schema itself, before
 // it writes anything, in either of the two ways it does:
 //
@@ -73,7 +77,7 @@ func (c *ollamaClient) chatSchemaInPrompt(ctx context.Context, req ChatRequest, 
 	}
 	value, ok := schemaAnswer(answer.String(), schema)
 	if !ok {
-		return out, fmt.Errorf("ollama: this runner does not implement structured output, and the model's answer does not match the requested schema")
+		return out, ErrSchemaMismatch
 	}
 	if err := emit(value); err != nil {
 		return out, err

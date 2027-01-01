@@ -88,6 +88,7 @@ func TestFleetErasesSomebodyLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
+		`INSERT INTO fleet_ability(account,id,payload) VALUES('self','theirs','{}'),('self','others','{}')`,
 		`INSERT INTO fleet_device(account,id,digest,hardware,revoked_by) VALUES('self','theirs','a','{}',NULL),('self','others','b','{}','gone-one')`,
 		`INSERT INTO fleet_invite(lookup,digest,account,person,expires) VALUES('a','a','self','gone-one',now()),('b','b','self','stays-one',now())`,
 		`INSERT INTO fleet_expected(person,account,began,expires,name) VALUES('gone-one','self',now(),now(),'desk'),('stays-one','self',now(),now(),'')`,
@@ -105,7 +106,7 @@ func TestFleetErasesSomebodyLive(t *testing.T) {
 	for range 2 {
 		erase()
 	}
-	for table, want := range map[string]int{"fleet_machine": 1, "fleet_presence": 1, "fleet_device": 1, "fleet_invite": 1, "fleet_expected": 1, "fleet_call": 1} {
+	for table, want := range map[string]int{"fleet_machine": 1, "fleet_ability": 1, "fleet_presence": 1, "fleet_device": 1, "fleet_invite": 1, "fleet_expected": 1, "fleet_call": 1} {
 		rows, err := db.QueryContext(ctx, "SELECT x::text FROM "+table+" x")
 		if err != nil {
 			t.Fatal(err)

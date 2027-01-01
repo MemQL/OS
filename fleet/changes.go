@@ -79,15 +79,29 @@ func (p *provider) changes(ctx context.Context, a queue.Actor, args map[string]a
 // mark is a digest of the list that the caller has now. When a machine was last
 // in touch is not in it, or every machine at rest would be a change.
 func (p *provider) mark(ctx context.Context, a queue.Actor) (string, error) {
-	var list []queue.MachineInfo
+	type entry struct {
+		queue.MachineInfo
+		Uses *usesRow `json:"uses,omitempty"`
+	}
+	var list []entry
 	if err := p.list(ctx, a, func(s *session) error {
-		list = s.q.Machines(a)
+		able, err := s.abilities(ctx)
+		if err != nil {
+			return err
+		}
+		for _, m := range s.q.Machines(a) {
+			report, said := able[m.Agent.ID]
+			m.Seen, m.State = time.Time{}, stands(m, report.Ability, said)
+			var details *usesRow
+			if m.Whole && said {
+				details = uses(report.Ability, m.State == "offline")
+				details.Cockpit = report.Cockpit
+			}
+			list = append(list, entry{m, details})
+		}
 		return nil
 	}); err != nil {
 		return "", err
-	}
-	for i := range list {
-		list[i].Seen = time.Time{}
 	}
 	held, err := json.Marshal(list)
 	if err != nil {
@@ -207,6 +221,8 @@ func (p *provider) stored(ctx context.Context, account string) (string, error) {
 	var rows string
 	err := p.db.QueryRowContext(ctx, `SELECT concat_ws('|',
  (SELECT xmin::text FROM fleet_account WHERE account=$1),
+ (SELECT xmin::text FROM fleet_cockpit),
+ (SELECT string_agg(concat(id,' ',xmin),',' ORDER BY id) FROM fleet_ability WHERE account=$1),
  (SELECT string_agg(concat(m.id,' ',m.xmin,' ',p.seen IS NULL),',' ORDER BY m.id) FROM fleet_machine m LEFT JOIN fleet_presence p USING(account,id) WHERE m.account=$1),
  (SELECT string_agg(concat(ticket,' ',xmin),',' ORDER BY ticket) FROM fleet_call WHERE account=$1 AND created>=$2 AND finished IS NULL))`, account, p.now().Add(-time.Hour)).Scan(&rows)
 	if err != nil {

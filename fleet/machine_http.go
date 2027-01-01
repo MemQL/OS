@@ -19,10 +19,14 @@ import (
 )
 
 type advertisement struct {
-	Version string        `json:"version"`
-	State   string        `json:"state"`
-	Models  []queue.Offer `json:"models"`
-	Wait    *int          `json:"wait"`
+	Version string            `json:"version"`
+	State   string            `json:"state"`
+	Models  []queue.Offer     `json:"models"`
+	Wait    *int              `json:"wait"`
+	Can     *contract.Ability `json:"can"`
+	// Workbench support is advertised independently of model inference. The
+	// inference queue never assigns a job based on this flag.
+	Jobs int `json:"jobs"`
 }
 type answer struct {
 	Attempt int             `json:"attempt"`
@@ -47,27 +51,50 @@ func requestBody(b []byte, out any) bool {
 	}
 	for name := range fields {
 		switch name {
-		case "attempt", "progress", "json", "failure", "tokensIn", "tokensOut", "seconds", "model", "version", "state", "models", "wait", "code", "chip", "memory", "system", "name", "proof", "request", "secret", "asked":
+		case "attempt", "progress", "json", "failure", "tokensIn", "tokensOut", "seconds", "model", "version", "state", "models", "wait", "code", "chip", "memory", "system", "name", "proof", "request", "secret", "asked", "can", "step", "release", "detail", "jobs":
 		default:
 			return false
 		}
 	}
-	if models := fields["models"]; models != nil {
-		var offers []map[string]json.RawMessage
-		if json.Unmarshal(models, &offers) != nil {
+	for _, name := range []string{"models", "can"} {
+		var inner any
+		if fields[name] != nil && (json.Unmarshal(fields[name], &inner) != nil || !lowercase(inner)) {
 			return false
-		}
-		for _, offer := range offers {
-			for k := range offer {
-				if strings.ToLower(k) != k {
-					return false
-				}
-			}
 		}
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	return d.Decode(out) == nil
+}
+
+// lowercase is whether every name inside a value is, as all of those are that belong
+// into one.
+func lowercase(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for name, inner := range v {
+			if strings.ToLower(name) != name || !lowercase(inner) {
+				return false
+			}
+		}
+	case []any:
+		for _, inner := range v {
+			if !lowercase(inner) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// machineKey is the key that a request brings, or "" when it brings none that could
+// be a machine's.
+func machineKey(r *http.Request) string {
+	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if len(r.Header.Values("Authorization")) != 1 || !ok || !strings.HasPrefix(key, "flm_") || len(key) != 47 {
+		return ""
+	}
+	return key
 }
 
 // visitor is who sent a request, for a limit that is each visitor's own: the
@@ -132,19 +159,30 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result, err = p.joined(r.Context(), visitor(r), v)
+	case "trouble":
+		var v contract.Report
+		if !requestBody(b, &v) || !v.Plain() {
+			w.WriteHeader(400)
+			return
+		}
+		result, err = p.trouble(r.Context(), visitor(r), machineKey(r), v)
 	default:
 		if path == "work" {
 			_ = rc.SetWriteDeadline(time.Now().Add(33 * time.Second))
 		}
-		key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if len(r.Header.Values("Authorization")) != 1 || !ok || !strings.HasPrefix(key, "flm_") || len(key) != 47 {
+		key := machineKey(r)
+		if key == "" {
 			w.WriteHeader(401)
 			return
 		}
-		result, err = p.machine(r.Context(), digest(key), path, b)
+		result, err = p.machine(r.Context(), digest(key), path, b, r.Header.Values(contract.CockpitVersionHeader))
 	}
 	if err != nil {
 		switch {
+		case errors.Is(err, removed):
+			w.WriteHeader(http.StatusGone)
+		case errors.Is(err, paused):
+			w.WriteHeader(http.StatusLocked)
 		case errors.Is(err, denied):
 			w.WriteHeader(401)
 		case errors.Is(err, conflict):
@@ -163,7 +201,18 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 var conflict = errors.New("work no longer available")
 
-func (p *provider) machine(ctx context.Context, hash, path string, b []byte) (any, error) {
+// A machine that was removed stops, and can be added again. One that is paused stops too,
+// and asks again every few seconds, so that it goes on soon after it is resumed.
+var (
+	removed = errors.New("this machine was removed")
+	paused  = errors.New("this machine is paused")
+)
+
+// waitWhileGetting is how long a machine is kept waiting for work, in seconds, while it
+// downloads or installs something. It says with each request how far it is.
+const waitWhileGetting = 5
+
+func (p *provider) machine(ctx context.Context, hash, path string, b []byte, versions []string) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 31*time.Second)
 	defer cancel()
 	var id queue.Agent
@@ -171,11 +220,18 @@ func (p *provider) machine(ctx context.Context, hash, path string, b []byte) (an
 	if p.db == nil {
 		return nil, denied
 	}
-	if err := found(p.db.QueryRowContext(ctx, `SELECT account,id,generation FROM fleet_device WHERE digest=$1`, hash).Scan(&id.Account, &id.ID, &generation)); err != nil {
+	// Only a v2 work poll opts into the distinct pause and removal replies.
+	// Earlier workers treat both as a refusal.
+	var incoming advertisement
+	if path == "work" && (!requestBody(b, &incoming) || incoming.Version == "" || len(incoming.Version) > 80 || incoming.State != "ready" || incoming.Models == nil || incoming.Jobs < 0 || incoming.Can != nil && !incoming.Can.Plain()) {
+		return nil, denied
+	}
+	if err := found(p.db.QueryRowContext(ctx, `SELECT account,id,generation FROM fleet_device WHERE digest=$1`, hash).Scan(&id.Account, &id.ID, &generation)); err == denied && incoming.Version == "2" {
+		return nil, removed
+	} else if err != nil {
 		return nil, err
 	}
 	var result any
-	var incoming advertisement
 	var until time.Time
 	var first = true
 	parts := strings.Split(path, "/")
@@ -187,15 +243,20 @@ func (p *provider) machine(ctx context.Context, hash, path string, b []byte) (an
 				return unavailable
 			}
 			if !good || !s.q.Enabled(id) {
+				if incoming.Version == "2" {
+					switch gone, waits := s.q.Away(id); {
+					case gone:
+						return removed
+					case waits:
+						return paused
+					}
+				}
 				return denied
 			}
 			switch {
 			case path == "work":
 				settings := s.q.Settings(id.Account)
 				if first {
-					if !requestBody(b, &incoming) || incoming.Version == "" || len(incoming.Version) > 80 || incoming.State != "ready" || incoming.Models == nil {
-						return denied
-					}
 					wait := settings.PollSeconds
 					if incoming.Wait != nil {
 						wait = *incoming.Wait
@@ -203,9 +264,15 @@ func (p *provider) machine(ctx context.Context, hash, path string, b []byte) (an
 							return denied
 						}
 					}
+					if incoming.Can != nil && incoming.Can.Getting() {
+						wait = min(wait, waitWhileGetting)
+					}
 					until = time.Now().Add(time.Duration(wait) * time.Second)
 					if !s.q.Offer(id, "", incoming.Models) {
 						return denied
+					}
+					if err := s.able(ctx, id, incoming.Can, runningCockpit(versions, incoming)); err != nil {
+						return err
 					}
 					first = false
 				}

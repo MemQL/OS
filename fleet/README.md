@@ -64,51 +64,103 @@ The object of `fleetShare` replaces all of a machine's sharing. It takes `people
 
 An application passes `fleetAsk` a `request` with `purpose`, `reference`, `messages`, `schema`, `size`, `machines` (own or any), optional `exact` and optional `answerWithin`. The result contains a ticket or a refusal. Use the same account and caller to retrieve a ticket through `fleetAnswer`. A waiting result can be polled. A finished result can be read once. Use `fleetCancel` to cancel outstanding work. The Go provider also implements deadline-bound Complete. Page rendering should never wait for inference.
 
-## Adding a Mac with MemQL Cockpit
+## Adding a machine with MemQL Cockpit
 
-A person adds their Mac with one command, six digits and one touch of their passkey.
+Cockpit is the per-user Fleet worker in [cmd/memql-cockpit](../cmd/memql-cockpit).
+The [machine client](machine) initiates HTTPS connections to a single instance
+per pairing. [Sites](cockpit) serves the installers and binaries. An installation
+can serve several instances with separate keys and one set of local downloads.
 
-1. They press **Add machine** on the Fleet page, which calls `fleetExpect`. For 30 minutes one machine can join their fleet in that account. `name` is what it will be called, by the rules of `fleetRename`. Without it the machine names itself.
-2. They run the command that `fleetExpected` answers on the Mac: `curl -fsSL https://os.<domain>/fleet/cockpit | sh`. It holds no code and no key.
-3. MemQL Cockpit checks the Mac, shows a six-digit number and opens a page of the sign-in node. The page says which machine would join, with its chip, memory and system.
-4. They type the number there and touch their passkey. The Mac gets its key and starts to work.
+1. Call `fleetExpect` in the intended account. For 30 minutes the person can
+   approve one new machine. An optional name follows the rules of `fleetRename`.
+2. Read `fleetExpected.systems`. Use the command for this machine's system in
+   Terminal, a Linux shell or Windows PowerShell. Check that the HTTPS host
+   belongs to the intended instance. The command includes no enrollment secret.
+   Existing callers can still read the Mac `command` and `needs` fields.
+3. Check the hardware report and proposed downloads before agreeing. On the
+   sign-in host, verify the machine details, type the six digits shown on the
+   machine and approve with a passkey. The pairing key goes only to the worker
+   holding the corresponding request secret.
+4. Check `status` locally and `fleetMachines` on the instance. Select tested
+   models in the account settings. Installing a model gives it no work until
+   the account allows it.
 
-Four things decide, and none of them replaces another:
+An assistant may request enrollment on a person's behalf. The request alone
+grants no access. The code confirms physical access to the machine. The
+passkey identifies the person, and Fleet checks the role at approval. A
+later request can change the account or machine name before approval.
+Enroll machines one at a time. The Sites log records the machine, account
+and person so an unintended enrollment can be revoked.
 
-- The passkey says who the person is.
-- The press says that a machine is expected, and in which account. It counts only for a machine that asks after it. Whoever runs the command first runs it again after the press.
-- The number says that the person has this machine in front of them. The page asks for it and does not show it.
-- A secret of the machine's own says that the key goes to the machine that asked.
+The sign-in, API and Sites nodes need `MEMQL_ASSISTANT_DOOR_URL` and the
+sign-in node needs an entry in `MEMQL_ASSISTANT_CLIENTS`. API and Sites check
+for approval support at most once a minute. When enrollment is unavailable,
+`systems` is empty, `command` is null and `why` explains the problem. A
+missing approval service leaves pairing by code available.
 
-The press alone does not show that the person wants a machine: an assistant that they connected can press for them, and may be misled by a text it reads. Then the number is what a stranger's link lacks.
+### Local resources and permissions
 
-A press counts once, in the account and with the name of the last one. That is also so for a machine that is asking already: until it has its key, another press can still change its name. Pressing again in the same account keeps the time of the first press while that one is open. Two machines are added one after the other. The role is checked when the machine is added, not when the button is pressed.
+The installer selects amd64 or arm64 on macOS, Linux and Windows. The local
+checks for inference and for a workbench are separate. For example, macOS
+inference requires Apple Silicon and 16 GB of memory. An existing Ollama
+can work on macOS 13. Installing a new copy requires macOS 14 or later.
+See [the requirements by system](expect.go) and [hardware checks](machine/host).
 
-The log of the sites node has one line for each machine that joined this way: "a machine was added after a touch", with the machine, the account and the person. After a wrong touch it names the machine to remove.
+Cockpit can reuse Ollama or download its own copy and suitable models.
+Setup can also install Docker and prepare a container image. Review disk use,
+installer permissions and license prompts on the machine. This Fleet server
+schedules inference only. A ready workbench in `uses` reports local readiness.
+It grants no right to run commands. For inference alone use `--no-workbench`.
+On macOS and Linux pass it to the installer by replacing the final `sh`
+with `sh -s -- --no-workbench`. On Windows use the script block form shown
+by the system's removal command, replacing `remove` with `--no-workbench`.
 
-The instance hands out the script and the program itself, from the sites node. The program is inside that node's own program, put there by `make cockpit` or `make images` on a Mac. Without it `command` is null, and `why` says so in a sentence for the person. The API node goes by what the sites node wrote into the database when it started. So an API node that you build with an app of your own needs no Cockpit inside.
+Local agent access is off by default, including for existing connections
+without an explicit choice. On an instance that supports agent jobs,
+`connect --allow-agents` permits probing supported command-line agents,
+reporting installation, version and sign-in status, and offering scoped
+tasks under the local user's account. Only grant this to a trusted instance.
+Repeat with `--allow-agents=false` to withdraw it. The setting is per
+connection. This server discards agent inventory and issues no agent jobs.
 
-The page to approve on is there only while the instance takes assistants: the sign-in, API and sites nodes need `MEMQL_ASSISTANT_DOOR_URL`, and the sign-in node an entry in `MEMQL_ASSISTANT_CLIENTS`. The API and sites nodes ask the sign-in node whether it has the page, at most once a minute. Without the page `command` is null and `why` says that adding is not switched on. The address of the command prints the same sentence and installs nothing, and a machine that asks is refused with 501. It can then still be paired with a code.
+### Operating and updating the worker
 
-Until somebody has touched for it, a machine that asks learns nothing about the people here: Fleet does not look whether anybody has pressed, and neither the page nor an answer says so or says the chosen name.
-
-### On the Mac
-
-It needs Apple Silicon, macOS 13 or later, 16 GB of memory, and Ollama running. It says what is missing before it asks for a touch.
+Use `~/.memql-cockpit/bin/memql-cockpit` on macOS and Linux, or
+`& "$env:USERPROFILE\.memql-cockpit\bin\memql-cockpit.exe"` on Windows.
 
 | Command | Effect |
 | --- | --- |
-| `~/.memql-cockpit/bin/memql-cockpit status` | How each connection stands. |
-| `… pause` and `… resume` | Take no work until resumed, across restarts. |
-| `… connect https://os.example.org` | Add this Mac to another instance, after a press there. `--name` calls the Mac something else, `--allow-battery` lets it work unplugged. |
-| `… disconnect https://os.example.org` | Leave that fleet and delete the key here. Remove the machine on the Fleet page too. |
-| `… remove` | Leave every fleet and delete MemQL Cockpit. |
+| `status` | Show local setup and connections. |
+| `pause` and `resume` | Stop and resume work across restarts. |
+| `connect https://os.example.org` | Add or update a connection. Use `--name` to name a new machine and `--allow-battery` to permit unplugged work. |
+| `disconnect https://os.example.org` | Leave one fleet and delete the local key. Also revoke the machine with `fleetRemove`. |
+| `remove --keep-data` | Remove the program for repair while retaining downloads and connections. |
+| `remove` | Leave all fleets and remove this Cockpit installation and its managed downloads. |
 
-Everything is in `~/.memql-cockpit`: the command in `bin`, and a folder for each instance under `instances`. The login jobs are named `io.memql.machine.*`, and the keys are in the login Keychain under `io.memql.machine`. None of these names is one of `memql-fleet`, of the older MemQL Cockpit (`~/.memql`) or of the Mac app. Nothing asks for a password, and no shell setting is changed, so the command is typed with its path.
+To update an existing Fleet installation, rerun its instance's installer.
+On macOS approve the new program's Keychain access. The worker keeps the
+older program if the key transfer fails. Confirm an authenticated work poll
+from the new version. The machine owner and fleet managers can see setup in
+`uses.inference` and `uses.workbench`. When both versions are known,
+`uses.cockpit` gives `running`, `latest` and an `update` flag for a newer
+release. Earlier workers may omit setup and release information.
 
-Each connection keeps a copy of the program it was made with. macOS lets only that program read the key without asking the person. A newer command therefore leaves the connections that are there on their program. To move one to the new program, disconnect it and add the Mac again.
+Cockpit has its own folder, `~/.memql-cockpit`. Keep the standalone `memql`
+CLI, its `~/.memql` configuration and existing services separate. The legacy
+gRPC enrollment cannot be reused for Fleet. Avoid installing Cockpit in the
+legacy CLI's binary directory. Pair independently, exercise the workloads
+and verify rollback before retiring any previous installation.
 
-MemQL Cockpit offers every installed model that passes its test, one test at a time, and notices a model that is added, replaced or removed. No new pairing is needed. With no model it says which one to get: `ollama pull qwen3.5:4b-q4_K_M` (3.3 GB). Which of the offered models gets work stays a matter of the account's settings.
+### Building a release
+
+Set the independent three-part release number in
+[contract/cockpit_version.go](machine/contract/cockpit_version.go) for each
+client release. On a Mac run `make cockpit` before building the nodes.
+`make images` includes this step. Keep the six compressed binaries and
+their generated SHA-256 stamp together in `fleet/cockpit/program`, outside
+Git. Sites embeds the files. Deploy the same bundle on every Sites replica.
+An incomplete set disables downloads and a missing or stale stamp suppresses
+version notices. The wire protocol version remains independent of releases.
 
 ## Mac worker
 

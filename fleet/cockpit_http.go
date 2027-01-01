@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,13 +16,17 @@ import (
 	"github.com/MemQL/OS/fleet/machine/contract"
 )
 
-// cockpitCommand is what a person types on the Mac they add, or "" where the
-// interface has no https address.
-func cockpitCommand(home *url.URL) string {
+// cockpitCommand is what a person types on the machine they add, for each system,
+// or nil where the interface has no https address.
+func cockpitCommand(home *url.URL) map[string]string {
 	if home == nil || home.Scheme != "https" || home.Host == "" {
-		return ""
+		return nil
 	}
-	return cockpit.Command("https://" + home.Host)
+	commands := map[string]string{}
+	for _, system := range contract.Systems {
+		commands[system] = cockpit.CommandFor("https://"+home.Host, system)
+	}
+	return commands
 }
 
 // The sites node hands Cockpit out, so what counts is whether that one has it
@@ -29,8 +34,13 @@ func cockpitCommand(home *url.URL) string {
 // themselves: a company with an app of its own builds the API node apart from the
 // sites node, and Cockpit need not be in there.
 func (p *provider) writeCockpit(ctx context.Context, included bool) error {
-	_, err := p.db.ExecContext(ctx, `INSERT INTO fleet_cockpit(included) VALUES($1)
- ON CONFLICT(one) DO UPDATE SET included=excluded.included`, included)
+	published := ""
+	if included {
+		published = cockpit.Release()
+	}
+	_, err := p.db.ExecContext(ctx, `INSERT INTO fleet_cockpit(included,published) VALUES($1,$2)
+ ON CONFLICT(one) DO UPDATE SET included=excluded.included, published=excluded.published
+ WHERE fleet_cockpit.included<>excluded.included OR fleet_cockpit.published<>excluded.published`, included, published)
 	return err
 }
 
@@ -45,16 +55,20 @@ func (p *provider) cockpitMissing(ctx context.Context) bool {
 	return !included
 }
 
+// The original installer only supported Apple Silicon and used this address
+// without following redirects. It still gets the uncompressed Mac program.
+const macProgram = cockpit.Path + "/program"
+
 // serveCockpit hands Cockpit out beside the interface.
 func (p *provider) serveCockpit(w *app.Wiring, home *url.URL) error {
 	if home.Scheme != "https" {
 		return nil // nobody is asked to run what came without encryption
 	}
-	handler, err := p.handOut("https://"+home.Host, cockpit.Program())
+	handler, err := p.handOut("https://"+home.Host, cockpit.Programs())
 	if err != nil {
 		return err
 	}
-	for _, path := range []string{cockpit.Path, cockpit.Path + "/program"} {
+	for _, path := range append(cockpit.Paths(), macProgram) {
 		if err := w.Handle(app.Route{Pattern: "GET " + home.Hostname() + path, Surface: app.Public, Handler: handler}); err != nil {
 			return err
 		}
@@ -62,22 +76,22 @@ func (p *provider) serveCockpit(w *app.Wiring, home *url.URL) error {
 	return nil
 }
 
-// handOut answers with the script and the program. Where no machine can be added
-// the script says why, and does nothing else.
-func (p *provider) handOut(origin string, program []byte) (http.Handler, error) {
+// handOut answers with the scripts and the programs, if there are any. Where no
+// machine can be added a script says why, and does nothing else.
+func (p *provider) handOut(origin string, programs fs.FS) (http.Handler, error) {
 	var whole http.Handler = http.NotFoundHandler()
-	if len(program) > 0 {
+	if programs != nil {
 		var err error
-		if whole, err = cockpit.Handler(origin, program); err != nil {
+		if whole, err = cockpit.BundleHandler(origin, programs); err != nil {
 			return nil, err
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, why := p.ready(r.Context())
-		script := r.URL.Path == cockpit.Path
+		script := cockpit.Script(r.URL.Path)
 		switch {
 		case why != nil && script:
-			cockpit.Refuse(w, *why)
+			cockpit.RefuseAt(w, r.URL.Path, *why)
 			return
 		case why != nil:
 			http.NotFound(w, r)
@@ -91,11 +105,15 @@ func (p *provider) handOut(origin string, program []byte) (http.Handler, error) 
 				return
 			}
 		}
+		if r.URL.Path == macProgram {
+			r = r.Clone(r.Context())
+			r.URL.Path = macProgram + "/darwin-arm64"
+		}
 		whole.ServeHTTP(w, r)
 	}), nil
 }
 
-// programsPerMinute is how often a visitor may fetch the program. It is a few
+// programsPerMinute is how often a visitor may fetch a program. It is a few
 // megabytes, and a slow line may hold it for minutes.
 const programsPerMinute = 30
 

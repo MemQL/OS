@@ -5,6 +5,7 @@ package live
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/OS/fleet/cockpit"
 	"github.com/MemQL/OS/fleet/machine"
+	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/machine/host"
 )
 
@@ -79,8 +81,10 @@ func TestFleetCockpitLive(t *testing.T) {
 	}
 	command, _ := expected["command"].(string)
 	why, _ := expected["why"].(string)
-	if expected["open"] != false || (command == "") == cockpit.Included() || (why == "") != cockpit.Included() {
-		t.Fatalf("before the press: %v, and a program is included: %v", expected, cockpit.Included())
+	systems, _ := expected["systems"].([]any)
+	included := cockpit.Programs() != nil
+	if expected["open"] != false || (command == "") == included || (why == "") != included || (len(systems) == 0) == included {
+		t.Fatalf("before the press: %v, and the programs are included: %v", expected, included)
 	}
 
 	mac := aMac(t, sites)
@@ -216,6 +220,43 @@ func TestFleetCockpitLive(t *testing.T) {
 	if list, _ := fleet["machines"].([]any); len(list) != 1 || list[0].(fm)["name"] != "Front desk" || list[0].(fm)["agent"].(fm)["ID"] != added.ID {
 		t.Error("the fleet is", fleet["machines"])
 	}
+	// While it gets ready it is at work already and says how far it is, and its
+	// owner's list says it too.
+	can := contract.Ability{System: contract.Mac, Models: contract.Part{State: contract.Getting, Percent: 12}, Workbench: contract.Part{State: contract.Ready}}
+	mac.Can, mac.At = func() *contract.Ability { return &can }, func() string { return "" }
+	// A program that can run jobs says so, and only then is its workbench one.
+	mac.Bench = func(context.Context, []byte, contract.Step, time.Duration) (contract.Done, error) {
+		return contract.Done{}, nil
+	}
+	working, stop := context.WithCancel(ctx)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- mac.Run(working, machine.Settings{Instance: mac.Origin(), ID: added.ID, AnyModel: true}, added.Key, nil)
+	}()
+	var listed fm
+	for deadline := time.Now().Add(20 * time.Second); listed["uses"] == nil && time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if fleet, err = op(owner, "fleetMachines"); err != nil {
+			t.Fatal(err)
+		}
+		listed = fleet["machines"].([]any)[0].(fm)
+	}
+	if uses, _ := json.Marshal(listed["uses"]); listed["state"] != "setting_up" || string(uses) != `{"inference":{"percent":12,"state":"getting"},"workbench":{"state":"ready"}}` {
+		t.Errorf("the machine is %v, and can be used for %s", listed["state"], uses)
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Error("the machine stopped with", err)
+	}
+	// What goes wrong on a machine is in the log of the instance, under the reference
+	// that its person gets. Before it is added there is no key yet.
+	references := map[string]string{}
+	for machineID, key := range map[string]string{added.ID: added.Key, "": ""} {
+		reference, err := mac.Tell(ctx, key, contract.Report{Step: contract.StepOllama, System: contract.Mac, Chip: "Apple M4 Max", Release: "macOS 26.1", Version: machine.Version, Detail: "the disk said no"})
+		if err != nil {
+			t.Fatal("telling of trouble", err)
+		}
+		references[reference] = machineID
+	}
 	// One press is one machine.
 	request = asks()
 	touches(owner, request)
@@ -253,8 +294,8 @@ func TestFleetCockpitLive(t *testing.T) {
 	becomes(request, machine.NotExpected)
 
 	script := pageRequest{method: http.MethodGet, address: sites, host: "os.test", path: cockpit.Path}.send(t, ctx)
-	if cockpit.Included() {
-		if command != cockpit.Command("https://os.test") || script.status != http.StatusOK || !bytes.HasPrefix(script.body, []byte("#!/bin/sh\n")) {
+	if included {
+		if command != cockpit.CommandFor("https://os.test", contract.Mac) || script.status != http.StatusOK || !bytes.HasPrefix(script.body, []byte("#!/bin/sh\n")) {
 			t.Errorf("the command is %q, and at its address is %d", command, script.status)
 		}
 	} else if script.status != http.StatusOK || !strings.Contains(string(script.body), why) {
@@ -272,7 +313,18 @@ func TestFleetCockpitLive(t *testing.T) {
 			if strings.Contains(line, "a machine was added after a touch") && strings.Contains(line, added.ID) {
 				written++
 			}
+			for reference, machineID := range references {
+				if strings.Contains(line, reference) {
+					if !strings.Contains(line, "the disk said no") || strings.Contains(line, added.ID) != (machineID != "") {
+						t.Errorf("under the reference of the machine %q stands %s", machineID, line)
+					}
+					delete(references, reference)
+				}
+			}
 		}
+	}
+	if len(references) != 0 {
+		t.Error("no log has the references", references)
 	}
 	if written != 1 {
 		t.Errorf("%d lines of the logs say that the machine was added", written)

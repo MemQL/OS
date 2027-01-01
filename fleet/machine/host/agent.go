@@ -3,7 +3,6 @@ package host
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -12,16 +11,7 @@ import (
 	"path/filepath"
 )
 
-// Names are what one program goes by on a Mac: how its login jobs' names begin,
-// and the service its keys are stored under. Programs with names of their own
-// never find or remove each other's.
-type Names struct{ Job, Keys string }
-
-var (
-	Fleet   = Names{Job: "io.memql.fleet", Keys: "io.memql.fleet"}
-	Cockpit = Names{Job: "io.memql.machine", Keys: "io.memql.machine"}
-)
-
+// agent has launchd start a program on a Mac.
 type agent struct {
 	home string
 	uid  int
@@ -32,8 +22,7 @@ type agent struct {
 func label(dir string) string { return agent{}.label(dir) }
 
 func (a agent) label(dir string) string {
-	digest := sha256.Sum256([]byte(filepath.Clean(dir)))
-	return fmt.Sprintf("%s.%x", cmp.Or(a.job, Fleet.Job), digest[:12])
+	return cmp.Or(a.job, Fleet.Job) + "." + mark(dir)
 }
 
 func plist(name, executable, dir string) []byte {
@@ -58,28 +47,6 @@ func plist(name, executable, dir string) []byte {
 }
 
 const loginDir = "Library/LaunchAgents"
-
-var ErrLogin = errors.New("cannot manage the Fleet login job")
-var ErrConflict = errors.New("existing login job differs from this Fleet configuration")
-
-// Install has the program started for this folder whenever the person logs in,
-// and now.
-func (n Names) Install(executable, configDir string) error {
-	a, err := platformAgent()
-	if err != nil {
-		return err
-	}
-	a.job = n.Job
-	return a.install(executable, configDir)
-}
-func (n Names) Uninstall(configDir string) error {
-	a, err := platformAgent()
-	if err != nil {
-		return err
-	}
-	a.job = n.Job
-	return a.uninstall(configDir)
-}
 
 func (a agent) install(executable, dir string) error {
 	if !validText(executable) || !filepath.IsAbs(executable) {

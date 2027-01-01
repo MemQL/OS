@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/fleet/cockpit"
+	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -22,8 +24,33 @@ import (
 // expectedFor is how long a press of "Add machine" is good for.
 const expectedFor = 30 * time.Minute
 
-// needs is what a machine has to have, in the words a person reads.
-var needs = []string{"Apple Silicon", "macOS 13 or later", "16 GB of memory", "Ollama"}
+// systemRow is how a machine of one system is added, and what it has to have to run AI
+// models and to be a workbench, in the words a person reads. The program looks for
+// itself, on the machine, and says what is missing there.
+type systemRow struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Command string `json:"command"`
+	In      string `json:"in"` // what the command is typed in
+	// Status shows how it stands there. Remove takes MemQL Cockpit away with all that it
+	// has downloaded, and RemoveProgram its program alone.
+	Status        string   `json:"status"`
+	Remove        string   `json:"remove"`
+	RemoveProgram string   `json:"removeProgram"`
+	Inference     []string `json:"inference"`
+	Workbench     []string `json:"workbench"`
+}
+
+const aCard = "a graphics card from NVIDIA or AMD with 8 GB of its own memory"
+
+var systems = []systemRow{
+	{ID: contract.Mac, Name: "Mac", In: "Terminal",
+		Inference: []string{"Apple Silicon", "macOS 14 or later", "16 GB of memory"}, Workbench: []string{"macOS 15 or later", "8 GB of memory"}},
+	{ID: contract.Windows, Name: "Windows", In: "PowerShell",
+		Inference: []string{"Windows 11, or Windows 10 22H2", aCard, "8 GB of memory"}, Workbench: []string{"Windows 11 23H2 or later, or Windows 10 22H2", "8 GB of memory"}},
+	{ID: contract.Linux, Name: "Linux", In: "a terminal",
+		Inference: []string{aCard, "8 GB of memory"}, Workbench: []string{"4 GB of memory"}},
+}
 
 // expect opens the time in which one machine can join the person's fleet in this
 // account, under this name if there is one. Pressing again starts it anew, with
@@ -48,29 +75,37 @@ func (s *session) expect(ctx context.Context, a queue.Actor, name string) error 
 
 // expectation is how it stands with adding a machine.
 type expectation struct {
-	Open    bool       `json:"open"`
-	Until   *time.Time `json:"until"`
-	Name    *string    `json:"name"`
-	Command *string    `json:"command"`
-	Why     *string    `json:"why"` // why there is no command, as a sentence
-	Needs   []string   `json:"needs"`
+	Open    bool        `json:"open"`
+	Until   *time.Time  `json:"until"`
+	Name    *string     `json:"name"`
+	Systems []systemRow `json:"systems"` // none when there is no command
+	Command *string     `json:"command"` // the one for a Mac, and Needs is what that has to have
+	Why     *string     `json:"why"`     // why there is no command, as a sentence
+	Needs   []string    `json:"needs"`
 }
 
 // expected is how it stands for a. The sign-in node may be asked for it, which no
 // transaction waits for.
 func (p *provider) expected(ctx context.Context, a queue.Actor, _ map[string]any) (any, error) {
-	command, why := p.ready(ctx)
+	commands, why := p.ready(ctx)
 	var row expectation
 	err := p.open(ctx, a, queue.Machines, func(s *session) (err error) {
 		row, err = s.expected(ctx, a)
 		return err
 	})
-	row.Command, row.Why = command, why
+	row.Why = why
+	for _, at := range systems {
+		if at.Command = commands[at.ID]; at.Command != "" {
+			at.Status, at.Remove, at.RemoveProgram = cockpit.Status(at.ID), cockpit.Remove(at.Command, at.ID, false), cockpit.Remove(at.Command, at.ID, true)
+			row.Systems = append(row.Systems, at)
+		}
+	}
+	row.Command = orNull(commands[contract.Mac])
 	return row, err
 }
 
 func (s *session) expected(ctx context.Context, a queue.Actor) (expectation, error) {
-	row := expectation{Needs: needs}
+	row := expectation{Systems: []systemRow{}, Needs: systems[0].Inference}
 	last, err := pressed(ctx, s.tx, a.Person, "")
 	if err != nil || last.account != a.Account || !last.until.After(s.now) {
 		return row, err

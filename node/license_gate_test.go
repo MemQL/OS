@@ -161,6 +161,9 @@ func init() { app.RegisterWiring("fresh", func(w *app.Wiring) error { w.AddCompo
 		"new/main.go": `package main
 import "os"
 func main() { if len(os.Args) == 2 && os.Args[1] == "one" { return }; if "four" == os.Args[1] { return }; switch os.Args[1] { case "two", "three": }; switch other { case "none": } }`,
+		"new/native_windows.go": `package fresh
+import "golang.org/x/sys/windows"
+func f() { _ = windows.Handle(h) }`,
 		"new/new_test.go":           `package fresh; func f() { w.Handle(r) }`,
 		"new/automations.memql":     "/// One.\n@trigger(schedule=\"0 * * * * *\")\n@mode(single)\nautomation sweepFresh {\n}\n@template\nautomation part {\n}\n",
 		"new/testdata/other/dep.go": `package other; func f() { w.Handle(r) }`,
@@ -305,6 +308,14 @@ func inTheFiles(t *testing.T, root string) (found []string) {
 				case called.Sel.Name == "OnChange":
 					add("change " + at)
 				case called.Sel.Name == "Handle" && len(call.Args) == 1:
+					// windows.Handle is a type conversion. Keep checking any
+					// local receiver of the same name, even in Windows code.
+					if id, ok := called.X.(*ast.Ident); ok && id.Name == "windows" && id.Obj == nil &&
+						slices.ContainsFunc(file.Imports, func(i *ast.ImportSpec) bool {
+							return i.Name == nil && i.Path.Value == `"golang.org/x/sys/windows"`
+						}) {
+						return true
+					}
 					add("route " + at)
 				}
 				return true

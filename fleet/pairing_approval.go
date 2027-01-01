@@ -58,7 +58,7 @@ type adding struct {
 	approvals approvals                  // nil where this node knows no page to approve on
 	noPage    func(context.Context) bool // whether the sign-in node says that it has none
 	noProgram func(context.Context) bool // whether the sites node says that it has no Cockpit
-	command   string                     // what a person types on the machine, or "" without an https address
+	commands  map[string]string          // what a person types on a machine of each system, or nil without an https address
 	names     func(ctx context.Context, account, person string) (company, owner string)
 	log       *slog.Logger // where a machine that was added is written down
 }
@@ -81,19 +81,19 @@ func (a adding) switchedOn(ctx context.Context) bool {
 // again.
 func appEnded() bool { return auth.AppNow("fleet") == auth.AppOff }
 
-// ready is the command, or else why there is none.
-func (a adding) ready(ctx context.Context) (command, why *string) {
+// ready are the commands, or else why there are none.
+func (a adding) ready(ctx context.Context) (commands map[string]string, why *string) {
 	says := notSwitchedOn
 	switch {
 	case appEnded():
 		says = noFleet
 	case !a.switchedOn(ctx):
-	case a.command == "":
+	case a.commands == nil:
 		says = noHTTPS
 	case a.noProgram(ctx):
 		says = noCockpit
 	default:
-		return &a.command, nil
+		return a.commands, nil
 	}
 	return nil, &says
 }

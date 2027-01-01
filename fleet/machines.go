@@ -29,6 +29,7 @@ type machineRow struct {
 	Memory       *int            `json:"memory"`
 	System       *string         `json:"system"`
 	Version      *string         `json:"version"`
+	Uses         *usesRow        `json:"uses"`
 	Models       []modelRow      `json:"models"`
 	Capabilities []capabilityRow `json:"capabilities"`
 }
@@ -154,10 +155,14 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		return nil, err
 	}
 	var list []queue.MachineInfo
+	var able map[string]reportedAbility
 	var paired map[string]device
 	if err := p.list(ctx, a, func(s *session) (err error) {
 		list = s.q.Machines(a)
-		paired, err = s.paired(ctx)
+		if paired, err = s.paired(ctx); err != nil {
+			return err
+		}
+		able, err = s.abilities(ctx)
 		return err
 	}); err != nil {
 		return nil, err
@@ -169,7 +174,8 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		return orNull(name), err
 	}
 	return page(list, after, func(m queue.MachineInfo) (machineRow, error) {
-		row := machineRow{Agent: m.Agent, Name: m.Name, State: m.State, Online: m.Online, Available: m.Available, Paused: m.Paused, Seen: m.Seen, Mine: m.Mine, Capabilities: []capabilityRow{}}
+		report, said := able[m.Agent.ID]
+		row := machineRow{Agent: m.Agent, Name: m.Name, State: stands(m, report.Ability, said), Online: m.Online, Available: m.Available, Paused: m.Paused, Seen: m.Seen, Mine: m.Mine, Capabilities: []capabilityRow{}}
 		var err error
 		if row.Owner, err = named(queue.Person, m.Owner.Person); err != nil {
 			return row, err
@@ -184,6 +190,10 @@ func (p *provider) machines(ctx context.Context, a queue.Actor, args map[string]
 		}
 		h := paired[m.Agent.ID]
 		row.Chip, row.Memory, row.System, row.Version = orNull(h.Chip), orNull(h.Memory), orNull(h.System), orNull(h.Version)
+		if said {
+			row.Uses = uses(report.Ability, m.State == "offline")
+			row.Uses.Cockpit = report.Cockpit
+		}
 		row.Models = []modelRow{}
 		for _, model := range m.Models {
 			sized := modelRow{model.Name, []string{}}

@@ -9,7 +9,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
+	"strings"
+	"time"
 
 	"github.com/MemQL/OS/fleet/machine"
 )
@@ -19,6 +20,9 @@ type Config struct {
 	machine.Settings
 	Login   bool `json:"login"`
 	FileKey bool `json:"fileKey"`
+	// ExtensionAgents is local permission to probe and offer installed agents
+	// to this instance. Missing on existing connections means disabled.
+	ExtensionAgents bool `json:"extensionAgents,omitempty"`
 	// What the person calls the machine, and whose fleet it is in, in words.
 	Name  string `json:"name,omitempty"`
 	Fleet string `json:"fleet,omitempty"`
@@ -36,24 +40,21 @@ type Vault interface {
 
 var ErrPrivate = errors.New("Fleet needs a private directory and private files owned by the current user")
 
-func private(info os.FileInfo) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && (info.IsDir() || st.Nlink == 1) && int(st.Uid) == os.Getuid() && info.Mode().Perm()&0077 == 0
-}
-
+// PrivateDir makes a folder that only this person can open, or checks that it is
+// one.
 func PrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return ErrPrivate
 	}
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || !private(info) {
+	if err != nil || !info.IsDir() || alone(dir) != nil || !private(info) {
 		return ErrPrivate
 	}
 	return nil
 }
 
 func TryLock(dir string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	f, err := open(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, ErrPrivate
 	}
@@ -62,14 +63,38 @@ func TryLock(dir string) (*os.File, error) {
 		f.Close()
 		return nil, ErrPrivate
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if lock(f) != nil {
 		f.Close()
 		return nil, ErrRunning
 	}
 	return f, nil
 }
-func Read(dir, name string) ([]byte, error) {
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+
+// Locked is whether a process holds the folder's lock. Looking leaves nothing there.
+func Locked(dir string) bool {
+	f, err := open(filepath.Join(dir, "lock"), os.O_RDWR)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return lock(f) != nil
+}
+
+// Read takes a private file of the folder, and never one that a link leads to. A file
+// that is replaced at this very moment has lost its name by the time it is looked at:
+// then it is read again, which gives the new one.
+func Read(dir, name string) (b []byte, err error) {
+	for range 5 {
+		if b, err = readOnce(dir, name); err == nil || errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return b, err
+}
+
+func readOnce(dir, name string) ([]byte, error) {
+	f, err := open(filepath.Join(dir, name), os.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -94,21 +119,31 @@ func Write(dir, name string, b []byte, replace bool) error {
 	if err != nil || closeErr != nil {
 		return ErrPrivate
 	}
-	path := filepath.Join(dir, name)
-	if replace {
-		return os.Rename(f.Name(), path)
-	}
-	return os.Link(f.Name(), path)
+	return place(f.Name(), filepath.Join(dir, name), replace)
 }
 
-// The explicitly selected development backend binds the key to its
-// original instance and device, even when settings are later edited.
-type FileVault struct{ Dir string }
+// Move gives a file the name of another one, which is gone then.
+func Move(from, to string) error { return place(from, to, true) }
+
+// FileVault keeps the key in a private file of the folder. It binds the key to its
+// original instance and device, even when settings are later edited. Where a
+// file's privacy is not enough, Seal closes it for this person and Unseal opens it.
+type FileVault struct {
+	Dir          string
+	Seal, Unseal func([]byte) ([]byte, error)
+}
 type secret struct{ Account, Key string }
 
 func (v FileVault) Put(id, key string) error {
 	b, _ := json.Marshal(secret{id, key})
 	defer clear(b)
+	if v.Seal != nil {
+		sealed, err := v.Seal(b)
+		if err != nil {
+			return ErrPrivate
+		}
+		b = sealed
+	}
 	return Write(v.Dir, "key", b, false)
 }
 func (v FileVault) Get(id string) (string, error) {
@@ -117,16 +152,38 @@ func (v FileVault) Get(id string) (string, error) {
 		return "", err
 	}
 	defer clear(b)
-	var k secret
-	if json.Unmarshal(b, &k) != nil || k.Account != id {
+	k, err := v.opened(b)
+	if errors.Is(err, errSealed) {
+		return "", os.ErrNotExist
+	}
+	if err != nil || k.Account != id {
 		return "", ErrPrivate
 	}
 	return k.Key, nil
 }
+
+// errSealed is said of a key that opens for nobody any more, which is as good as none.
+// Windows seals with the person's password, and somebody else may have set a new one.
+var errSealed = errors.New("sealed for good")
+
+func (v FileVault) opened(b []byte) (secret, error) {
+	var k secret
+	if v.Unseal != nil {
+		plain, err := v.Unseal(b)
+		if err != nil {
+			return k, errSealed
+		}
+		defer clear(plain)
+		b = plain
+	}
+	return k, json.Unmarshal(b, &k)
+}
+
+// Delete takes away a key that others could read as well. It never follows a
+// substitute link, and leaves a file that is another's.
 func (v FileVault) Delete(id string) error {
-	// Never follow a substitute link or change permissions on another file.
 	path := filepath.Join(v.Dir, "key")
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := open(path, os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -135,20 +192,45 @@ func (v FileVault) Delete(id string) error {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 64<<10 {
-		return ErrPrivate
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) != os.Getuid() || st.Nlink != 1 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 64<<10 || !owned(info) {
 		return ErrPrivate
 	}
 	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	defer clear(b)
-	var k secret
-	if err != nil || json.Unmarshal(b, &k) != nil || k.Account != id {
+	if err != nil {
+		return ErrPrivate
+	}
+	if k, err := v.opened(b); err != nil || k.Account != id {
 		return ErrPrivate
 	}
 	return os.Remove(path)
+}
+
+// Log writes a line into the folder's private log, which never grows beyond a
+// megabyte: the older half is in log.old.
+func Log(dir, line string) error {
+	const name = "log"
+	if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Size() > 512<<10 {
+		_ = os.Rename(filepath.Join(dir, name), filepath.Join(dir, name+".old"))
+	}
+	f, err := open(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_APPEND)
+	if err != nil {
+		return ErrPrivate
+	}
+	_, err = f.WriteString(time.Now().UTC().Format(time.RFC3339) + " " + strings.Join(strings.Fields(line), " ") + "\n")
+	return errors.Join(err, f.Close())
+}
+
+// Delete takes a folder away. On Windows a program that has just ended, and
+// whatever checks programs there, may hold its files for a moment.
+func Delete(dir string) (err error) {
+	for range 40 {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
 }
 
 func Pause(dir string) error { return Write(dir, "paused", []byte("paused\n"), true) }

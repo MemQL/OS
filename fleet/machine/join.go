@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/MemQL/OS/fleet/machine/contract"
-	"github.com/MemQL/OS/fleet/machine/host"
 )
 
 // What became of a request to be added.
@@ -52,10 +51,11 @@ type Join struct {
 	Company, Owner string // whose fleet it is in now
 }
 
-// Facts is what this machine says of itself under that name.
+// Facts is what this machine says of itself under that name. Whoever asks has
+// looked before whether it is of any use.
 func (c *Client) Facts(name string) (contract.Facts, error) {
 	h, err := c.inspect()
-	if err != nil || !host.Supported(h) {
+	if err != nil {
 		return contract.Facts{}, errPlatform
 	}
 	f := contract.Facts{Name: name, Chip: h.Chip, Memory: h.MemoryGB, System: h.System, Version: Version}

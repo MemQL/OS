@@ -1,4 +1,4 @@
-//go:build darwin && arm64 && cgo
+//go:build darwin && cgo
 
 package host
 
@@ -7,11 +7,17 @@ package host
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 #include <IOKit/ps/IOPowerSources.h>
+#include <mach/vm_page_size.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
 
 static int readCounter(const char *name, uint64_t *out) {
+    // The kernel counts in its own pages. Those of a program under Rosetta are smaller.
+    if (!strcmp(name, "hw.pagesize")) {
+        *out = vm_kernel_page_size;
+        return 0;
+    }
     union { uint32_t small; uint64_t wide; } n;
     size_t size = sizeof(n);
     if (sysctlbyname(name, &n, &size, NULL, 0)) return -1;
@@ -95,14 +101,16 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
 func inspectPlatform() (Info, error) {
-	p := probe{text: syscall.Sysctl, counter: counter, disk: diskSpace, battery: powerSource}
+	// An Intel Mac does not know this counter. A program for one also runs on Apple
+	// Silicon, so its own kind says nothing.
+	arm, _ := counter("hw.optional.arm64")
+	p := probe{arm: arm == 1, text: syscall.Sysctl, counter: counter, disk: diskSpace, battery: powerSource}
 	return p.inspect()
 }
 
@@ -124,36 +132,6 @@ func powerSource() (bool, error) {
 	}
 	return false, errors.New("cannot determine Mac power source")
 }
-func diskSpace() (uint64, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return 0, errors.New("home directory unavailable")
-	}
-	path := os.Getenv("OLLAMA_MODELS")
-	if path == "" {
-		path = filepath.Join(home, ".ollama", "models")
-	}
-	if !filepath.IsAbs(path) {
-		return 0, errors.New("model directory must be absolute")
-	}
-	var stats syscall.Statfs_t
-	for {
-		err = syscall.Statfs(path, &stats)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.ENOENT) || path == "/" {
-			return 0, errors.New("cannot measure model volume")
-		}
-		path = filepath.Dir(path)
-	}
-	size := uint64(stats.Bsize)
-	if size == 0 || stats.Bavail > ^uint64(0)/size {
-		return 0, errors.New("invalid model volume reading")
-	}
-	return size * stats.Bavail, nil
-}
-
 func platformKey(service string, op keyAction, id string, data []byte) ([]byte, error) {
 	name := C.CString(service)
 	defer C.free(unsafe.Pointer(name))
@@ -178,12 +156,14 @@ func platformKey(service string, op keyAction, id string, data []byte) ([]byte, 
 	}
 }
 
-func platformAgent() (agent, error) {
+func platformStay() string { return "" }
+
+func platformLogin(name string) (login, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return agent{}, ErrLogin
+		return nil, ErrLogin
 	}
-	return agent{home: home, uid: os.Getuid(), run: launchctl}, nil
+	return agent{home: home, uid: os.Getuid(), run: launchctl, job: name}, nil
 }
 
 // A fixed executable and argument vector keep login management independent

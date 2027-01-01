@@ -5,6 +5,7 @@ import "github.com/MemQL/OS/internal/exporting"
 func init() {
 	exporting.Register("fleet", exporting.Answer{
 		Tables: map[string]exporting.Line{
+			"fleet_ability": {Out: "setup and version of one person's computer", Personal: true},
 			"fleet_account": {
 				Account: "account",
 				In:      []string{"account", "settings"},

@@ -2,7 +2,65 @@
   "open": true,
   "until": "2026-01-02T03:34:05Z",
   "name": "Front desk",
+  "systems": [
+    {
+      "id": "mac",
+      "name": "Mac",
+      "command": "curl -fsSL https://os.example.test/fleet/cockpit | sh",
+      "in": "Terminal",
+      "inference": [
+        "Apple Silicon",
+        "macOS 14 or later",
+        "16 GB of memory"
+      ],
+      "workbench": [
+        "macOS 15 or later",
+        "8 GB of memory"
+      ],
+      "status": "~/.memql-cockpit/bin/memql-cockpit status",
+      "remove": "curl -fsSL https://os.example.test/fleet/cockpit | sh -s -- remove",
+      "removeProgram": "curl -fsSL https://os.example.test/fleet/cockpit | sh -s -- remove --keep-data"
+    },
+    {
+      "id": "windows",
+      "name": "Windows",
+      "command": "irm https://os.example.test/fleet/cockpit/windows | iex",
+      "in": "PowerShell",
+      "inference": [
+        "Windows 11, or Windows 10 22H2",
+        "a graphics card from NVIDIA or AMD with 8 GB of its own memory",
+        "8 GB of memory"
+      ],
+      "workbench": [
+        "Windows 11 23H2 or later, or Windows 10 22H2",
+        "8 GB of memory"
+      ],
+      "status": "& \"$env:USERPROFILE\\.memql-cockpit\\bin\\memql-cockpit.exe\" status",
+      "remove": "& ([scriptblock]::Create((irm https://os.example.test/fleet/cockpit/windows))) remove",
+      "removeProgram": "& ([scriptblock]::Create((irm https://os.example.test/fleet/cockpit/windows))) remove --keep-data"
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "command": "(curl -fsSL https://os.example.test/fleet/cockpit || wget -qO- https://os.example.test/fleet/cockpit) | sh",
+      "in": "a terminal",
+      "inference": [
+        "a graphics card from NVIDIA or AMD with 8 GB of its own memory",
+        "8 GB of memory"
+      ],
+      "workbench": [
+        "4 GB of memory"
+      ],
+      "status": "~/.memql-cockpit/bin/memql-cockpit status",
+      "remove": "(curl -fsSL https://os.example.test/fleet/cockpit || wget -qO- https://os.example.test/fleet/cockpit) | sh -s -- remove",
+      "removeProgram": "(curl -fsSL https://os.example.test/fleet/cockpit || wget -qO- https://os.example.test/fleet/cockpit) | sh -s -- remove --keep-data"
+    }
+  ],
   "command": "curl -fsSL https://os.example.test/fleet/cockpit | sh",
   "why": null,
-  "needs": ["Apple Silicon", "macOS 13 or later", "16 GB of memory", "Ollama"]
+  "needs": [
+    "Apple Silicon",
+    "macOS 14 or later",
+    "16 GB of memory"
+  ]
 }

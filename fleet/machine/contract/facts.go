@@ -9,6 +9,7 @@ import (
 
 // Facts is what a machine says of itself when it asks to be added. Nobody has
 // vouched for any of it, and a person reads it on the page where they approve.
+// PlainChip and PlainSystem make the forms that Chip and System may have.
 type Facts struct {
 	Name    string `json:"name"`
 	Chip    string `json:"chip"`
@@ -27,15 +28,11 @@ const (
 	signs    = ".,-_&+#()"
 )
 
-var (
-	plainChip    = regexp.MustCompile(`\AApple [MA][1-9][0-9]?( [A-Z][a-z]{1,9})?\z`)
-	plainSystem  = regexp.MustCompile(`\AmacOS [1-9][0-9]?(\.[0-9]{1,3}){0,2}\z`)
-	plainVersion = regexp.MustCompile(`\A[0-9A-Za-z][0-9A-Za-z.-]{0,19}\z`)
-)
+var plainVersion = regexp.MustCompile(`\A[0-9A-Za-z][0-9A-Za-z.-]{0,19}\z`)
 
 // scripts are the ones in everyday use, by Unicode's list (UAX 31, table 5). The
 // others have dozens of small letters that are drawn as a quotation mark is, and
-// few people name a Mac in them.
+// few people name a machine in them.
 var scripts = []*unicode.RangeTable{
 	unicode.Arabic, unicode.Armenian, unicode.Bengali, unicode.Bopomofo, unicode.Cyrillic, unicode.Devanagari,
 	unicode.Ethiopic, unicode.Georgian, unicode.Greek, unicode.Gujarati, unicode.Gurmukhi, unicode.Han,
@@ -68,10 +65,10 @@ func plainMark(r, letter rune) bool {
 }
 
 // Plain is whether the facts can stand in a sentence a person approves: a name
-// of PlainName's making, and the rest in the few forms that a Mac gives it.
+// of PlainName's making, and the rest in the few forms that a machine gives it.
 func (f Facts) Plain() bool {
-	return f.Name != "" && f.Name == PlainName(f.Name) && plainChip.MatchString(f.Chip) &&
-		f.Memory > 0 && f.Memory <= 1<<14 && plainSystem.MatchString(f.System) && plainVersion.MatchString(f.Version)
+	return f.Name != "" && f.Name == PlainName(f.Name) && plainChip(f.Chip) &&
+		f.Memory > 0 && f.Memory <= 1<<14 && plainSystem(f.System) && plainVersion.MatchString(f.Version)
 }
 
 // Hardware is the machine in one line.

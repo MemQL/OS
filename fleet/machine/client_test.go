@@ -33,9 +33,18 @@ type rig struct {
 	low, battery, drift, refuse, hold, stale, fault atomic.Bool
 	wrong, cloud, redirect, retry, overflow         atomic.Bool
 	unplug, continueWork, unexpected, expired       atomic.Bool
+	large                                           atomic.Bool // there is a second model, too large for the memory that is free
+	ours                                            atomic.Bool // the model is one that a machine gets by itself
 
 	last     chan string
 	progress chan struct{}
+}
+
+func (f *rig) model() string {
+	if f.ours.Load() {
+		return Recommended
+	}
+	return testModel
 }
 
 func standIns(t *testing.T) *rig {
@@ -55,7 +64,11 @@ func standIns(t *testing.T) *rig {
 			if f.cloud.Load() {
 				remote = "remote"
 			}
-			fmt.Fprintf(w, `{"models":[{"name":"example:4b","digest":"%s","size":3500000000,"details":{"format":"gguf"},"remote_host":"%s"},{"name":"other:cloud","details":{"format":"gguf"}}]}`, digest, remote)
+			if f.large.Load() {
+				fmt.Fprintf(w, `{"models":[{"name":"example:4b","digest":"%s","size":3500000000,"details":{"format":"gguf"}},{"name":"larger:12b","digest":"%s","size":9000000000,"details":{"format":"gguf"}}]}`, digest, strings.Repeat("c", 64))
+				return
+			}
+			fmt.Fprintf(w, `{"models":[{"name":"%s","digest":"%s","size":3500000000,"details":{"format":"gguf"},"remote_host":"%s"},{"name":"other:cloud","details":{"format":"gguf"}}]}`, f.model(), digest, remote)
 		case "/api/ps":
 			io.WriteString(w, `{"models":[]}`)
 		case "/api/pull":
@@ -68,7 +81,7 @@ func standIns(t *testing.T) *rig {
 				return
 			}
 			b, _ := io.ReadAll(r.Body)
-			if !strings.Contains(string(b), testModel) || strings.Contains(string(b), testKey) {
+			if !strings.Contains(string(b), f.model()) || strings.Contains(string(b), testKey) {
 				t.Error("unexpected runtime input")
 			}
 			if f.continueWork.Load() {
@@ -82,7 +95,7 @@ func standIns(t *testing.T) *rig {
 				<-r.Context().Done()
 				return
 			}
-			model := testModel
+			model := f.model()
 			if f.wrong.Load() {
 				model = "other:4b"
 			}
@@ -95,6 +108,9 @@ func standIns(t *testing.T) *rig {
 	t.Cleanup(runtime.Close)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		if r.Header.Get("X-MemQL-Cockpit-Version") != "" {
+			t.Error("regular Fleet client identified itself as Cockpit")
+		}
 		if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" {
 			t.Error("invalid request")
 		}

@@ -104,7 +104,10 @@ func TestImagesAreBuiltFromACommitWhoseTestsPass(t *testing.T) {
 case "$1" in
 list) echo "$FIXTURE_ENGINE" ;;
 build)
-	for package; do :; done
+	for package; do
+		[ "$before" != -o ] || { mkdir -p "${package%/*}" && echo program > "$package"; }
+		before=$package
+	done
 	echo "go build $package $(cat source)" >> "$STEPS" ;;
 esac
 `,
@@ -132,7 +135,8 @@ echo "$said" >> "$STEPS"
 			}
 			want := "test committed\n"
 			if failure == "" {
-				want += "go build ./cmd/memql-cockpit committed\n"
+				// For a Mac, for Windows and for Linux, each with two kinds of processor.
+				want += strings.Repeat("go build ./cmd/memql-cockpit committed\n", 6)
 				for _, role := range []string{"identity", "api", "sites", "workbench"} {
 					want += "go build ./node committed\ndocker build role=" + role + " tested=" + commit + "\n"
 				}

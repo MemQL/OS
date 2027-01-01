@@ -30,6 +30,9 @@ type Pairing struct {
 	Keys   Vault
 	// StopLogin takes back the folder's login job.
 	StopLogin func(dir string) error
+	// Beside runs next to the work, and stops when it does: with a pause too, here or on
+	// the instance's page.
+	Beside func(ctx context.Context, key string)
 }
 
 // Load reads the settings of the pairing in a folder.
@@ -92,6 +95,25 @@ func (p Pairing) Work(ctx context.Context, key string) error {
 		}
 	}
 	return Supervise(ctx, p.Dir, func(ctx context.Context) error {
+		if p.Beside != nil {
+			var stop func()
+			rest := func(resting bool) {
+				if stop != nil {
+					stop()
+					stop = nil
+				}
+				if resting {
+					return
+				}
+				beside, end := context.WithCancel(ctx)
+				done := make(chan struct{})
+				go func() { defer close(done); p.Beside(beside, key) }()
+				stop = func() { end(); <-done }
+			}
+			rest(false)
+			defer rest(true)
+			p.Client.Rest = rest
+		}
 		last := ""
 		return p.Client.Run(ctx, p.Config.Settings, key, func(status string) {
 			if status != last {
@@ -161,7 +183,7 @@ func (p Pairing) Stop(ctx context.Context) (*os.File, error) {
 			return nil, err
 		}
 	}
-	for i := 0; i < 60; i++ {
+	for range 150 {
 		if lock, err := TryLock(p.Dir); err == nil {
 			return lock, nil
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/discovery/discoverytest"
+	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -36,8 +38,8 @@ func status(t *testing.T, p *provider) map[string]any {
 
 func TestAPressIsOpenForHalfAnHour(t *testing.T) {
 	p, _, _ := withAYard(t)
-	needs := []any{"Apple Silicon", "macOS 13 or later", "16 GB of memory", "Ollama"}
-	if got := status(t, p); !reflect.DeepEqual(got, map[string]any{"open": false, "until": nil, "name": nil, "command": nil, "why": noCockpit, "needs": needs}) {
+	needs := []any{"Apple Silicon", "macOS 14 or later", "16 GB of memory"}
+	if got := status(t, p); !reflect.DeepEqual(got, map[string]any{"open": false, "until": nil, "name": nil, "systems": []any{}, "command": nil, "why": noCockpit, "needs": needs}) {
 		t.Error("before a press:", got)
 	}
 	// An assistant presses for its person, as the page does.
@@ -150,7 +152,7 @@ func TestTheCommandOrWhyThereIsNone(t *testing.T) {
 	}{
 		"all is there":                 {func(*provider) {}, theCommand, nil},
 		"no Cockpit is handed out":     {func(p *provider) { p.noProgram = func(context.Context) bool { return true } }, nil, noCockpit},
-		"nothing is encrypted":         {func(p *provider) { p.command = "" }, nil, noHTTPS},
+		"nothing is encrypted":         {func(p *provider) { p.commands = nil }, nil, noHTTPS},
 		"this node knows no page":      {func(p *provider) { p.approvals = nil }, nil, notSwitchedOn},
 		"the sign-in node has no page": {func(p *provider) { p.noPage = func(context.Context) bool { return true } }, nil, notSwitchedOn},
 	} {
@@ -169,19 +171,61 @@ func TestTheCommandOrWhyThereIsNone(t *testing.T) {
 }
 
 func TestTheCommandNamesTheInterface(t *testing.T) {
-	for address, want := range map[string]string{
-		"https://os.example.test/":      theCommand,
-		"https://os.example.test:8443/": "curl -fsSL https://os.example.test:8443/fleet/cockpit | sh",
-		"http://os.example.test/":       "",
-		"":                              "",
+	another := map[string]string{}
+	for system, command := range theCommands {
+		another[system] = strings.ReplaceAll(command, "os.example.test", "os.example.test:8443")
+	}
+	for address, want := range map[string]map[string]string{
+		"https://os.example.test/":      theCommands,
+		"https://os.example.test:8443/": another,
+		"http://os.example.test/":       nil,
+		"":                              nil,
 	} {
 		home, err := url.Parse(address)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := cockpitCommand(home); got != want {
+		if got := cockpitCommand(home); !maps.Equal(got, want) {
 			t.Errorf("%s: %q", address, got)
 		}
+	}
+}
+
+// Each system has its own command, and what a machine of it needs. A page that is
+// older than that goes by the one for a Mac.
+func TestEachSystemHasItsCommand(t *testing.T) {
+	p, _, _ := withAYard(t)
+	handsOut(p)
+	got := status(t, p)
+	list, _ := got["systems"].([]any)
+	var order []string
+	for _, row := range list {
+		at := row.(map[string]any)
+		id, _ := at["id"].(string)
+		order = append(order, id)
+		if at["command"] != theCommands[id] || at["name"] == "" || at["in"] == "" || len(at["inference"].([]any)) == 0 || len(at["workbench"].([]any)) == 0 {
+			t.Errorf("%s: %v", id, at)
+		}
+		away, _ := at["remove"].(string)
+		if at["status"] == "" || !strings.HasSuffix(away, " remove") || at["removeProgram"] != away+" --keep-data" || !strings.Contains(away, "https://") {
+			t.Errorf("%s is removed with %v", id, at)
+		}
+	}
+	if !slices.Equal(order, contract.Systems) || got["command"] != theCommand {
+		t.Errorf("the systems are %v, and the command is %v", order, got["command"])
+	}
+	// What a machine needs is what its program asks of it.
+	for _, m := range contract.Models[:1] {
+		if want := fmt.Sprintf("%d GB of memory", m.Memory); !slices.Contains(systems[0].Inference, want) {
+			t.Errorf("the smallest model needs %s, and a person reads %v", want, systems[0].Inference)
+		}
+		if want := fmt.Sprintf("with %d GB of its own memory", m.Card); !strings.HasSuffix(aCard, want) {
+			t.Errorf("the smallest model needs a card %s, and a person reads %q", want, aCard)
+		}
+	}
+	p.commands = nil
+	if got := status(t, p); len(got["systems"].([]any)) != 0 {
+		t.Error("without a command there is", got["systems"])
 	}
 }
 

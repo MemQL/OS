@@ -28,6 +28,21 @@ func TestSupportFloor(t *testing.T) {
 		}
 	}
 }
+
+// What this machine says of itself is in the test's log, to be held against what its
+// person knows of it.
+func TestThisMachine(t *testing.T) {
+	info, err := Inspect()
+	if errors.Is(err, errUnsupported) {
+		t.Skip(err)
+	}
+	t.Logf("%+v", info)
+	t.Logf("models: %q, workbench: %q", info.NoModels(), info.NoWorkbench())
+	if err != nil || info.Chip == "" || info.System == "" || info.MemoryGB < 1 || info.DiskBytes == 0 {
+		t.Error("it does not know itself:", err)
+	}
+}
+
 func TestReadings(t *testing.T) {
 	counters := map[string]uint64{"hw.memsize": 16 << 30, "hw.pagesize": 16384, "vm.page_free_count": 10, "vm.page_purgeable_count": 20, "vm.page_pageable_external_count": 30, "kern.memorystatus_vm_pressure_level": 2}
 	p := probe{
@@ -127,6 +142,7 @@ func TestKeychainUsesSeparateItemsAndScrubsBuffers(t *testing.T) {
 }
 
 func TestLaunchPlan(t *testing.T) {
+	unix(t)
 	home := t.TempDir()
 	cfg := filepath.Join(home, "test & <profile>")
 	exe := filepath.Join(home, "executable with spaces")
@@ -206,6 +222,7 @@ func TestLaunchPlan(t *testing.T) {
 	}
 }
 func TestLaunchFailureRollsBackOnlyNewFile(t *testing.T) {
+	unix(t)
 	home := t.TempDir()
 	cfg := filepath.Join(home, "cfg")
 	exe := filepath.Join(home, "worker")
@@ -239,6 +256,7 @@ func TestLaunchFailureRollsBackOnlyNewFile(t *testing.T) {
 // Two programs on one Mac, with one folder and one id: neither finds, replaces
 // or removes the other's login job or key.
 func TestTwoProgramsStayApart(t *testing.T) {
+	unix(t)
 	home := t.TempDir()
 	cfg, exe := filepath.Join(home, "cfg"), filepath.Join(home, "worker")
 	if err := os.WriteFile(exe, nil, 0700); err != nil {

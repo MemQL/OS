@@ -133,6 +133,18 @@ func (q *Queue) Enabled(id Agent) bool {
 	return q.enabled(q.agents[id])
 }
 
+// Away is why a machine that is not enabled gets nothing: it was removed, or its owner
+// paused it. Neither is so where the owner's role has no machines any more.
+func (q *Queue) Away(id Agent) (removed, paused bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	m := q.agents[id]
+	if m == nil {
+		return false, false
+	}
+	return m.revoked, m.paused && !m.revoked && q.can(m.owner, Machines)
+}
+
 // Offer replaces the authorized machine's current advertisement atomically.
 // An empty name keeps its existing label. A zero-length list withdraws all models.
 func (q *Queue) Offer(id Agent, name string, models []Offer) bool {
